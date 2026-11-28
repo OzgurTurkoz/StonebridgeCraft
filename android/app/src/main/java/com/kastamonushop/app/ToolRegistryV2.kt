@@ -656,6 +656,31 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.SELECT_MENU
         },
         StudioToolSpec(
+            id = "select_object",
+            title = "Nesne Seçimi",
+            workspace = StudioWorkspace.SELECT,
+            group = "Akıllı Seçim",
+            icon = Icons.Default.CenterFocusWeak,
+            keywords = listOf("nesne seç", "object select", "otomatik"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.SELECT_OBJECT)
+            s.activePanel = BottomPanel.SELECT_MENU
+        },
+        StudioToolSpec(
+            id = "select_all",
+            title = "Tümünü Seç",
+            workspace = StudioWorkspace.SELECT,
+            group = "Manuel Seçim",
+            icon = Icons.Default.SelectAll,
+            keywords = listOf("tümü", "hepsi", "select all"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.selectAllCanvas()
+            s.activePanel = BottomPanel.DOCK
+            s.activeWorkspaceV2 = null
+        },
+        StudioToolSpec(
             id = "select_sky",
             title = "Gökyüzü Seç",
             workspace = StudioWorkspace.SELECT,
@@ -710,6 +735,35 @@ internal object ToolRegistryV2 {
             vm.beginProxyPreview()
             vm.updateProxyModifySelection(s.selModifyOp, s.selModifyRadius)
             s.activePanel = BottomPanel.SELECT_MODIFY_EDIT
+        },
+        StudioToolSpec(
+            id = "refine_edge_pro",
+            title = "Seç ve Maskele",
+            workspace = StudioWorkspace.SELECT,
+            group = "Maske & İncelt",
+            icon = Icons.Default.AutoAwesome,
+            keywords = listOf("refine edge", "saç", "kürk", "kenar incelt", "seç ve maskele"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetRefineEdgePro()
+            vm.beginProxyPreview()
+            vm.updateProxyRefineEdge(s.reRadius, s.reSmartRadius, s.reSmooth, s.reFeather, s.reContrast, s.reShiftEdge, s.reDecontaminate, s.reDecontamAmount, s.reOutput)
+            s.activePanel = BottomPanel.REFINE_EDGE_EDIT
+        },
+        StudioToolSpec(
+            id = "transform_selection",
+            title = "Seçimi Dönüştür",
+            workspace = StudioWorkspace.SELECT,
+            group = "Maske & İncelt",
+            icon = Icons.Default.Transform,
+            keywords = listOf("seçimi dönüştür", "transform selection", "döndür", "perspektif"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetTransformSelectionPro()
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.TRANSFORM_SELECTION_EDIT
         },
         StudioToolSpec(
             id = "quick_mask",
@@ -788,6 +842,47 @@ internal object ToolRegistryV2 {
             s.casScaleX = 100f; s.casScaleY = 100f; s.casAmount = 100f; s.casProtectSkinTones = true; s.casBrushActive = false; s.casProtectStrokes = emptyList(); s.casActiveScreenStroke = emptyList()
             vm.beginProxyPreview()
             s.activePanel = BottomPanel.CONTENT_AWARE_SCALE_EDIT
+        },
+        StudioToolSpec(
+            id = "transform_pro",
+            title = "Dönüştür Pro",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Geometri",
+            icon = Icons.Default.Transform,
+            keywords = listOf("dönüştür", "transform", "skew", "eğme", "perspektif", "pivot", "çevir"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetTransformPro()
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.LAYER_TRANSFORM
+        },
+        StudioToolSpec(
+            id = "warp_pro",
+            title = "Bükme (Mesh Warp)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Geometri",
+            icon = Icons.Default.Waves,
+            keywords = listOf("warp", "bükme", "yay", "bayrak", "dalga", "silindir", "mesh"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetWarpPro()
+            vm.beginProxyPreview()
+            vm.updateProxyWarpPro(s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp)
+            s.activePanel = BottomPanel.WARP_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "layer_matting",
+            title = "Kenar Temizle (Matting)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Geometri",
+            icon = Icons.Default.AutoFixHigh,
+            keywords = listOf("defringe", "matting", "saçak", "hale", "siyah mat", "beyaz mat"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.LAYER_MATTING_EDIT
         },
         StudioToolSpec(
             id = "lens_corr",

@@ -141,7 +141,11 @@ internal enum class BottomPanel {
     PHOTO_FILTER_EDIT,
     SELECTIVE_COLOR_EDIT,
     CHANNEL_MIXER_EDIT,
-    GRADIENT_MAP_EDIT
+    GRADIENT_MAP_EDIT,
+    WARP_PRO_EDIT,
+    REFINE_EDGE_EDIT,
+    TRANSFORM_SELECTION_EDIT,
+    LAYER_MATTING_EDIT
 }
 
 internal data class BlendModeOption(

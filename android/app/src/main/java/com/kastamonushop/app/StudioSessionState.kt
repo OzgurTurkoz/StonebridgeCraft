@@ -153,6 +153,76 @@ internal class StudioSessionState {
     var layerScaleYPct by mutableFloatStateOf(100f)
     var layerLockAspect by mutableStateOf(false)
     var layerRotDeg by mutableFloatStateOf(0f)
+    // Parça 4: Transform Pro, Warp Pro, Mask Props, Refine Edge Pro, Transform Selection, Matting
+    var layerSkewX by mutableFloatStateOf(0f)
+    var layerSkewY by mutableFloatStateOf(0f)
+    var layerPerspX by mutableFloatStateOf(0f)
+    var layerPerspY by mutableFloatStateOf(0f)
+    var layerFlipH by mutableStateOf(false)
+    var layerFlipV by mutableStateOf(false)
+    var layerPivot by mutableStateOf("center")
+    var layerInterp by mutableStateOf("bicubic")
+
+    var warpStyle by mutableStateOf("arc")
+    var warpBend by mutableFloatStateOf(35f)
+    var warpHDist by mutableFloatStateOf(0f)
+    var warpVDist by mutableFloatStateOf(0f)
+    var warpVertical by mutableStateOf(false)
+    var warpInterp by mutableStateOf("bicubic")
+
+    var maskDensity by mutableFloatStateOf(100f)
+    var maskFeather by mutableFloatStateOf(0f)
+
+    var mattingRadius by mutableFloatStateOf(2f)
+    var mattingAmount by mutableFloatStateOf(80f)
+
+    var reRadius by mutableFloatStateOf(2f)
+    var reSmartRadius by mutableStateOf(true)
+    var reSmooth by mutableFloatStateOf(0f)
+    var reFeather by mutableFloatStateOf(0f)
+    var reContrast by mutableFloatStateOf(0f)
+    var reShiftEdge by mutableFloatStateOf(0f)
+    var reDecontaminate by mutableStateOf(false)
+    var reDecontamAmount by mutableFloatStateOf(50f)
+    var reOutput by mutableStateOf("selection")
+
+    var selTxDx by mutableFloatStateOf(0f)
+    var selTxDy by mutableFloatStateOf(0f)
+    var selTxScaleX by mutableFloatStateOf(100f)
+    var selTxScaleY by mutableFloatStateOf(100f)
+    var selTxRot by mutableFloatStateOf(0f)
+    var selTxSkewX by mutableFloatStateOf(0f)
+    var selTxSkewY by mutableFloatStateOf(0f)
+    var selTxPerspX by mutableFloatStateOf(0f)
+    var selTxPerspY by mutableFloatStateOf(0f)
+    var selTxFlipH by mutableStateOf(false)
+    var selTxFlipV by mutableStateOf(false)
+    var selTxPivot by mutableStateOf("center")
+
+    fun resetTransformPro() {
+        layerDx = 0f; layerDy = 0f; layerScaleXPct = 100f; layerScaleYPct = 100f
+        layerRotDeg = 0f; layerSkewX = 0f; layerSkewY = 0f
+        layerPerspX = 0f; layerPerspY = 0f; layerFlipH = false; layerFlipV = false
+        layerPivot = "center"; layerInterp = "bicubic"
+    }
+
+    fun resetWarpPro() {
+        warpStyle = "arc"; warpBend = 35f; warpHDist = 0f; warpVDist = 0f
+        warpVertical = false; warpInterp = "bicubic"
+    }
+
+    fun resetRefineEdgePro() {
+        reRadius = 2f; reSmartRadius = true; reSmooth = 0f; reFeather = 0f
+        reContrast = 0f; reShiftEdge = 0f; reDecontaminate = false; reDecontamAmount = 50f
+        reOutput = "selection"
+    }
+
+    fun resetTransformSelectionPro() {
+        selTxDx = 0f; selTxDy = 0f; selTxScaleX = 100f; selTxScaleY = 100f
+        selTxRot = 0f; selTxSkewX = 0f; selTxSkewY = 0f
+        selTxPerspX = 0f; selTxPerspY = 0f; selTxFlipH = false; selTxFlipV = false
+        selTxPivot = "center"
+    }
     var showBrushFineTune by mutableStateOf(false)
     var brushSizePreviewTick by mutableIntStateOf(0)
     var showBrushSizeCircle by mutableStateOf(false)

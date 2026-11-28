@@ -233,6 +233,19 @@ internal fun StudioBottomPanelHost(
                         vm.updateProxyModifySelection(s.selModifyOp, s.selModifyRadius)
                         s.activePanel = BottomPanel.SELECT_MODIFY_EDIT
                     },
+                    onOpenRefineEdge = {
+                        vm.setTool(ActiveTool.NONE)
+                        s.resetRefineEdgePro()
+                        vm.beginProxyPreview()
+                        vm.updateProxyRefineEdge(s.reRadius, s.reSmartRadius, s.reSmooth, s.reFeather, s.reContrast, s.reShiftEdge, s.reDecontaminate, s.reDecontamAmount, s.reOutput)
+                        s.activePanel = BottomPanel.REFINE_EDGE_EDIT
+                    },
+                    onOpenTransformSelection = {
+                        vm.setTool(ActiveTool.NONE)
+                        s.resetTransformSelectionPro()
+                        vm.beginProxyPreview()
+                        s.activePanel = BottomPanel.TRANSFORM_SELECTION_EDIT
+                    },
                     onClose = { vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 )
 
@@ -1577,67 +1590,47 @@ internal fun StudioBottomPanelHost(
 
                 BottomPanel.LAYER_TRANSFORM -> {
                     val activeName = state.layers.firstOrNull { it.isActive }?.name ?: "Aktif Katman"
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        BottomEditorHeader(
-                            title = "Katmanı Taşı: $activeName",
-                            subtitle = "İçinden taşı · Kenar/köşeden serbest uzat · 2 parmak döndür",
-                            applyLabel = "Uygula",
-                            onClose = {
-                                vm.clearActiveLayerPreview()
-                                s.activePanel = BottomPanel.DOCK
-                                s.activeWorkspaceV2 = s.lastWorkspaceV2
-                            },
-                            onApply = {
-                                vm.transformActiveLayerXY(s.layerDx, s.layerDy, s.layerScaleXPct, s.layerScaleYPct, s.layerRotDeg)
-                                s.activePanel = BottomPanel.DOCK
-                                s.activeWorkspaceV2 = null
-                            }
+                    fun pushTx() {
+                        vm.updateProxyTransformPro(
+                            s.layerDx, s.layerDy, s.layerScaleXPct, s.layerScaleYPct,
+                            s.layerRotDeg, s.layerSkewX, s.layerSkewY,
+                            s.layerPerspX, s.layerPerspY, s.layerFlipH, s.layerFlipV,
+                            s.layerPivot, s.layerInterp
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ProPill(
-                                selected = !s.layerLockAspect,
-                                onClick = { s.layerLockAspect = false },
-                                label = { Text("Serbest Uzat", fontSize = 11.sp) }
-                            )
-                            ProPill(
-                                selected = s.layerLockAspect,
-                                onClick = {
-                                    s.layerLockAspect = true
-                                    val avg = (s.layerScaleXPct + s.layerScaleYPct) * 0.5f
-                                    s.layerScaleXPct = avg; s.layerScaleYPct = avg; s.layerScalePct = avg
-                                },
-                                label = { Text("Oranlı", fontSize = 11.sp) }
-                            )
-                            Spacer(modifier = Modifier.weight(1f))
-                            TextButton(onClick = {
-                                s.layerDx = 0f; s.layerDy = 0f; s.layerScaleXPct = 100f; s.layerScaleYPct = 100f; s.layerScalePct = 100f; s.layerRotDeg = 0f
-                            }) {
-                                Text("Sıfırla", fontSize = 11.sp, color = Color(0xFFB8BDD0))
-                            }
-                        }
-                        if (s.layerLockAspect) {
-                            CompactSliderRow("Boyut", "%${s.layerScaleXPct.roundToInt()}", s.layerScaleXPct, 10f..350f, defaultValue = 100f) {
-                                s.layerScaleXPct = it; s.layerScaleYPct = it; s.layerScalePct = it
-                            }
-                        } else {
-                            CompactSliderRow("Genişlik", "%${s.layerScaleXPct.roundToInt()}", s.layerScaleXPct, 10f..350f, defaultValue = 100f) {
-                                s.layerScaleXPct = it
-                            }
-                            CompactSliderRow("Yükseklik", "%${s.layerScaleYPct.roundToInt()}", s.layerScaleYPct, 10f..350f, defaultValue = 100f) {
-                                s.layerScaleYPct = it
-                            }
-                        }
-                        CompactSliderRow("Döndür", "${s.layerRotDeg.roundToInt()}°", s.layerRotDeg, -180f..180f, defaultValue = 0f) {
-                            s.layerRotDeg = it
-                        }
                     }
+                    TransformProPanel(
+                        title = "Dönüştür Pro: $activeName",
+                        dx = s.layerDx, onDx = { s.layerDx = it; pushTx() },
+                        dy = s.layerDy, onDy = { s.layerDy = it; pushTx() },
+                        scaleX = s.layerScaleXPct, onScaleX = { s.layerScaleXPct = it; pushTx() },
+                        scaleY = s.layerScaleYPct, onScaleY = { s.layerScaleYPct = it; pushTx() },
+                        rotate = s.layerRotDeg, onRotate = { s.layerRotDeg = it; pushTx() },
+                        skewX = s.layerSkewX, onSkewX = { s.layerSkewX = it; pushTx() },
+                        skewY = s.layerSkewY, onSkewY = { s.layerSkewY = it; pushTx() },
+                        perspX = s.layerPerspX, onPerspX = { s.layerPerspX = it; pushTx() },
+                        perspY = s.layerPerspY, onPerspY = { s.layerPerspY = it; pushTx() },
+                        flipH = s.layerFlipH, onFlipH = { s.layerFlipH = !s.layerFlipH; pushTx() },
+                        flipV = s.layerFlipV, onFlipV = { s.layerFlipV = !s.layerFlipV; pushTx() },
+                        pivot = s.layerPivot, onPivot = { s.layerPivot = it; pushTx() },
+                        interp = s.layerInterp, onInterp = { s.layerInterp = it; pushTx() },
+                        onReset = { s.resetTransformPro(); vm.resetProxyPreview() },
+                        onClose = {
+                            vm.clearActiveLayerPreview()
+                            vm.endProxyPreview()
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        },
+                        onApply = {
+                            vm.applyTransformPro(
+                                s.layerDx, s.layerDy, s.layerScaleXPct, s.layerScaleYPct,
+                                s.layerRotDeg, s.layerSkewX, s.layerSkewY,
+                                s.layerPerspX, s.layerPerspY, s.layerFlipH, s.layerFlipV,
+                                s.layerPivot, s.layerInterp
+                            )
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = null
+                        }
+                    )
                 }
 
                 BottomPanel.LAYER_FX_EDIT -> {
@@ -1663,15 +1656,35 @@ internal fun StudioBottomPanelHost(
 
                 BottomPanel.LAYER_MASK_EDIT -> {
                     val activeL = state.layers.firstOrNull { it.isActive }
-                    LayerMaskPanel(
+                    LaunchedEffect(activeL?.id, activeL?.hasMask) {
+                        if (activeL?.hasMask == true) {
+                            s.maskDensity = activeL.maskDensity
+                            s.maskFeather = activeL.maskFeather
+                        }
+                    }
+                    LayerMaskProPanel(
                         layerName = activeL?.name ?: "Katman",
                         hasMask = activeL?.hasMask == true,
                         maskEnabled = activeL?.maskEnabled == true,
                         hasSelection = state.selectionBounds != null,
                         maskPaintMode = state.maskPaintMode,
+                        maskViewMode = state.maskViewMode,
+                        density = s.maskDensity,
+                        feather = s.maskFeather,
+                        onDensity = { s.maskDensity = it; vm.updateProxyMaskProps(s.maskDensity, s.maskFeather) },
+                        onFeather = { s.maskFeather = it; vm.updateProxyMaskProps(s.maskDensity, s.maskFeather) },
+                        onApplyProps = {
+                            vm.applyLayerMaskProps(s.maskDensity, s.maskFeather)
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = null
+                        },
+                        onSetViewMode = { vm.setMaskViewMode(it) },
                         onAddRevealAll = { vm.addLayerMask("revealAll") },
                         onAddHideAll = { vm.addLayerMask("hideAll") },
                         onAddFromSelection = { vm.addLayerMask("revealSelection") },
+                        onAddHideSelection = { vm.maskHideSelection() },
+                        onAddFromTransparency = { vm.maskFromTransparency() },
+                        onMaskAllObjects = { vm.maskAllObjects(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
                         onPaintHide = {
                             vm.enterMaskPaintMode(hideWithBlack = true)
                             s.activePanel = BottomPanel.DOCK
@@ -1684,9 +1697,23 @@ internal fun StudioBottomPanelHost(
                             if (activeL != null) vm.toggleLayerMaskEnabled(activeL.id, !activeL.maskEnabled)
                         },
                         onInvert = { vm.invertActiveLayerMask() },
-                        onApplyMask = { vm.applyActiveLayerMask(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
-                        onDeleteMask = { vm.deleteActiveLayerMask() },
-                        onClose = { vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+                        onApplyMask = {
+                            if (state.maskViewMode != "off") vm.setMaskViewMode("off")
+                            vm.applyActiveLayerMask()
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = null
+                        },
+                        onDeleteMask = {
+                            if (state.maskViewMode != "off") vm.setMaskViewMode("off")
+                            vm.deleteActiveLayerMask()
+                        },
+                        onClose = {
+                            if (state.maskViewMode != "off") vm.setMaskViewMode("off")
+                            vm.endProxyPreview()
+                            vm.setTool(ActiveTool.NONE)
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        }
                     )
                 }
                 BottomPanel.BLEND_IF_EDIT -> {
@@ -1931,6 +1958,99 @@ internal fun StudioBottomPanelHost(
                     },
                     onClose = { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
                     onApply = { vm.applyAdjustmentOnce("gradientMap", s.buildGradientMapJson(), "Degrade Eşleme"); s.resetGradientMapPro(); vm.beginProxyPreview() }
+                )
+                BottomPanel.WARP_PRO_EDIT -> {
+                    fun pushWarp() {
+                        vm.updateProxyWarpPro(s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp)
+                    }
+                    WarpProPanel(
+                        style = s.warpStyle, onStyle = { s.warpStyle = it; pushWarp() },
+                        bend = s.warpBend, onBend = { s.warpBend = it; pushWarp() },
+                        hDist = s.warpHDist, onHDist = { s.warpHDist = it; pushWarp() },
+                        vDist = s.warpVDist, onVDist = { s.warpVDist = it; pushWarp() },
+                        vertical = s.warpVertical, onVertical = { s.warpVertical = it; pushWarp() },
+                        onReset = { s.resetWarpPro(); pushWarp() },
+                        onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                        onApply = {
+                            vm.applyWarpPro(s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp)
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = null
+                        }
+                    )
+                }
+                BottomPanel.REFINE_EDGE_EDIT -> {
+                    fun pushRe() {
+                        vm.updateProxyRefineEdge(
+                            s.reRadius, s.reSmartRadius, s.reSmooth, s.reFeather,
+                            s.reContrast, s.reShiftEdge, s.reDecontaminate, s.reDecontamAmount, s.reOutput
+                        )
+                    }
+                    RefineEdgeProPanel(
+                        radius = s.reRadius, onRadius = { s.reRadius = it; pushRe() },
+                        smartRadius = s.reSmartRadius, onSmartRadius = { s.reSmartRadius = it; pushRe() },
+                        smooth = s.reSmooth, onSmooth = { s.reSmooth = it; pushRe() },
+                        feather = s.reFeather, onFeather = { s.reFeather = it; pushRe() },
+                        contrast = s.reContrast, onContrast = { s.reContrast = it; pushRe() },
+                        shiftEdge = s.reShiftEdge, onShiftEdge = { s.reShiftEdge = it; pushRe() },
+                        decontaminate = s.reDecontaminate, onDecontaminate = { s.reDecontaminate = it; pushRe() },
+                        decontamAmount = s.reDecontamAmount, onDecontamAmount = { s.reDecontamAmount = it; pushRe() },
+                        output = s.reOutput, onOutput = { s.reOutput = it; pushRe() },
+                        onReset = { s.resetRefineEdgePro(); pushRe() },
+                        onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                        onApply = {
+                            vm.applyRefineEdgePro(
+                                s.reRadius, s.reSmartRadius, s.reSmooth, s.reFeather,
+                                s.reContrast, s.reShiftEdge, s.reDecontaminate, s.reDecontamAmount, s.reOutput
+                            )
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = null
+                        }
+                    )
+                }
+                BottomPanel.TRANSFORM_SELECTION_EDIT -> {
+                    fun pushSelTx() {
+                        vm.updateProxyTransformSelection(
+                            s.selTxDx, s.selTxDy, s.selTxScaleX, s.selTxScaleY,
+                            s.selTxRot, s.selTxSkewX, s.selTxSkewY,
+                            s.selTxPerspX, s.selTxPerspY, s.selTxFlipH, s.selTxFlipV, s.selTxPivot
+                        )
+                    }
+                    TransformProPanel(
+                        title = "Seçimi Dönüştür",
+                        dx = s.selTxDx, onDx = { s.selTxDx = it; pushSelTx() },
+                        dy = s.selTxDy, onDy = { s.selTxDy = it; pushSelTx() },
+                        scaleX = s.selTxScaleX, onScaleX = { s.selTxScaleX = it; pushSelTx() },
+                        scaleY = s.selTxScaleY, onScaleY = { s.selTxScaleY = it; pushSelTx() },
+                        rotate = s.selTxRot, onRotate = { s.selTxRot = it; pushSelTx() },
+                        skewX = s.selTxSkewX, onSkewX = { s.selTxSkewX = it; pushSelTx() },
+                        skewY = s.selTxSkewY, onSkewY = { s.selTxSkewY = it; pushSelTx() },
+                        perspX = s.selTxPerspX, onPerspX = { s.selTxPerspX = it; pushSelTx() },
+                        perspY = s.selTxPerspY, onPerspY = { s.selTxPerspY = it; pushSelTx() },
+                        flipH = s.selTxFlipH, onFlipH = { s.selTxFlipH = !s.selTxFlipH; pushSelTx() },
+                        flipV = s.selTxFlipV, onFlipV = { s.selTxFlipV = !s.selTxFlipV; pushSelTx() },
+                        pivot = s.selTxPivot, onPivot = { s.selTxPivot = it; pushSelTx() },
+                        interp = null, onInterp = null,
+                        onReset = { s.resetTransformSelectionPro(); vm.resetProxyPreview() },
+                        onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                        onApply = {
+                            vm.applyTransformSelection(
+                                s.selTxDx, s.selTxDy, s.selTxScaleX, s.selTxScaleY,
+                                s.selTxRot, s.selTxSkewX, s.selTxSkewY,
+                                s.selTxPerspX, s.selTxPerspY, s.selTxFlipH, s.selTxFlipV, s.selTxPivot
+                            )
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = null
+                        }
+                    )
+                }
+                BottomPanel.LAYER_MATTING_EDIT -> LayerMattingPanel(
+                    radius = s.mattingRadius, onRadius = { s.mattingRadius = it },
+                    amount = s.mattingAmount, onAmount = { s.mattingAmount = it },
+                    onDefringe = { vm.layerMattingAction("defringe", s.mattingAmount, s.mattingRadius); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
+                    onRemoveBlackMatte = { vm.layerMattingAction("removeBlackMatte"); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
+                    onRemoveWhiteMatte = { vm.layerMattingAction("removeWhiteMatte"); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
+                    onDecontaminate = { vm.layerMattingAction("colorDecontaminate", s.mattingAmount, s.mattingRadius); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
+                    onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 )
                 else -> Unit
             }

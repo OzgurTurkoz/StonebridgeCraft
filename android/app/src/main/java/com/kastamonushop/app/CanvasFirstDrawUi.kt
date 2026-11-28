@@ -67,7 +67,8 @@ internal fun LeftBrushSidebar(
         tool != ActiveTool.SELECT_RECT &&
         tool != ActiveTool.SELECT_WAND &&
         tool != ActiveTool.SELECT_LASSO &&
-        tool != ActiveTool.SELECT_MAGNETIC_LASSO
+        tool != ActiveTool.SELECT_MAGNETIC_LASSO &&
+        tool != ActiveTool.SELECT_OBJECT
 
     val (secondaryLabel, secondaryNorm, secondaryReadout) = when (tool) {
         ActiveTool.BRUSH, ActiveTool.ERASER, ActiveTool.CLONE_STAMP, ActiveTool.PENCIL, ActiveTool.ADJUST_BRUSH, ActiveTool.HISTORY_BRUSH, ActiveTool.ART_HISTORY_BRUSH, ActiveTool.HEALING_BRUSH ->

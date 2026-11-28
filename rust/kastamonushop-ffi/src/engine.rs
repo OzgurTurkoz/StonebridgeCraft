@@ -60,6 +60,15 @@ pub struct LayerSummary {
     pub depth: u32,
     pub is_text: bool,
     pub fx_badges: Vec<String>,
+    pub fill_opacity: f32,
+    pub lock_transparency: bool,
+    pub lock_pixels: bool,
+    pub lock_position: bool,
+    pub label_color: String,
+    pub mask_density: f32,
+    pub mask_feather: f32,
+    pub is_smart_object: bool,
+    pub smart_filters_enabled: bool,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -417,6 +426,7 @@ pub(crate) struct EngineCore {
     original_snapshot: Option<Arc<Document>>,
     compare_original: bool,
     mask_paint_mode: bool,
+    mask_view_mode: Option<String>,
 }
 
 impl EngineCore {
@@ -460,6 +470,7 @@ impl EngineCore {
             original_snapshot: initial_snapshot,
             compare_original: false,
             mask_paint_mode: false,
+            mask_view_mode: None,
         }
     }
 
@@ -501,6 +512,34 @@ impl EngineCore {
         }
         let doc = self.active_document()?;
         let sz = (doc.size.width.max(1), doc.size.height.max(1));
+        if self.mask_view_mode.as_deref() == Some("gray") {
+            if let Some(active_id) = self.session.active().and_then(|ds| ds.active_layer()) {
+                if let Some(layer) = doc.layer(active_id) {
+                    if let Some(mask) = layer.mask.as_ref() {
+                        let rect = doc.bounds();
+                        let w = rect.width().max(1) as usize;
+                        let h = rect.height().max(1) as usize;
+                        let raw = mask.surface.read_region(rect);
+                        let stride = mask.surface.channels().max(1) as usize;
+                        let mut rgba_f32 = vec![1.0f32; w * h * 4];
+                        let dens = mask.density.clamp(0.0, 1.0);
+                        for i in 0..(w * h) {
+                            let mv = raw.get(i * stride).copied().unwrap_or(1.0);
+                            let eff = (1.0 - dens * (1.0 - mv)).clamp(0.0, 1.0);
+                            rgba_f32[i * 4] = eff;
+                            rgba_f32[i * 4 + 1] = eff;
+                            rgba_f32[i * 4 + 2] = eff;
+                            rgba_f32[i * 4 + 3] = 1.0;
+                        }
+                        let mut gray_surf = Surface::new(PixelFormat::RGBA8);
+                        gray_surf.write_region(rect, &rgba_f32);
+                        let mut gray_doc = Document::new("Mask View".to_string(), doc.size, ColorMode::Rgb, SampleType::U8);
+                        gray_doc.layers.push(Layer::new("Mask", LayerContent::Raster(gray_surf)));
+                        return Some((Arc::new(gray_doc), sz));
+                    }
+                }
+            }
+        }
         if let Some(hid) = self.transform_hidden_layer {
             let mut cloned = (*doc).clone();
             if let Some(l) = cloned.layers.iter_mut().find(|l| l.id == hid) {
@@ -516,6 +555,19 @@ impl EngineCore {
             if proxy.selection_only {
                 if let Some(ds) = proxy.session.active() {
                     return Some(Arc::clone(ds.doc()));
+                }
+            }
+        }
+        if self.mask_view_mode.as_deref() == Some("overlay") {
+            if let Some(doc) = self.active_document() {
+                if let Some(active_id) = self.session.active().and_then(|ds| ds.active_layer()) {
+                    if let Some(layer) = doc.layer(active_id) {
+                        if let Some(mask) = layer.mask.as_ref() {
+                            let mut cloned = (*doc).clone();
+                            cloned.quick_mask = Some(mask.surface.clone());
+                            return Some(Arc::new(cloned));
+                        }
+                    }
                 }
             }
         }
@@ -5588,6 +5640,18 @@ impl KastamonuEngine {
                 depth: depth as u32,
                 is_text: matches!(layer.content, LayerContent::Text(_)),
                 fx_badges: if layer.effects.enabled { Self::effect_badges(&layer.effects.items) } else { Vec::new() },
+                fill_opacity: layer.fill_opacity,
+                lock_transparency: layer.locks.transparency,
+                lock_pixels: layer.locks.pixels,
+                lock_position: layer.locks.position,
+                label_color: layer.label.id().to_string(),
+                mask_density: layer.mask.as_ref().map(|m| (m.density * 100.0).clamp(0.0, 100.0)).unwrap_or(100.0),
+                mask_feather: layer.mask.as_ref().map(|m| m.feather.max(0.0)).unwrap_or(0.0),
+                is_smart_object: matches!(layer.content, LayerContent::SmartObject(_)),
+                smart_filters_enabled: match &layer.content {
+                    LayerContent::SmartObject(sm) => sm.filters_enabled,
+                    _ => false,
+                },
             });
         }
         Ok(layers)
@@ -9822,9 +9886,727 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
+    // ==================== PARÇA 4: KATMANLAR, MASKE, DÖNÜŞTÜR/WARP & SEÇİM PRO ====================
+
+    pub fn set_layer_fill_opacity(&self, layer_id: u64, fill_opacity: f32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.session.execute(
+            "layer.setProps",
+            json!({ "layer": layer_id, "fill": fill_opacity.clamp(0.0, 1.0) as f64 }),
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn set_layer_lock(&self, layer_id: u64, lock_key: String, locked: bool) -> Result<DocumentInfo, EngineError> {
+        let key = match lock_key.as_str() {
+            "transparency" | "pixels" | "position" | "all" => lock_key.as_str(),
+            _ => return Err(EngineError::InvalidParams { detail: format!("unknown lock key: {lock_key}") }),
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let mut locks_obj = serde_json::Map::new();
+        locks_obj.insert(key.to_string(), json!(locked));
+        guard.session.execute(
+            "layer.setProps",
+            json!({ "layer": layer_id, "locks": Value::Object(locks_obj) }),
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn set_layer_label_color(&self, layer_id: u64, color: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.session.execute(
+            "layer.setLabelColor",
+            json!({ "layer": layer_id, "color": color }),
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        self.info_from_locked(&guard)
+    }
+
+    pub fn arrange_layer_extreme(&self, layer_id: u64, to_front: bool) -> Result<DocumentInfo, EngineError> {
+        let cmd = if to_front { "layer.arrange.bringToFront" } else { "layer.arrange.sendToBack" };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.session.execute(cmd, json!({ "layer": layer_id }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn align_active_layer(&self, edge: String, align_to: String) -> Result<DocumentInfo, EngineError> {
+        let cmd = match edge.as_str() {
+            "topEdges" => "layer.align.topEdges",
+            "verticalCenters" => "layer.align.verticalCenters",
+            "bottomEdges" => "layer.align.bottomEdges",
+            "leftEdges" => "layer.align.leftEdges",
+            "horizontalCenters" => "layer.align.horizontalCenters",
+            "rightEdges" => "layer.align.rightEdges",
+            _ => return Err(EngineError::InvalidParams { detail: format!("unknown align edge: {edge}") }),
+        };
+        let to = match align_to.as_str() {
+            "auto" | "layers" | "selection" | "canvas" => align_to.as_str(),
+            _ => "canvas",
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.session.execute(cmd, json!({ "to": to }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn merge_group_layer(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.session.execute("layer.mergeGroup", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn flatten_image(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.mask_view_mode = None;
+        guard.session.execute("layer.flattenImage", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn add_solid_color_layer(&self, hex_color: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.session.execute("layer.newFillLayer.solidColor", json!({ "color": hex_color }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn toggle_isolate_active_layer(&self) -> Result<bool, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let res = guard.session.execute("select.isolateLayers", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let isolated = res.get("isolated").and_then(Value::as_bool).unwrap_or(false);
+        guard.mark_full_dirty();
+        Ok(isolated)
+    }
+
+    pub fn smart_object_action(&self, action: String) -> Result<DocumentInfo, EngineError> {
+        let cmd = match action.as_str() {
+            "convert" => "layer.smartObjects.convertToSmartObject",
+            "resetTransform" => "layer.smartObjects.resetTransform",
+            "toLayers" => "layer.smartObjects.convertToLayers",
+            "rasterize" => "layer.smartObjects.rasterize",
+            "toggleFilters" => "layer.smartFilter.disableSmartFilters",
+            _ => return Err(EngineError::InvalidParams { detail: format!("unknown smart object action: {action}") }),
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.session.execute(cmd, json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn layer_matting_action(&self, action: String, amount: f32, radius: f32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let res = match action.as_str() {
+            "defringe" => guard.session.execute("layer.matting.defringe", json!({ "width": radius.clamp(1.0, 200.0).round() as u32 })),
+            "removeBlackMatte" => guard.session.execute("layer.matting.removeBlackMatte", json!({})),
+            "removeWhiteMatte" => guard.session.execute("layer.matting.removeWhiteMatte", json!({})),
+            "colorDecontaminate" => guard.session.execute("layer.matting.colorDecontaminate", json!({
+                "amount": amount.clamp(0.0, 100.0) as f64,
+                "radius": radius.clamp(1.0, 100.0).round() as u32
+            })),
+            _ => return Err(EngineError::InvalidParams { detail: format!("unknown matting action: {action}") }),
+        };
+        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn layer_style_pro_action(&self, action: String, value: f32, altitude: f32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let res = match action.as_str() {
+            "scaleEffects" => guard.session.execute("layer.layerStyle.scaleEffects", json!({ "scale": value.clamp(1.0, 1000.0) as f64 })),
+            "createLayer" => guard.session.execute("layer.layerStyle.createLayer", json!({})),
+            "globalLight" => guard.session.execute("layer.layerStyle.globalLight", json!({
+                "angle": value.clamp(-360.0, 360.0) as f64,
+                "altitude": altitude.clamp(0.0, 90.0) as f64
+            })),
+            _ => return Err(EngineError::InvalidParams { detail: format!("unknown layer style action: {action}") }),
+        };
+        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    // --- Masks Pro ---
+
+    pub fn update_proxy_mask_props(&self, density_pct: f32, feather_px: f32) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
+        let scale = proxy.scale.max(0.05);
+        let mut ps = Session::new();
+        let _ = ps.open_document(Arc::clone(&proxy.base_doc));
+        if let Some(aid) = proxy.active_layer {
+            ps.set_active_layer(Some(aid));
+        }
+        let _ = ps.execute(
+            "layer.layerMask.edit",
+            json!({
+                "density": density_pct.clamp(0.0, 100.0) as f64,
+                "feather": (feather_px.clamp(0.0, 1000.0) * scale) as f64
+            }),
+        );
+        proxy.session = ps;
+        proxy.selection_only = false;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_layer_mask_props(&self, density_pct: f32, feather_px: f32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard.session.execute(
+            "layer.layerMask.edit",
+            json!({
+                "density": density_pct.clamp(0.0, 100.0) as f64,
+                "feather": feather_px.clamp(0.0, 1000.0) as f64
+            }),
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn set_mask_view_mode(&self, mode: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let res = guard.session.execute("view.layerMask", json!({ "mode": mode }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let active_mode = res.get("mode").and_then(Value::as_str).unwrap_or("off").to_string();
+        guard.mask_view_mode = if active_mode == "off" { None } else { Some(active_mode.clone()) };
+        guard.mark_full_dirty();
+        guard.mark_selection_dirty();
+        Ok(active_mode)
+    }
+
+    pub fn mask_all_objects(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.session.execute("layer.maskAllObjects", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn mask_from_transparency(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.session.execute("layer.layerMask.fromTransparency", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn mask_hide_selection(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.session.execute("layer.layerMask.hideSelection", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        guard.mark_selection_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    // --- Transform & Mesh Warp Pro ---
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_proxy_transform_pro(
+        &self,
+        dx: f32,
+        dy: f32,
+        scale_x_pct: f32,
+        scale_y_pct: f32,
+        rotate_deg: f32,
+        skew_x_deg: f32,
+        skew_y_deg: f32,
+        persp_x: f32,
+        persp_y: f32,
+        flip_h: bool,
+        flip_v: bool,
+        reference: String,
+        interpolation: String,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
+        let scale = proxy.scale.max(0.05);
+        let mut ps = Session::new();
+        let _ = ps.open_document(Arc::clone(&proxy.base_doc));
+        if let Some(aid) = proxy.active_layer {
+            ps.set_active_layer(Some(aid));
+        }
+        if let Some(ds) = ps.active() {
+            let rect = Self::active_layer_rect_f64(ds.doc(), ds.active_layer());
+            let quad = Self::build_transform_pro_quad(
+                rect,
+                dx as f64 * scale as f64,
+                dy as f64 * scale as f64,
+                scale_x_pct as f64,
+                scale_y_pct as f64,
+                rotate_deg as f64,
+                skew_x_deg as f64,
+                skew_y_deg as f64,
+                persp_x as f64,
+                persp_y as f64,
+                flip_h,
+                flip_v,
+                &reference,
+            );
+            let _ = ps.execute(
+                "edit.transform",
+                json!({ "rect": rect, "quad": quad, "interpolation": interpolation }),
+            );
+        }
+        proxy.session = ps;
+        proxy.selection_only = false;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_transform_pro(
+        &self,
+        dx: f32,
+        dy: f32,
+        scale_x_pct: f32,
+        scale_y_pct: f32,
+        rotate_deg: f32,
+        skew_x_deg: f32,
+        skew_y_deg: f32,
+        persp_x: f32,
+        persp_y: f32,
+        flip_h: bool,
+        flip_v: bool,
+        reference: String,
+        interpolation: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard.transform_hidden_layer = None;
+        let rect = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            Self::active_layer_rect_f64(ds.doc(), ds.active_layer())
+        };
+        let quad = Self::build_transform_pro_quad(
+            rect,
+            dx as f64,
+            dy as f64,
+            scale_x_pct as f64,
+            scale_y_pct as f64,
+            rotate_deg as f64,
+            skew_x_deg as f64,
+            skew_y_deg as f64,
+            persp_x as f64,
+            persp_y as f64,
+            flip_h,
+            flip_v,
+            &reference,
+        );
+        guard.session.execute(
+            "edit.transform",
+            json!({ "rect": rect, "quad": quad, "interpolation": interpolation }),
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_warp_pro(
+        &self,
+        style: String,
+        bend: f32,
+        h_distort: f32,
+        v_distort: f32,
+        vertical: bool,
+        interpolation: String,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
+        let mut ps = Session::new();
+        let _ = ps.open_document(Arc::clone(&proxy.base_doc));
+        if let Some(aid) = proxy.active_layer {
+            ps.set_active_layer(Some(aid));
+        }
+        if style != "none" {
+            let _ = ps.execute(
+                "edit.transform.warp",
+                json!({
+                    "style": style,
+                    "bend": bend.clamp(-100.0, 100.0) as f64,
+                    "hDistort": h_distort.clamp(-100.0, 100.0) as f64,
+                    "vDistort": v_distort.clamp(-100.0, 100.0) as f64,
+                    "vertical": vertical,
+                    "interpolation": interpolation
+                }),
+            );
+        }
+        proxy.session = ps;
+        proxy.selection_only = false;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_warp_pro(
+        &self,
+        style: String,
+        bend: f32,
+        h_distort: f32,
+        v_distort: f32,
+        vertical: bool,
+        interpolation: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        if style != "none" {
+            guard.session.execute(
+                "edit.transform.warp",
+                json!({
+                    "style": style,
+                    "bend": bend.clamp(-100.0, 100.0) as f64,
+                    "hDistort": h_distort.clamp(-100.0, 100.0) as f64,
+                    "vDistort": v_distort.clamp(-100.0, 100.0) as f64,
+                    "vertical": vertical,
+                    "interpolation": interpolation
+                }),
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    // --- Selection Pro: Refine Edge, Object Select, Transform Selection, Select All ---
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_proxy_refine_edge(
+        &self,
+        radius: f32,
+        smart_radius: bool,
+        smooth: f32,
+        feather: f32,
+        contrast: f32,
+        shift_edge: f32,
+        decontaminate: bool,
+        decontaminate_amount: f32,
+        output: String,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
+        let scale = proxy.scale.max(0.05);
+        let mut ps = Session::new();
+        let _ = ps.open_document(Arc::clone(&proxy.base_doc));
+        if let Some(aid) = proxy.active_layer {
+            ps.set_active_layer(Some(aid));
+        }
+        let preview_output = if output == "selection" { "selection" } else { "layerMask" };
+        let _ = ps.execute(
+            "select.refineEdge",
+            json!({
+                "radius": (radius.clamp(0.0, 250.0) * scale) as f64,
+                "smartRadius": smart_radius,
+                "smooth": smooth.clamp(0.0, 100.0) as f64,
+                "feather": (feather.clamp(0.0, 250.0) * scale) as f64,
+                "contrast": contrast.clamp(0.0, 100.0) as f64,
+                "shiftEdge": shift_edge.clamp(-100.0, 100.0) as f64,
+                "decontaminate": decontaminate,
+                "amount": decontaminate_amount.clamp(0.0, 100.0) as f64,
+                "output": preview_output
+            }),
+        );
+        proxy.session = ps;
+        proxy.selection_only = preview_output == "selection";
+        guard.mark_full_dirty();
+        guard.mark_selection_dirty();
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_refine_edge_pro(
+        &self,
+        radius: f32,
+        smart_radius: bool,
+        smooth: f32,
+        feather: f32,
+        contrast: f32,
+        shift_edge: f32,
+        decontaminate: bool,
+        decontaminate_amount: f32,
+        output: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard.session.execute(
+            "select.refineEdge",
+            json!({
+                "radius": radius.clamp(0.0, 250.0) as f64,
+                "smartRadius": smart_radius,
+                "smooth": smooth.clamp(0.0, 100.0) as f64,
+                "feather": feather.clamp(0.0, 250.0) as f64,
+                "contrast": contrast.clamp(0.0, 100.0) as f64,
+                "shiftEdge": shift_edge.clamp(-100.0, 100.0) as f64,
+                "decontaminate": decontaminate,
+                "amount": decontaminate_amount.clamp(0.0, 100.0) as f64,
+                "output": output
+            }),
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        guard.mark_selection_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn select_object_at(
+        &self,
+        x: f32,
+        y: f32,
+        mode: String,
+        sample_all: bool,
+        hard_edge: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.session.execute(
+            "select.object",
+            json!({
+                "point": [x as f64, y as f64],
+                "mode": mode,
+                "sampleAllLayers": sample_all,
+                "hardEdge": hard_edge
+            }),
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_selection_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn select_object_rect(
+        &self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        mode: String,
+        sample_all: bool,
+        hard_edge: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.session.execute(
+            "select.object",
+            json!({
+                "rect": [x as f64, y as f64, w.max(4.0) as f64, h.max(4.0) as f64],
+                "mode": mode,
+                "sampleAllLayers": sample_all,
+                "hardEdge": hard_edge
+            }),
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_selection_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn select_all_canvas(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.session.execute("select.all", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_selection_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_proxy_transform_selection(
+        &self,
+        dx: f32,
+        dy: f32,
+        scale_x_pct: f32,
+        scale_y_pct: f32,
+        rotate_deg: f32,
+        skew_x_deg: f32,
+        skew_y_deg: f32,
+        persp_x: f32,
+        persp_y: f32,
+        flip_h: bool,
+        flip_v: bool,
+        reference: String,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
+        let scale = proxy.scale.max(0.05);
+        let mut ps = Session::new();
+        let _ = ps.open_document(Arc::clone(&proxy.base_doc));
+        if let Some(ds) = ps.active() {
+            if let Some(sel) = ds.doc().selection.as_ref() {
+                let b = sel.content_bounds();
+                let rect = [b.x0 as f64, b.y0 as f64, b.x1 as f64, b.y1 as f64];
+                let quad = Self::build_transform_pro_quad(
+                    rect,
+                    dx as f64 * scale as f64,
+                    dy as f64 * scale as f64,
+                    scale_x_pct as f64,
+                    scale_y_pct as f64,
+                    rotate_deg as f64,
+                    skew_x_deg as f64,
+                    skew_y_deg as f64,
+                    persp_x as f64,
+                    persp_y as f64,
+                    flip_h,
+                    flip_v,
+                    &reference,
+                );
+                let _ = ps.execute(
+                    "select.transformSelection",
+                    json!({ "rect": rect, "quad": quad }),
+                );
+            }
+        }
+        proxy.session = ps;
+        proxy.selection_only = true;
+        guard.mark_selection_dirty();
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_transform_selection(
+        &self,
+        dx: f32,
+        dy: f32,
+        scale_x_pct: f32,
+        scale_y_pct: f32,
+        rotate_deg: f32,
+        skew_x_deg: f32,
+        skew_y_deg: f32,
+        persp_x: f32,
+        persp_y: f32,
+        flip_h: bool,
+        flip_v: bool,
+        reference: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let rect = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let sel = ds.doc().selection.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "no selection".into() })?;
+            let b = sel.content_bounds();
+            [b.x0 as f64, b.y0 as f64, b.x1 as f64, b.y1 as f64]
+        };
+        let quad = Self::build_transform_pro_quad(
+            rect,
+            dx as f64,
+            dy as f64,
+            scale_x_pct as f64,
+            scale_y_pct as f64,
+            rotate_deg as f64,
+            skew_x_deg as f64,
+            skew_y_deg as f64,
+            persp_x as f64,
+            persp_y as f64,
+            flip_h,
+            flip_v,
+            &reference,
+        );
+        guard.session.execute(
+            "select.transformSelection",
+            json!({ "rect": rect, "quad": quad }),
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_selection_dirty();
+        self.info_from_locked(&guard)
+    }
+
 }
 
 impl KastamonuEngine {
+    fn active_layer_rect_f64(doc: &Document, active_id: Option<LayerId>) -> [f64; 4] {
+        let b = active_id
+            .and_then(|id| doc.layer(id))
+            .and_then(|l| match &l.content {
+                LayerContent::Raster(s) => {
+                    let cb = s.content_bounds();
+                    if cb.is_empty() { None } else { Some(cb) }
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| doc.bounds());
+        [b.x0 as f64, b.y0 as f64, b.x1 as f64, b.y1 as f64]
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_transform_pro_quad(
+        rect: [f64; 4],
+        dx: f64,
+        dy: f64,
+        scale_x_pct: f64,
+        scale_y_pct: f64,
+        rotate_deg: f64,
+        skew_x_deg: f64,
+        skew_y_deg: f64,
+        persp_x: f64,
+        persp_y: f64,
+        flip_h: bool,
+        flip_v: bool,
+        reference: &str,
+    ) -> [[f64; 2]; 4] {
+        let [x0, y0, x1, y1] = rect;
+        let cx = (x0 + x1) * 0.5;
+        let cy = (y0 + y1) * 0.5;
+        let (px, py) = match reference {
+            "topLeft" => (x0, y0),
+            "top" => (cx, y0),
+            "topRight" => (x1, y0),
+            "left" => (x0, cy),
+            "right" => (x1, cy),
+            "bottomLeft" => (x0, y1),
+            "bottom" => (cx, y1),
+            "bottomRight" => (x1, y1),
+            _ => (cx, cy),
+        };
+        let sx = (scale_x_pct / 100.0).clamp(0.05, 5.0) * if flip_h { -1.0 } else { 1.0 };
+        let sy = (scale_y_pct / 100.0).clamp(0.05, 5.0) * if flip_v { -1.0 } else { 1.0 };
+        let tx = skew_x_deg.clamp(-60.0, 60.0).to_radians().tan();
+        let ty = skew_y_deg.clamp(-60.0, 60.0).to_radians().tan();
+        let (sin_r, cos_r) = rotate_deg.to_radians().sin_cos();
+        let p_x = (persp_x / 100.0).clamp(-0.45, 0.45);
+        let p_y = (persp_y / 100.0).clamp(-0.45, 0.45);
+        let corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+        let mut out = [[0.0f64; 2]; 4];
+        for (i, [cx0, cy0]) in corners.iter().enumerate() {
+            let mut lx = cx0 - px;
+            let mut ly = cy0 - py;
+            if i == 0 || i == 1 { lx *= 1.0 - p_x; } else { lx *= 1.0 + p_x; }
+            if i == 0 || i == 3 { ly *= 1.0 - p_y; } else { ly *= 1.0 + p_y; }
+            lx *= sx;
+            ly *= sy;
+            let skx = lx + ly * tx;
+            let sky = ly + lx * ty;
+            let rx = skx * cos_r - sky * sin_r;
+            let ry = skx * sin_r + sky * cos_r;
+            out[i] = [px + rx + dx, py + ry + dy];
+        }
+        out
+    }
+
     fn effect_badges(effects: &[photocraft_doc::Effect]) -> Vec<String> {
         let mut out = Vec::new();
         for fx in effects {
@@ -11852,6 +12634,155 @@ LUT_3D_SIZE 2
         eng.execute_command("select.deselect".into(), "{}".into()).unwrap();
         let info_cas = eng.apply_content_aware_scale_pro(85.0, 100.0, 100.0, true, strokes).unwrap();
         assert!(info_cas.can_undo);
+    }
+
+    #[test]
+    fn test_v250_parca4_layers_locks_fill_label_align_smart_matting() {
+        let eng = test_engine();
+        let mut rgba = Vec::with_capacity(64 * 64 * 4);
+        for y in 0..64u8 {
+            for x in 0..64u8 {
+                let inside = x >= 16 && x < 48 && y >= 16 && y < 48;
+                if inside {
+                    rgba.extend_from_slice(&[220, 60, 40, 255]);
+                } else {
+                    rgba.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+        eng.open_rgba_bytes("p4_layers.png".into(), 64, 64, rgba).unwrap();
+        let layers0 = eng.get_layers().unwrap();
+        let lid = layers0[0].id;
+
+        // Fill opacity + real pixel diff
+        let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        eng.set_layer_fill_opacity(lid, 0.35).unwrap();
+        let l1 = eng.get_layers().unwrap();
+        assert!((l1[0].fill_opacity - 0.35).abs() < 0.02, "fill_opacity must update");
+        let after_fill = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        let diff_fill = before.iter().zip(after_fill.iter()).filter(|(a, b)| (a[3] - b[3]).abs() > 0.2).count();
+        assert!(diff_fill > 100, "fill_opacity must change rendered alpha (diff={diff_fill})");
+
+        // Alpha lock + label color
+        eng.set_layer_lock(lid, "transparency".into(), true).unwrap();
+        eng.set_layer_label_color(lid, "red".into()).unwrap();
+        let l2 = eng.get_layers().unwrap();
+        assert!(l2[0].lock_transparency, "transparency lock must be true");
+        assert_eq!(l2[0].label_color, "red", "label_color must be red");
+        eng.set_layer_lock(lid, "transparency".into(), false).unwrap();
+
+        // Align left edges to canvas
+        eng.align_active_layer("leftEdges".into(), "canvas".into()).unwrap();
+
+        // Matting defringe & removeBlackMatte
+        eng.layer_matting_action("defringe".into(), 100.0, 2.0).unwrap();
+        eng.layer_matting_action("removeBlackMatte".into(), 100.0, 1.0).unwrap();
+
+        // Smart Object convert -> resetTransform -> rasterize
+        eng.smart_object_action("convert".into()).unwrap();
+        let l_sm = eng.get_layers().unwrap();
+        assert!(l_sm[0].is_smart_object, "must convert to smart object");
+        eng.smart_object_action("resetTransform".into()).unwrap();
+        eng.smart_object_action("rasterize".into()).unwrap();
+        let l_rast = eng.get_layers().unwrap();
+        assert!(!l_rast[0].is_smart_object, "must rasterize back");
+
+        // Solid color fill layer + isolate toggle
+        let count_before = eng.get_layers().unwrap().len();
+        eng.add_solid_color_layer("#33AAFF".into()).unwrap();
+        assert_eq!(eng.get_layers().unwrap().len(), count_before + 1);
+        let iso = eng.toggle_isolate_active_layer().unwrap();
+        assert!(iso);
+        let iso_off = eng.toggle_isolate_active_layer().unwrap();
+        assert!(!iso_off);
+    }
+
+    #[test]
+    fn test_v250_parca4_mask_props_and_view_modes() {
+        let eng = test_engine();
+        let mut rgba = Vec::with_capacity(64 * 64 * 4);
+        for _ in 0..(64 * 64) {
+            rgba.extend_from_slice(&[200, 100, 50, 255]);
+        }
+        eng.open_rgba_bytes("p4_mask.png".into(), 64, 64, rgba).unwrap();
+        eng.select_rect(16, 16, 32, 32, false, "replace".into()).unwrap();
+        eng.execute_command("layer.layerMask.revealSelection".into(), "{}".into()).unwrap();
+
+        let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        eng.apply_layer_mask_props(45.0, 6.0).unwrap();
+        let layers = eng.get_layers().unwrap();
+        assert!(layers[0].has_mask);
+        assert!((layers[0].mask_density - 45.0).abs() < 1.0, "mask_density must be ~45");
+        assert!((layers[0].mask_feather - 6.0).abs() < 0.5, "mask_feather must be ~6");
+        let after = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        let diff = before.iter().zip(after.iter()).filter(|(a, b)| (a[3] - b[3]).abs() > 0.1).count();
+        assert!(diff > 100, "mask density+feather must change pixels (diff={diff})");
+
+        assert_eq!(eng.set_mask_view_mode("overlay".into()).unwrap(), "overlay");
+        assert_eq!(eng.set_mask_view_mode("gray".into()).unwrap(), "gray");
+        assert_eq!(eng.set_mask_view_mode("off".into()).unwrap(), "off");
+    }
+
+    #[test]
+    fn test_v250_parca4_transform_pro_and_warp_pro() {
+        let eng = test_engine();
+        let mut rgba = Vec::with_capacity(64 * 64 * 4);
+        for y in 0..64u8 {
+            for x in 0..64u8 {
+                if x >= 16 && x < 48 && y >= 16 && y < 48 {
+                    rgba.extend_from_slice(&[40, 210, 90, 255]);
+                } else {
+                    rgba.extend_from_slice(&[10, 10, 20, 255]);
+                }
+            }
+        }
+        eng.open_rgba_bytes("p4_tx.png".into(), 64, 64, rgba).unwrap();
+        let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+
+        // Transform Pro with skew + perspective + rotation + pivot
+        eng.apply_transform_pro(4.0, -3.0, 90.0, 90.0, 14.0, 12.0, -6.0, 15.0, 0.0, false, false, "topLeft".into(), "bicubic".into()).unwrap();
+        let after_tx = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        let diff_tx = before.iter().zip(after_tx.iter()).filter(|(a, b)| (a[1] - b[1]).abs() > 0.2).count();
+        assert!(diff_tx > 80, "transform_pro must mutate pixels (diff={diff_tx})");
+
+        // Warp Pro (arc bend)
+        eng.apply_warp_pro("arc".into(), 45.0, 10.0, 0.0, false, "bicubic".into()).unwrap();
+        let after_warp = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        let diff_warp = after_tx.iter().zip(after_warp.iter()).filter(|(a, b)| (a[1] - b[1]).abs() > 0.2).count();
+        assert!(diff_warp > 80, "warp_pro must mutate pixels (diff={diff_warp})");
+    }
+
+    #[test]
+    fn test_v250_parca4_selection_refine_edge_and_transform_selection() {
+        let eng = test_engine();
+        let mut rgba = Vec::with_capacity(64 * 64 * 4);
+        for y in 0..64u8 {
+            for x in 0..64u8 {
+                if x >= 18 && x < 46 && y >= 18 && y < 46 {
+                    rgba.extend_from_slice(&[240, 220, 60, 255]);
+                } else {
+                    rgba.extend_from_slice(&[20, 40, 90, 255]);
+                }
+            }
+        }
+        eng.open_rgba_bytes("p4_sel.png".into(), 64, 64, rgba).unwrap();
+        let info0 = eng.select_rect(16, 16, 24, 24, false, "replace".into()).unwrap();
+        let b0 = info0.selection_bounds.expect("initial selection bounds");
+
+        // Transform Selection (scale + rotate)
+        let info_ts = eng.apply_transform_selection(4.0, 2.0, 130.0, 110.0, 15.0, 0.0, 0.0, 0.0, 0.0, false, false, "center".into()).unwrap();
+        let b1 = info_ts.selection_bounds.expect("transformed selection bounds");
+        assert!(b1.x1 - b1.x0 > b0.x1 - b0.x0, "transformed selection must widen");
+
+        // Refine Edge Pro
+        let info_re = eng.apply_refine_edge_pro(3.0, true, 12.0, 1.5, 10.0, 15.0, false, 50.0, "selection".into()).unwrap();
+        assert!(info_re.selection_bounds.is_some(), "refine edge must preserve selection");
+
+        // Select All
+        let info_all = eng.select_all_canvas().unwrap();
+        let ba = info_all.selection_bounds.expect("select all bounds");
+        assert_eq!(ba.x0, 0);
+        assert_eq!(ba.x1, 64);
     }
 
 }

@@ -1715,6 +1715,8 @@ internal fun SelectMenuPanel(
     onOpenColorRange: () -> Unit = {},
     onOpenFocusArea: () -> Unit = {},
     onOpenSelectModify: () -> Unit = {},
+    onOpenRefineEdge: () -> Unit = {},
+    onOpenTransformSelection: () -> Unit = {},
     onClose: () -> Unit
 ) {
     var showActionsSheet by remember { mutableStateOf(false) }
@@ -1733,6 +1735,7 @@ internal fun SelectMenuPanel(
         state.activeTool == ActiveTool.SELECT_RECT -> Icons.Default.CropSquare to (if (state.selectEllipse) "Elips Seçim" else "Kutu Seçim")
         state.activeTool == ActiveTool.SELECT_LASSO -> Icons.Default.Gesture to "Kement"
         state.activeTool == ActiveTool.SELECT_MAGNETIC_LASSO -> Icons.Default.Timeline to "Manyetik"
+        state.activeTool == ActiveTool.SELECT_OBJECT -> Icons.Default.CenterFocusWeak to "Nesne Seçimi"
         else -> Icons.Default.AutoFixHigh to "Hızlı Seçim"
     }
 
@@ -1878,7 +1881,15 @@ internal fun SelectMenuPanel(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        SelectActionTile(Icons.Default.Tune, "Seçimi İncelt", Modifier.weight(1f)) {
+                        SelectActionTile(Icons.Default.AutoAwesome, "Seç ve Maskele", Modifier.weight(1f)) {
+                            showActionsSheet = false; onOpenRefineEdge()
+                        }
+                        SelectActionTile(Icons.Default.Transform, "Seçimi Dönüştür", Modifier.weight(1f)) {
+                            showActionsSheet = false; onOpenTransformSelection()
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        SelectActionTile(Icons.Default.Tune, "Kenar Değiştir", Modifier.weight(1f)) {
                             showActionsSheet = false; onOpenSelectModify()
                         }
                         SelectActionTile(Icons.Default.FlipToBack, "Ters Çevir", Modifier.weight(1f)) {
@@ -1918,7 +1929,7 @@ internal fun SelectMenuPanel(
 }
 
 @Composable
-private fun SelectActionTile(
+internal fun SelectActionTile(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     modifier: Modifier = Modifier,

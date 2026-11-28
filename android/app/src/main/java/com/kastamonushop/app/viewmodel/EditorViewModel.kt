@@ -83,7 +83,8 @@ enum class ActiveTool {
     ADJUST_BRUSH,
     HISTORY_BRUSH,
     ART_HISTORY_BRUSH,
-    HEALING_BRUSH
+    HEALING_BRUSH,
+    SELECT_OBJECT
 }
 
 data class EditorUiState(
@@ -115,6 +116,10 @@ data class EditorUiState(
     val liquifyCanUndo: Boolean = false,
     val liquifyCanRedo: Boolean = false,
     val maskPaintMode: Boolean = false,
+    val maskViewMode: String = "off",
+    val layersIsolated: Boolean = false,
+    val objectSelectHardEdge: Boolean = true,
+    val objectSelectSampleAll: Boolean = true,
     val statusMessage: String? = null,
     val isBusy: Boolean = false,
     val fitCameraSignal: Int = 0,
@@ -343,6 +348,28 @@ class EditorViewModel : ViewModel() {
             val strokes: List<CafSamplingStrokeInput>
         ) : ProxyJob()
         data class SelectSky(val threshold: Float, val softness: Float, val mode: String, val sampleAllLayers: Boolean) : ProxyJob()
+        data class MaskProps(val densityPct: Float, val featherPx: Float) : ProxyJob()
+        data class TransformPro(
+            val dx: Float, val dy: Float, val scaleXPct: Float, val scaleYPct: Float,
+            val rotateDeg: Float, val skewXDeg: Float, val skewYDeg: Float,
+            val perspX: Float, val perspY: Float, val flipH: Boolean, val flipV: Boolean,
+            val reference: String, val interpolation: String
+        ) : ProxyJob()
+        data class WarpPro(
+            val style: String, val bend: Float, val hDistort: Float, val vDistort: Float,
+            val vertical: Boolean, val interpolation: String
+        ) : ProxyJob()
+        data class RefineEdgePro(
+            val radius: Float, val smartRadius: Boolean, val smooth: Float, val feather: Float,
+            val contrast: Float, val shiftEdge: Float, val decontaminate: Boolean,
+            val decontaminateAmount: Float, val output: String
+        ) : ProxyJob()
+        data class TransformSelection(
+            val dx: Float, val dy: Float, val scaleXPct: Float, val scaleYPct: Float,
+            val rotateDeg: Float, val skewXDeg: Float, val skewYDeg: Float,
+            val perspX: Float, val perspY: Float, val flipH: Boolean, val flipV: Boolean,
+            val reference: String
+        ) : ProxyJob()
         data class ColorRange(val preset: String, val colorHex: String, val fuzziness: Float, val invert: Boolean, val mode: String, val sampleAllLayers: Boolean) : ProxyJob()
         data class FocusArea(val rangePct: Float, val noisePct: Float, val mode: String, val sampleAllLayers: Boolean) : ProxyJob()
         data class ImageResize(val width: Int, val height: Int, val resample: String) : ProxyJob()
@@ -1606,6 +1633,24 @@ class EditorViewModel : ViewModel() {
                         job.structure.coerceIn(1, 7).toUByte(),
                         job.color.coerceIn(0, 10).toUByte(),
                         job.scalePct, job.scalePct, job.rotateDeg, job.sampleAllLayers
+                    )
+                    is ProxyJob.MaskProps -> engine.updateProxyMaskProps(job.densityPct, job.featherPx)
+                    is ProxyJob.TransformPro -> engine.updateProxyTransformPro(
+                        job.dx, job.dy, job.scaleXPct, job.scaleYPct, job.rotateDeg,
+                        job.skewXDeg, job.skewYDeg, job.perspX, job.perspY,
+                        job.flipH, job.flipV, job.reference, job.interpolation
+                    )
+                    is ProxyJob.WarpPro -> engine.updateProxyWarpPro(
+                        job.style, job.bend, job.hDistort, job.vDistort, job.vertical, job.interpolation
+                    )
+                    is ProxyJob.RefineEdgePro -> engine.updateProxyRefineEdge(
+                        job.radius, job.smartRadius, job.smooth, job.feather, job.contrast,
+                        job.shiftEdge, job.decontaminate, job.decontaminateAmount, job.output
+                    )
+                    is ProxyJob.TransformSelection -> engine.updateProxyTransformSelection(
+                        job.dx, job.dy, job.scaleXPct, job.scaleYPct, job.rotateDeg,
+                        job.skewXDeg, job.skewYDeg, job.perspX, job.perspY,
+                        job.flipH, job.flipV, job.reference
                     )
                 }
                 if (stamped.gen == proxyGeneration.get()) {
@@ -4655,6 +4700,413 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Ölçekleme hatası: ${err.message}", 3200L)
+            }
+        }
+    }
+
+    // ==================== PARÇA 4: KATMAN, MASKE, DÖNÜŞTÜR/WARP & SEÇİM PRO ====================
+
+    fun setLayerFillOpacity(layerId: ULong, fillOpacity: Float) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.setLayerFillOpacity(layerId, fillOpacity)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
+        }
+    }
+
+    fun setLayerLock(layerId: ULong, lockKey: String, locked: Boolean) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.setLayerLock(layerId, lockKey, locked)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                val label = when (lockKey) {
+                    "transparency" -> if (locked) "Alfa Kilidi açıldı" else "Alfa Kilidi kapatıldı"
+                    "pixels" -> if (locked) "Piksel Kilidi açıldı" else "Piksel Kilidi kapatıldı"
+                    "position" -> if (locked) "Konum Kilidi açıldı" else "Konum Kilidi kapatıldı"
+                    else -> if (locked) "Katman kilitlendi" else "Kilit kaldırıldı"
+                }
+                showStatus(label, 1600L)
+            }.onFailure { err -> showStatus("Kilit hatası: ${err.message}", 2400L) }
+        }
+    }
+
+    fun setLayerLabelColor(layerId: ULong, color: String) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.setLayerLabelColor(layerId, color)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+            }
+        }
+    }
+
+    fun arrangeLayerExtreme(layerId: ULong, toFront: Boolean) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.arrangeLayerExtreme(layerId, toFront)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus(if (toFront) "En üste taşındı" else "En alta taşındı", 1500L)
+            }.onFailure { err -> showStatus("Sıralama hatası: ${err.message}", 2400L) }
+        }
+    }
+
+    fun alignActiveLayer(edge: String, alignTo: String = "canvas") {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.alignActiveLayer(edge, alignTo)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Katman hizalandı", 1400L)
+            }.onFailure { err -> showStatus("Hizalama hatası: ${err.message}", 2400L) }
+        }
+    }
+
+    fun mergeGroupLayer() {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.mergeGroupLayer()
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Grup birleştirildi", 1800L)
+            }.onFailure { err -> showStatus("Grup birleştirilemedi: ${err.message}", 2400L) }
+        }
+    }
+
+    fun flattenImage() {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.flattenImage()
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, maskViewMode = "off") }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Tüm katmanlar düzleştirildi", 1800L)
+            }.onFailure { err -> showStatus("Düzleştirme hatası: ${err.message}", 2400L) }
+        }
+    }
+
+    fun addSolidColorLayer(hexColor: String) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.addSolidColorLayer(hexColor)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Renk dolgu katmanı eklendi", 1600L)
+            }.onFailure { err -> showStatus("Dolgu katmanı hatası: ${err.message}", 2400L) }
+        }
+    }
+
+    fun toggleIsolateActiveLayer() {
+        paintExecutor.execute {
+            runCatching {
+                val iso = engine.toggleIsolateActiveLayer()
+                _uiState.update { it.copy(layersIsolated = iso) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus(if (iso) "Katman izole edildi" else "İzolasyon kapatıldı", 1600L)
+            }.onFailure { err -> showStatus("İzolasyon hatası: ${err.message}", 2400L) }
+        }
+    }
+
+    fun smartObjectAction(action: String) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.smartObjectAction(action)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                val msg = when (action) {
+                    "convert" -> "Akıllı Nesneye dönüştürüldü"
+                    "resetTransform" -> "Akıllı Nesne dönüşümü sıfırlandı"
+                    "toLayers" -> "Katmanlara açıldı"
+                    "rasterize" -> "Rasterleştirildi"
+                    "toggleFilters" -> "Akıllı filtreler değiştirildi"
+                    else -> "Tamamlandı"
+                }
+                showStatus(msg, 1800L)
+            }.onFailure { err -> showStatus("Akıllı Nesne: ${err.message}", 2600L) }
+        }
+    }
+
+    fun layerMattingAction(action: String, amount: Float = 80f, radius: Float = 2f) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.layerMattingAction(action, amount, radius)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                val msg = when (action) {
+                    "defringe" -> "Kenar saçağı temizlendi"
+                    "removeBlackMatte" -> "Siyah mat kaldırıldı"
+                    "removeWhiteMatte" -> "Beyaz mat kaldırıldı"
+                    "colorDecontaminate" -> "Renk sızıntısı temizlendi"
+                    else -> "Uygulandı"
+                }
+                showStatus(msg, 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Matting hatası: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun layerStyleProAction(action: String, value: Float = 100f, altitude: Float = 30f) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.layerStyleProAction(action, value, altitude)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Katman stili güncellendi", 1600L)
+            }.onFailure { err -> showStatus("Stil aksiyonu: ${err.message}", 2400L) }
+        }
+    }
+
+    // --- Masks Pro ---
+
+    fun updateProxyMaskProps(densityPct: Float, featherPx: Float) {
+        enqueueProxyJob(ProxyJob.MaskProps(densityPct, featherPx))
+    }
+
+    fun applyLayerMaskProps(densityPct: Float, featherPx: Float) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyLayerMaskProps(densityPct, featherPx)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Maske ayarları uygulandı", 1600L)
+            }.onFailure { err -> showStatus("Maske hatası: ${err.message}", 2400L) }
+        }
+    }
+
+    fun setMaskViewMode(mode: String) {
+        paintExecutor.execute {
+            runCatching {
+                val active = engine.setMaskViewMode(mode)
+                _uiState.update { it.copy(maskViewMode = active) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                val msg = when (active) {
+                    "overlay" -> "Kırmızı Rubylith maske kaplaması açık"
+                    "gray" -> "Siyah-Beyaz maske görünümü açık"
+                    else -> "Normal görünüm"
+                }
+                showStatus(msg, 1500L)
+            }.onFailure { err -> showStatus("Maske görünümü: ${err.message}", 2200L) }
+        }
+    }
+
+    fun maskAllObjects() {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.maskAllObjects()
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Tüm nesneler maskelendi", 2000L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Nesne maskeleme: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun maskFromTransparency() {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.maskFromTransparency()
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Şeffaflıktan maske oluşturuldu", 1600L)
+            }.onFailure { err -> showStatus("Maske hatası: ${err.message}", 2400L) }
+        }
+    }
+
+    fun maskHideSelection() {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.maskHideSelection()
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Seçim maskeyle gizlendi", 1600L)
+            }.onFailure { err -> showStatus("Maske hatası: ${err.message}", 2400L) }
+        }
+    }
+
+    // --- Transform & Mesh Warp Pro ---
+
+    fun updateProxyTransformPro(
+        dx: Float, dy: Float, scaleXPct: Float, scaleYPct: Float, rotateDeg: Float,
+        skewXDeg: Float, skewYDeg: Float, perspX: Float, perspY: Float,
+        flipH: Boolean, flipV: Boolean, reference: String, interpolation: String
+    ) {
+        enqueueProxyJob(ProxyJob.TransformPro(
+            dx, dy, scaleXPct, scaleYPct, rotateDeg, skewXDeg, skewYDeg,
+            perspX, perspY, flipH, flipV, reference, interpolation
+        ))
+    }
+
+    fun applyTransformPro(
+        dx: Float, dy: Float, scaleXPct: Float, scaleYPct: Float, rotateDeg: Float,
+        skewXDeg: Float, skewYDeg: Float, perspX: Float, perspY: Float,
+        flipH: Boolean, flipV: Boolean, reference: String, interpolation: String
+    ) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyTransformPro(
+                    dx, dy, scaleXPct, scaleYPct, rotateDeg, skewXDeg, skewYDeg,
+                    perspX, perspY, flipH, flipV, reference, interpolation
+                )
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Dönüştürme uygulandı", 1600L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Dönüştürme hatası: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun updateProxyWarpPro(style: String, bend: Float, hDistort: Float, vDistort: Float, vertical: Boolean, interpolation: String) {
+        enqueueProxyJob(ProxyJob.WarpPro(style, bend, hDistort, vDistort, vertical, interpolation))
+    }
+
+    fun applyWarpPro(style: String, bend: Float, hDistort: Float, vDistort: Float, vertical: Boolean, interpolation: String) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyWarpPro(style, bend, hDistort, vDistort, vertical, interpolation)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Bükme (Warp) uygulandı", 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Bükme hatası: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    // --- Selection Pro ---
+
+    fun updateProxyRefineEdge(
+        radius: Float, smartRadius: Boolean, smooth: Float, feather: Float,
+        contrast: Float, shiftEdge: Float, decontaminate: Boolean, decontaminateAmount: Float, output: String
+    ) {
+        enqueueProxyJob(ProxyJob.RefineEdgePro(
+            radius, smartRadius, smooth, feather, contrast, shiftEdge, decontaminate, decontaminateAmount, output
+        ))
+    }
+
+    fun applyRefineEdgePro(
+        radius: Float, smartRadius: Boolean, smooth: Float, feather: Float,
+        contrast: Float, shiftEdge: Float, decontaminate: Boolean, decontaminateAmount: Float, output: String
+    ) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyRefineEdgePro(
+                    radius, smartRadius, smooth, feather, contrast, shiftEdge, decontaminate, decontaminateAmount, output
+                )
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Kenar İnceltme uygulandı", 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Kenar İnceltme hatası: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun selectObjectAt(x: Float, y: Float, mode: String = "replace") {
+        val hardEdge = _uiState.value.objectSelectHardEdge
+        val sampleAll = _uiState.value.objectSelectSampleAll
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.selectObjectAt(x, y, mode, sampleAll, hardEdge)
+                _uiState.update { it.copy(docInfo = info, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus(if (info.selectionBounds != null) "Nesne seçildi" else "Nesne bulunamadı", 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Nesne seçimi: ${err.message}", 2400L)
+            }
+        }
+    }
+
+    fun selectObjectRect(x: Float, y: Float, w: Float, h: Float, mode: String = "replace") {
+        val hardEdge = _uiState.value.objectSelectHardEdge
+        val sampleAll = _uiState.value.objectSelectSampleAll
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.selectObjectRect(x, y, w, h, mode, sampleAll, hardEdge)
+                _uiState.update { it.copy(docInfo = info, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus(if (info.selectionBounds != null) "Nesne seçildi" else "Nesne bulunamadı", 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Nesne seçimi: ${err.message}", 2400L)
+            }
+        }
+    }
+
+    fun selectAllCanvas() {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.selectAllCanvas()
+                _uiState.update { it.copy(docInfo = info) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Tüm tuval seçildi", 1400L)
+            }.onFailure { err -> showStatus("Seçim hatası: ${err.message}", 2200L) }
+        }
+    }
+
+    fun updateProxyTransformSelection(
+        dx: Float, dy: Float, scaleXPct: Float, scaleYPct: Float, rotateDeg: Float,
+        skewXDeg: Float, skewYDeg: Float, perspX: Float, perspY: Float,
+        flipH: Boolean, flipV: Boolean, reference: String
+    ) {
+        enqueueProxyJob(ProxyJob.TransformSelection(
+            dx, dy, scaleXPct, scaleYPct, rotateDeg, skewXDeg, skewYDeg,
+            perspX, perspY, flipH, flipV, reference
+        ))
+    }
+
+    fun applyTransformSelection(
+        dx: Float, dy: Float, scaleXPct: Float, scaleYPct: Float, rotateDeg: Float,
+        skewXDeg: Float, skewYDeg: Float, perspX: Float, perspY: Float,
+        flipH: Boolean, flipV: Boolean, reference: String
+    ) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyTransformSelection(
+                    dx, dy, scaleXPct, scaleYPct, rotateDeg, skewXDeg, skewYDeg,
+                    perspX, perspY, flipH, flipV, reference
+                )
+                _uiState.update { it.copy(docInfo = info, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Seçim çerçevesi dönüştürüldü", 1600L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Seçim dönüştürme hatası: ${err.message}", 2400L)
             }
         }
     }

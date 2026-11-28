@@ -593,7 +593,7 @@ fun StonebridgeStudioScreen(
                     isMirrorDragActive = { currentPanelState == BottomPanel.MIRROR_EDIT },
                     isMirrorVerticalAxis = { currentMirrorModeState.isVerticalAxis },
                     isTextDragActive = { currentPanelState == BottomPanel.TEXT_EDIT },
-                    isSelectRectActive = { vm.uiState.value.activeTool == ActiveTool.SELECT_RECT },
+                    isSelectRectActive = { val t = vm.uiState.value.activeTool; t == ActiveTool.SELECT_RECT || t == ActiveTool.SELECT_OBJECT },
                     isSelectWandActive = { vm.uiState.value.activeTool == ActiveTool.SELECT_WAND },
                     isBucketActive = { val t = vm.uiState.value.activeTool; t == ActiveTool.BUCKET || t == ActiveTool.RED_EYE || t == ActiveTool.MAGIC_ERASER },
                     isCloneSourcePickActive = {
@@ -656,7 +656,14 @@ fun StonebridgeStudioScreen(
                         s.textNormY = ny
                     },
                     onSelectRectPreview = { arr -> s.selectPreviewRect = arr },
-                    onSelectRectCommit = { rx, ry, rw, rh -> vm.selectRect(rx, ry, rw, rh) },
+                    onSelectRectCommit = { rx, ry, rw, rh ->
+                        if (vm.uiState.value.activeTool == ActiveTool.SELECT_OBJECT) {
+                            if (rw < 14 && rh < 14) vm.selectObjectAt(rx.toFloat(), ry.toFloat())
+                            else vm.selectObjectRect(rx.toFloat(), ry.toFloat(), rw.toFloat(), rh.toFloat())
+                        } else {
+                            vm.selectRect(rx, ry, rw, rh)
+                        }
+                    },
                     onSelectWandTap = { dx, dy -> vm.selectMagicWand(dx, dy) },
                     onBucketTap = { dx, dy ->
                         if (s.showToolPopover) s.showToolPopover = false
@@ -2760,6 +2767,32 @@ fun StonebridgeStudioScreen(
                         ) {
                             vm.setLayerOpacity(activeLayer.id, it)
                         }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        LayerProControlsSection(
+                            activeLayer = activeLayer,
+                            state = state,
+                            vm = vm,
+                            onOpenMatting = {
+                                s.showLayers = false
+                                vm.setTool(ActiveTool.NONE)
+                                s.activePanel = BottomPanel.LAYER_MATTING_EDIT
+                            },
+                            onOpenWarp = {
+                                s.showLayers = false
+                                vm.setTool(ActiveTool.NONE)
+                                s.resetWarpPro()
+                                vm.beginProxyPreview()
+                                vm.updateProxyWarpPro(s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp)
+                                s.activePanel = BottomPanel.WARP_PRO_EDIT
+                            },
+                            onOpenTransform = {
+                                s.showLayers = false
+                                vm.setTool(ActiveTool.NONE)
+                                s.resetTransformPro()
+                                vm.beginProxyPreview()
+                                s.activePanel = BottomPanel.LAYER_TRANSFORM
+                            }
+                        )
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Box(modifier = Modifier.fillMaxWidth()) {
