@@ -333,7 +333,7 @@ internal fun StudioBottomPanelHost(
                                 extras = extras
                             )
                             s.activePanel = BottomPanel.DOCK
-                            s.activeWorkspaceV2 = s.lastWorkspaceV2
+                            s.activeWorkspaceV2 = null
                         }
                     )
                 }
@@ -344,7 +344,7 @@ internal fun StudioBottomPanelHost(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        IconButton(onClick = { s.activePanel = BottomPanel.DOCK }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }, modifier = Modifier.size(36.dp)) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                         Row(
@@ -478,7 +478,7 @@ internal fun StudioBottomPanelHost(
                                 s.gradStyle, s.gradStartHex, s.gradEndHex, s.gradOpacity
                             )
                             s.activePanel = BottomPanel.DOCK
-                            s.activeWorkspaceV2 = s.lastWorkspaceV2
+                            s.activeWorkspaceV2 = null
                         }
                     )
                 }
@@ -509,7 +509,7 @@ internal fun StudioBottomPanelHost(
                                 s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides
                             )
                             s.activePanel = BottomPanel.DOCK
-                            s.activeWorkspaceV2 = s.lastWorkspaceV2
+                            s.activeWorkspaceV2 = null
                         }
                     )
                 }
@@ -919,7 +919,7 @@ internal fun StudioBottomPanelHost(
                             onApply = {
                                 vm.cropCanvas(cropX, cropY, cropW, cropH)
                                 s.activePanel = BottomPanel.DOCK
-                                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                                s.activeWorkspaceV2 = null
                             }
                         )
                         Row(
@@ -972,7 +972,7 @@ internal fun StudioBottomPanelHost(
                                     s.pBl.x * docW, s.pBl.y * docH
                                 )
                                 s.activePanel = BottomPanel.DOCK
-                                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                                s.activeWorkspaceV2 = null
                             }
                         )
                         Row(
@@ -1050,8 +1050,8 @@ internal fun StudioBottomPanelHost(
                 )
                 BottomPanel.QUICK_ACTIONS_MENU -> QuickActionsPanel(
                     onClose = { vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
-                    onRemoveBg = { vm.smartRemoveBackground(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
-                    onPortraitBlur = { vm.smartPortraitBlur(18f); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onRemoveBg = { vm.smartRemoveBackground(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
+                    onPortraitBlur = { vm.smartPortraitBlur(18f); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
                     onObjectRemove = {
                         vm.setTool(ActiveTool.REMOVE_TOOL)
                         s.activePanel = BottomPanel.RETOUCH_MENU
@@ -1137,7 +1137,7 @@ internal fun StudioBottomPanelHost(
                 )
                 BottomPanel.AUTO_ENHANCE_MENU -> AutoEnhancePanel(
                     onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
-                    onPick = { mode, lbl -> vm.applyAutoEnhance(mode, lbl); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+                    onPick = { mode, lbl -> vm.applyAutoEnhance(mode, lbl); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null }
                 )
                 BottomPanel.CINEMA_LOOK_EDIT -> CinemaLookPanel(
                     thumbs = cinemaThumbs,
@@ -1391,7 +1391,7 @@ internal fun StudioBottomPanelHost(
                         val th = s.resizeHeightText.toIntOrNull()?.coerceIn(16, 8192) ?: (state.docInfo?.height?.toInt() ?: 1080)
                         vm.resizeImage(tw, th, s.resizeResample)
                         s.activePanel = BottomPanel.DOCK
-                        s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        s.activeWorkspaceV2 = null
                     }
                 )
                 BottomPanel.MOTION_BLUR_EDIT -> MotionBlurPanel(
@@ -1453,9 +1453,9 @@ internal fun StudioBottomPanelHost(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            SlimToolChip(Icons.Default.FilterBAndW, "Siyah-Beyaz", state.bwLayerId != null, onClick = { vm.toggleBlackAndWhite() }
+                            SlimToolChip(Icons.Default.FilterBAndW, "Siyah-Beyaz", state.bwLayerId != null, onClick = { vm.toggleBlackAndWhite(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null }
                             )
-                            SlimToolChip(Icons.Default.InvertColors, "Negatif", state.invertLayerId != null, onClick = { vm.toggleInvert() }
+                            SlimToolChip(Icons.Default.InvertColors, "Negatif", state.invertLayerId != null, onClick = { vm.toggleInvert(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null }
                             )
                             SlimToolChip(Icons.Default.Compare, "Ayna", false, onClick = {
                                     s.selectedMirrorMode = MIRROR_MODES.first()
@@ -1588,11 +1588,12 @@ internal fun StudioBottomPanelHost(
                             onClose = {
                                 vm.clearActiveLayerPreview()
                                 s.activePanel = BottomPanel.DOCK
+                                s.activeWorkspaceV2 = s.lastWorkspaceV2
                             },
                             onApply = {
                                 vm.transformActiveLayerXY(s.layerDx, s.layerDy, s.layerScaleXPct, s.layerScaleYPct, s.layerRotDeg)
                                 s.activePanel = BottomPanel.DOCK
-                                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                                s.activeWorkspaceV2 = null
                             }
                         )
                         Row(
@@ -1683,7 +1684,7 @@ internal fun StudioBottomPanelHost(
                             if (activeL != null) vm.toggleLayerMaskEnabled(activeL.id, !activeL.maskEnabled)
                         },
                         onInvert = { vm.invertActiveLayerMask() },
-                        onApplyMask = { vm.applyActiveLayerMask(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                        onApplyMask = { vm.applyActiveLayerMask(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
                         onDeleteMask = { vm.deleteActiveLayerMask() },
                         onClose = { vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                     )
@@ -1736,7 +1737,7 @@ internal fun StudioBottomPanelHost(
                     onApply = {
                         vm.applyLensCorrection(s.lensDistortion, s.lensVignette, s.lensRedCyan, s.lensBlueYellow, s.lensVertical, s.lensHorizontal)
                         s.activePanel = BottomPanel.DOCK
-                        s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        s.activeWorkspaceV2 = null
                     }
                 )
                 BottomPanel.LUT_IMPORT_EDIT -> CubeLutPanel(
@@ -1782,7 +1783,7 @@ internal fun StudioBottomPanelHost(
                             s.cafScale, s.cafMirror, s.cafSampleAllLayers, s.cafOutput, strokes
                         )
                         s.activePanel = BottomPanel.DOCK
-                        s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        s.activeWorkspaceV2 = null
                     }
                 )
                 BottomPanel.CONTENT_AWARE_MOVE_EDIT -> ContentAwareMovePanel(
@@ -1808,7 +1809,7 @@ internal fun StudioBottomPanelHost(
                             s.camMoveScale, s.camMoveRotate, s.camMoveSampleAll
                         )
                         s.activePanel = BottomPanel.DOCK
-                        s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        s.activeWorkspaceV2 = null
                     }
                 )
                 BottomPanel.CONTENT_AWARE_SCALE_EDIT -> ContentAwareScalePanel(
@@ -1830,7 +1831,7 @@ internal fun StudioBottomPanelHost(
                         s.casBrushActive = false; s.casProtectStrokes = emptyList(); s.casActiveScreenStroke = emptyList()
                         vm.applyContentAwareScalePro(s.casScaleX, s.casScaleY, s.casAmount, s.casProtectSkinTones, strokes)
                         s.activePanel = BottomPanel.DOCK
-                        s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        s.activeWorkspaceV2 = null
                     }
                 )
                 BottomPanel.SELECT_COLOR_RANGE_EDIT -> ColorRangePanel(
@@ -1839,7 +1840,7 @@ internal fun StudioBottomPanelHost(
                     onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
                     onApply = {
                         vm.applyColorRange(s.crPreset, s.crColorHex, s.crFuzziness, s.crInvert, s.crMode, s.crSampleAll)
-                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
                     }
                 )
                 BottomPanel.SELECT_SKY_EDIT -> SelectSkyPanel(
@@ -1848,7 +1849,7 @@ internal fun StudioBottomPanelHost(
                     onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
                     onApply = {
                         vm.applySelectSky(s.skyThreshold, s.skySoftness, s.skyMode, s.skySampleAll)
-                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
                     }
                 )
                 BottomPanel.SELECT_FOCUS_AREA_EDIT -> FocusAreaPanel(
@@ -1857,7 +1858,7 @@ internal fun StudioBottomPanelHost(
                     onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
                     onApply = {
                         vm.applyFocusArea(s.focusRange, s.focusNoise, s.focusMode, s.focusSampleAll)
-                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
                     }
                 )
                 BottomPanel.SELECT_MODIFY_EDIT -> SelectModifyPanel(
@@ -1867,17 +1868,17 @@ internal fun StudioBottomPanelHost(
                     },
                     onApplyModify = {
                         vm.applyModifySelection(s.selModifyOp, s.selModifyRadius)
-                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
                     },
                     onGrow = {
                         vm.endProxyPreview()
                         vm.applyGrowOrSimilarSelection(similar = false, tolerance = s.selGrowTolerance)
-                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
                     },
                     onSimilar = {
                         vm.endProxyPreview()
                         vm.applyGrowOrSimilarSelection(similar = true, tolerance = s.selGrowTolerance)
-                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
                     },
                     onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 )
