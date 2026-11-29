@@ -1207,6 +1207,7 @@ internal fun DrawMenuPanel(
                 ActiveTool.SELECT_BRUSH_SUB -> "Elle Sil (-) · yanlış seçilen yerleri sil"
                 ActiveTool.SELECT_LASSO -> "Serbest Kement · nesnenin etrafını serbestçe çiz"
                 ActiveTool.SELECT_MAGNETIC_LASSO -> "Manyetik Kement · kenarlara yapışarak çiz"
+                ActiveTool.SELECT_OBJECT -> "Nesne Seçimi · nesneye dokun veya kutu çiz"
                 ActiveTool.PENCIL -> "Piksel Kalem · keskin kenarlı net çizim"
                 ActiveTool.MAGIC_ERASER -> "Sihirli Silgi · tek tıkla eşleşen rengi şeffaf yap"
                 ActiveTool.BG_ERASER -> "Arka Plan Silgisi · kenarları koruyarak arka planı sil"
