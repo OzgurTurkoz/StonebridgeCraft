@@ -1016,7 +1016,7 @@ fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_proxy: u32) -> 
                 }
                 let mut scaled_sel = Surface::new(PixelFormat::GRAY8);
                 scaled_sel.write_region(Rect::new(0, 0, pw as i32, ph as i32), &buf);
-                if let Some(mut resized_doc) = ps.active().map(|ds| (*ds.doc()).clone()) {
+                if let Some(mut resized_doc) = ps.active().map(|ds| ds.doc().as_ref().clone()) {
                     resized_doc.selection = Some(scaled_sel);
                     let mut ps2 = Session::new();
                     ps2.add_document(resized_doc, None);
