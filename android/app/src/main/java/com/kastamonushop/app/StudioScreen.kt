@@ -1576,25 +1576,32 @@ fun StonebridgeStudioScreen(
                         .fillMaxSize()
                         .then(
                             if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(docW, docH, currentZoom) {
-                                detectDragGestures(
-                                    onDragEnd = { s.textSnapX = false; s.textSnapY = false },
-                                    onDragCancel = { s.textSnapX = false; s.textSnapY = false }
-                                ) { change, dragAmount ->
-                                    change.consume()
-                                    val dxDoc = dragAmount.x / currentZoom
-                                    val dyDoc = dragAmount.y / currentZoom
-                                    var nx = (s.textNormX + dxDoc / docW).coerceIn(0.02f, 0.98f)
-                                    var ny = (s.textNormY + dyDoc / docH).coerceIn(0.02f, 0.98f)
-                                    val snapXNow = kotlin.math.abs(nx - 0.5f) < 0.016f
-                                    val snapYNow = kotlin.math.abs(ny - 0.5f) < 0.016f
-                                    if (snapXNow && !s.textSnapX) hapticText.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                    if (snapYNow && !s.textSnapY) hapticText.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                    if (snapXNow) nx = 0.5f
-                                    if (snapYNow) ny = 0.5f
-                                    s.textSnapX = snapXNow
-                                    s.textSnapY = snapYNow
-                                    s.textNormX = nx
-                                    s.textNormY = ny
+                                detectTransformGestures { _, pan, zoom, rotation ->
+                                    if (pan != Offset.Zero) {
+                                        val dxDoc = pan.x / currentZoom
+                                        val dyDoc = pan.y / currentZoom
+                                        var nx = (s.textNormX + dxDoc / docW).coerceIn(0.02f, 0.98f)
+                                        var ny = (s.textNormY + dyDoc / docH).coerceIn(0.02f, 0.98f)
+                                        val snapXNow = kotlin.math.abs(nx - 0.5f) < 0.016f
+                                        val snapYNow = kotlin.math.abs(ny - 0.5f) < 0.016f
+                                        if (snapXNow && !s.textSnapX) hapticText.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                        if (snapYNow && !s.textSnapY) hapticText.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                        if (snapXNow) nx = 0.5f
+                                        if (snapYNow) ny = 0.5f
+                                        s.textSnapX = snapXNow
+                                        s.textSnapY = snapYNow
+                                        s.textNormX = nx
+                                        s.textNormY = ny
+                                    }
+                                    if (kotlin.math.abs(zoom - 1f) > 0.002f) {
+                                        s.textSizePx = (s.textSizePx * zoom).coerceIn(12f, 520f)
+                                    }
+                                    if (kotlin.math.abs(rotation) > 0.1f) {
+                                        var deg = (s.textRotationDeg + rotation) % 360f
+                                        if (deg > 180f) deg -= 360f
+                                        if (deg < -180f) deg += 360f
+                                        s.textRotationDeg = deg
+                                    }
                                 }
                             }
                         )

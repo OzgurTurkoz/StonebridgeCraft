@@ -997,6 +997,37 @@ fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_proxy: u32) -> 
             "image.imageSize",
             json!({ "width": pw, "height": ph, "resample": "bilinear" }),
         );
+        // PhotoCraft's image.imageSize intentionally clears doc.selection (Photoshop behavior #13856).
+        // Resample the original selection into the downscaled proxy so Refine Edge, Transform Selection,
+        // and Modify Selection live previews work on high-resolution phone photos!
+        if let Some(orig_sel) = real_doc.selection.as_ref() {
+            let ob = orig_sel.content_bounds();
+            if !ob.is_empty() {
+                let mut buf = vec![0.0f32; (pw as usize) * (ph as usize)];
+                let sx_step = real_w as f32 / pw as f32;
+                let sy_step = real_h as f32 / ph as f32;
+                for py in 0..ph {
+                    let sy = ((py as f32 + 0.5) * sy_step).floor().clamp(0.0, (real_h - 1) as f32) as i32;
+                    let row = (py as usize) * (pw as usize);
+                    for px in 0..pw {
+                        let sx = ((px as f32 + 0.5) * sx_step).floor().clamp(0.0, (real_w - 1) as f32) as i32;
+                        buf[row + px as usize] = orig_sel.sample_channel(sx, sy, 0);
+                    }
+                }
+                let mut scaled_sel = Surface::new(PixelFormat::GRAY8);
+                scaled_sel.write_region(Rect::new(0, 0, pw as i32, ph as i32), &buf);
+                if let Some(mut resized_doc) = ps.active().map(|ds| (*ds.doc()).clone()) {
+                    resized_doc.selection = Some(scaled_sel);
+                    let mut ps2 = Session::new();
+                    ps2.add_document(resized_doc, None);
+                    ps2.set_active(0);
+                    if active_id.is_some() {
+                        ps2.set_active_layer(active_id);
+                    }
+                    ps = ps2;
+                }
+            }
+        }
     }
     // Unlock pixel locks on proxy clone once so ALL 17+ live proxy filters work on locked Background layers
     if let Some(locked_ids) = ps.active().map(|ds| {
@@ -12846,6 +12877,37 @@ LUT_3D_SIZE 2
         let ba = eng.get_selection_bounds().expect("select all bounds");
         assert_eq!(ba.x0, 0);
         assert_eq!(ba.x1, 64);
+    }
+
+    #[test]
+    fn test_v253_highres_proxy_preserves_selection_for_refine_edge() {
+        let eng = test_engine();
+        // 1024x1024 forces ensure_proxy_preview_sized_locked(512) to run image.imageSize!
+        eng.new_document("HighResRefine".into(), 1024, 1024).unwrap();
+        eng.select_rect(256, 256, 512, 512, false, "replace".into()).unwrap();
+
+        // Overlay mode must produce a non-empty quick_mask on the 512px proxy
+        eng.update_proxy_refine_edge(8.0, true, 12.0, 6.0, 10.0, 0.0, false, 50.0, "selection".into(), "overlay".into()).unwrap();
+        {
+            let g = eng.core.lock();
+            let sel_doc = g.active_selection_document().expect("active selection doc");
+            let qm = sel_doc.quick_mask.as_ref().expect("overlay mode must populate quick_mask on 512px proxy");
+            assert!(qm.surface.sample_channel(256, 256, 0) > 0.5, "center of refined selection must be selected");
+            assert!(qm.surface.sample_channel(10, 10, 0) < 0.1, "corner outside selection must be unselected");
+        }
+
+        // Gray matte mode must render white inside selection and black outside
+        eng.update_proxy_refine_edge(8.0, true, 12.0, 6.0, 10.0, 0.0, false, 50.0, "selection".into(), "gray".into()).unwrap();
+        {
+            let g = eng.core.lock();
+            let (gray_doc, _) = g.active_document_and_display_size().expect("gray matte doc");
+            let flat = photocraft_compose::flatten(gray_doc.as_ref());
+            let w = flat.rect.width() as usize;
+            let center_px = flat.px[256 * w + 256];
+            let corner_px = flat.px[10 * w + 10];
+            assert!(center_px[0] > 0.5, "gray matte center must be white, got {}", center_px[0]);
+            assert!(corner_px[0] < 0.1, "gray matte corner must be black, got {}", corner_px[0]);
+        }
     }
 
 }
