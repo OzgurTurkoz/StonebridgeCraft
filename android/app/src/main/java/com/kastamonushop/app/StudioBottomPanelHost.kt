@@ -1590,7 +1590,7 @@ internal fun StudioBottomPanelHost(
 
                 BottomPanel.LAYER_TRANSFORM -> {
                     val activeName = state.layers.firstOrNull { it.isActive }?.name ?: "Aktif Katman"
-                    fun pushTx() {
+                    val pushTx: () -> Unit = {
                         vm.updateProxyTransformPro(
                             s.layerDx, s.layerDy, s.layerScaleXPct, s.layerScaleYPct,
                             s.layerRotDeg, s.layerSkewX, s.layerSkewY,
@@ -1960,7 +1960,7 @@ internal fun StudioBottomPanelHost(
                     onApply = { vm.applyAdjustmentOnce("gradientMap", s.buildGradientMapJson(), "Degrade Eşleme"); s.resetGradientMapPro(); vm.beginProxyPreview() }
                 )
                 BottomPanel.WARP_PRO_EDIT -> {
-                    fun pushWarp() {
+                    val pushWarp: () -> Unit = {
                         vm.updateProxyWarpPro(s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp)
                     }
                     WarpProPanel(
@@ -1979,7 +1979,7 @@ internal fun StudioBottomPanelHost(
                     )
                 }
                 BottomPanel.REFINE_EDGE_EDIT -> {
-                    fun pushRe() {
+                    val pushRe: () -> Unit = {
                         vm.updateProxyRefineEdge(
                             s.reRadius, s.reSmartRadius, s.reSmooth, s.reFeather,
                             s.reContrast, s.reShiftEdge, s.reDecontaminate, s.reDecontamAmount, s.reOutput
@@ -2008,7 +2008,7 @@ internal fun StudioBottomPanelHost(
                     )
                 }
                 BottomPanel.TRANSFORM_SELECTION_EDIT -> {
-                    fun pushSelTx() {
+                    val pushSelTx: () -> Unit = {
                         vm.updateProxyTransformSelection(
                             s.selTxDx, s.selTxDy, s.selTxScaleX, s.selTxScaleY,
                             s.selTxRot, s.selTxSkewX, s.selTxSkewY,
