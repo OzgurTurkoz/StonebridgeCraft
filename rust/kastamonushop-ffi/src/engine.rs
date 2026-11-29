@@ -5896,10 +5896,10 @@ impl KastamonuEngine {
                 let mut out = Vec::new();
                 if let Some(aid) = ds.active_layer() {
                     if let Some(idx) = doc.layers.iter().position(|l| l.id == aid) {
-                        if (doc.layers[idx].effects.drop_shadow.is_some() || doc.layers[idx].effects.inner_shadow.is_some() || doc.layers[idx].effects.outer_glow.is_some() || doc.layers[idx].effects.inner_glow.is_some() || doc.layers[idx].effects.stroke.is_some() || doc.layers[idx].effects.color_overlay.is_some() || doc.layers[idx].effects.gradient_overlay.is_some()) {
+                        if (doc.layers[idx].effects.enabled && !doc.layers[idx].effects.items.is_empty()) {
                             out.push(aid);
                         }
-                        if idx > 0 && (doc.layers[idx - 1].effects.drop_shadow.is_some() || doc.layers[idx - 1].effects.inner_shadow.is_some() || doc.layers[idx - 1].effects.outer_glow.is_some() || doc.layers[idx - 1].effects.inner_glow.is_some() || doc.layers[idx - 1].effects.stroke.is_some() || doc.layers[idx - 1].effects.color_overlay.is_some() || doc.layers[idx - 1].effects.gradient_overlay.is_some()) {
+                        if idx > 0 && (doc.layers[idx - 1].effects.enabled && !doc.layers[idx - 1].effects.items.is_empty()) {
                             out.push(doc.layers[idx - 1].id);
                         }
                     }
