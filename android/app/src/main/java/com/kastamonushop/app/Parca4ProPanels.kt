@@ -287,8 +287,8 @@ internal fun LayerMaskProPanel(
             }
         } else {
             // Live Non-Destructive Mask Sliders
-            CompactSliderRow("Yoğunluk", "%${density.roundToInt()}", density, 0f..100f, 100f, onDensity)
-            CompactSliderRow("Yumuşatma", "${feather.roundToInt()} px", feather, 0f..120f, 0f, onFeather)
+            CompactSliderRow("Yoğunluk", "%${density.roundToInt()}", density, 0f..100f, 100f, onChange = onDensity)
+            CompactSliderRow("Yumuşatma", "${feather.roundToInt()} px", feather, 0f..120f, 0f, onChange = onFeather)
 
             // Mask View Modes: Normal / Rubylith Red / Grayscale
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -349,8 +349,8 @@ internal fun LayerMattingPanel(
             onClose = onClose,
             onApply = onClose
         )
-        CompactSliderRow("Genişlik / Yarıçap", "${radius.roundToInt()} px", radius, 1f..25f, 2f, onRadius)
-        CompactSliderRow("Dekontaminasyon", "%${amount.roundToInt()}", amount, 10f..100f, 80f, onAmount)
+        CompactSliderRow("Genişlik / Yarıçap", "${radius.roundToInt()} px", radius, 1f..25f, 2f, onChange = onRadius)
+        CompactSliderRow("Dekontaminasyon", "%${amount.roundToInt()}", amount, 10f..100f, 80f, onChange = onAmount)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SelectActionTile(Icons.Default.AutoFixHigh, "Defringe (Saçak)", Modifier.weight(1f), onClick = onDefringe)
             SelectActionTile(Icons.Default.ColorLens, "Renk Temizle", Modifier.weight(1f), onClick = onDecontaminate)
@@ -408,23 +408,23 @@ internal fun TransformProPanel(
 
         when (tab) {
             0 -> {
-                CompactSliderRow("Ölçek X", "%${scaleX.roundToInt()}", scaleX, 10f..250f, 100f, onScaleX)
-                CompactSliderRow("Ölçek Y", "%${scaleY.roundToInt()}", scaleY, 10f..250f, 100f, onScaleY)
-                CompactSliderRow("Döndür", "${rotate.roundToInt()}°", rotate, -180f..180f, 0f, onRotate)
+                CompactSliderRow("Ölçek X", "%${scaleX.roundToInt()}", scaleX, 10f..250f, 100f, onChange = onScaleX)
+                CompactSliderRow("Ölçek Y", "%${scaleY.roundToInt()}", scaleY, 10f..250f, 100f, onChange = onScaleY)
+                CompactSliderRow("Döndür", "${rotate.roundToInt()}°", rotate, -180f..180f, 0f, onChange = onRotate)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ProPill(selected = flipH, onClick = onFlipH, label = { Text("Yatay Çevir", fontSize = 10.5.sp) })
                     ProPill(selected = flipV, onClick = onFlipV, label = { Text("Dikey Çevir", fontSize = 10.5.sp) })
                 }
             }
             1 -> {
-                CompactSliderRow("Eğme X (Skew)", "${skewX.roundToInt()}°", skewX, -45f..45f, 0f, onSkewX)
-                CompactSliderRow("Eğme Y (Skew)", "${skewY.roundToInt()}°", skewY, -45f..45f, 0f, onSkewY)
-                CompactSliderRow("Perspektif X", "%${perspX.roundToInt()}", perspX, -40f..40f, 0f, onPerspX)
-                CompactSliderRow("Perspektif Y", "%${perspY.roundToInt()}", perspY, -40f..40f, 0f, onPerspY)
+                CompactSliderRow("Eğme X (Skew)", "${skewX.roundToInt()}°", skewX, -45f..45f, 0f, onChange = onSkewX)
+                CompactSliderRow("Eğme Y (Skew)", "${skewY.roundToInt()}°", skewY, -45f..45f, 0f, onChange = onSkewY)
+                CompactSliderRow("Perspektif X", "%${perspX.roundToInt()}", perspX, -40f..40f, 0f, onChange = onPerspX)
+                CompactSliderRow("Perspektif Y", "%${perspY.roundToInt()}", perspY, -40f..40f, 0f, onChange = onPerspY)
             }
             else -> {
-                CompactSliderRow("Kaydır X", "${dx.roundToInt()} px", dx, -500f..500f, 0f, onDx)
-                CompactSliderRow("Kaydır Y", "${dy.roundToInt()} px", dy, -500f..500f, 0f, onDy)
+                CompactSliderRow("Kaydır X", "${dx.roundToInt()} px", dx, -500f..500f, 0f, onChange = onDx)
+                CompactSliderRow("Kaydır Y", "${dy.roundToInt()} px", dy, -500f..500f, 0f, onChange = onDy)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -524,9 +524,9 @@ internal fun WarpProPanel(
                 )
             }
         }
-        CompactSliderRow("Eğim (Bend)", "%${bend.roundToInt()}", bend, -100f..100f, 35f, onBend)
-        CompactSliderRow("Yatay Distort", "%${hDist.roundToInt()}", hDist, -100f..100f, 0f, onHDist)
-        CompactSliderRow("Dikey Distort", "%${vDist.roundToInt()}", vDist, -100f..100f, 0f, onVDist)
+        CompactSliderRow("Eğim (Bend)", "%${bend.roundToInt()}", bend, -100f..100f, 35f, onChange = onBend)
+        CompactSliderRow("Yatay Distort", "%${hDist.roundToInt()}", hDist, -100f..100f, 0f, onChange = onHDist)
+        CompactSliderRow("Dikey Distort", "%${vDist.roundToInt()}", vDist, -100f..100f, 0f, onChange = onVDist)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ProPill(selected = !vertical, onClick = { onVertical(false) }, label = { Text("Yatay", fontSize = 10.5.sp) })
             ProPill(selected = vertical, onClick = { onVertical(true) }, label = { Text("Dikey", fontSize = 10.5.sp) })
@@ -578,18 +578,18 @@ internal fun RefineEdgeProPanel(
                 Text("Akıllı Yarıçap (Smart Radius)", color = Color.White, fontSize = 11.5.sp)
                 Switch(checked = smartRadius, onCheckedChange = onSmartRadius)
             }
-            CompactSliderRow("Yarıçap", "${radius.roundToInt()} px", radius, 0f..80f, 2f, onRadius)
-            CompactSliderRow("Pürüzsüzleştir", "${smooth.roundToInt()}", smooth, 0f..100f, 0f, onSmooth)
-            CompactSliderRow("Yumuşat (Feather)", "${feather.roundToInt()} px", feather, 0f..80f, 0f, onFeather)
+            CompactSliderRow("Yarıçap", "${radius.roundToInt()} px", radius, 0f..80f, 2f, onChange = onRadius)
+            CompactSliderRow("Pürüzsüzleştir", "${smooth.roundToInt()}", smooth, 0f..100f, 0f, onChange = onSmooth)
+            CompactSliderRow("Yumuşat (Feather)", "${feather.roundToInt()} px", feather, 0f..80f, 0f, onChange = onFeather)
         } else {
-            CompactSliderRow("Kontrast", "%${contrast.roundToInt()}", contrast, 0f..100f, 0f, onContrast)
-            CompactSliderRow("Kenar Kaydır", "%${shiftEdge.roundToInt()}", shiftEdge, -100f..100f, 0f, onShiftEdge)
+            CompactSliderRow("Kontrast", "%${contrast.roundToInt()}", contrast, 0f..100f, 0f, onChange = onContrast)
+            CompactSliderRow("Kenar Kaydır", "%${shiftEdge.roundToInt()}", shiftEdge, -100f..100f, 0f, onChange = onShiftEdge)
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Renk Dekontaminasyonu", color = Color.White, fontSize = 11.5.sp)
                 Switch(checked = decontaminate, onCheckedChange = onDecontaminate)
             }
             if (decontaminate) {
-                CompactSliderRow("Dekont. Gücü", "%${decontamAmount.roundToInt()}", decontamAmount, 0f..100f, 50f, onDecontamAmount)
+                CompactSliderRow("Dekont. Gücü", "%${decontamAmount.roundToInt()}", decontamAmount, 0f..100f, 50f, onChange = onDecontamAmount)
             }
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
