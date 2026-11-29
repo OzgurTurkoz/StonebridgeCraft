@@ -11201,313 +11201,6 @@ impl KastamonuEngine {
         Ok(bytes.len() as u64)
     }
 
-}
-
-impl KastamonuEngine {
-    fn build_gradient_stops_json(stops_hex: &[String]) -> Value {
-        let list: Vec<String> = if stops_hex.len() >= 2 {
-            stops_hex.to_vec()
-        } else if stops_hex.len() == 1 {
-            vec![stops_hex[0].clone(), "#000000".to_string()]
-        } else {
-            vec!["#FF6B00".to_string(), "#6C5CE7".to_string()]
-        };
-        let n = (list.len() - 1).max(1) as f64;
-        Value::Array(
-            list.iter()
-                .enumerate()
-                .map(|(i, hex)| json!([(i as f64) / n, hex]))
-                .collect(),
-        )
-    }
-
-    fn build_history_panel_data(guard: &EngineCore) -> Result<HistoryPanelData, EngineError> {
-        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-        let inspected = photocraft_engine::inspect::document(ds);
-        let past = ds.history.past_len();
-        let mut states = Vec::new();
-        if let Some(arr) = inspected.get("history").and_then(Value::as_array) {
-            for (i, v) in arr.iter().enumerate() {
-                let label = v.as_str().unwrap_or("Adım").to_string();
-                states.push(HistoryStateItem {
-                    index: i as u32,
-                    label,
-                    is_current: i == past,
-                    is_redo: i > past,
-                });
-            }
-        }
-        let mut snapshots = Vec::new();
-        if let Some(arr) = inspected.get("snapshots").and_then(Value::as_array) {
-            for v in arr {
-                if let (Some(id), Some(name)) = (v.get("id").and_then(Value::as_u64), v.get("name").and_then(Value::as_str)) {
-                    snapshots.push(HistorySnapshotItem { id, name: name.to_string() });
-                }
-            }
-        }
-        let can_fade = guard.session.edit_state.fade.is_some();
-        Ok(HistoryPanelData { states, snapshots, can_fade })
-    }
-
-    fn active_layer_rect_f64(doc: &Document, active_id: Option<LayerId>) -> [f64; 4] {
-        let b = active_id
-            .and_then(|id| doc.layer(id))
-            .and_then(|l| match &l.content {
-                LayerContent::Raster(s) => {
-                    let cb = s.content_bounds();
-                    if cb.is_empty() { None } else { Some(cb) }
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| doc.bounds());
-        [b.x0 as f64, b.y0 as f64, b.x1 as f64, b.y1 as f64]
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn build_transform_pro_quad(
-        rect: [f64; 4],
-        dx: f64,
-        dy: f64,
-        scale_x_pct: f64,
-        scale_y_pct: f64,
-        rotate_deg: f64,
-        skew_x_deg: f64,
-        skew_y_deg: f64,
-        persp_x: f64,
-        persp_y: f64,
-        flip_h: bool,
-        flip_v: bool,
-        reference: &str,
-    ) -> [[f64; 2]; 4] {
-        let [x0, y0, x1, y1] = rect;
-        let cx = (x0 + x1) * 0.5;
-        let cy = (y0 + y1) * 0.5;
-        let (px, py) = match reference {
-            "topLeft" => (x0, y0),
-            "top" => (cx, y0),
-            "topRight" => (x1, y0),
-            "left" => (x0, cy),
-            "right" => (x1, cy),
-            "bottomLeft" => (x0, y1),
-            "bottom" => (cx, y1),
-            "bottomRight" => (x1, y1),
-            _ => (cx, cy),
-        };
-        let sx = (scale_x_pct / 100.0).clamp(0.05, 5.0) * if flip_h { -1.0 } else { 1.0 };
-        let sy = (scale_y_pct / 100.0).clamp(0.05, 5.0) * if flip_v { -1.0 } else { 1.0 };
-        let tx = skew_x_deg.clamp(-60.0, 60.0).to_radians().tan();
-        let ty = skew_y_deg.clamp(-60.0, 60.0).to_radians().tan();
-        let (sin_r, cos_r) = rotate_deg.to_radians().sin_cos();
-        let p_x = (persp_x / 100.0).clamp(-0.45, 0.45);
-        let p_y = (persp_y / 100.0).clamp(-0.45, 0.45);
-        let corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-        let mut out = [[0.0f64; 2]; 4];
-        for (i, [cx0, cy0]) in corners.iter().enumerate() {
-            let mut lx = cx0 - px;
-            let mut ly = cy0 - py;
-            if i == 0 || i == 1 { lx *= 1.0 - p_x; } else { lx *= 1.0 + p_x; }
-            if i == 0 || i == 3 { ly *= 1.0 - p_y; } else { ly *= 1.0 + p_y; }
-            lx *= sx;
-            ly *= sy;
-            let skx = lx + ly * tx;
-            let sky = ly + lx * ty;
-            let rx = skx * cos_r - sky * sin_r;
-            let ry = skx * sin_r + sky * cos_r;
-            out[i] = [px + rx + dx, py + ry + dy];
-        }
-        out
-    }
-
-    fn effect_badges(effects: &[photocraft_doc::Effect]) -> Vec<String> {
-        let mut out = Vec::new();
-        for fx in effects {
-            let label = match fx {
-                photocraft_doc::Effect::DropShadow(_) => "Gölge",
-                photocraft_doc::Effect::InnerShadow(_) => "İç Gölge",
-                photocraft_doc::Effect::OuterGlow(_) => "Dış Işıma",
-                photocraft_doc::Effect::InnerGlow(_) => "İç Işıma",
-                photocraft_doc::Effect::Stroke(_) => "Kontur",
-                photocraft_doc::Effect::ColorOverlay { .. } => "Renk",
-                photocraft_doc::Effect::GradientOverlay { .. } => "Degrade",
-                photocraft_doc::Effect::BevelEmboss(_) => "Kabartma",
-                _ => "fx",
-            };
-            if !out.iter().any(|s: &String| s == label) {
-                out.push(label.to_string());
-            }
-        }
-        out
-    }
-
-    fn summarize_presets(presets: &[photocraft_paint::BrushPreset]) -> Vec<AbrBrushSummary> {
-        presets
-            .iter()
-            .enumerate()
-            .map(|(i, p)| AbrBrushSummary {
-                index: i as u32,
-                name: p.name.clone(),
-                group: p.group.clone(),
-                size: p.brush.size.clamp(1.0, 1000.0),
-                hardness: p.brush.hardness.clamp(0.0, 1.0),
-                spacing: p.brush.spacing.clamp(0.05, 2.0),
-                has_sampled_tip: !matches!(*p.brush.tip, photocraft_paint::TipShape::Round),
-            })
-            .collect()
-    }
-
-    fn info_from_locked(&self, guard: &EngineCore) -> Result<DocumentInfo, EngineError> {
-        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-        let doc = ds.doc();
-        Ok(DocumentInfo {
-            name: doc.name.clone(),
-            width: doc.size.width,
-            height: doc.size.height,
-            layer_count: doc.layers.len() as u32,
-            active_layer_id: ds.active_layer().map(|id| id.0),
-            can_undo: guard.session.is_enabled("edit.undo"),
-            can_redo: guard.session.is_enabled("edit.redo"),
-            dirty: ds.is_dirty(),
-        })
-    }
-}
-
-
-fn build_blend_if_params(this_black: u8, this_white: u8, under_black: u8, under_white: u8, feather: u8) -> Value {
-    let f = feather.min(80);
-    let tb0 = this_black;
-    let tb1 = this_black.saturating_add(f).min(this_white);
-    let tw1 = this_white;
-    let tw0 = this_white.saturating_sub(f).max(tb1);
-    let ub0 = under_black;
-    let ub1 = under_black.saturating_add(f).min(under_white);
-    let uw1 = under_white;
-    let uw0 = under_white.saturating_sub(f).max(ub1);
-    json!({
-        "blendIf": [{
-            "channel": "gray",
-            "thisLayer": [tb0, tb1, tw0, tw1],
-            "underlying": [ub0, ub1, uw0, uw1]
-        }]
-    })
-}
-
-
-fn paint_cas_protect_channel(sess: &mut Session, strokes: &[CafSamplingStrokeInput], sc: f32) -> bool {
-    if strokes.is_empty() || strokes.iter().all(|s| s.points.is_empty()) {
-        return false;
-    }
-    if sess.execute("channel.new", json!({ "name": "__cas_protect" })).is_err() {
-        return false;
-    }
-    if let Some(ds) = sess.active_mut() {
-        let doc = Arc::make_mut(ds.doc_mut());
-        let dw = doc.size.width.max(1) as i32;
-        let dh = doc.size.height.max(1) as i32;
-        if let Some(ch) = doc.channels.iter_mut().find(|c| c.name == "__cas_protect") {
-            for st in strokes {
-                let rad = ((st.size * sc * 0.5).clamp(2.0, 220.0)).ceil() as i32;
-                let r2 = (rad * rad) as f32;
-                let val = if st.add { 1.0f32 } else { 0.0f32 };
-                for pt in &st.points {
-                    let cx = (pt.x * sc).round() as i32;
-                    let cy = (pt.y * sc).round() as i32;
-                    let x0 = (cx - rad).clamp(0, dw - 1);
-                    let y0 = (cy - rad).clamp(0, dh - 1);
-                    let x1 = (cx + rad + 1).clamp(x0 + 1, dw);
-                    let y1 = (cy + rad + 1).clamp(y0 + 1, dh);
-                    let rw = (x1 - x0) as usize;
-                    let rh = (y1 - y0) as usize;
-                    let rect = Rect::new(x0, y0, x1, y1);
-                    let mut buf = ch.surface.read_region(rect);
-                    let cstride = (ch.surface.channels() as usize).max(1);
-                    if buf.len() >= rw * rh * cstride {
-                        for dy in 0..rh {
-                            let py = y0 + dy as i32;
-                            for dx in 0..rw {
-                                let px = x0 + dx as i32;
-                                let d2 = ((px - cx) * (px - cx) + (py - cy) * (py - cy)) as f32;
-                                if d2 <= r2 {
-                                    buf[(dy * rw + dx) * cstride] = val;
-                                }
-                            }
-                        }
-                        ch.surface.write_region(rect, &buf);
-                    }
-                }
-            }
-            return true;
-        }
-    }
-    false
-    // ==================== v2.7.0 PARÇA 6: LOGO, GRAPHIC DESIGN & NON-DESTRUCTIVE LAYERS ====================
-
-    fn build_vector_mask_path_json(shape: &str, cx: f64, cy: f64, rx: f64, ry: f64) -> Value {
-        let knots: Vec<Value> = match shape {
-            "ellipse" => {
-                let kx = rx * 0.5522847498;
-                let ky = ry * 0.5522847498;
-                vec![
-                    json!({"anchor": [cx, cy - ry], "in": [cx - kx, cy - ry], "out": [cx + kx, cy - ry], "smooth": true}),
-                    json!({"anchor": [cx + rx, cy], "in": [cx + rx, cy - ky], "out": [cx + rx, cy + ky], "smooth": true}),
-                    json!({"anchor": [cx, cy + ry], "in": [cx + kx, cy + ry], "out": [cx - kx, cy + ry], "smooth": true}),
-                    json!({"anchor": [cx - rx, cy], "in": [cx - rx, cy + ky], "out": [cx - rx, cy - ky], "smooth": true}),
-                ]
-            }
-            "roundedRect" => {
-                let r = rx.min(ry) * 0.28;
-                let k = r * 0.5522847498;
-                let (l, t, ri, b) = (cx - rx, cy - ry, cx + rx, cy + ry);
-                vec![
-                    json!({"anchor": [l + r, t], "in": [l + r - k, t], "out": [l + r, t], "smooth": false}),
-                    json!({"anchor": [ri - r, t], "in": [ri - r, t], "out": [ri - r + k, t], "smooth": false}),
-                    json!({"anchor": [ri, t + r], "in": [ri, t + r - k], "out": [ri, t + r], "smooth": false}),
-                    json!({"anchor": [ri, b - r], "in": [ri, b - r], "out": [ri, b - r + k], "smooth": false}),
-                    json!({"anchor": [ri - r, b], "in": [ri - r + k, b], "out": [ri - r, b], "smooth": false}),
-                    json!({"anchor": [l + r, b], "in": [l + r, b], "out": [l + r - k, b], "smooth": false}),
-                    json!({"anchor": [l, b - r], "in": [l, b - r + k], "out": [l, b - r], "smooth": false}),
-                    json!({"anchor": [l, t + r], "in": [l, t + r], "out": [l, t + r - k], "smooth": false}),
-                ]
-            }
-            "triangle" => vec![
-                json!([cx, cy - ry]),
-                json!([cx + rx, cy + ry]),
-                json!([cx - rx, cy + ry]),
-            ],
-            "diamond" => vec![
-                json!([cx, cy - ry]),
-                json!([cx + rx, cy]),
-                json!([cx, cy + ry]),
-                json!([cx - rx, cy]),
-            ],
-            "hexagon" => (0..6)
-                .map(|i| {
-                    let a = (i as f64) * std::f64::consts::PI / 3.0 - std::f64::consts::FRAC_PI_2;
-                    json!([cx + rx * a.cos(), cy + ry * a.sin()])
-                })
-                .collect(),
-            "star" => (0..10)
-                .map(|i| {
-                    let a = (i as f64) * std::f64::consts::PI / 5.0 - std::f64::consts::FRAC_PI_2;
-                    let s = if i % 2 == 0 { 1.0 } else { 0.44 };
-                    json!([cx + rx * s * a.cos(), cy + ry * s * a.sin()])
-                })
-                .collect(),
-            _ => vec![
-                json!([cx - rx, cy - ry]),
-                json!([cx + rx, cy - ry]),
-                json!([cx + rx, cy + ry]),
-                json!([cx - rx, cy + ry]),
-            ],
-        };
-        json!({
-            "subpaths": [{
-                "closed": true,
-                "op": "combine",
-                "knots": knots
-            }],
-            "fillRule": "nonzero"
-        })
-    }
 
     pub fn combine_shape_layers_pro(&self, op: String, layer_ids: Vec<u64>) -> Result<DocumentInfo, EngineError> {
         let cmd = match op.as_str() {
@@ -11796,6 +11489,315 @@ fn paint_cas_protect_channel(sess: &mut Session, strokes: &[CafSamplingStrokeInp
         self.info_from_locked(&guard)
     }
 
+}
+
+impl KastamonuEngine {
+
+    // ==================== v2.7.0 PARÇA 6: LOGO, GRAPHIC DESIGN & NON-DESTRUCTIVE LAYERS ====================
+
+    fn build_vector_mask_path_json(shape: &str, cx: f64, cy: f64, rx: f64, ry: f64) -> Value {
+        let knots: Vec<Value> = match shape {
+            "ellipse" => {
+                let kx = rx * 0.5522847498;
+                let ky = ry * 0.5522847498;
+                vec![
+                    json!({"anchor": [cx, cy - ry], "in": [cx - kx, cy - ry], "out": [cx + kx, cy - ry], "smooth": true}),
+                    json!({"anchor": [cx + rx, cy], "in": [cx + rx, cy - ky], "out": [cx + rx, cy + ky], "smooth": true}),
+                    json!({"anchor": [cx, cy + ry], "in": [cx + kx, cy + ry], "out": [cx - kx, cy + ry], "smooth": true}),
+                    json!({"anchor": [cx - rx, cy], "in": [cx - rx, cy + ky], "out": [cx - rx, cy - ky], "smooth": true}),
+                ]
+            }
+            "roundedRect" => {
+                let r = rx.min(ry) * 0.28;
+                let k = r * 0.5522847498;
+                let (l, t, ri, b) = (cx - rx, cy - ry, cx + rx, cy + ry);
+                vec![
+                    json!({"anchor": [l + r, t], "in": [l + r - k, t], "out": [l + r, t], "smooth": false}),
+                    json!({"anchor": [ri - r, t], "in": [ri - r, t], "out": [ri - r + k, t], "smooth": false}),
+                    json!({"anchor": [ri, t + r], "in": [ri, t + r - k], "out": [ri, t + r], "smooth": false}),
+                    json!({"anchor": [ri, b - r], "in": [ri, b - r], "out": [ri, b - r + k], "smooth": false}),
+                    json!({"anchor": [ri - r, b], "in": [ri - r + k, b], "out": [ri - r, b], "smooth": false}),
+                    json!({"anchor": [l + r, b], "in": [l + r, b], "out": [l + r - k, b], "smooth": false}),
+                    json!({"anchor": [l, b - r], "in": [l, b - r + k], "out": [l, b - r], "smooth": false}),
+                    json!({"anchor": [l, t + r], "in": [l, t + r], "out": [l, t + r - k], "smooth": false}),
+                ]
+            }
+            "triangle" => vec![
+                json!([cx, cy - ry]),
+                json!([cx + rx, cy + ry]),
+                json!([cx - rx, cy + ry]),
+            ],
+            "diamond" => vec![
+                json!([cx, cy - ry]),
+                json!([cx + rx, cy]),
+                json!([cx, cy + ry]),
+                json!([cx - rx, cy]),
+            ],
+            "hexagon" => (0..6)
+                .map(|i| {
+                    let a = (i as f64) * std::f64::consts::PI / 3.0 - std::f64::consts::FRAC_PI_2;
+                    json!([cx + rx * a.cos(), cy + ry * a.sin()])
+                })
+                .collect(),
+            "star" => (0..10)
+                .map(|i| {
+                    let a = (i as f64) * std::f64::consts::PI / 5.0 - std::f64::consts::FRAC_PI_2;
+                    let s = if i % 2 == 0 { 1.0 } else { 0.44 };
+                    json!([cx + rx * s * a.cos(), cy + ry * s * a.sin()])
+                })
+                .collect(),
+            _ => vec![
+                json!([cx - rx, cy - ry]),
+                json!([cx + rx, cy - ry]),
+                json!([cx + rx, cy + ry]),
+                json!([cx - rx, cy + ry]),
+            ],
+        };
+        json!({
+            "subpaths": [{
+                "closed": true,
+                "op": "combine",
+                "knots": knots
+            }],
+            "fillRule": "nonzero"
+        })
+    }
+
+    fn build_gradient_stops_json(stops_hex: &[String]) -> Value {
+        let list: Vec<String> = if stops_hex.len() >= 2 {
+            stops_hex.to_vec()
+        } else if stops_hex.len() == 1 {
+            vec![stops_hex[0].clone(), "#000000".to_string()]
+        } else {
+            vec!["#FF6B00".to_string(), "#6C5CE7".to_string()]
+        };
+        let n = (list.len() - 1).max(1) as f64;
+        Value::Array(
+            list.iter()
+                .enumerate()
+                .map(|(i, hex)| json!([(i as f64) / n, hex]))
+                .collect(),
+        )
+    }
+
+    fn build_history_panel_data(guard: &EngineCore) -> Result<HistoryPanelData, EngineError> {
+        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+        let inspected = photocraft_engine::inspect::document(ds);
+        let past = ds.history.past_len();
+        let mut states = Vec::new();
+        if let Some(arr) = inspected.get("history").and_then(Value::as_array) {
+            for (i, v) in arr.iter().enumerate() {
+                let label = v.as_str().unwrap_or("Adım").to_string();
+                states.push(HistoryStateItem {
+                    index: i as u32,
+                    label,
+                    is_current: i == past,
+                    is_redo: i > past,
+                });
+            }
+        }
+        let mut snapshots = Vec::new();
+        if let Some(arr) = inspected.get("snapshots").and_then(Value::as_array) {
+            for v in arr {
+                if let (Some(id), Some(name)) = (v.get("id").and_then(Value::as_u64), v.get("name").and_then(Value::as_str)) {
+                    snapshots.push(HistorySnapshotItem { id, name: name.to_string() });
+                }
+            }
+        }
+        let can_fade = guard.session.edit_state.fade.is_some();
+        Ok(HistoryPanelData { states, snapshots, can_fade })
+    }
+
+    fn active_layer_rect_f64(doc: &Document, active_id: Option<LayerId>) -> [f64; 4] {
+        let b = active_id
+            .and_then(|id| doc.layer(id))
+            .and_then(|l| match &l.content {
+                LayerContent::Raster(s) => {
+                    let cb = s.content_bounds();
+                    if cb.is_empty() { None } else { Some(cb) }
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| doc.bounds());
+        [b.x0 as f64, b.y0 as f64, b.x1 as f64, b.y1 as f64]
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_transform_pro_quad(
+        rect: [f64; 4],
+        dx: f64,
+        dy: f64,
+        scale_x_pct: f64,
+        scale_y_pct: f64,
+        rotate_deg: f64,
+        skew_x_deg: f64,
+        skew_y_deg: f64,
+        persp_x: f64,
+        persp_y: f64,
+        flip_h: bool,
+        flip_v: bool,
+        reference: &str,
+    ) -> [[f64; 2]; 4] {
+        let [x0, y0, x1, y1] = rect;
+        let cx = (x0 + x1) * 0.5;
+        let cy = (y0 + y1) * 0.5;
+        let (px, py) = match reference {
+            "topLeft" => (x0, y0),
+            "top" => (cx, y0),
+            "topRight" => (x1, y0),
+            "left" => (x0, cy),
+            "right" => (x1, cy),
+            "bottomLeft" => (x0, y1),
+            "bottom" => (cx, y1),
+            "bottomRight" => (x1, y1),
+            _ => (cx, cy),
+        };
+        let sx = (scale_x_pct / 100.0).clamp(0.05, 5.0) * if flip_h { -1.0 } else { 1.0 };
+        let sy = (scale_y_pct / 100.0).clamp(0.05, 5.0) * if flip_v { -1.0 } else { 1.0 };
+        let tx = skew_x_deg.clamp(-60.0, 60.0).to_radians().tan();
+        let ty = skew_y_deg.clamp(-60.0, 60.0).to_radians().tan();
+        let (sin_r, cos_r) = rotate_deg.to_radians().sin_cos();
+        let p_x = (persp_x / 100.0).clamp(-0.45, 0.45);
+        let p_y = (persp_y / 100.0).clamp(-0.45, 0.45);
+        let corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+        let mut out = [[0.0f64; 2]; 4];
+        for (i, [cx0, cy0]) in corners.iter().enumerate() {
+            let mut lx = cx0 - px;
+            let mut ly = cy0 - py;
+            if i == 0 || i == 1 { lx *= 1.0 - p_x; } else { lx *= 1.0 + p_x; }
+            if i == 0 || i == 3 { ly *= 1.0 - p_y; } else { ly *= 1.0 + p_y; }
+            lx *= sx;
+            ly *= sy;
+            let skx = lx + ly * tx;
+            let sky = ly + lx * ty;
+            let rx = skx * cos_r - sky * sin_r;
+            let ry = skx * sin_r + sky * cos_r;
+            out[i] = [px + rx + dx, py + ry + dy];
+        }
+        out
+    }
+
+    fn effect_badges(effects: &[photocraft_doc::Effect]) -> Vec<String> {
+        let mut out = Vec::new();
+        for fx in effects {
+            let label = match fx {
+                photocraft_doc::Effect::DropShadow(_) => "Gölge",
+                photocraft_doc::Effect::InnerShadow(_) => "İç Gölge",
+                photocraft_doc::Effect::OuterGlow(_) => "Dış Işıma",
+                photocraft_doc::Effect::InnerGlow(_) => "İç Işıma",
+                photocraft_doc::Effect::Stroke(_) => "Kontur",
+                photocraft_doc::Effect::ColorOverlay { .. } => "Renk",
+                photocraft_doc::Effect::GradientOverlay { .. } => "Degrade",
+                photocraft_doc::Effect::BevelEmboss(_) => "Kabartma",
+                _ => "fx",
+            };
+            if !out.iter().any(|s: &String| s == label) {
+                out.push(label.to_string());
+            }
+        }
+        out
+    }
+
+    fn summarize_presets(presets: &[photocraft_paint::BrushPreset]) -> Vec<AbrBrushSummary> {
+        presets
+            .iter()
+            .enumerate()
+            .map(|(i, p)| AbrBrushSummary {
+                index: i as u32,
+                name: p.name.clone(),
+                group: p.group.clone(),
+                size: p.brush.size.clamp(1.0, 1000.0),
+                hardness: p.brush.hardness.clamp(0.0, 1.0),
+                spacing: p.brush.spacing.clamp(0.05, 2.0),
+                has_sampled_tip: !matches!(*p.brush.tip, photocraft_paint::TipShape::Round),
+            })
+            .collect()
+    }
+
+    fn info_from_locked(&self, guard: &EngineCore) -> Result<DocumentInfo, EngineError> {
+        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        Ok(DocumentInfo {
+            name: doc.name.clone(),
+            width: doc.size.width,
+            height: doc.size.height,
+            layer_count: doc.layers.len() as u32,
+            active_layer_id: ds.active_layer().map(|id| id.0),
+            can_undo: guard.session.is_enabled("edit.undo"),
+            can_redo: guard.session.is_enabled("edit.redo"),
+            dirty: ds.is_dirty(),
+        })
+    }
+}
+
+
+fn build_blend_if_params(this_black: u8, this_white: u8, under_black: u8, under_white: u8, feather: u8) -> Value {
+    let f = feather.min(80);
+    let tb0 = this_black;
+    let tb1 = this_black.saturating_add(f).min(this_white);
+    let tw1 = this_white;
+    let tw0 = this_white.saturating_sub(f).max(tb1);
+    let ub0 = under_black;
+    let ub1 = under_black.saturating_add(f).min(under_white);
+    let uw1 = under_white;
+    let uw0 = under_white.saturating_sub(f).max(ub1);
+    json!({
+        "blendIf": [{
+            "channel": "gray",
+            "thisLayer": [tb0, tb1, tw0, tw1],
+            "underlying": [ub0, ub1, uw0, uw1]
+        }]
+    })
+}
+
+
+fn paint_cas_protect_channel(sess: &mut Session, strokes: &[CafSamplingStrokeInput], sc: f32) -> bool {
+    if strokes.is_empty() || strokes.iter().all(|s| s.points.is_empty()) {
+        return false;
+    }
+    if sess.execute("channel.new", json!({ "name": "__cas_protect" })).is_err() {
+        return false;
+    }
+    if let Some(ds) = sess.active_mut() {
+        let doc = Arc::make_mut(ds.doc_mut());
+        let dw = doc.size.width.max(1) as i32;
+        let dh = doc.size.height.max(1) as i32;
+        if let Some(ch) = doc.channels.iter_mut().find(|c| c.name == "__cas_protect") {
+            for st in strokes {
+                let rad = ((st.size * sc * 0.5).clamp(2.0, 220.0)).ceil() as i32;
+                let r2 = (rad * rad) as f32;
+                let val = if st.add { 1.0f32 } else { 0.0f32 };
+                for pt in &st.points {
+                    let cx = (pt.x * sc).round() as i32;
+                    let cy = (pt.y * sc).round() as i32;
+                    let x0 = (cx - rad).clamp(0, dw - 1);
+                    let y0 = (cy - rad).clamp(0, dh - 1);
+                    let x1 = (cx + rad + 1).clamp(x0 + 1, dw);
+                    let y1 = (cy + rad + 1).clamp(y0 + 1, dh);
+                    let rw = (x1 - x0) as usize;
+                    let rh = (y1 - y0) as usize;
+                    let rect = Rect::new(x0, y0, x1, y1);
+                    let mut buf = ch.surface.read_region(rect);
+                    let cstride = (ch.surface.channels() as usize).max(1);
+                    if buf.len() >= rw * rh * cstride {
+                        for dy in 0..rh {
+                            let py = y0 + dy as i32;
+                            for dx in 0..rw {
+                                let px = x0 + dx as i32;
+                                let d2 = ((px - cx) * (px - cx) + (py - cy) * (py - cy)) as f32;
+                                if d2 <= r2 {
+                                    buf[(dy * rw + dx) * cstride] = val;
+                                }
+                            }
+                        }
+                        ch.surface.write_region(rect, &buf);
+                    }
+                }
+            }
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -14055,8 +14057,8 @@ LUT_3D_SIZE 2
     fn test_v270_parca6_shape_boolean_unite_and_subtract() {
         let eng = test_engine();
         eng.new_document("BoolTest".into(), 96, 96).unwrap();
-        eng.create_vector_shape("rect".into(), 10.0, 20.0, 56.0, 66.0, "#FF0000".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
-        eng.create_vector_shape("ellipse".into(), 36.0, 20.0, 82.0, 66.0, "#00FF00".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
+        eng.create_shape_layer("rect".into(), 10.0, 20.0, 56.0, 66.0, "#FF0000".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
+        eng.create_shape_layer("ellipse".into(), 36.0, 20.0, 82.0, 66.0, "#00FF00".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
         let before_layers = eng.get_layers().unwrap().len();
         let info = eng.combine_shape_layers_pro("subtract".into(), vec![]).unwrap();
         let after_layers = eng.get_layers().unwrap().len();
@@ -14068,7 +14070,7 @@ LUT_3D_SIZE 2
     fn test_v270_parca6_bevel_emboss_satin_pattern_overlay_pixels() {
         let eng = test_engine();
         eng.new_document("Fx3Test".into(), 96, 96).unwrap();
-        eng.create_vector_shape("rect".into(), 20.0, 20.0, 76.0, 76.0, "#3B82F6".into(), "#000000".into(), 0.0, 8.0, 4).unwrap();
+        eng.create_shape_layer("rect".into(), 20.0, 20.0, 76.0, 76.0, "#3B82F6".into(), "#000000".into(), 0.0, 8.0, 4).unwrap();
         let base_px = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
         let stack = serde_json::json!([
             {"kind": "bevelEmboss", "params": {"style": "inner", "technique": "smooth", "depth": 180, "direction": "up", "size": 8, "soften": 0, "angle": 120, "useGlobalLight": true, "altitude": 30, "highlightBlend": "Screen", "highlightColor": "#FFFFFF", "highlightOpacity": 85, "shadowBlend": "Multiply", "shadowColor": "#000000", "shadowOpacity": 80}},
@@ -14112,9 +14114,9 @@ LUT_3D_SIZE 2
         eng.fit_active_frame_content("contentToFrame".into()).unwrap();
 
         // Create 3 shape layers at uneven positions and distribute horizontally
-        eng.create_vector_shape("rect".into(), 4.0, 20.0, 24.0, 40.0, "#FF0000".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
-        eng.create_vector_shape("rect".into(), 12.0, 20.0, 32.0, 40.0, "#00FF00".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
-        eng.create_vector_shape("rect".into(), 90.0, 20.0, 110.0, 40.0, "#0000FF".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
+        eng.create_shape_layer("rect".into(), 4.0, 20.0, 24.0, 40.0, "#FF0000".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
+        eng.create_shape_layer("rect".into(), 12.0, 20.0, 32.0, 40.0, "#00FF00".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
+        eng.create_shape_layer("rect".into(), 90.0, 20.0, 110.0, 40.0, "#0000FF".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
         eng.distribute_layers_pro("horizontalCenters".into(), vec![]).unwrap();
     }
 }
