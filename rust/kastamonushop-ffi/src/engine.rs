@@ -13663,7 +13663,7 @@ LUT_3D_SIZE 2
         eng.select_rect(22, 22, 20, 20, false, "replace".into()).unwrap();
         eng.apply_stroke_pro(4.0, "#FFFFFF".into(), "inside".into(), 100.0, "normal".into()).unwrap();
         eng.select_deselect().unwrap();
-        eng.apply_layer_style_stack(r##"{"stroke":{"enabled":true,"size":4,"position":"outside","opacity":100,"color":"#FF0000"}}"##.into()).unwrap();
+        eng.apply_layer_style_stack(r##"[{"kind":"stroke","size":4.0,"position":"outside","opacity":100.0,"color":"#FF0000"}]"##.into()).unwrap();
         let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
         eng.merge_layer_down().unwrap();
         let after = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
