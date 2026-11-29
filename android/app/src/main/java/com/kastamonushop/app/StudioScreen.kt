@@ -504,7 +504,12 @@ fun StonebridgeStudioScreen(
         contract = ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
         if (uri != null) {
-            vm.exportDocumentToUri(context, uri, s.pendingExportFormat)
+            if (s.pendingExportFromPro) {
+                s.pendingExportFromPro = false
+                vm.exportDocumentProToUri(context, uri, s.exportProFormat, s.exportProQuality, s.exportProScalePct)
+            } else {
+                vm.exportDocumentToUri(context, uri, s.pendingExportFormat)
+            }
         }
     }
 
@@ -959,11 +964,28 @@ fun StonebridgeStudioScreen(
                     drawRect(dim, topLeft = Offset(0f, top), size = Size(left.coerceAtLeast(0f), boxH))
                     drawRect(dim, topLeft = Offset(left + boxW, top), size = Size((size.width - left - boxW).coerceAtLeast(0f), boxH))
                     val gridColor = Color(0x66FFFFFF)
-                    for (i in 1..2) {
-                        val gx = left + boxW * (i / 3f)
-                        val gy = top + boxH * (i / 3f)
-                        drawLine(gridColor, Offset(gx, top), Offset(gx, top + boxH), strokeWidth = 1.5f)
-                        drawLine(gridColor, Offset(left, gy), Offset(left + boxW, gy), strokeWidth = 1.5f)
+                    when (s.cropGridMode) {
+                        "thirds" -> {
+                            for (i in 1..2) {
+                                val gx = left + boxW * (i / 3f)
+                                val gy = top + boxH * (i / 3f)
+                                drawLine(gridColor, Offset(gx, top), Offset(gx, top + boxH), strokeWidth = 1.5f)
+                                drawLine(gridColor, Offset(left, gy), Offset(left + boxW, gy), strokeWidth = 1.5f)
+                            }
+                        }
+                        "golden" -> {
+                            listOf(0.382f, 0.618f).forEach { r ->
+                                val gx = left + boxW * r
+                                val gy = top + boxH * r
+                                drawLine(gridColor, Offset(gx, top), Offset(gx, top + boxH), strokeWidth = 1.5f)
+                                drawLine(gridColor, Offset(left, gy), Offset(left + boxW, gy), strokeWidth = 1.5f)
+                            }
+                        }
+                        "diagonal" -> {
+                            drawLine(gridColor, Offset(left, top), Offset(left + boxW, top + boxH), strokeWidth = 1.5f)
+                            drawLine(gridColor, Offset(left + boxW, top), Offset(left, top + boxH), strokeWidth = 1.5f)
+                        }
+                        else -> Unit
                     }
                     drawRect(color = Color.White, topLeft = Offset(left, top), size = Size(boxW, boxH), style = Stroke(width = 3.5f))
                     // 4 crisp interactive corner handles
@@ -2327,6 +2349,13 @@ fun StonebridgeStudioScreen(
                         onDismissRequest = { s.showExportMenu = false }
                     ) {
                         DropdownMenuItem(
+                            text = { Text("Dışa Aktar Pro (Kalite & Boyut)...", fontWeight = FontWeight.Bold, color = Color(0xFF4F9CFF)) },
+                            onClick = {
+                                s.showExportMenu = false
+                                s.showExportProDialog = true
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("Cihaz Galerisine Kaydet (PNG)", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
                             onClick = {
                                 s.showExportMenu = false
@@ -2405,6 +2434,13 @@ fun StonebridgeStudioScreen(
                             }
                         )
                         DropdownMenuItem(
+                            text = { Text("Geçmiş & Anlık Görüntüler") },
+                            onClick = {
+                                s.showOpenMenu = false
+                                s.showHistoryDrawer = true
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("Fotoğrafı Ekrana Ortala") },
                             onClick = {
                                 s.showOpenMenu = false
@@ -2418,6 +2454,35 @@ fun StonebridgeStudioScreen(
 
         LaunchedEffect(s.showLayers) {
             vm.setLayersDrawerOpen(s.showLayers)
+        }
+        LaunchedEffect(s.showHistoryDrawer) {
+            if (s.showHistoryDrawer) {
+                vm.refreshHistoryPanel()
+            }
+        }
+        if (s.showHistoryDrawer) {
+            VisualHistoryDrawer(
+                vm = vm,
+                state = state,
+                onOpenFade = {
+                    s.activeWorkspaceV2 = null
+                    s.activePanel = BottomPanel.FADE_PRO_EDIT
+                },
+                onDismiss = { s.showHistoryDrawer = false }
+            )
+        }
+        if (s.showExportProDialog) {
+            ExportProDialog(
+                vm = vm,
+                state = state,
+                s = s,
+                onDismiss = { s.showExportProDialog = false },
+                onLaunchSavePicker = { ext ->
+                    s.pendingExportFromPro = true
+                    s.pendingExportFormat = ext
+                    exportDocLauncher.launch("stonebridgecraft.$ext")
+                }
+            )
         }
         LaunchedEffect(s.showLayers, state.layers, state.docInfo) {
             if (s.showLayers) {

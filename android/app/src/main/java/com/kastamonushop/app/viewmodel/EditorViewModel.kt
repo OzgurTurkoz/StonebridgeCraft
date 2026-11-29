@@ -181,7 +181,9 @@ data class EditorUiState(
     val retouchProtectTones: Boolean = true,
     val smudgeFingerPainting: Boolean = false,
     val sharpenProtectDetail: Boolean = true,
-    val retouchSampleAll: Boolean = false
+    val retouchSampleAll: Boolean = false,
+    // v2.6.0 Parça 5: Visual History & Snapshots
+    val historyData: uniffi.kastamonushop_ffi.HistoryPanelData? = null
 )
 
 class EditorViewModel : ViewModel() {
@@ -409,6 +411,12 @@ class EditorViewModel : ViewModel() {
             val rotateDeg: Float,
             val sampleAllLayers: Boolean
         ) : ProxyJob()
+        data class GradientPro(
+            val fromX: Float, val fromY: Float, val toX: Float, val toY: Float,
+            val style: String, val stopsHex: List<String>, val reverse: Boolean,
+            val dither: Boolean, val opacity: Float
+        ) : ProxyJob()
+        data class FilterPro(val cmdId: String, val paramsJson: String) : ProxyJob()
     }
     private data class StampedProxyJob(val gen: Long, val job: ProxyJob)
     private val proxyGeneration = java.util.concurrent.atomic.AtomicLong(0L)
@@ -1706,6 +1714,13 @@ class EditorViewModel : ViewModel() {
                         job.dx, job.dy, job.scaleXPct, job.scaleYPct, job.rotateDeg,
                         job.skewXDeg, job.skewYDeg, job.perspX, job.perspY,
                         job.flipH, job.flipV, job.reference
+                    )
+                    is ProxyJob.GradientPro -> engine.updateProxyGradientPro(
+                        job.fromX, job.fromY, job.toX, job.toY,
+                        job.style, job.stopsHex, job.reverse, job.dither, job.opacity
+                    )
+                    is ProxyJob.FilterPro -> engine.updateProxyFilterPro(
+                        job.cmdId, job.paramsJson
                     )
                 }
                 if (stamped.gen == proxyGeneration.get()) {
@@ -5180,4 +5195,340 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+
+    // ==================== v2.6.0 PARÇA 5 PRO METHODS ====================
+
+    fun cropCanvasWithAngle(
+        x: Int,
+        y: Int,
+        width: Int,
+        height: Int,
+        angleDeg: Float,
+        onSuccess: () -> Unit = {}
+    ) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.cropCanvasWithAngle(x, y, width, height, angleDeg)
+                val layers = engine.getLayers()
+                val bounds = engine.getSelectionBounds()
+                _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = bounds, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Kırpıldı (${info.width}×${info.height})", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Kırpma hatası: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun canvasSizePro(
+        width: Int,
+        height: Int,
+        anchor: String,
+        extension: String,
+        colorHex: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.canvasSizePro(width.coerceIn(16, 16384).toUInt(), height.coerceIn(16, 16384).toUInt(), anchor, extension, colorHex)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Tuval boyutu: ${info.width}×${info.height}", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Tuval boyutu hatası: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun trimCanvas(basedOn: String = "transparent", onSuccess: () -> Unit = {}) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.trimCanvas(basedOn)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Boşluklar kırpıldı (${info.width}×${info.height})", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Kırpma (Trim) hatası: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun revealAllCanvas(onSuccess: () -> Unit = {}) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.revealAllCanvas()
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Tüm taşan alanlar açıldı (${info.width}×${info.height})", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Tümünü göster hatası: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun rotateCanvasArbitrary(angleDeg: Float, onSuccess: () -> Unit = {}) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.rotateCanvasArbitrary(angleDeg)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Tuval ${angleDeg.toInt()}° döndürüldü", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Döndürme hatası: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun updateProxyGradientPro(
+        fromX: Float, fromY: Float, toX: Float, toY: Float,
+        style: String, stopsHex: List<String>, reverse: Boolean,
+        dither: Boolean, opacity: Float
+    ) {
+        enqueueProxyJob(ProxyJob.GradientPro(fromX, fromY, toX, toY, style, stopsHex, reverse, dither, opacity))
+    }
+
+    fun applyGradientPro(
+        fromX: Float, fromY: Float, toX: Float, toY: Float,
+        style: String, stopsHex: List<String>, reverse: Boolean,
+        dither: Boolean, opacity: Float,
+        onSuccess: () -> Unit = {}
+    ) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyGradientPro(fromX, fromY, toX, toY, style, stopsHex, reverse, dither, opacity)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Çok duraklı degrade uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Degrade hatası: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun applyStrokePro(
+        widthPx: Float, colorHex: String, location: String,
+        opacityPct: Float, blendMode: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyStrokePro(widthPx, colorHex, location, opacityPct, blendMode)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Kontur (${widthPx.toInt()} px) uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Kontur hatası: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun applyFadeLastEdit(opacityPct: Float, blendMode: String, onSuccess: () -> Unit = {}) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyFadeLastEdit(opacityPct, blendMode)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Son işlem yumuşatıldı (%${opacityPct.toInt()})", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Fade uygulanamadı: ${err.message}", 2800L)
+            }
+        }
+    }
+
+    fun updateProxyFilterPro(cmdId: String, paramsJson: String) {
+        enqueueProxyJob(ProxyJob.FilterPro(cmdId, paramsJson))
+    }
+
+    fun applyFilterPro(
+        cmdId: String,
+        paramsJson: String,
+        labelTr: String = "Filtre",
+        onSuccess: () -> Unit = {}
+    ) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyFilterPro(cmdId, paramsJson)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("$labelTr uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("$labelTr hatası: ${err.message}", 2800L)
+            }
+        }
+    }
+
+    fun refreshHistoryPanel() {
+        paintExecutor.execute {
+            runCatching {
+                val data = engine.getHistoryPanelData()
+                _uiState.update { it.copy(historyData = data) }
+            }
+        }
+    }
+
+    fun selectHistoryState(stateIndex: UInt) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.selectHistoryState(stateIndex)
+                val layers = engine.getLayers()
+                val bounds = engine.getSelectionBounds()
+                val hData = engine.getHistoryPanelData()
+                _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = bounds, historyData = hData, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Geçmiş adımı hatası: ${err.message}", 2400L)
+            }
+        }
+    }
+
+    fun createHistorySnapshot(name: String = "") {
+        paintExecutor.execute {
+            runCatching {
+                val hData = engine.createHistorySnapshot(name)
+                _uiState.update { it.copy(historyData = hData) }
+                showStatus("Anlık görüntü kaydedildi", 1600L)
+            }.onFailure { err ->
+                showStatus("Anlık görüntü hatası: ${err.message}", 2400L)
+            }
+        }
+    }
+
+    fun selectHistorySnapshot(snapshotId: ULong) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.selectHistorySnapshot(snapshotId)
+                val layers = engine.getLayers()
+                val bounds = engine.getSelectionBounds()
+                val hData = engine.getHistoryPanelData()
+                _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = bounds, historyData = hData, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Anlık görüntüye dönüldü", 1600L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Anlık görüntü hatası: ${err.message}", 2400L)
+            }
+        }
+    }
+
+    fun deleteHistorySnapshot(snapshotId: ULong) {
+        paintExecutor.execute {
+            runCatching {
+                val hData = engine.deleteHistorySnapshot(snapshotId)
+                _uiState.update { it.copy(historyData = hData) }
+                showStatus("Anlık görüntü silindi", 1400L)
+            }.onFailure { err ->
+                showStatus("Silme hatası: ${err.message}", 2400L)
+            }
+        }
+    }
+
+    fun estimateExportSizeBytes(formatExt: String, quality: Int, scalePct: Int, onResult: (Long) -> Unit) {
+        paintExecutor.execute {
+            val bytes = runCatching {
+                engine.estimateExportSizeBytes(formatExt, quality.coerceIn(10, 100).toUByte(), scalePct.coerceIn(10, 100).toUInt()).toLong()
+            }.getOrDefault(-1L)
+            viewModelScope.launch(Dispatchers.Main) { onResult(bytes) }
+        }
+    }
+
+    fun exportDocumentProToUri(
+        context: Context,
+        uri: Uri,
+        formatExt: String,
+        quality: Int = 92,
+        scalePct: Int = 100,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            showStatus("Dışa aktarılıyor ($formatExt, %$scalePct)...", 0L)
+            runCatching {
+                val bytes = engine.exportDocumentPro(
+                    formatExt,
+                    quality.coerceIn(10, 100).toUByte(),
+                    scalePct.coerceIn(10, 100).toUInt()
+                )
+                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: error("Hedef dosyaya yazılamadı")
+                val doc = _uiState.value.docInfo
+                val previewBytes = if (formatExt.equals("png", true) || formatExt.equals("jpg", true) || formatExt.equals("webp", true)) {
+                    null
+                } else {
+                    runCatching { engine.exportDocumentBytes("jpg") }.getOrNull()
+                }
+                val outW = (((doc?.width?.toInt() ?: 0) * scalePct) / 100).coerceAtLeast(1)
+                val outH = (((doc?.height?.toInt() ?: 0) * scalePct) / 100).coerceAtLeast(1)
+                val (savedId, updatedGallery) = SavedGalleryStore.recordSavedPhoto(
+                    context = context,
+                    displayName = currentSavedDisplayName ?: doc?.name ?: "StonebridgeCraft",
+                    formatExt = formatExt,
+                    exportedBytes = bytes,
+                    previewPngBytes = previewBytes,
+                    width = outW,
+                    height = outH,
+                    existingId = currentSavedPhotoId
+                )
+                currentSavedPhotoId = savedId
+                _uiState.update { it.copy(isBusy = false, savedPhotos = updatedGallery) }
+                val kb = bytes.size / 1024.0
+                val sizeStr = if (kb >= 1024.0) String.format("%.2f MB", kb / 1024.0) else "${kb.toInt()} KB"
+                showStatus("Dışa aktarıldı ($sizeStr)")
+                withContext(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Dışa aktarma hatası: ${err.message}", 5000L)
+            }
+        }
+    }
 }

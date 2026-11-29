@@ -145,7 +145,11 @@ internal enum class BottomPanel {
     WARP_PRO_EDIT,
     REFINE_EDGE_EDIT,
     TRANSFORM_SELECTION_EDIT,
-    LAYER_MATTING_EDIT
+    LAYER_MATTING_EDIT,
+    CANVAS_SIZE_EDIT,
+    STROKE_PRO_EDIT,
+    FADE_PRO_EDIT,
+    FILTER_STUDIO_PRO_EDIT
 }
 
 internal data class BlendModeOption(

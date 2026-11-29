@@ -529,30 +529,12 @@ internal fun StudioBottomPanelHost(
                     }
                 )
                 BottomPanel.GRADIENT_EDIT -> {
-                    val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
-                    val docH = (state.docInfo?.height?.toInt() ?: 2048).toFloat()
-                    GradientEditPanel(
-                        style = s.gradStyle, onStyle = { s.gradStyle = it },
-                        startHex = s.gradStartHex, onStartHex = { s.gradStartHex = it },
-                        endHex = s.gradEndHex, onEndHex = { s.gradEndHex = it },
-                        opacity = s.gradOpacity, onOpacity = { s.gradOpacity = it },
-                        onPreview = {
-                            vm.updateProxyGradient(
-                                docW * s.gradFromNormX, docH * s.gradFromNormY,
-                                docW * s.gradToNormX, docH * s.gradToNormY,
-                                s.gradStyle, s.gradStartHex, s.gradEndHex, s.gradOpacity
-                            )
-                        },
+                    GradientProPanel(
+                        vm = vm,
+                        state = state,
+                        s = s,
                         onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
-                        onApply = {
-                            vm.applyGradientFill(
-                                docW * s.gradFromNormX, docH * s.gradFromNormY,
-                                docW * s.gradToNormX, docH * s.gradToNormY,
-                                s.gradStyle, s.gradStartHex, s.gradEndHex, s.gradOpacity
-                            )
-                            s.activePanel = BottomPanel.DOCK
-                            s.activeWorkspaceV2 = null
-                        }
+                        onCommitted = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null }
                     )
                 }
                 BottomPanel.SHAPE_EDIT -> {
@@ -986,13 +968,16 @@ internal fun StudioBottomPanelHost(
                     ) {
                         BottomEditorHeader(
                             title = "Kırp (${cropW}×${cropH})",
-                            subtitle = "4 köşeden boyutlandır veya içinden tutup taşı",
+                            subtitle = if (kotlin.math.abs(s.cropAngleDeg) > 0.1f) "Ufuk: ${"%.1f".format(s.cropAngleDeg)}° • 4 köşeden ayarla" else "4 köşeden boyutlandır veya içinden tutup taşı",
                             applyLabel = "Uygula",
-                            onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                            onClose = { s.cropAngleDeg = 0f; s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
                             onApply = {
-                                vm.cropCanvas(cropX, cropY, cropW, cropH)
-                                s.activePanel = BottomPanel.DOCK
-                                s.activeWorkspaceV2 = null
+                                val angle = s.cropAngleDeg
+                                vm.cropCanvasWithAngle(cropX, cropY, cropW, cropH, angle) {
+                                    s.cropAngleDeg = 0f
+                                    s.activePanel = BottomPanel.DOCK
+                                    s.activeWorkspaceV2 = null
+                                }
                             }
                         )
                         Row(
@@ -1018,9 +1003,24 @@ internal fun StudioBottomPanelHost(
                                 )
                             }
                         }
-                        CompactSliderRow("Alan", "%${(s.cropScale * 100).roundToInt()}", s.cropScale, 0.40f..1.0f, defaultValue = 1.0f) {
+                        CompactSliderRow("Alan", "%${(s.cropScale * 100).roundToInt()}", s.cropScale, 0.40f..1.0f, defaultValue = 1.0f, onChange = {
                             s.cropScale = it
                             syncFromPreset(if (s.cropFreeMode) null else s.selectedCropPreset.ratio, it)
+                        })
+                        CompactSliderRow("Düzleştir", "${"%.1f".format(s.cropAngleDeg)}°", s.cropAngleDeg, -45f..45f, defaultValue = 0f, onChange = {
+                            s.cropAngleDeg = it
+                        })
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("thirds" to "Üçler", "golden" to "Altın Oran", "diagonal" to "Diyagonal", "none" to "Izgara Yok").forEach { (id, lbl) ->
+                                ProPill(
+                                    selected = s.cropGridMode == id,
+                                    onClick = { s.cropGridMode = id },
+                                    label = { Text(lbl, fontSize = 10.sp) }
+                                )
+                            }
                         }
                     }
                 }
@@ -1878,6 +1878,15 @@ internal fun StudioBottomPanelHost(
                     state = state,
                     s = s,
                     onClearAdjustGpuPreviewOnly = onClearAdjustGpuPreviewOnly
+                )
+                BottomPanel.CANVAS_SIZE_EDIT,
+                BottomPanel.STROKE_PRO_EDIT,
+                BottomPanel.FADE_PRO_EDIT,
+                BottomPanel.FILTER_STUDIO_PRO_EDIT -> Parca5ExtendedPanelHost(
+                    panel = panel,
+                    vm = vm,
+                    state = state,
+                    s = s
                 )
                 else -> Unit
             }

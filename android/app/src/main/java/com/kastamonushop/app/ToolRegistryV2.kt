@@ -1300,6 +1300,82 @@ internal object ToolRegistryV2 {
         ) {
             vm.setTool(ActiveTool.NONE)
             s.activePanel = BottomPanel.EFFECT_MENU
+        },
+        // ==================== v2.6.0 PARÇA 5 PRO TOOLS ====================
+        StudioToolSpec(
+            id = "canvas_size_pro",
+            title = "Tuval Boyutu & Trim Pro",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Geometri & Dönüşüm",
+            icon = Icons.Default.AspectRatio,
+            keywords = listOf("tuval", "canvas size", "trim", "reveal all", "döndür", "çerçeve", "boşluk"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.canvasSizeW = state.docInfo?.width?.toInt() ?: 2048
+            s.canvasSizeH = state.docInfo?.height?.toInt() ?: 2048
+            s.canvasRotateDeg = 0f
+            s.activePanel = BottomPanel.CANVAS_SIZE_EDIT
+        },
+        StudioToolSpec(
+            id = "filter_studio_pro",
+            title = "Filtre Stüdyosu Pro",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Efekt",
+            icon = Icons.Default.AutoFixHigh,
+            keywords = listOf("filtre", "surface blur", "unsharp mask", "smart sharpen", "high pass", "noise", "kumlama", "hdr", "offset", "wind", "solarize", "clouds"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.FILTER_STUDIO_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "stroke_pro",
+            title = "Kontur (Stroke) Pro",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Efekt",
+            icon = Icons.Default.BorderColor,
+            keywords = listOf("kontur", "stroke", "kenarlık", "çerçeve", "border"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.STROKE_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "fade_last_edit",
+            title = "Son İşlemi Yumuşat (Fade)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Efekt",
+            icon = Icons.Default.Opacity,
+            keywords = listOf("fade", "yumuşat", "son işlem", "harmanla", "opaklık"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.FADE_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "history_panel_pro",
+            title = "Geçmiş & Anlık Görüntüler",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Geometri & Dönüşüm",
+            icon = Icons.Default.History,
+            keywords = listOf("geçmiş", "history", "snapshot", "anlık görüntü", "geri al", "adımlar"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            s.activeWorkspaceV2 = null
+            s.showHistoryDrawer = true
+        },
+        StudioToolSpec(
+            id = "export_pro",
+            title = "Dışa Aktar Pro",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Geometri & Dönüşüm",
+            icon = Icons.Default.SaveAlt,
+            keywords = listOf("dışa aktar", "export", "kalite", "boyut", "jpeg", "webp", "tiff", "pdf", "psd"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            s.activeWorkspaceV2 = null
+            s.showExportProDialog = true
         }
     )
 

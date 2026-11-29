@@ -78,6 +78,27 @@ pub struct LiquifyHistoryState {
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
+pub struct HistoryStateItem {
+    pub index: u32,
+    pub label: String,
+    pub is_current: bool,
+    pub is_redo: bool,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct HistorySnapshotItem {
+    pub id: u64,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct HistoryPanelData {
+    pub states: Vec<HistoryStateItem>,
+    pub snapshots: Vec<HistorySnapshotItem>,
+    pub can_fade: bool,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
 pub struct LayerThumbnail {
     pub width: u32,
     pub height: u32,
@@ -10627,9 +10648,377 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
+    // ==================== PARÇA 5: KIRP/TUVAL, MULTI-STOP DEGRADE/STROKE/FADE, FİLTRE STÜDYOSU, GEÇMİŞ & DIŞA AKTAR PRO ====================
+
+    pub fn crop_canvas_with_angle(&self, x: i32, y: i32, width: i32, height: i32, angle_deg: f32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard.session.execute(
+            "image.crop",
+            json!({
+                "x": x,
+                "y": y,
+                "width": width.max(1),
+                "height": height.max(1),
+                "angle": angle_deg.clamp(-45.0, 45.0) as f64,
+                "deleteCroppedPixels": true
+            }),
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn canvas_size_pro(&self, width: u32, height: u32, anchor: String, extension: String, color_hex: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let mut p = json!({
+            "width": width.clamp(16, 12000),
+            "height": height.clamp(16, 12000),
+            "units": "px",
+            "anchor": anchor,
+            "extension": extension
+        });
+        if extension == "color" {
+            p["color"] = json!(color_hex);
+        }
+        guard.session.execute("image.canvasSize", p)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn trim_canvas(&self, based_on: String) -> Result<DocumentInfo, EngineError> {
+        let bo = match based_on.as_str() {
+            "transparent" | "topLeft" | "bottomRight" => based_on.as_str(),
+            _ => "transparent",
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard.session.execute(
+            "image.trim",
+            json!({ "basedOn": bo, "top": true, "bottom": true, "left": true, "right": true }),
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn reveal_all_canvas(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard.session.execute("image.revealAll", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn rotate_canvas_arbitrary(&self, angle_deg: f32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard.session.execute("image.rotation.arbitrary", json!({ "angle": angle_deg.clamp(-180.0, 180.0) as f64 }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    // --- Multi-Stop Gradient, Stroke & Fade ---
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_proxy_gradient_pro(
+        &self,
+        from_x: f32,
+        from_y: f32,
+        to_x: f32,
+        to_y: f32,
+        style: String,
+        stops_hex: Vec<String>,
+        reverse: bool,
+        dither: bool,
+        opacity: f32,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let active_id = guard.session.active().and_then(|d| d.active_layer());
+        let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
+        let scale = proxy.scale.max(0.05);
+        let mut ps = Session::new();
+        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
+        if let Some(aid) = active_id {
+            ps.set_active_layer(Some(aid));
+        }
+        let stops_json = Self::build_gradient_stops_json(&stops_hex);
+        let _ = ps.execute(
+            "gradient.fill.create",
+            json!({
+                "from": [(from_x * scale) as f64, (from_y * scale) as f64],
+                "to": [(to_x * scale) as f64, (to_y * scale) as f64],
+                "style": style,
+                "stops": stops_json,
+                "reverse": reverse,
+                "dither": dither,
+                "opacity": (opacity.clamp(0.05, 1.0) * 100.0) as f64
+            }),
+        );
+        proxy.session = ps;
+        proxy.selection_only = false;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_gradient_pro(
+        &self,
+        from_x: f32,
+        from_y: f32,
+        to_x: f32,
+        to_y: f32,
+        style: String,
+        stops_hex: Vec<String>,
+        reverse: bool,
+        dither: bool,
+        opacity: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let stops_json = Self::build_gradient_stops_json(&stops_hex);
+        guard.session.execute(
+            "gradient.fill.create",
+            json!({
+                "from": [from_x as f64, from_y as f64],
+                "to": [to_x as f64, to_y as f64],
+                "style": style,
+                "stops": stops_json,
+                "reverse": reverse,
+                "dither": dither,
+                "opacity": (opacity.clamp(0.05, 1.0) * 100.0) as f64
+            }),
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn apply_stroke_pro(
+        &self,
+        width_px: f32,
+        color_hex: String,
+        location: String,
+        opacity_pct: f32,
+        blend_mode: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let loc = match location.as_str() {
+            "inside" | "center" | "outside" => location.as_str(),
+            _ => "center",
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard.session.execute(
+            "edit.stroke",
+            json!({
+                "width": width_px.clamp(1.0, 250.0) as f64,
+                "color": color_hex,
+                "location": loc,
+                "opacity": opacity_pct.clamp(1.0, 100.0) as f64,
+                "mode": blend_mode
+            }),
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn apply_fade_last_edit(&self, opacity_pct: f32, blend_mode: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard.session.execute(
+            "edit.fade",
+            json!({
+                "opacity": opacity_pct.clamp(0.0, 100.0) as f64,
+                "mode": blend_mode
+            }),
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    // --- Filter Studio Pro (512px live proxy + full-res commit) ---
+
+    pub fn update_proxy_filter_pro(&self, cmd_id: String, params_json: String) -> Result<(), EngineError> {
+        let mut params: Value = serde_json::from_str(&params_json)
+            .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
+        let mut guard = self.core.lock();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let active_id = guard.session.active().and_then(|d| d.active_layer());
+        let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
+        let scale = proxy.scale.max(0.05) as f64;
+        if let Some(obj) = params.as_object_mut() {
+            for k in ["radius", "distance", "horizontal", "vertical"] {
+                if let Some(v) = obj.get(k).and_then(Value::as_f64) {
+                    let scaled = if k == "horizontal" || k == "vertical" {
+                        (v * scale).round()
+                    } else {
+                        (v * scale).max(0.5)
+                    };
+                    obj.insert(k.to_string(), json!(scaled));
+                }
+            }
+        }
+        let mut ps = Session::new();
+        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
+        if let Some(aid) = active_id {
+            ps.set_active_layer(Some(aid));
+        }
+        let _ = ps.execute(&cmd_id, params);
+        proxy.session = ps;
+        proxy.selection_only = false;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_filter_pro(&self, cmd_id: String, params_json: String) -> Result<DocumentInfo, EngineError> {
+        let params: Value = serde_json::from_str(&params_json)
+            .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard.session.execute(&cmd_id, params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    // --- Visual History & Snapshots ---
+
+    pub fn get_history_panel_data(&self) -> Result<HistoryPanelData, EngineError> {
+        let guard = self.core.lock();
+        Self::build_history_panel_data(&guard)
+    }
+
+    pub fn select_history_state(&self, state_index: u32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard.session.execute("history.selectState", json!({ "state": state_index }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        guard.mark_selection_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn create_history_snapshot(&self, name: String) -> Result<HistoryPanelData, EngineError> {
+        let mut guard = self.core.lock();
+        let p = if name.trim().is_empty() { json!({}) } else { json!({ "name": name.trim() }) };
+        guard.session.execute("history.newSnapshot", p)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Self::build_history_panel_data(&guard)
+    }
+
+    pub fn select_history_snapshot(&self, snapshot_id: u64) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard.session.execute("history.selectSnapshot", json!({ "snapshot": snapshot_id }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        guard.mark_selection_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn delete_history_snapshot(&self, snapshot_id: u64) -> Result<HistoryPanelData, EngineError> {
+        let mut guard = self.core.lock();
+        guard.session.execute("history.deleteSnapshot", json!({ "snapshot": snapshot_id }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Self::build_history_panel_data(&guard)
+    }
+
+    // --- Export Pro (Quality + Scale + Live Size Estimate) ---
+
+    pub fn export_document_pro(&self, format_ext: String, quality: u8, scale_pct: u32) -> Result<Vec<u8>, EngineError> {
+        let doc = {
+            let guard = self.core.lock();
+            guard.active_document().ok_or(EngineError::NoActiveDocument)?
+        };
+        let export_doc = if scale_pct > 0 && scale_pct < 100 {
+            let nw = ((doc.size.width as f32 * (scale_pct as f32 / 100.0)).round() as u32).max(16);
+            let nh = ((doc.size.height as f32 * (scale_pct as f32 / 100.0)).round() as u32).max(16);
+            let mut ps = Session::new();
+            ps.add_document(doc.as_ref().clone(), None);
+            ps.set_active(0);
+            let _ = ps.execute("image.imageSize", json!({ "width": nw, "height": nh, "resample": "lanczos" }));
+            ps.active().map(|ds| Arc::clone(ds.doc())).unwrap_or(doc)
+        } else {
+            doc
+        };
+        let ext = format_ext.trim_start_matches('.').to_lowercase();
+        let export_name = format!("export.{ext}");
+        let mut opts = photocraft_io::ExportOptions::default();
+        let q = quality.clamp(10, 100);
+        opts.encode.jpeg_quality = q;
+        opts.encode.webp_quality = q;
+        opts.tiff_layers = ext == "tiff" || ext == "tif";
+        let result = photocraft_io::export(&export_doc, &export_name, &opts)
+            .map_err(|e| EngineError::IoFailed { detail: e.to_string() })?;
+        Ok(result.bytes)
+    }
+
+    pub fn estimate_export_size_bytes(&self, format_ext: String, quality: u8, scale_pct: u32) -> Result<u64, EngineError> {
+        let bytes = self.export_document_pro(format_ext, quality, scale_pct)?;
+        Ok(bytes.len() as u64)
+    }
+
 }
 
 impl KastamonuEngine {
+    fn build_gradient_stops_json(stops_hex: &[String]) -> Value {
+        let list: Vec<String> = if stops_hex.len() >= 2 {
+            stops_hex.to_vec()
+        } else if stops_hex.len() == 1 {
+            vec![stops_hex[0].clone(), "#000000".to_string()]
+        } else {
+            vec!["#FF6B00".to_string(), "#6C5CE7".to_string()]
+        };
+        let n = (list.len() - 1).max(1) as f64;
+        Value::Array(
+            list.iter()
+                .enumerate()
+                .map(|(i, hex)| json!([(i as f64) / n, hex]))
+                .collect(),
+        )
+    }
+
+    fn build_history_panel_data(guard: &EngineCore) -> Result<HistoryPanelData, EngineError> {
+        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+        let inspected = photocraft_engine::inspect::document(ds);
+        let past = ds.history.past_len();
+        let mut states = Vec::new();
+        if let Some(arr) = inspected.get("history").and_then(Value::as_array) {
+            for (i, v) in arr.iter().enumerate() {
+                let label = v.as_str().unwrap_or("Adım").to_string();
+                states.push(HistoryStateItem {
+                    index: i as u32,
+                    label,
+                    is_current: i == past,
+                    is_redo: i > past,
+                });
+            }
+        }
+        let mut snapshots = Vec::new();
+        if let Some(arr) = inspected.get("snapshots").and_then(Value::as_array) {
+            for v in arr {
+                if let (Some(id), Some(name)) = (v.get("id").and_then(Value::as_u64), v.get("name").and_then(Value::as_str)) {
+                    snapshots.push(HistorySnapshotItem { id, name: name.to_string() });
+                }
+            }
+        }
+        let can_fade = guard.session.edit_state.fade.is_some();
+        Ok(HistoryPanelData { states, snapshots, can_fade })
+    }
+
     fn active_layer_rect_f64(doc: &Document, active_id: Option<LayerId>) -> [f64; 4] {
         let b = active_id
             .and_then(|id| doc.layer(id))
@@ -12908,6 +13297,110 @@ LUT_3D_SIZE 2
             assert!(center_px[0] > 0.5, "gray matte center must be white, got {}", center_px[0]);
             assert!(corner_px[0] < 0.1, "gray matte corner must be black, got {}", corner_px[0]);
         }
+    }
+
+    #[test]
+    fn test_v260_parca5_crop_angle_canvas_size_trim_rotate() {
+        let eng = test_engine();
+        eng.new_document("P5Canvas".into(), 120, 100).unwrap();
+        let info1 = eng.canvas_size_pro(160, 140, "center".into(), "transparent".into(), "#000000".into()).unwrap();
+        assert_eq!(info1.width, 160);
+        assert_eq!(info1.height, 140);
+
+        let info2 = eng.crop_canvas_with_angle(10, 10, 100, 80, 5.0).unwrap();
+        assert_eq!(info2.width, 100);
+        assert_eq!(info2.height, 80);
+
+        let info3 = eng.rotate_canvas_arbitrary(15.0).unwrap();
+        assert!(info3.width >= 100 && info3.height >= 80);
+
+        let _ = eng.reveal_all_canvas().unwrap();
+        let _ = eng.trim_canvas("transparent".into()).unwrap();
+    }
+
+    #[test]
+    fn test_v260_parca5_multistop_gradient_stroke_fade() {
+        let eng = test_engine();
+        eng.new_document("P5Grad".into(), 64, 64).unwrap();
+        let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+
+        eng.apply_gradient_pro(
+            0.0, 0.0, 64.0, 64.0, "linear".into(),
+            vec!["#FF3B30".into(), "#FFCC00".into(), "#007AFF".into()],
+            false, true, 1.0,
+        ).unwrap();
+        let after_grad = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        let diff_grad = before.iter().zip(after_grad.iter()).filter(|(a, b)| (a[0] - b[0]).abs() > 0.1).count();
+        assert!(diff_grad > 500, "multi-stop gradient must paint pixels (diff={diff_grad})");
+
+        // Stroke on a raster layer with selection + Fade
+        eng.add_layer("StrokeTarget".into()).unwrap();
+        eng.select_rect(12, 12, 40, 40, false, "replace".into()).unwrap();
+        eng.apply_stroke_pro(4.0, "#00FF88".into(), "center".into(), 100.0, "normal".into()).unwrap();
+        let after_stroke = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        let diff_stroke = after_grad.iter().zip(after_stroke.iter()).filter(|(a, b)| (a[1] - b[1]).abs() > 0.1).count();
+        assert!(diff_stroke > 50, "edit.stroke must paint border pixels (diff={diff_stroke})");
+
+        eng.apply_fade_last_edit(40.0, "normal".into()).unwrap();
+    }
+
+    #[test]
+    fn test_v260_parca5_filter_studio_pro_real_pixels() {
+        let eng = test_engine();
+        let mut rgba = Vec::with_capacity(64 * 64 * 4);
+        for y in 0..64u8 {
+            for x in 0..64u8 {
+                let c = if (x / 8 + y / 8) % 2 == 0 { 220u8 } else { 40u8 };
+                rgba.extend_from_slice(&[c, c.saturating_sub(20), 255u8.saturating_sub(c), 255]);
+            }
+        }
+        eng.open_rgba_bytes("p5_filters.png".into(), 64, 64, rgba).unwrap();
+
+        for (cmd, params) in [
+            ("filter.blur.surfaceBlur", r#"{"radius":4,"threshold":25}"#),
+            ("filter.sharpen.unsharpMask", r#"{"amount":120,"radius":2,"threshold":0}"#),
+            ("filter.sharpen.smartSharpen", r#"{"amount":120,"radius":2,"reduceNoise":15}"#),
+            ("filter.other.highPass", r#"{"radius":4}"#),
+            ("filter.noise.addNoise", r#"{"amount":25,"distribution":"gaussian","monochromatic":true}"#),
+            ("filter.noise.median", r#"{"radius":2}"#),
+            ("filter.stylize.findEdges", r#"{}"#),
+            ("filter.stylize.solarize", r#"{}"#),
+            ("filter.render.clouds", r#"{}"#),
+            ("filter.other.offset", r#"{"horizontal":12,"vertical":8,"undefined":"wrap"}"#),
+        ] {
+            eng.update_proxy_filter_pro(cmd.into(), params.into()).unwrap();
+            let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+            eng.apply_filter_pro(cmd.into(), params.into()).unwrap();
+            let after = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+            let diff = before.iter().zip(after.iter()).filter(|(a, b)| (a[0] - b[0]).abs() > 0.02 || (a[1] - b[1]).abs() > 0.02).count();
+            assert!(diff > 20, "Filter {cmd} must mutate pixels (diff={diff})");
+            eng.undo().unwrap();
+        }
+    }
+
+    #[test]
+    fn test_v260_parca5_history_snapshots_and_export_pro() {
+        let eng = test_engine();
+        eng.new_document("P5Hist".into(), 64, 64).unwrap();
+        let snap_data = eng.create_history_snapshot("Başlangıç".into()).unwrap();
+        assert!(!snap_data.snapshots.is_empty(), "snapshot must be created");
+        let snap_id = snap_data.snapshots[0].id;
+
+        eng.apply_filter_pro("filter.render.clouds".into(), "{}".into()).unwrap();
+        let h = eng.get_history_panel_data().unwrap();
+        assert!(h.states.len() >= 2, "history must list states");
+        eng.select_history_state(0).unwrap();
+        eng.select_history_snapshot(snap_id).unwrap();
+        let h_after_del = eng.delete_history_snapshot(snap_id).unwrap();
+        assert!(h_after_del.snapshots.iter().all(|s| s.id != snap_id));
+
+        // Export Pro quality + scale test
+        eng.apply_filter_pro("filter.noise.addNoise".into(), r#"{"amount":40,"distribution":"gaussian","monochromatic":false}"#.into()).unwrap();
+        let jpg_hi = eng.export_document_pro("jpg".into(), 95, 100).unwrap();
+        let jpg_lo = eng.export_document_pro("jpg".into(), 25, 100).unwrap();
+        let jpg_half = eng.export_document_pro("jpg".into(), 95, 50).unwrap();
+        assert!(jpg_hi.len() > jpg_lo.len(), "quality 95 ({}) must exceed quality 25 ({})", jpg_hi.len(), jpg_lo.len());
+        assert!(jpg_hi.len() > jpg_half.len(), "100% scale ({}) must exceed 50% scale ({})", jpg_hi.len(), jpg_half.len());
     }
 
 }
