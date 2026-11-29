@@ -355,7 +355,13 @@ impl ActiveLiquifySession {
         if x0 >= x1 || y0 >= y1 {
             return;
         }
-        let Some(layer) = self.preview_doc.layers.first_mut() else {
+        let layer_opt = self
+            .preview_doc
+            .layers
+            .iter_mut()
+            .find(|l| l.id == self.target_layer_id)
+            .or_else(|| self.preview_doc.layers.first_mut());
+        let Some(layer) = layer_opt else {
             return;
         };
         let LayerContent::Raster(surf) = &mut layer.content else {
@@ -4051,7 +4057,7 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         guard.dismiss_compare();
 
-        let (target_id, bounds, real_size, surf) = {
+        let (target_id, bounds, real_size, surf, full_doc_clone) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let doc = ds.doc();
             let (tid, _) = find_primary_photo_raster_layer(doc, ds.active_layer()).ok_or_else(|| {
@@ -4070,6 +4076,7 @@ impl KastamonuEngine {
                 doc.bounds(),
                 (doc.size.width.max(1), doc.size.height.max(1)),
                 s.clone(),
+                doc.clone(),
             )
         };
 
@@ -4090,13 +4097,37 @@ impl KastamonuEngine {
             Rect::new(0, 0, pw as i32, ph as i32),
             &flat,
         );
-        let mut preview_doc = Document::new(
-            "Liquify Preview".to_string(),
-            Size::new(pw as u32, ph as u32),
-            ColorMode::Rgb,
-            SampleType::U8,
-        );
-        preview_doc.layers.push(Layer::new("Liquify", LayerContent::Raster(preview_surf)));
+        // Preserve ALL layers (background, overlays, adjustments) at proxy resolution so other layers stay visible!
+        let mut ps_liq = Session::new();
+        let _ = ps_liq.open_document(full_doc_clone, None);
+        if pw as u32 != real_size.0 || ph as u32 != real_size.1 {
+            let _ = ps_liq.execute(
+                "image.imageSize",
+                json!({ "width": pw as u32, "height": ph as u32, "resample": "bilinear" }),
+            );
+        }
+        let mut preview_doc = ps_liq
+            .active()
+            .map(|ds| ds.doc().clone())
+            .unwrap_or_else(|| {
+                let mut d = Document::new(
+                    "Liquify Preview".to_string(),
+                    Size::new(pw as u32, ph as u32),
+                    ColorMode::Rgb,
+                    SampleType::U8,
+                );
+                let mut l = Layer::new("Liquify", LayerContent::Raster(preview_surf.clone()));
+                l.id = target_id;
+                d.layers.push(l);
+                d
+            });
+        if let Some(target_layer) = preview_doc.layers.iter_mut().find(|l| l.id == target_id) {
+            target_layer.content = LayerContent::Raster(preview_surf);
+        } else {
+            let mut l = Layer::new("Liquify", LayerContent::Raster(preview_surf));
+            l.id = target_id;
+            preview_doc.layers.push(l);
+        }
 
         guard.live_liquify = Some(ActiveLiquifySession {
             target_layer_id: target_id,
@@ -5855,6 +5886,35 @@ impl KastamonuEngine {
     pub fn merge_layer_down(&self) -> Result<Vec<LayerSummary>, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
+        // Bake active layer styles (fx) on both the active layer and the layer directly beneath it
+        // before merging down so Drop Shadow / Glow / Stroke / Gradient Overlay never vanish on merge.
+        let pair_to_bake: Vec<LayerId> = guard
+            .session
+            .active()
+            .map(|ds| {
+                let doc = ds.doc();
+                let mut out = Vec::new();
+                if let Some(aid) = ds.active_layer() {
+                    if let Some(idx) = doc.layers.iter().position(|l| l.id == aid) {
+                        if !doc.layers[idx].effects.is_empty() {
+                            out.push(aid);
+                        }
+                        if idx > 0 && !doc.layers[idx - 1].effects.is_empty() {
+                            out.push(doc.layers[idx - 1].id);
+                        }
+                    }
+                }
+                out
+            })
+            .unwrap_or_default();
+        let orig_active = guard.session.active().and_then(|ds| ds.active_layer());
+        for lid in pair_to_bake {
+            guard.session.set_active_layer(Some(lid));
+            let _ = guard.session.execute("layer.rasterize.layerStyle", json!({}));
+        }
+        if let Some(aid) = orig_active {
+            guard.session.set_active_layer(Some(aid));
+        }
         guard
             .session
             .execute("layer.mergeDown", json!({}))
@@ -10725,6 +10785,163 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
+    pub fn update_proxy_rotate_arbitrary(&self, angle_deg: f32) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
+        let mut ps = Session::new();
+        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
+        if angle_deg.abs() > 0.05 {
+            let _ = ps.execute(
+                "image.rotation.arbitrary",
+                json!({ "angle": angle_deg.clamp(-180.0, 180.0) as f64 }),
+            );
+        }
+        proxy.session = ps;
+        proxy.selection_only = false;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn update_proxy_canvas_size(
+        &self,
+        width: u32,
+        height: u32,
+        anchor: String,
+        extension: String,
+        color_hex: String,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
+        let scale = proxy.scale.max(0.05) as f64;
+        let pw = ((width as f64) * scale).round().clamp(16.0, 1024.0) as u32;
+        let ph = ((height as f64) * scale).round().clamp(16.0, 1024.0) as u32;
+        let mut ps = Session::new();
+        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
+        let mut p = json!({
+            "width": pw,
+            "height": ph,
+            "units": "px",
+            "anchor": anchor,
+            "extension": extension
+        });
+        if extension == "color" {
+            p["color"] = json!(color_hex);
+        }
+        let _ = ps.execute("image.canvasSize", p);
+        proxy.session = ps;
+        proxy.selection_only = false;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn update_proxy_stroke_pro(
+        &self,
+        width_px: f32,
+        color_hex: String,
+        location: String,
+        opacity_pct: f32,
+        blend_mode: String,
+    ) -> Result<(), EngineError> {
+        let loc = match location.as_str() {
+            "inside" | "center" | "outside" => location.as_str(),
+            _ => "inside",
+        };
+        let mut guard = self.core.lock();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let active_id = guard.session.active().and_then(|d| d.active_layer());
+        let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
+        let scale = proxy.scale.max(0.05);
+        let mut ps = Session::new();
+        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
+        if let Some(aid) = active_id {
+            ps.set_active_layer(Some(aid));
+        }
+        // If there is no active selection, select all on proxy so the user sees the canvas border stroke live!
+        if ps.active().map(|ds| ds.doc().selection.is_none()).unwrap_or(false) {
+            let _ = ps.execute("select.all", json!({}));
+        }
+        let _ = ps.execute(
+            "edit.stroke",
+            json!({
+                "width": (width_px * scale).clamp(1.0, 120.0) as f64,
+                "color": color_hex,
+                "location": loc,
+                "opacity": opacity_pct.clamp(1.0, 100.0) as f64,
+                "mode": blend_mode
+            }),
+        );
+        proxy.session = ps;
+        proxy.selection_only = false;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn update_proxy_fade_last_edit(&self, opacity_pct: f32, blend_mode: String) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        // Run live fade preview by cloning the full current session's active document + previous state via undo/redo check
+        let has_prev = guard.session.active().map(|ds| ds.history.past_len() > 0).unwrap_or(false);
+        if !has_prev {
+            return Ok(());
+        }
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let cur_proxy_doc = guard.proxy_preview.as_ref().ok_or(EngineError::NoActiveDocument)?.base_doc.as_ref().clone();
+        // Temporarily step back 1 state on real session, snapshot downscaled prev doc, then step forward 1 state
+        let prev_doc_opt = if guard.session.execute("edit.undo", json!({})).is_ok() {
+            let d = guard.session.active().map(|ds| ds.doc().clone());
+            let _ = guard.session.execute("edit.redo", json!({}));
+            d
+        } else {
+            None
+        };
+        let Some(prev_full_doc) = prev_doc_opt else {
+            return Ok(());
+        };
+        let pw = cur_proxy_doc.size.width.max(1);
+        let ph = cur_proxy_doc.size.height.max(1);
+        let mut prev_s = Session::new();
+        let _ = prev_s.open_document(prev_full_doc, None);
+        if prev_s.active().map(|ds| ds.doc().size.width != pw || ds.doc().size.height != ph).unwrap_or(false) {
+            let _ = prev_s.execute("image.imageSize", json!({ "width": pw, "height": ph, "resample": "bilinear" }));
+        }
+        let prev_flat = prev_s.active().map(|ds| photocraft_compose::flatten(ds.doc())).ok_or(EngineError::NoActiveDocument)?;
+        let cur_flat = photocraft_compose::flatten(&cur_proxy_doc);
+        let alpha = (opacity_pct / 100.0).clamp(0.0, 1.0);
+        let mode = blend_mode.as_str();
+        let mut out_rgba = Vec::with_capacity((pw * ph * 4) as usize);
+        for (p, c) in prev_flat.px.iter().zip(cur_flat.px.iter()) {
+            let blend_chan = |b: f32, f: f32| -> f32 {
+                match mode {
+                    "multiply" => b * f,
+                    "screen" => 1.0 - (1.0 - b) * (1.0 - f),
+                    "overlay" => if b < 0.5 { 2.0 * b * f } else { 1.0 - 2.0 * (1.0 - b) * (1.0 - f) },
+                    "softLight" => (1.0 - 2.0 * f) * b * b + 2.0 * f * b,
+                    _ => f,
+                }
+            };
+            let r = (p[0] * (1.0 - alpha) + blend_chan(p[0], c[0]) * alpha).clamp(0.0, 1.0);
+            let g = (p[1] * (1.0 - alpha) + blend_chan(p[1], c[1]) * alpha).clamp(0.0, 1.0);
+            let b = (p[2] * (1.0 - alpha) + blend_chan(p[2], c[2]) * alpha).clamp(0.0, 1.0);
+            let a = (p[3] * (1.0 - alpha) + c[3] * alpha).clamp(0.0, 1.0);
+            out_rgba.push((r * 255.0).round() as u8);
+            out_rgba.push((g * 255.0).round() as u8);
+            out_rgba.push((b * 255.0).round() as u8);
+            out_rgba.push((a * 255.0).round() as u8);
+        }
+        let surf = Surface::from_interleaved(PixelFormat::RGBA8, Rect::new(0, 0, pw as i32, ph as i32), &out_rgba);
+        let mut out_doc = Document::new("Fade Preview".into(), Size::new(pw, ph), ColorMode::Rgb, SampleType::U8);
+        out_doc.layers.push(Layer::new("Fade", LayerContent::Raster(surf)));
+        let mut ps = Session::new();
+        let _ = ps.open_document(out_doc, None);
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            proxy.session = ps;
+            proxy.selection_only = false;
+        }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
     // --- Multi-Stop Gradient, Stroke & Fade ---
 
     #[allow(clippy::too_many_arguments)]
@@ -10760,7 +10977,7 @@ impl KastamonuEngine {
                 "stops": stops_json,
                 "reverse": reverse,
                 "dither": dither,
-                "opacity": (opacity.clamp(0.05, 1.0) * 100.0) as f64
+                "opacity": (if opacity <= 1.0 { (opacity * 100.0) } else { opacity }).clamp(1.0, 100.0) as f64
             }),
         );
         proxy.session = ps;
@@ -10795,7 +11012,7 @@ impl KastamonuEngine {
                 "stops": stops_json,
                 "reverse": reverse,
                 "dither": dither,
-                "opacity": (opacity.clamp(0.05, 1.0) * 100.0) as f64
+                "opacity": (if opacity <= 1.0 { (opacity * 100.0) } else { opacity }).clamp(1.0, 100.0) as f64
             }),
         ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
@@ -10817,6 +11034,10 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
+        let had_sel = guard.session.active().map(|ds| ds.doc().selection.is_some()).unwrap_or(false);
+        if !had_sel {
+            let _ = guard.session.execute("select.all", json!({}));
+        }
         guard.session.execute(
             "edit.stroke",
             json!({
@@ -10856,15 +11077,24 @@ impl KastamonuEngine {
         let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05) as f64;
+        let int_radius_cmd = matches!(
+            cmd_id.as_str(),
+            "filter.noise.median" | "filter.noise.dustAndScratches"
+        );
         if let Some(obj) = params.as_object_mut() {
             for k in ["radius", "distance", "horizontal", "vertical"] {
                 if let Some(v) = obj.get(k).and_then(Value::as_f64) {
-                    let scaled = if k == "horizontal" || k == "vertical" {
-                        (v * scale).round()
+                    if k == "horizontal" || k == "vertical" || (k == "radius" && int_radius_cmd) {
+                        let iv = if k == "radius" {
+                            (v * scale).round().max(1.0) as i64
+                        } else {
+                            (v * scale).round() as i64
+                        };
+                        obj.insert(k.to_string(), json!(iv));
                     } else {
-                        (v * scale).max(0.5)
-                    };
-                    obj.insert(k.to_string(), json!(scaled));
+                        let scaled = (v * scale).max(0.5);
+                        obj.insert(k.to_string(), json!(scaled));
+                    }
                 }
             }
         }
@@ -13407,4 +13637,60 @@ LUT_3D_SIZE 2
         assert!(jpg_hi.len() > jpg_half.len(), "100% scale ({}) must exceed 50% scale ({})", jpg_hi.len(), jpg_half.len());
     }
 
+
+    #[test]
+    fn test_v261_liquify_preserves_other_layers_in_preview() {
+        let eng = test_engine();
+        eng.new_document("LiqMulti".into(), 64, 64).unwrap();
+        // Fill background layer with solid red, then add a transparent upper layer with a small blue square
+        eng.apply_gradient_pro(0.0, 0.0, 64.0, 64.0, "linear".into(), vec!["#FF0000".into(), "#FF0000".into()], false, false, 100.0).unwrap();
+        eng.add_raster_layer("Top".into()).unwrap();
+        eng.begin_liquify_session().unwrap();
+        let layer_count = {
+            let g = eng.core.lock();
+            g.live_liquify.as_ref().map(|l| l.preview_doc.layers.len()).unwrap_or(0)
+        };
+        assert!(layer_count >= 2, "Liquify preview_doc must preserve all document layers (got {layer_count})");
+        eng.cancel_liquify_session().unwrap();
+    }
+
+    #[test]
+    fn test_v261_merge_down_preserves_layer_fx_pixels() {
+        let eng = test_engine();
+        eng.new_document("MergeFx".into(), 64, 64).unwrap();
+        eng.add_raster_layer("Styled".into()).unwrap();
+        // Paint a small white dot in center and apply a bright red outer stroke / drop shadow fx
+        eng.select_rect(22, 22, 20, 20).unwrap();
+        eng.apply_stroke_pro(4.0, "#FFFFFF".into(), "inside".into(), 100.0, "normal".into()).unwrap();
+        eng.deselect().unwrap();
+        eng.apply_layer_style_stack_json(r#"{"stroke":{"enabled":true,"size":4,"position":"outside","opacity":100,"color":"#FF0000"}}"#.into()).unwrap();
+        let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        eng.merge_layer_down().unwrap();
+        let after = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        let red_before = before.iter().filter(|p| p[0] > 0.7 && p[1] < 0.2).count();
+        let red_after = after.iter().filter(|p| p[0] > 0.7 && p[1] < 0.2).count();
+        assert!(red_before > 10, "Pre-merge fx must have red stroke pixels ({red_before})");
+        assert!(red_after >= red_before / 2, "Post-merge must preserve fx red stroke pixels (before={red_before}, after={red_after})");
+    }
+
+    #[test]
+    fn test_v261_gradient_opacity_and_parca5_live_proxies() {
+        let eng = test_engine();
+        eng.new_document("P5Proxy".into(), 64, 64).unwrap();
+        eng.apply_gradient_pro(0.0, 0.0, 64.0, 0.0, "linear".into(), vec!["#FF0000".into(), "#0000FF".into()], false, false, 30.0).unwrap();
+        let px30 = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        eng.undo().unwrap();
+        eng.apply_gradient_pro(0.0, 0.0, 64.0, 0.0, "linear".into(), vec!["#FF0000".into(), "#0000FF".into()], false, false, 100.0).unwrap();
+        let px100 = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        let diff = px30.iter().zip(px100.iter()).filter(|(a, b)| (a[0] - b[0]).abs() > 0.1).count();
+        assert!(diff > 100, "Gradient opacity 30% vs 100% must produce distinct pixels (diff={diff})");
+
+        // Verify all new v2.6.1 live proxies run cleanly
+        eng.update_proxy_stroke_pro(8.0, "#00FF00".into(), "inside".into(), 100.0, "normal".into()).unwrap();
+        eng.update_proxy_rotate_arbitrary(15.0).unwrap();
+        eng.update_proxy_canvas_size(80, 80, "center".into(), "white".into(), "#FFFFFF".into()).unwrap();
+        eng.update_proxy_fade_last_edit(50.0, "normal".into()).unwrap();
+        eng.update_proxy_filter_pro("filter.noise.median".into(), r#"{"radius":2}"#.into()).unwrap();
+        eng.end_proxy_preview();
+    }
 }

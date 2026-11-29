@@ -145,8 +145,8 @@ internal fun GradientEditPanel(
             }
         )
     }
-    val startCol = remember(startHex) { runCatching { Color(AndroidColor.parseColor(startHex)) }.getOrDefault(Color(0xFF4F9CFF)) }
-    val endCol = remember(endHex) { runCatching { Color(AndroidColor.parseColor(endHex)) }.getOrDefault(Color.Black) }
+    val startCol = remember(startHex) { runCatching { runCatching { Color(AndroidColor.parseColor(startHex)) }.getOrDefault(Color.White) }.getOrDefault(Color(0xFF4F9CFF)) }
+    val endCol = remember(endHex) { runCatching { runCatching { Color(AndroidColor.parseColor(endHex)) }.getOrDefault(Color.White) }.getOrDefault(Color.Black) }
     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         BottomEditorHeader("Degrade", "", "Uygula", onClose, onApply)
         Row(
@@ -221,7 +221,7 @@ internal fun ShapeEditPanel(
     }
     val fillCol = remember(fillHex) {
         if (fillHex.isBlank()) Color(0xFF2A2C36)
-        else runCatching { Color(AndroidColor.parseColor(fillHex)) }.getOrDefault(Color(0xFF4F9CFF))
+        else runCatching { runCatching { Color(AndroidColor.parseColor(fillHex)) }.getOrDefault(Color.White) }.getOrDefault(Color(0xFF4F9CFF))
     }
     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         BottomEditorHeader("Vektör Şekil", "", "Uygula", onClose, onApply)
@@ -921,7 +921,7 @@ internal fun TextStudioPanel(
                         placeholder = { Text("Yazını buraya yaz...", fontSize = 12.sp) },
                         modifier = Modifier.weight(1f)
                     )
-                    val curTxtCol = remember(colorHex) { runCatching { Color(AndroidColor.parseColor(colorHex)) }.getOrDefault(Color.White) }
+                    val curTxtCol = remember(colorHex) { runCatching { runCatching { Color(AndroidColor.parseColor(colorHex)) }.getOrDefault(Color.White) }.getOrDefault(Color.White) }
                     Box(
                         modifier = Modifier
                             .size(38.dp)
@@ -1145,7 +1145,7 @@ internal fun DrawMenuPanel(
     onClose: () -> Unit
 ) {
     val activeColor = remember(state.colorHex) {
-        runCatching { Color(AndroidColor.parseColor(state.colorHex)) }.getOrDefault(Color.White)
+        runCatching { runCatching { Color(AndroidColor.parseColor(state.colorHex)) }.getOrDefault(Color.White) }.getOrDefault(Color.White)
     }
     var showColorWheel by remember { mutableStateOf(false) }
     var showBrushFineTune by remember { mutableStateOf(false) }
@@ -1384,7 +1384,7 @@ internal fun DrawMenuPanel(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         palette.forEach { hex ->
-                            val c = Color(AndroidColor.parseColor(hex))
+                            val c = runCatching { Color(AndroidColor.parseColor(hex)) }.getOrDefault(Color.White)
                             Box(
                                 modifier = Modifier
                                     .size(24.dp)
@@ -1515,7 +1515,7 @@ internal fun DrawMenuPanel(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 palette.take(7).forEach { hex ->
-                    val c = Color(AndroidColor.parseColor(hex))
+                    val c = runCatching { Color(AndroidColor.parseColor(hex)) }.getOrDefault(Color.White)
                     Box(
                         modifier = Modifier.size(22.dp).clip(CircleShape).background(c)
                             .border(if (state.colorHex.equals(hex, true)) 2.dp else 1.dp, if (state.colorHex.equals(hex, true)) Color.White else Color.Gray, CircleShape)
@@ -1554,7 +1554,7 @@ internal fun DrawMenuPanel(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 palette.forEach { hex ->
-                    val c = Color(AndroidColor.parseColor(hex))
+                    val c = runCatching { Color(AndroidColor.parseColor(hex)) }.getOrDefault(Color.White)
                     Box(
                         modifier = Modifier.size(22.dp).clip(CircleShape).background(c)
                             .border(if (state.colorHex.equals(hex, true)) 2.dp else 1.dp, if (state.colorHex.equals(hex, true)) Color.White else Color.Gray, CircleShape)
@@ -1594,7 +1594,7 @@ internal fun DrawMenuPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 listOf("#FF4D4F", "#4F9CFF", "#52C41A", "#FAAD14", "#A855F7", "#FFFFFF", "#000000").forEach { hex ->
-                    val c = remember(hex) { Color(AndroidColor.parseColor(hex)) }
+                    val c = remember(hex) { runCatching { Color(AndroidColor.parseColor(hex)) }.getOrDefault(Color.White) }
                     Box(
                         modifier = Modifier.size(26.dp).clip(CircleShape).background(c)
                             .border(if (state.colorHex.equals(hex, true)) 2.dp else 1.dp, if (state.colorHex.equals(hex, true)) Color.White else Color(0xFF444858), CircleShape)

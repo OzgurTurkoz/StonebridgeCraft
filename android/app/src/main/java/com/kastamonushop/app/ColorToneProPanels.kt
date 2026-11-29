@@ -252,7 +252,7 @@ internal fun BlackWhiteProPanel(
                 Text("Ton Rengi", color = Color(0xFF9CA3AF), fontSize = 11.sp)
                 RainbowColorWheelTrigger(currentHex = s.bwTintColorHex, sizeDp = 22.dp) { s.bwTintColorHex = it; onPreview() }
                 tintSwatches.forEach { hex ->
-                    val col = Color(android.graphics.Color.parseColor(hex))
+                    val col = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.White)
                     val sel = s.bwTintColorHex.equals(hex, ignoreCase = true)
                     Box(
                         modifier = Modifier
@@ -316,7 +316,7 @@ internal fun PhotoFilterProPanel(
         ) {
             RainbowColorWheelTrigger(currentHex = s.pfColorHex, sizeDp = 24.dp) { s.pfColorHex = it; onPreview() }
             presets.forEach { (lbl, hex) ->
-                val col = Color(android.graphics.Color.parseColor(hex))
+                val col = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.White)
                 val sel = s.pfColorHex.equals(hex, ignoreCase = true)
                 ProPill(
                     selected = sel,
@@ -531,9 +531,9 @@ internal fun GradientMapProPanel(
         ) {
             presets.forEachIndexed { idx, p ->
                 val colors = buildList {
-                    add(Color(android.graphics.Color.parseColor(p.shadow)))
-                    if (p.mid != null) add(Color(android.graphics.Color.parseColor(p.mid)))
-                    add(Color(android.graphics.Color.parseColor(p.high)))
+                    add(runCatching { Color(android.graphics.Color.parseColor(p.shadow)) }.getOrDefault(Color.White))
+                    if (p.mid != null) add(runCatching { Color(android.graphics.Color.parseColor(p.mid)) }.getOrDefault(Color.White))
+                    add(runCatching { Color(android.graphics.Color.parseColor(p.high)) }.getOrDefault(Color.White))
                 }
                 val sel = s.gmPresetIdx == idx
                 Column(

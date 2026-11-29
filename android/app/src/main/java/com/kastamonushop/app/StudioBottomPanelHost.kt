@@ -936,8 +936,10 @@ internal fun StudioBottomPanelHost(
                                     s.pendingQuarterTurns = 0
                                     s.pendingFlipH = false
                                     s.pendingFlipV = false
-                                    vm.applyTransformBatch(t, fh, fv)
-                                    s.activePanel = BottomPanel.DOCK
+                                    vm.applyTransformBatch(t, fh, fv) {
+                                        s.singleFingerPanMode = false
+                                        s.activePanel = BottomPanel.DOCK
+                                    }
                                 },
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                 modifier = Modifier.height(34.dp)
@@ -970,7 +972,7 @@ internal fun StudioBottomPanelHost(
                             title = "Kırp (${cropW}×${cropH})",
                             subtitle = if (kotlin.math.abs(s.cropAngleDeg) > 0.1f) "Ufuk: ${"%.1f".format(s.cropAngleDeg)}° • 4 köşeden ayarla" else "4 köşeden boyutlandır veya içinden tutup taşı",
                             applyLabel = "Uygula",
-                            onClose = { s.cropAngleDeg = 0f; s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                            onClose = { s.cropAngleDeg = 0f; vm.endProxyPreview(); s.singleFingerPanMode = false; s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
                             onApply = {
                                 val angle = s.cropAngleDeg
                                 vm.cropCanvasWithAngle(cropX, cropY, cropW, cropH, angle) {
@@ -1009,6 +1011,7 @@ internal fun StudioBottomPanelHost(
                         })
                         CompactSliderRow("Düzleştir", "${"%.1f".format(s.cropAngleDeg)}°", s.cropAngleDeg, -45f..45f, defaultValue = 0f, onChange = {
                             s.cropAngleDeg = it
+                            vm.updateProxyRotateArbitrary(it)
                         })
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1715,9 +1718,11 @@ internal fun StudioBottomPanelHost(
                     },
                     onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
                     onApply = {
-                        vm.applyLensCorrection(s.lensDistortion, s.lensVignette, s.lensRedCyan, s.lensBlueYellow, s.lensVertical, s.lensHorizontal)
-                        s.activePanel = BottomPanel.DOCK
-                        s.activeWorkspaceV2 = null
+                        vm.applyLensCorrection(s.lensDistortion, s.lensVignette, s.lensRedCyan, s.lensBlueYellow, s.lensVertical, s.lensHorizontal) {
+                            s.singleFingerPanMode = false
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = null
+                        }
                     }
                 )
                 BottomPanel.LUT_IMPORT_EDIT -> CubeLutPanel(

@@ -51,10 +51,13 @@ internal fun Parca5ExtendedPanelHost(
             state = state,
             s = s,
             onClose = {
+                vm.endProxyPreview()
+                s.singleFingerPanMode = false
                 s.activePanel = BottomPanel.DOCK
                 s.activeWorkspaceV2 = s.lastWorkspaceV2
             },
             onCommitted = {
+                s.singleFingerPanMode = false
                 s.activePanel = BottomPanel.DOCK
                 s.activeWorkspaceV2 = null
             }
@@ -63,10 +66,13 @@ internal fun Parca5ExtendedPanelHost(
             vm = vm,
             s = s,
             onClose = {
+                vm.endProxyPreview()
+                s.singleFingerPanMode = false
                 s.activePanel = BottomPanel.DOCK
                 s.activeWorkspaceV2 = s.lastWorkspaceV2
             },
             onCommitted = {
+                s.singleFingerPanMode = false
                 s.activePanel = BottomPanel.DOCK
                 s.activeWorkspaceV2 = null
             }
@@ -75,10 +81,13 @@ internal fun Parca5ExtendedPanelHost(
             vm = vm,
             s = s,
             onClose = {
+                vm.endProxyPreview()
+                s.singleFingerPanMode = false
                 s.activePanel = BottomPanel.DOCK
                 s.activeWorkspaceV2 = s.lastWorkspaceV2
             },
             onCommitted = {
+                s.singleFingerPanMode = false
                 s.activePanel = BottomPanel.DOCK
                 s.activeWorkspaceV2 = null
             }
@@ -125,6 +134,9 @@ internal fun CanvasSizeProPanel(
         "black" to "Siyah",
         "color" to "Özel Renk"
     )
+    val triggerCanvasPreview: () -> Unit = {
+        vm.updateProxyCanvasSize(s.canvasSizeW, s.canvasSizeH, s.canvasSizeAnchor, s.canvasSizeExt, s.canvasSizeColorHex)
+    }
 
     Column(
         modifier = Modifier
@@ -166,7 +178,7 @@ internal fun CanvasSizeProPanel(
                 value = s.canvasSizeW.toFloat(),
                 range = 64f..(docW * 2.5f).coerceAtLeast(4096f),
                 defaultValue = docW.toFloat(),
-                onChange = { s.canvasSizeW = it.roundToInt() }
+                onChange = { s.canvasSizeW = it.roundToInt(); triggerCanvasPreview() }
             )
             CompactSliderRow(
                 label = "Yükseklik",
@@ -174,7 +186,7 @@ internal fun CanvasSizeProPanel(
                 value = s.canvasSizeH.toFloat(),
                 range = 64f..(docH * 2.5f).coerceAtLeast(4096f),
                 defaultValue = docH.toFloat(),
-                onChange = { s.canvasSizeH = it.roundToInt() }
+                onChange = { s.canvasSizeH = it.roundToInt(); triggerCanvasPreview() }
             )
 
             Row(
@@ -196,7 +208,7 @@ internal fun CanvasSizeProPanel(
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(if (sel) Color(0xFF4F9CFF) else Color(0xFF232836))
                                             .border(1.dp, if (sel) Color.White else Color(0x33FFFFFF), RoundedCornerShape(6.dp))
-                                            .clickable { s.canvasSizeAnchor = aId },
+                                            .clickable { s.canvasSizeAnchor = aId; triggerCanvasPreview() },
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(glyph, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -220,7 +232,7 @@ internal fun CanvasSizeProPanel(
                         extOptions.forEach { (id, lbl) ->
                             ProPill(
                                 selected = s.canvasSizeExt == id,
-                                onClick = { s.canvasSizeExt = id },
+                                onClick = { s.canvasSizeExt = id; triggerCanvasPreview() },
                                 label = { Text(lbl, fontSize = 10.sp) }
                             )
                         }
@@ -233,7 +245,7 @@ internal fun CanvasSizeProPanel(
                             RainbowColorWheelTrigger(
                                 currentHex = s.canvasSizeColorHex,
                                 sizeDp = 28.dp,
-                                onPickHex = { s.canvasSizeColorHex = it }
+                                onPickHex = { s.canvasSizeColorHex = it; triggerCanvasPreview() }
                             )
                             Text(s.canvasSizeColorHex.uppercase(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -245,6 +257,7 @@ internal fun CanvasSizeProPanel(
                                 val m = maxOf(docW, docH)
                                 s.canvasSizeW = m
                                 s.canvasSizeH = m
+                                triggerCanvasPreview()
                             },
                             label = { Text("1:1 Kare Yap", fontSize = 10.sp) }
                         )
@@ -253,6 +266,7 @@ internal fun CanvasSizeProPanel(
                             onClick = {
                                 s.canvasSizeW = docW + 200
                                 s.canvasSizeH = docH + 200
+                                triggerCanvasPreview()
                             },
                             label = { Text("+200px Çerçeve", fontSize = 10.sp) }
                         )
@@ -266,7 +280,7 @@ internal fun CanvasSizeProPanel(
                 value = s.canvasRotateDeg,
                 range = -180f..180f,
                 defaultValue = 0f,
-                onChange = { s.canvasRotateDeg = it }
+                onChange = { s.canvasRotateDeg = it; vm.updateProxyRotateArbitrary(it) }
             )
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -514,6 +528,10 @@ internal fun StrokeProPanel(
     val locs = listOf("inside" to "İç", "center" to "Orta", "outside" to "Dış")
     val quickColors = listOf("#FFFFFF", "#000000", "#EF4444", "#F59E0B", "#10B981", "#3B82F6", "#A855F7")
     val modes = listOf("normal" to "Normal", "multiply" to "Çarp", "screen" to "Ekran", "overlay" to "Kaplama")
+    val triggerStrokePreview: () -> Unit = {
+        vm.updateProxyStrokePro(s.strokeWidthPx, s.strokeColorHex, s.strokeLocation, s.strokeOpacityPct, s.strokeBlendMode)
+    }
+    LaunchedEffect(Unit) { triggerStrokePreview() }
 
     Column(
         modifier = Modifier
@@ -545,7 +563,7 @@ internal fun StrokeProPanel(
             value = s.strokeWidthPx,
             range = 1f..100f,
             defaultValue = 6f,
-            onChange = { s.strokeWidthPx = it }
+            onChange = { s.strokeWidthPx = it; triggerStrokePreview() }
         )
         CompactSliderRow(
             label = "Opaklık",
@@ -553,7 +571,7 @@ internal fun StrokeProPanel(
             value = s.strokeOpacityPct,
             range = 5f..100f,
             defaultValue = 100f,
-            onChange = { s.strokeOpacityPct = it }
+            onChange = { s.strokeOpacityPct = it; triggerStrokePreview() }
         )
 
         Row(
@@ -564,7 +582,7 @@ internal fun StrokeProPanel(
             RainbowColorWheelTrigger(
                 currentHex = s.strokeColorHex,
                 sizeDp = 28.dp,
-                onPickHex = { s.strokeColorHex = it }
+                onPickHex = { s.strokeColorHex = it; triggerStrokePreview() }
             )
             quickColors.forEach { hex ->
                 val sel = s.strokeColorHex.equals(hex, ignoreCase = true)
@@ -574,7 +592,7 @@ internal fun StrokeProPanel(
                         .clip(CircleShape)
                         .background(parca5ParseHex(hex))
                         .border(if (sel) 2.5.dp else 1.dp, if (sel) Color(0xFF4F9CFF) else Color(0x55FFFFFF), CircleShape)
-                        .clickable { s.strokeColorHex = hex }
+                        .clickable { s.strokeColorHex = hex; triggerStrokePreview() }
                 )
             }
         }
@@ -586,14 +604,14 @@ internal fun StrokeProPanel(
             locs.forEach { (id, lbl) ->
                 ProPill(
                     selected = s.strokeLocation == id,
-                    onClick = { s.strokeLocation = id },
+                    onClick = { s.strokeLocation = id; triggerStrokePreview() },
                     label = { Text("Konum: $lbl", fontSize = 10.sp) }
                 )
             }
             modes.forEach { (id, lbl) ->
                 ProPill(
                     selected = s.strokeBlendMode == id,
-                    onClick = { s.strokeBlendMode = id },
+                    onClick = { s.strokeBlendMode = id; triggerStrokePreview() },
                     label = { Text(lbl, fontSize = 10.sp) }
                 )
             }
@@ -620,6 +638,10 @@ internal fun FadeLastEditPanel(
         "luminosity" to "Parlaklık",
         "color" to "Renk"
     )
+    val triggerFadePreview: () -> Unit = {
+        vm.updateProxyFadeLastEdit(s.fadeOpacityPct, s.fadeBlendMode)
+    }
+    LaunchedEffect(Unit) { triggerFadePreview() }
 
     Column(
         modifier = Modifier
@@ -646,7 +668,7 @@ internal fun FadeLastEditPanel(
             value = s.fadeOpacityPct,
             range = 0f..100f,
             defaultValue = 65f,
-            onChange = { s.fadeOpacityPct = it }
+            onChange = { s.fadeOpacityPct = it; triggerFadePreview() }
         )
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -655,7 +677,7 @@ internal fun FadeLastEditPanel(
             modes.forEach { (id, lbl) ->
                 ProPill(
                     selected = s.fadeBlendMode == id,
-                    onClick = { s.fadeBlendMode = id },
+                    onClick = { s.fadeBlendMode = id; triggerFadePreview() },
                     label = { Text(lbl, fontSize = 10.sp) }
                 )
             }
@@ -1008,7 +1030,7 @@ internal fun VisualHistoryDrawer(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(states.reversed(), key = { it.index }) { item ->
+                            items(states.reversed(), key = { it.index.toInt() }) { item ->
                                 val bg = when {
                                     item.isCurrent -> Color(0xFF233860)
                                     item.isRedo -> Color(0xFF1A1D26)
@@ -1064,7 +1086,7 @@ internal fun VisualHistoryDrawer(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(snaps, key = { it.id }) { snap ->
+                            items(snaps, key = { it.id.toLong() }) { snap ->
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()

@@ -297,18 +297,28 @@ fun StonebridgeStudioScreen(
                 }
                 s.activePanel = BottomPanel.DOCK
             }
-            else -> Unit
+            BottomPanel.DOCK -> Unit
+            else -> {
+                vm.endProxyPreview()
+                s.activePanel = BottomPanel.DOCK
+            }
         }
     }
 
+    LaunchedEffect(s.activePanel) { s.singleFingerPanMode = false }
     BackHandler(enabled = true) {
-        if (s.showSearchPaletteV2) {
+        if (s.showExportProDialog) {
+            s.showExportProDialog = false
+        } else if (s.showHistoryDrawer) {
+            s.showHistoryDrawer = false
+        } else if (s.showSearchPaletteV2) {
             s.showSearchPaletteV2 = false
         } else if (s.activeWorkspaceV2 != null) {
             s.activeWorkspaceV2 = null
         } else if (s.showLayers) {
             s.showLayers = false
         } else if (s.activePanel != BottomPanel.DOCK) {
+            s.singleFingerPanMode = false
             when (s.activePanel) {
                 BottomPanel.LIGHT_LIVE, BottomPanel.COLOR_LIVE, BottomPanel.LEVELS_LIVE, BottomPanel.COLOR_BAL_LIVE, BottomPanel.CURVES_LIVE,
                 BottomPanel.BW_PRO_EDIT, BottomPanel.PHOTO_FILTER_EDIT, BottomPanel.SELECTIVE_COLOR_EDIT, BottomPanel.CHANNEL_MIXER_EDIT, BottomPanel.GRADIENT_MAP_EDIT -> {
@@ -352,7 +362,7 @@ fun StonebridgeStudioScreen(
                 BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT -> {
                     vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK
                 }
-                else -> { vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK }
+                else -> { vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
             }
         } else {
             s.showExitSaveDialog = true
@@ -897,7 +907,7 @@ fun StonebridgeStudioScreen(
                                             val centroid = Offset((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f)
                                             if (pinchActive && prevDist > 1f) {
                                                 val zf = (dist / prevDist).coerceIn(0.85f, 1.18f)
-                                                viewRef.applyExternalPinchPan(zf, centroid.x - prevCentroid.x, centroid.y - prevCentroid.y)
+                                                viewRef.applyExternalPinchPan(zf, centroid.x - prevCentroid.x, centroid.y - prevCentroid.y, centroid.x, centroid.y)
                                             }
                                             prevDist = dist
                                             prevCentroid = centroid
@@ -1710,7 +1720,7 @@ fun StonebridgeStudioScreen(
                 androidx.compose.foundation.Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(docW, docH, s.gradStyle, s.gradStartHex, s.gradEndHex, s.gradOpacity) {
+                        .then(if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(docW, docH, s.gradStyle, s.gradStops, s.gradReverse, s.gradDither, s.gradOpacity) {
                             detectDragGestures(
                                 onDragStart = { pos ->
                                     val dA = kotlin.math.hypot(pos.x - ax, pos.y - ay)
@@ -1738,10 +1748,10 @@ fun StonebridgeStudioScreen(
                                         s.gradToNormX = nx
                                         s.gradToNormY = ny
                                     }
-                                    vm.updateProxyGradient(
+                                    vm.updateProxyGradientPro(
                                         docW * s.gradFromNormX, docH * s.gradFromNormY,
                                         docW * s.gradToNormX, docH * s.gradToNormY,
-                                        s.gradStyle, s.gradStartHex, s.gradEndHex, s.gradOpacity
+                                        s.gradStyle, s.gradStops, s.gradReverse, s.gradDither, s.gradOpacity
                                     )
                                 }
                             )
@@ -1913,7 +1923,7 @@ fun StonebridgeStudioScreen(
                                         val centroid = Offset((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f)
                                         if (pinchActive && prevDist > 1f) {
                                             val zf = (dist / prevDist).coerceIn(0.85f, 1.18f)
-                                            viewRef.applyExternalPinchPan(zf, centroid.x - prevCentroid.x, centroid.y - prevCentroid.y)
+                                            viewRef.applyExternalPinchPan(zf, centroid.x - prevCentroid.x, centroid.y - prevCentroid.y, centroid.x, centroid.y)
                                         }
                                         prevDist = dist
                                         prevCentroid = centroid

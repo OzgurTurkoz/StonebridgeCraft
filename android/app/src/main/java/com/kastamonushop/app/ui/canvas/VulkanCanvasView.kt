@@ -185,10 +185,39 @@ class VulkanCanvasView(
         return dx to dy
     }
 
-    fun applyExternalPinchPan(zoomFactor: Float, panDx: Float, panDy: Float) {
-        zoom = (zoom * zoomFactor).coerceIn(0.10f, 32f)
-        panX += panDx
-        panY += panDy
+    private fun clampCameraBounds() {
+        val (docW, docH) = getDocSize()
+        val vw = width.coerceAtLeast(1).toFloat()
+        val vh = height.coerceAtLeast(1).toFloat()
+        val fit = min(vw / docW.coerceAtLeast(1), vh / docH.coerceAtLeast(1))
+        val minZ = (fit * 0.45f).coerceIn(0.08f, 0.85f)
+        zoom = zoom.coerceIn(minZ, 24f)
+        val halfW = (docW * zoom) * 0.5f + vw * 0.35f
+        val halfH = (docH * zoom) * 0.5f + vh * 0.35f
+        panX = panX.coerceIn(-halfW, halfW)
+        panY = panY.coerceIn(-halfH, halfH)
+    }
+
+    fun applyExternalPinchPan(
+        zoomFactor: Float,
+        panDx: Float,
+        panDy: Float,
+        focusX: Float = width * 0.5f,
+        focusY: Float = height * 0.5f
+    ) {
+        val oldZoom = zoom.coerceAtLeast(0.05f)
+        val cx = width * 0.5f
+        val cy = height * 0.5f
+        val (docW, docH) = getDocSize()
+        val fit = min(width.coerceAtLeast(1).toFloat() / docW.coerceAtLeast(1), height.coerceAtLeast(1).toFloat() / docH.coerceAtLeast(1))
+        val minZ = (fit * 0.45f).coerceIn(0.08f, 0.85f)
+        val newZoom = (oldZoom * zoomFactor).coerceIn(minZ, 24f)
+        val ratio = newZoom / oldZoom
+        // Keep the document pixel under (focusX, focusY) pinned under the user's fingers
+        panX = (focusX - cx) - ((focusX - cx) - panX) * ratio + panDx
+        panY = (focusY - cy) - ((focusY - cy) - panY) * ratio + panDy
+        zoom = newZoom
+        clampCameraBounds()
         NativeSurfaceBridge.nativeSetCamera(panX, panY, zoom, rotationRad)
         NativeSurfaceBridge.nativeRenderFrame()
         onCameraChanged()
@@ -340,11 +369,25 @@ class VulkanCanvasView(
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (isMultiTouch) {
-                        multiTouchTotalMovePx += hypot((midX - prevMidX).toDouble(), (midY - prevMidY).toDouble()).toFloat() + abs(dist - prevDist)
-                        panX += (midX - prevMidX)
-                        panY += (midY - prevMidY)
-                        zoom = (zoom * (dist / prevDist)).coerceIn(0.05f, 32f)
-                        rotationRad += (angle - prevAngle)
+                        val dMidX = midX - prevMidX
+                        val dMidY = midY - prevMidY
+                        val dDist = dist - prevDist
+                        multiTouchTotalMovePx += hypot(dMidX.toDouble(), dMidY.toDouble()).toFloat() + abs(dDist)
+                        // Small deadzone on pinch scale so pure 2-finger panning never jitters zoom
+                        val rawScale = if (prevDist > 12f && abs(dDist) > 1.2f) (dist / prevDist).coerceIn(0.82f, 1.22f) else 1f
+                        val oldZoom = zoom.coerceAtLeast(0.05f)
+                        val cx = width * 0.5f
+                        val cy = height * 0.5f
+                        val (docW, docH) = getDocSize()
+                        val fit = min(width.coerceAtLeast(1).toFloat() / docW.coerceAtLeast(1), height.coerceAtLeast(1).toFloat() / docH.coerceAtLeast(1))
+                        val minZ = (fit * 0.45f).coerceIn(0.08f, 0.85f)
+                        val newZoom = (oldZoom * rawScale).coerceIn(minZ, 24f)
+                        val ratio = newZoom / oldZoom
+                        // Focal-point zoom around finger midpoint (midX, midY); keep rotation locked so canvas never spins unintentionally
+                        panX = (midX - cx) - ((midX - cx) - panX) * ratio + dMidX
+                        panY = (midY - cy) - ((midY - cy) - panY) * ratio + dMidY
+                        zoom = newZoom
+                        clampCameraBounds()
 
                         prevMidX = midX
                         prevMidY = midY
@@ -354,6 +397,24 @@ class VulkanCanvasView(
                         NativeSurfaceBridge.nativeSetCamera(panX, panY, zoom, rotationRad)
                         NativeSurfaceBridge.nativeRenderFrame()
                         onCameraChanged()
+                    }
+                }
+                MotionEvent.ACTION_POINTER_UP -> {
+                    // Re-anchor remaining pointers cleanly so lifting 1 of 3 fingers never jumps the canvas
+                    val upIdx = event.actionIndex
+                    var pA = -1
+                    var pB = -1
+                    for (idx in 0 until event.pointerCount) {
+                        if (idx == upIdx) continue
+                        if (pA == -1) pA = idx else if (pB == -1) { pB = idx; break }
+                    }
+                    if (pA != -1 && pB != -1) {
+                        val ax = event.getX(pA); val ay = event.getY(pA)
+                        val bx = event.getX(pB); val by = event.getY(pB)
+                        prevMidX = (ax + bx) * 0.5f
+                        prevMidY = (ay + by) * 0.5f
+                        prevDist = hypot((bx - ax).toDouble(), (by - ay).toDouble()).toFloat().coerceAtLeast(1f)
+                        prevAngle = atan2((by - ay).toDouble(), (bx - ax).toDouble()).toFloat()
                     }
                 }
             }
@@ -447,6 +508,7 @@ class VulkanCanvasView(
                 if (singlePanActive) {
                     panX += (event.x - lastSinglePanX)
                     panY += (event.y - lastSinglePanY)
+                    clampCameraBounds()
                     lastSinglePanX = event.x
                     lastSinglePanY = event.y
                     NativeSurfaceBridge.nativeSetCamera(panX, panY, zoom, rotationRad)

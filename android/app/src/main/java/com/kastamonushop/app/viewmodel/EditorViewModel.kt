@@ -417,6 +417,10 @@ class EditorViewModel : ViewModel() {
             val dither: Boolean, val opacity: Float
         ) : ProxyJob()
         data class FilterPro(val cmdId: String, val paramsJson: String) : ProxyJob()
+        data class RotateArbitrary(val angleDeg: Float) : ProxyJob()
+        data class CanvasSize(val width: Int, val height: Int, val anchor: String, val extension: String, val colorHex: String) : ProxyJob()
+        data class StrokePro(val widthPx: Float, val colorHex: String, val location: String, val opacityPct: Float, val blendMode: String) : ProxyJob()
+        data class FadeLastEdit(val opacityPct: Float, val blendMode: String) : ProxyJob()
     }
     private data class StampedProxyJob(val gen: Long, val job: ProxyJob)
     private val proxyGeneration = java.util.concurrent.atomic.AtomicLong(0L)
@@ -903,7 +907,7 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun resizeImage(width: Int, height: Int, resample: String) {
+    fun resizeImage(width: Int, height: Int, resample: String, onSuccess: () -> Unit = {}) {
         invalidateProxyQueue()
         dismissCompareOriginal()
         _uiState.update { it.copy(isBusy = true) }
@@ -922,6 +926,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus("Boyutlandırıldı: ${info.width}×${info.height} px", 2000L)
+                            viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Boyutlandırma hatası: ${err.message}", 2600L)
@@ -1721,6 +1726,18 @@ class EditorViewModel : ViewModel() {
                     )
                     is ProxyJob.FilterPro -> engine.updateProxyFilterPro(
                         job.cmdId, job.paramsJson
+                    )
+                    is ProxyJob.RotateArbitrary -> engine.updateProxyRotateArbitrary(job.angleDeg)
+                    is ProxyJob.CanvasSize -> engine.updateProxyCanvasSize(
+                        job.width.coerceIn(16, 16384).toUInt(),
+                        job.height.coerceIn(16, 16384).toUInt(),
+                        job.anchor, job.extension, job.colorHex
+                    )
+                    is ProxyJob.StrokePro -> engine.updateProxyStrokePro(
+                        job.widthPx, job.colorHex, job.location, job.opacityPct, job.blendMode
+                    )
+                    is ProxyJob.FadeLastEdit -> engine.updateProxyFadeLastEdit(
+                        job.opacityPct, job.blendMode
                     )
                 }
                 if (stamped.gen == proxyGeneration.get()) {
@@ -2713,7 +2730,7 @@ class EditorViewModel : ViewModel() {
     }
 
     // One-shot CPU bake after 60 FPS GPU Rotate/Flip preview
-    fun applyTransformBatch(quarterTurnsCw: Int, flipH: Boolean, flipV: Boolean) {
+    fun applyTransformBatch(quarterTurnsCw: Int, flipH: Boolean, flipV: Boolean, onSuccess: () -> Unit = {}) {
         val turns = ((quarterTurnsCw % 4) + 4) % 4
         if (turns == 0 && !flipH && !flipV) {
             NativeSurfaceBridge.nativeSetPreview(0, 0.5f, false, false)
@@ -2735,6 +2752,7 @@ class EditorViewModel : ViewModel() {
                     )
                 }
                 showStatus("Dönüştürme uygulandı", 1800L)
+                            viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 NativeSurfaceBridge.nativeSetPreview(0, 0.5f, false, false)
                 _uiState.update { it.copy(isBusy = false) }
@@ -3815,7 +3833,7 @@ class EditorViewModel : ViewModel() {
         blueYellow: Float,
         vertical: Float,
         horizontal: Float
-    ) {
+    , onSuccess: () -> Unit = {}) {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
@@ -3826,6 +3844,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus("Lens düzeltmesi uygulandı", 1800L)
+                            viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Lens düzeltme hatası: ${err.message}", 2800L)
@@ -4176,7 +4195,7 @@ class EditorViewModel : ViewModel() {
         scalePct: Float,
         rotateDeg: Float,
         sampleAllLayers: Boolean
-    ) {
+    , onSuccess: () -> Unit = {}) {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
@@ -4193,6 +4212,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus(if (mode == "extend") "İçerik duyarlı çoğaltıldı" else "İçerik duyarlı taşındı", 1800L)
+                            viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Akıllı taşıma: ${err.message}", 2800L)
@@ -4291,7 +4311,7 @@ class EditorViewModel : ViewModel() {
         enqueueProxyJob(ProxyJob.SelectSky(kotlin.math.round(threshold), kotlin.math.round(softness), mode, sampleAllLayers))
     }
 
-    fun applySelectSky(threshold: Float, softness: Float, mode: String, sampleAllLayers: Boolean) {
+    fun applySelectSky(threshold: Float, softness: Float, mode: String, sampleAllLayers: Boolean, onSuccess: () -> Unit = {}) {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
@@ -4302,6 +4322,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, selectionBounds = bounds, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus(if (bounds != null) "Gökyüzü seçildi" else "Gökyüzü bulunamadı", 1800L)
+                            viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Gökyüzü seç: ${err.message}", 2400L)
@@ -4313,7 +4334,7 @@ class EditorViewModel : ViewModel() {
         enqueueProxyJob(ProxyJob.ColorRange(preset, colorHex, kotlin.math.round(fuzziness), invert, mode, sampleAllLayers))
     }
 
-    fun applyColorRange(preset: String, colorHex: String, fuzziness: Float, invert: Boolean, mode: String, sampleAllLayers: Boolean) {
+    fun applyColorRange(preset: String, colorHex: String, fuzziness: Float, invert: Boolean, mode: String, sampleAllLayers: Boolean, onSuccess: () -> Unit = {}) {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
@@ -4324,6 +4345,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, selectionBounds = bounds, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus(if (bounds != null) "Renk aralığı seçildi" else "Eşleşen renk bulunamadı", 1800L)
+                            viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Renk aralığı: ${err.message}", 2400L)
@@ -4335,7 +4357,7 @@ class EditorViewModel : ViewModel() {
         enqueueProxyJob(ProxyJob.FocusArea(kotlin.math.round(rangePct), kotlin.math.round(noisePct), mode, sampleAllLayers))
     }
 
-    fun applyFocusArea(rangePct: Float, noisePct: Float, mode: String, sampleAllLayers: Boolean) {
+    fun applyFocusArea(rangePct: Float, noisePct: Float, mode: String, sampleAllLayers: Boolean, onSuccess: () -> Unit = {}) {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
@@ -4346,6 +4368,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, selectionBounds = bounds, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus(if (bounds != null) "Odak alanı seçildi" else "Odak alanı bulunamadı", 1800L)
+                            viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Odak alanı: ${err.message}", 2400L)
@@ -4353,7 +4376,7 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun applyModifySelection(op: String, radius: Float) {
+    fun applyModifySelection(op: String, radius: Float, onSuccess: () -> Unit = {}) {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
@@ -4371,6 +4394,7 @@ class EditorViewModel : ViewModel() {
                     else -> "Seçim yumuşatıldı"
                 }
                 showStatus(lbl, 1600L)
+                            viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Seçim değiştir: ${err.message}", 2400L)
@@ -4378,7 +4402,7 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun applyGrowOrSimilarSelection(similar: Boolean, tolerance: Float, sampleAllLayers: Boolean = true) {
+    fun applyGrowOrSimilarSelection(similar: Boolean, tolerance: Float, sampleAllLayers: Boolean = true, onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             runCatching {
@@ -4387,6 +4411,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, selectionBounds = bounds, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus(if (similar) "Benzer renkler seçildi" else "Komşu benzer alan büyütüldü", 1600L)
+                            viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Seçim hatası: ${err.message}", 2400L)
@@ -4732,7 +4757,7 @@ class EditorViewModel : ViewModel() {
         sampling: String, colorAdaptation: String, rotationAdaptation: String,
         scale: Boolean, mirror: Boolean, sampleAllLayers: Boolean, output: String,
         strokes: List<CafSamplingStrokeInput>
-    ) {
+    , onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             runCatching {
@@ -4741,6 +4766,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("İçeriğe Uygun Dolgu uygulandı", 2200L)
+                            viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Dolgu hatası: ${err.message}", 3200L)
@@ -4758,7 +4784,7 @@ class EditorViewModel : ViewModel() {
     fun applyContentAwareScalePro(
         scaleX: Float, scaleY: Float, amount: Float, protectSkinTones: Boolean,
         protectStrokes: List<CafSamplingStrokeInput>
-    ) {
+    , onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             runCatching {
@@ -4767,6 +4793,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("İçeriğe Uygun Ölçek uygulandı", 2200L)
+                            viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Ölçekleme hatası: ${err.message}", 3200L)
@@ -5530,5 +5557,23 @@ class EditorViewModel : ViewModel() {
                 showStatus("Dışa aktarma hatası: ${err.message}", 5000L)
             }
         }
+    }
+
+    // ==================== v2.6.1 LIVE PROXIES ====================
+
+    fun updateProxyRotateArbitrary(angleDeg: Float) {
+        enqueueProxyJob(ProxyJob.RotateArbitrary(angleDeg))
+    }
+
+    fun updateProxyCanvasSize(width: Int, height: Int, anchor: String, extension: String, colorHex: String) {
+        enqueueProxyJob(ProxyJob.CanvasSize(width, height, anchor, extension, colorHex))
+    }
+
+    fun updateProxyStrokePro(widthPx: Float, colorHex: String, location: String, opacityPct: Float, blendMode: String) {
+        enqueueProxyJob(ProxyJob.StrokePro(widthPx, colorHex, location, opacityPct, blendMode))
+    }
+
+    fun updateProxyFadeLastEdit(opacityPct: Float, blendMode: String) {
+        enqueueProxyJob(ProxyJob.FadeLastEdit(opacityPct, blendMode))
     }
 }
