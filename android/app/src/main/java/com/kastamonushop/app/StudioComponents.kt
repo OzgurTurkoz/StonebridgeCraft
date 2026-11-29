@@ -149,7 +149,11 @@ internal enum class BottomPanel {
     CANVAS_SIZE_EDIT,
     STROKE_PRO_EDIT,
     FADE_PRO_EDIT,
-    FILTER_STUDIO_PRO_EDIT
+    FILTER_STUDIO_PRO_EDIT,
+    SHAPE_BOOLEAN_EDIT,
+    ADJ_LAYER_PRO_EDIT,
+    FRAME_PRO_EDIT,
+    VECTOR_MASK_PRO_EDIT
 }
 
 internal data class BlendModeOption(

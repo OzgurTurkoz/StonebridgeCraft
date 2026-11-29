@@ -1893,6 +1893,15 @@ internal fun StudioBottomPanelHost(
                     state = state,
                     s = s
                 )
+                BottomPanel.SHAPE_BOOLEAN_EDIT,
+                BottomPanel.ADJ_LAYER_PRO_EDIT,
+                BottomPanel.FRAME_PRO_EDIT,
+                BottomPanel.VECTOR_MASK_PRO_EDIT -> Parca6ExtendedPanelHost(
+                    panel = panel,
+                    vm = vm,
+                    state = state,
+                    s = s
+                )
                 else -> Unit
             }
 

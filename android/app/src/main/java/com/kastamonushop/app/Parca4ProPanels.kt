@@ -59,6 +59,7 @@ internal fun LayerProControlsSection(
     onOpenTransform: () -> Unit
 ) {
     var showAlignMenu by remember { mutableStateOf(false) }
+    var showDistributeMenu by remember { mutableStateOf(false) }
     var showSmartMenu by remember { mutableStateOf(false) }
     var showMoreLayerMenu by remember { mutableStateOf(false) }
 
@@ -163,6 +164,28 @@ internal fun LayerProControlsSection(
                         DropdownMenuItem(
                             text = { Text(title, fontSize = 12.sp) },
                             onClick = { showAlignMenu = false; vm.alignActiveLayer(edge, "auto") }
+                        )
+                    }
+                }
+            }
+
+            Box {
+                ProPill(selected = false, onClick = { showDistributeMenu = true }, label = { Text("Dağıt ▾", fontSize = 10.sp) })
+                DropdownMenu(expanded = showDistributeMenu, onDismissRequest = { showDistributeMenu = false }) {
+                    val distItems = listOf(
+                        "horizontalCenters" to "Yatay Merkezleri Dağıt",
+                        "verticalCenters" to "Dikey Merkezleri Dağıt",
+                        "horizontally" to "Yatay Boşlukları Eşitle",
+                        "vertically" to "Dikey Boşlukları Eşitle",
+                        "leftEdges" to "Sol Kenarları Dağıt",
+                        "rightEdges" to "Sağ Kenarları Dağıt",
+                        "topEdges" to "Üst Kenarları Dağıt",
+                        "bottomEdges" to "Alt Kenarları Dağıt"
+                    )
+                    distItems.forEach { (op, lbl) ->
+                        DropdownMenuItem(
+                            text = { Text(lbl, fontSize = 12.sp) },
+                            onClick = { showDistributeMenu = false; vm.distributeLayersPro(op) }
                         )
                     }
                 }

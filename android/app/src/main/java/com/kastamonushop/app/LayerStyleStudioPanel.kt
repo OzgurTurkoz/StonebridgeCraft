@@ -59,7 +59,9 @@ internal fun createDefaultMultiFxSlots(): List<MultiFxSlot> = listOf(
     MultiFxSlot("innerShadow", "İç Gölge", initialColor = "#000000", initialSize = 16f, initialDistance = 8f, initialOpacity = 75f, initialAngle = 120f, initialBlend = "Multiply"),
     MultiFxSlot("innerGlow", "İç Işıma", initialColor = "#FFFFFF", initialSize = 18f, initialOpacity = 75f, initialBlend = "Screen"),
     MultiFxSlot("colorOverlay", "Renk", initialColor = "#4F9CFF", initialOpacity = 85f, initialBlend = "Normal"),
-    MultiFxSlot("bevelEmboss", "Kabartma", initialSize = 10f, initialDepth = 150f, initialOpacity = 80f, initialAngle = 120f)
+    MultiFxSlot("bevelEmboss", "Kabartma", initialColor = "#FFFFFF", initialColor2 = "#000000", initialSize = 10f, initialDepth = 150f, initialOpacity = 80f, initialAngle = 120f),
+    MultiFxSlot("satin", "Saten", initialColor = "#1E1B4B", initialSize = 24f, initialDistance = 14f, initialOpacity = 55f, initialAngle = 45f, initialBlend = "Multiply"),
+    MultiFxSlot("patternOverlay", "Desen", initialSize = 100f, initialOpacity = 70f, initialAngle = 0f, initialBlend = "Normal")
 )
 
 internal fun buildMultiFxStackJson(slots: List<MultiFxSlot>): String {
@@ -118,11 +120,40 @@ internal fun buildMultiFxStackJson(slots: List<MultiFxSlot>): String {
                 p.put("blend", fx.blend)
             }
             "bevelEmboss" -> {
+                p.put("style", "inner")
+                p.put("technique", "smooth")
+                p.put("direction", "up")
                 p.put("depth", fx.depth.toDouble())
                 p.put("size", fx.size.toDouble())
+                p.put("soften", 0.0)
                 p.put("angle", fx.angle.toDouble())
+                p.put("useGlobalLight", true)
                 p.put("altitude", 30.0)
+                p.put("highlightBlend", "Screen")
+                p.put("highlightColor", fx.colorHex)
+                p.put("highlightOpacity", fx.opacity.toDouble())
+                p.put("shadowBlend", "Multiply")
+                p.put("shadowColor", fx.color2Hex)
+                p.put("shadowOpacity", fx.opacity.toDouble())
+            }
+            "satin" -> {
+                p.put("blend", fx.blend)
+                p.put("color", fx.colorHex)
                 p.put("opacity", fx.opacity.toDouble())
+                p.put("angle", fx.angle.toDouble())
+                p.put("distance", fx.distance.toDouble())
+                p.put("size", fx.size.toDouble())
+                p.put("contour", "Linear")
+                p.put("antiAlias", true)
+                p.put("invert", true)
+            }
+            "patternOverlay" -> {
+                p.put("blend", fx.blend)
+                p.put("opacity", fx.opacity.toDouble())
+                p.put("pattern", "")
+                p.put("angle", fx.angle.toDouble())
+                p.put("scale", fx.size.coerceIn(10f, 300f).toDouble())
+                p.put("link", true)
             }
         }
         val item = JSONObject()

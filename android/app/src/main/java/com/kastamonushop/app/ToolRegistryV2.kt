@@ -152,6 +152,18 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.AUTO_ENHANCE_MENU
         },
         StudioToolSpec(
+            id = "adj_layer_pro",
+            title = "Ayar Katmanı Ekle",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Temel Işık",
+            icon = Icons.Default.Layers,
+            keywords = listOf("ayar katmanı", "adjustment layer", "tahribatsız", "pozlama", "canlılık", "siyah beyaz"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.ADJ_LAYER_PRO_EDIT
+        },
+        StudioToolSpec(
             id = "curves_live",
             title = "Eğriler (Curves)",
             workspace = StudioWorkspace.LIGHT,
@@ -952,6 +964,18 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.TRANSFORM_SELECTION_EDIT
         },
         StudioToolSpec(
+            id = "vector_mask_pro",
+            title = "Vektör Maske Pro",
+            workspace = StudioWorkspace.SELECT,
+            group = "Maske & İncelt",
+            icon = Icons.Default.CropFree,
+            keywords = listOf("vektör maske", "vector mask", "yıldız", "elips", "altıgen", "maske"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.VECTOR_MASK_PRO_EDIT
+        },
+        StudioToolSpec(
             id = "quick_mask",
             title = "Hızlı Maske (Q)",
             workspace = StudioWorkspace.SELECT,
@@ -1162,6 +1186,30 @@ internal object ToolRegistryV2 {
                 s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides
             )
             s.activePanel = BottomPanel.SHAPE_EDIT
+        },
+        StudioToolSpec(
+            id = "shape_boolean_pro",
+            title = "Şekil Birleştir (Boolean)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Oluştur",
+            icon = Icons.Default.JoinInner,
+            keywords = listOf("şekil", "boolean", "birleştir", "çıkar", "kesiştir", "hariç tut", "logo"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.SHAPE_BOOLEAN_EDIT
+        },
+        StudioToolSpec(
+            id = "frame_pro",
+            title = "Çerçeve Aracı (Frame)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Oluştur",
+            icon = Icons.Default.FilterFrames,
+            keywords = listOf("çerçeve", "frame", "yerleşim", "maske", "avatar", "elips"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.FRAME_PRO_EDIT
         },
         StudioToolSpec(
             id = "gradient_edit",

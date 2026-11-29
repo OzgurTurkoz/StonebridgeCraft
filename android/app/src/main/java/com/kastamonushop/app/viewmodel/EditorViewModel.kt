@@ -421,6 +421,9 @@ class EditorViewModel : ViewModel() {
         data class CanvasSize(val width: Int, val height: Int, val anchor: String, val extension: String, val colorHex: String) : ProxyJob()
         data class StrokePro(val widthPx: Float, val colorHex: String, val location: String, val opacityPct: Float, val blendMode: String) : ProxyJob()
         data class FadeLastEdit(val opacityPct: Float, val blendMode: String) : ProxyJob()
+        data class AdjustmentLayerPro(val kind: String, val paramsJson: String) : ProxyJob()
+        data class FrameLayerPro(val x: Int, val y: Int, val width: Int, val height: Int, val shape: String) : ProxyJob()
+        data class VectorMaskPro(val shape: String, val cxNorm: Float, val cyNorm: Float, val wNorm: Float, val hNorm: Float, val invert: Boolean) : ProxyJob()
     }
     private data class StampedProxyJob(val gen: Long, val job: ProxyJob)
     private val proxyGeneration = java.util.concurrent.atomic.AtomicLong(0L)
@@ -1738,6 +1741,15 @@ class EditorViewModel : ViewModel() {
                     )
                     is ProxyJob.FadeLastEdit -> engine.updateProxyFadeLastEdit(
                         job.opacityPct, job.blendMode
+                    )
+                    is ProxyJob.AdjustmentLayerPro -> engine.updateProxyAdjustmentLayerPro(
+                        job.kind, job.paramsJson
+                    )
+                    is ProxyJob.FrameLayerPro -> engine.updateProxyFrameLayerPro(
+                        job.x, job.y, job.width, job.height, job.shape
+                    )
+                    is ProxyJob.VectorMaskPro -> engine.updateProxyVectorMaskShapePro(
+                        job.shape, job.cxNorm, job.cyNorm, job.wNorm, job.hNorm, job.invert
                     )
                 }
                 if (stamped.gen == proxyGeneration.get()) {
@@ -5575,5 +5587,187 @@ class EditorViewModel : ViewModel() {
 
     fun updateProxyFadeLastEdit(opacityPct: Float, blendMode: String) {
         enqueueProxyJob(ProxyJob.FadeLastEdit(opacityPct, blendMode))
+    }
+
+    // ==================== v2.7.0 PARÇA 6 PRO METHODS ====================
+
+    fun combineShapeLayersPro(op: String, layerIds: List<ULong>, onSuccess: () -> Unit = {}) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.combineShapeLayersPro(op, layerIds)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Şekiller birleştirildi", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Şekil birleştirme hatası: ${err.message}", 2800L)
+            }
+        }
+    }
+
+    fun updateProxyAdjustmentLayerPro(kind: String, paramsJson: String) {
+        enqueueProxyJob(ProxyJob.AdjustmentLayerPro(kind, paramsJson))
+    }
+
+    fun createAdjustmentLayerPro(kind: String, paramsJson: String, labelTr: String = "Ayar", onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.createAdjustmentLayerPro(kind, paramsJson)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("$labelTr ayar katmanı eklendi", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Ayar katmanı hatası: ${err.message}", 2800L)
+            }
+        }
+    }
+
+    fun updateProxyFrameLayerPro(x: Int, y: Int, width: Int, height: Int, shape: String) {
+        enqueueProxyJob(ProxyJob.FrameLayerPro(x, y, width, height, shape))
+    }
+
+    fun createFrameLayerPro(x: Int, y: Int, width: Int, height: Int, shape: String, name: String = "", onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.createFrameLayerPro(x, y, width, height, shape, name)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Çerçeve katmanı eklendi", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Çerçeve hatası: ${err.message}", 2800L)
+            }
+        }
+    }
+
+    fun convertActiveLayerToFrame(name: String = "", onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.convertActiveLayerToFrame(name)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Katman çerçeveye dönüştürüldü", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Çerçeveye dönüştürme hatası: ${err.message}", 2800L)
+            }
+        }
+    }
+
+    fun fitActiveFrameContent(mode: String, onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.fitActiveFrameContent(mode)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Çerçeve sığdırıldı", 1600L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Çerçeve sığdırma hatası: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun updateProxyVectorMaskShapePro(shape: String, cxNorm: Float, cyNorm: Float, wNorm: Float, hNorm: Float, invert: Boolean) {
+        enqueueProxyJob(ProxyJob.VectorMaskPro(shape, cxNorm, cyNorm, wNorm, hNorm, invert))
+    }
+
+    fun applyVectorMaskShapePro(shape: String, cxNorm: Float, cyNorm: Float, wNorm: Float, hNorm: Float, invert: Boolean, onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyVectorMaskShapePro(shape, cxNorm, cyNorm, wNorm, hNorm, invert)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Vektör maske uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Vektör maske hatası: ${err.message}", 2800L)
+            }
+        }
+    }
+
+    fun deleteVectorMaskPro(onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.deleteVectorMaskPro()
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Vektör maske silindi", 1600L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Vektör maske silinemedi: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun rasterizeVectorMaskPro(onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.rasterizeVectorMaskPro()
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Vektör maske piksele çevrildi", 1600L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Rasterize hatası: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun distributeLayersPro(mode: String, layerIds: List<ULong> = emptyList()) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.distributeLayersPro(mode, layerIds)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Katmanlar eşit dağıtıldı", 1600L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Dağıtma hatası: ${err.message}", 2600L)
+            }
+        }
     }
 }

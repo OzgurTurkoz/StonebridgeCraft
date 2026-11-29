@@ -11439,6 +11439,363 @@ fn paint_cas_protect_channel(sess: &mut Session, strokes: &[CafSamplingStrokeInp
         }
     }
     false
+    // ==================== v2.7.0 PARÇA 6: LOGO, GRAPHIC DESIGN & NON-DESTRUCTIVE LAYERS ====================
+
+    fn build_vector_mask_path_json(shape: &str, cx: f64, cy: f64, rx: f64, ry: f64) -> Value {
+        let knots: Vec<Value> = match shape {
+            "ellipse" => {
+                let kx = rx * 0.5522847498;
+                let ky = ry * 0.5522847498;
+                vec![
+                    json!({"anchor": [cx, cy - ry], "in": [cx - kx, cy - ry], "out": [cx + kx, cy - ry], "smooth": true}),
+                    json!({"anchor": [cx + rx, cy], "in": [cx + rx, cy - ky], "out": [cx + rx, cy + ky], "smooth": true}),
+                    json!({"anchor": [cx, cy + ry], "in": [cx + kx, cy + ry], "out": [cx - kx, cy + ry], "smooth": true}),
+                    json!({"anchor": [cx - rx, cy], "in": [cx - rx, cy + ky], "out": [cx - rx, cy - ky], "smooth": true}),
+                ]
+            }
+            "roundedRect" => {
+                let r = rx.min(ry) * 0.28;
+                let k = r * 0.5522847498;
+                let (l, t, ri, b) = (cx - rx, cy - ry, cx + rx, cy + ry);
+                vec![
+                    json!({"anchor": [l + r, t], "in": [l + r - k, t], "out": [l + r, t], "smooth": false}),
+                    json!({"anchor": [ri - r, t], "in": [ri - r, t], "out": [ri - r + k, t], "smooth": false}),
+                    json!({"anchor": [ri, t + r], "in": [ri, t + r - k], "out": [ri, t + r], "smooth": false}),
+                    json!({"anchor": [ri, b - r], "in": [ri, b - r], "out": [ri, b - r + k], "smooth": false}),
+                    json!({"anchor": [ri - r, b], "in": [ri - r + k, b], "out": [ri - r, b], "smooth": false}),
+                    json!({"anchor": [l + r, b], "in": [l + r, b], "out": [l + r - k, b], "smooth": false}),
+                    json!({"anchor": [l, b - r], "in": [l, b - r + k], "out": [l, b - r], "smooth": false}),
+                    json!({"anchor": [l, t + r], "in": [l, t + r], "out": [l, t + r - k], "smooth": false}),
+                ]
+            }
+            "triangle" => vec![
+                json!([cx, cy - ry]),
+                json!([cx + rx, cy + ry]),
+                json!([cx - rx, cy + ry]),
+            ],
+            "diamond" => vec![
+                json!([cx, cy - ry]),
+                json!([cx + rx, cy]),
+                json!([cx, cy + ry]),
+                json!([cx - rx, cy]),
+            ],
+            "hexagon" => (0..6)
+                .map(|i| {
+                    let a = (i as f64) * std::f64::consts::PI / 3.0 - std::f64::consts::FRAC_PI_2;
+                    json!([cx + rx * a.cos(), cy + ry * a.sin()])
+                })
+                .collect(),
+            "star" => (0..10)
+                .map(|i| {
+                    let a = (i as f64) * std::f64::consts::PI / 5.0 - std::f64::consts::FRAC_PI_2;
+                    let s = if i % 2 == 0 { 1.0 } else { 0.44 };
+                    json!([cx + rx * s * a.cos(), cy + ry * s * a.sin()])
+                })
+                .collect(),
+            _ => vec![
+                json!([cx - rx, cy - ry]),
+                json!([cx + rx, cy - ry]),
+                json!([cx + rx, cy + ry]),
+                json!([cx - rx, cy + ry]),
+            ],
+        };
+        json!({
+            "subpaths": [{
+                "closed": true,
+                "op": "combine",
+                "knots": knots
+            }],
+            "fillRule": "nonzero"
+        })
+    }
+
+    pub fn combine_shape_layers_pro(&self, op: String, layer_ids: Vec<u64>) -> Result<DocumentInfo, EngineError> {
+        let cmd = match op.as_str() {
+            "unite" => "layer.combineShapes.unite",
+            "subtract" | "subtractFrontShape" => "layer.combineShapes.subtractFrontShape",
+            "intersect" | "intersectShapeAreas" => "layer.combineShapes.intersectShapeAreas",
+            "exclude" | "excludeOverlappingShapes" => "layer.combineShapes.excludeOverlappingShapes",
+            "merge" | "mergeShapeComponents" => "layer.combineShapes.mergeShapeComponents",
+            _ => "layer.combineShapes.unite",
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        // Collect target shape layer IDs: either caller-specified or top 2 visible shape layers
+        let targets: Vec<LayerId> = if layer_ids.len() >= 2 {
+            layer_ids.into_iter().map(LayerId).collect()
+        } else {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let mut shapes: Vec<LayerId> = ds
+                .doc()
+                .layers
+                .iter()
+                .filter(|l| l.visible && matches!(l.content, LayerContent::Shape(_)))
+                .map(|l| l.id)
+                .collect();
+            if shapes.len() >= 2 {
+                let n = shapes.len();
+                shapes.split_off(n - 2)
+            } else {
+                Vec::new()
+            }
+        };
+        if targets.len() >= 2 {
+            let _ = guard.session.execute("layer.select", json!({ "layer": targets[0].0 }));
+            for tid in &targets[1..] {
+                let _ = guard.session.execute("layer.select", json!({ "layer": tid.0, "add": true }));
+            }
+        }
+        guard
+            .session
+            .execute(cmd, json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_adjustment_layer_pro(&self, kind: String, params_json: String) -> Result<(), EngineError> {
+        let cmd = format!("layer.newAdjustmentLayer.{kind}");
+        let params: Value = serde_json::from_str(&params_json)
+            .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
+        let mut guard = self.core.lock();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let active_id = guard.session.active().and_then(|d| d.active_layer());
+        let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
+        let mut ps = Session::new();
+        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
+        if let Some(aid) = active_id {
+            ps.set_active_layer(Some(aid));
+        }
+        let _ = ps.execute(&cmd, params);
+        proxy.session = ps;
+        proxy.selection_only = false;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn create_adjustment_layer_pro(&self, kind: String, params_json: String) -> Result<DocumentInfo, EngineError> {
+        let cmd = format!("layer.newAdjustmentLayer.{kind}");
+        let params: Value = serde_json::from_str(&params_json)
+            .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute(&cmd, params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_frame_layer_pro(&self, x: i32, y: i32, width: i32, height: i32, shape: String) -> Result<(), EngineError> {
+        let sh = if shape == "ellipse" { "ellipse" } else { "rectangle" };
+        let mut guard = self.core.lock();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
+        let scale = proxy.scale.max(0.05) as f64;
+        let mut ps = Session::new();
+        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
+        let _ = ps.execute(
+            "layer.new.frame",
+            json!({
+                "x": ((x as f64) * scale).round() as i32,
+                "y": ((y as f64) * scale).round() as i32,
+                "width": (((width as f64) * scale).round() as i32).max(4),
+                "height": (((height as f64) * scale).round() as i32).max(4),
+                "shape": sh
+            }),
+        );
+        proxy.session = ps;
+        proxy.selection_only = false;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn create_frame_layer_pro(&self, x: i32, y: i32, width: i32, height: i32, shape: String, name: String) -> Result<DocumentInfo, EngineError> {
+        let sh = if shape == "ellipse" { "ellipse" } else { "rectangle" };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let mut p = json!({
+            "x": x,
+            "y": y,
+            "width": width.max(4),
+            "height": height.max(4),
+            "shape": sh
+        });
+        if !name.trim().is_empty() {
+            p["name"] = json!(name.trim());
+        }
+        guard
+            .session
+            .execute("layer.new.frame", p)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn convert_active_layer_to_frame(&self, name: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let p = if name.trim().is_empty() { json!({}) } else { json!({ "name": name.trim() }) };
+        guard
+            .session
+            .execute("layer.frame.convert", p)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn fit_active_frame_content(&self, mode: String) -> Result<DocumentInfo, EngineError> {
+        let m = if mode == "frameToContent" { "frameToContent" } else { "contentToFrame" };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("layer.frame.fit", json!({ "mode": m }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_vector_mask_shape_pro(
+        &self,
+        shape: String,
+        cx_norm: f32,
+        cy_norm: f32,
+        w_norm: f32,
+        h_norm: f32,
+        invert: bool,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let active_id = guard.session.active().and_then(|d| d.active_layer());
+        let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
+        let pw = proxy.base_doc.size.width.max(1) as f64;
+        let ph = proxy.base_doc.size.height.max(1) as f64;
+        let path_json = Self::build_vector_mask_path_json(
+            &shape,
+            pw * (cx_norm.clamp(0.05, 0.95) as f64),
+            ph * (cy_norm.clamp(0.05, 0.95) as f64),
+            pw * (w_norm.clamp(0.05, 1.0) as f64) * 0.5,
+            ph * (h_norm.clamp(0.05, 1.0) as f64) * 0.5,
+        );
+        let mut ps = Session::new();
+        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
+        if let Some(aid) = active_id {
+            ps.set_active_layer(Some(aid));
+        }
+        let _ = ps.execute("layer.vectorMask.delete", json!({}));
+        let _ = ps.execute("layer.vectorMask.add", json!({ "path": path_json, "hide": invert }));
+        proxy.session = ps;
+        proxy.selection_only = false;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_vector_mask_shape_pro(
+        &self,
+        shape: String,
+        cx_norm: f32,
+        cy_norm: f32,
+        w_norm: f32,
+        h_norm: f32,
+        invert: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let (dw, dh) = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            (ds.doc().size.width.max(1) as f64, ds.doc().size.height.max(1) as f64)
+        };
+        let path_json = Self::build_vector_mask_path_json(
+            &shape,
+            dw * (cx_norm.clamp(0.05, 0.95) as f64),
+            dh * (cy_norm.clamp(0.05, 0.95) as f64),
+            dw * (w_norm.clamp(0.05, 1.0) as f64) * 0.5,
+            dh * (h_norm.clamp(0.05, 1.0) as f64) * 0.5,
+        );
+        let _ = guard.session.execute("layer.vectorMask.delete", json!({}));
+        guard
+            .session
+            .execute("layer.vectorMask.add", json!({ "path": path_json, "hide": invert }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn delete_vector_mask_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("layer.vectorMask.delete", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn rasterize_vector_mask_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("layer.rasterize.vectorMask", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn distribute_layers_pro(&self, mode: String, layer_ids: Vec<u64>) -> Result<DocumentInfo, EngineError> {
+        let cmd = match mode.as_str() {
+            "topEdges" => "layer.distribute.topEdges",
+            "verticalCenters" => "layer.distribute.verticalCenters",
+            "bottomEdges" => "layer.distribute.bottomEdges",
+            "leftEdges" => "layer.distribute.leftEdges",
+            "horizontalCenters" => "layer.distribute.horizontalCenters",
+            "rightEdges" => "layer.distribute.rightEdges",
+            "horizontally" => "layer.distribute.horizontally",
+            "vertically" => "layer.distribute.vertically",
+            _ => "layer.distribute.horizontalCenters",
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let targets: Vec<LayerId> = if layer_ids.len() >= 3 {
+            layer_ids.into_iter().map(LayerId).collect()
+        } else {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            ds.doc()
+                .layers
+                .iter()
+                .filter(|l| l.visible && !l.locks.all && !l.locks.position && !l.name.eq_ignore_ascii_case("Background"))
+                .map(|l| l.id)
+                .collect()
+        };
+        if targets.len() < 3 {
+            return Err(EngineError::CommandFailed {
+                detail: "Katman dağıtma için en az 3 kilitsiz görünür katman gerekir".into(),
+            });
+        }
+        let _ = guard.session.execute("layer.select", json!({ "layer": targets[0].0 }));
+        for tid in &targets[1..] {
+            let _ = guard.session.execute("layer.select", json!({ "layer": tid.0, "add": true }));
+        }
+        guard
+            .session
+            .execute(cmd, json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
 }
 
 #[cfg(test)]
@@ -13692,5 +14049,72 @@ LUT_3D_SIZE 2
         eng.update_proxy_fade_last_edit(50.0, "normal".into()).unwrap();
         eng.update_proxy_filter_pro("filter.noise.median".into(), r#"{"radius":2}"#.into()).unwrap();
         eng.end_proxy_preview();
+    }
+
+    #[test]
+    fn test_v270_parca6_shape_boolean_unite_and_subtract() {
+        let eng = test_engine();
+        eng.new_document("BoolTest".into(), 96, 96).unwrap();
+        eng.create_vector_shape("rect".into(), 10.0, 20.0, 56.0, 66.0, "#FF0000".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
+        eng.create_vector_shape("ellipse".into(), 36.0, 20.0, 82.0, 66.0, "#00FF00".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
+        let before_layers = eng.get_layers().unwrap().len();
+        let info = eng.combine_shape_layers_pro("subtract".into(), vec![]).unwrap();
+        let after_layers = eng.get_layers().unwrap().len();
+        assert!(after_layers < before_layers, "Boolean subtract must merge 2 shape layers into 1 (before={before_layers}, after={after_layers})");
+        assert!(info.width == 96);
+    }
+
+    #[test]
+    fn test_v270_parca6_bevel_emboss_satin_pattern_overlay_pixels() {
+        let eng = test_engine();
+        eng.new_document("Fx3Test".into(), 96, 96).unwrap();
+        eng.create_vector_shape("rect".into(), 20.0, 20.0, 76.0, 76.0, "#3B82F6".into(), "#000000".into(), 0.0, 8.0, 4).unwrap();
+        let base_px = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        let stack = serde_json::json!([
+            {"kind": "bevelEmboss", "params": {"style": "inner", "technique": "smooth", "depth": 180, "direction": "up", "size": 8, "soften": 0, "angle": 120, "useGlobalLight": true, "altitude": 30, "highlightBlend": "Screen", "highlightColor": "#FFFFFF", "highlightOpacity": 85, "shadowBlend": "Multiply", "shadowColor": "#000000", "shadowOpacity": 80}},
+            {"kind": "satin", "params": {"blend": "Multiply", "color": "#1E1B4B", "opacity": 55, "angle": 45, "distance": 12, "size": 18, "contour": "Linear", "antiAlias": true, "invert": true}},
+            {"kind": "patternOverlay", "params": {"blend": "Normal", "opacity": 40, "pattern": "", "angle": 0, "scale": 100, "link": true}}
+        ]).to_string();
+        eng.update_proxy_layer_style_stack(stack.clone()).unwrap();
+        eng.apply_layer_style_stack(stack).unwrap();
+        let fx_px = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        let diff = base_px.iter().zip(fx_px.iter()).filter(|(a, b)| (a[0] - b[0]).abs() > 0.03 || (a[2] - b[2]).abs() > 0.03).count();
+        assert!(diff > 50, "Bevel/Satin/Pattern must mutate pixels (diff={diff})");
+    }
+
+    #[test]
+    fn test_v270_parca6_nondestructive_adjustment_layer_and_vector_mask() {
+        let eng = test_engine();
+        eng.new_document("AdjMask".into(), 64, 64).unwrap();
+        eng.apply_gradient_pro(0.0, 0.0, 64.0, 64.0, "linear".into(), vec!["#EF4444".into(), "#3B82F6".into()], false, false, 100.0).unwrap();
+        let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        let cnt0 = eng.get_layers().unwrap().len();
+        eng.update_proxy_adjustment_layer_pro("invert".into(), "{}".into()).unwrap();
+        eng.create_adjustment_layer_pro("invert".into(), "{}".into()).unwrap();
+        let cnt1 = eng.get_layers().unwrap().len();
+        assert_eq!(cnt1, cnt0 + 1, "Non-destructive adjustment layer must add a new layer");
+        let after = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        let diff = before.iter().zip(after.iter()).filter(|(a, b)| (a[0] - b[0]).abs() > 0.1).count();
+        assert!(diff > 500, "Adjustment layer invert must mutate flattened pixels (diff={diff})");
+
+        // Vector mask (star) live proxy + apply + rasterize + delete
+        eng.update_proxy_vector_mask_shape_pro("star".into(), 0.5, 0.5, 0.6, 0.6, false).unwrap();
+        eng.apply_vector_mask_shape_pro("star".into(), 0.5, 0.5, 0.6, 0.6, false).unwrap();
+        eng.delete_vector_mask_pro().unwrap();
+    }
+
+    #[test]
+    fn test_v270_parca6_frame_and_distribute_layers() {
+        let eng = test_engine();
+        eng.new_document("FrmDist".into(), 120, 120).unwrap();
+        eng.update_proxy_frame_layer_pro(10, 10, 60, 60, "ellipse".into()).unwrap();
+        eng.create_frame_layer_pro(10, 10, 60, 60, "ellipse".into(), "Avatar Çerçeve".into()).unwrap();
+        eng.fit_active_frame_content("contentToFrame".into()).unwrap();
+
+        // Create 3 shape layers at uneven positions and distribute horizontally
+        eng.create_vector_shape("rect".into(), 4.0, 20.0, 24.0, 40.0, "#FF0000".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
+        eng.create_vector_shape("rect".into(), 12.0, 20.0, 32.0, 40.0, "#00FF00".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
+        eng.create_vector_shape("rect".into(), 90.0, 20.0, 110.0, 40.0, "#0000FF".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
+        eng.distribute_layers_pro("horizontalCenters".into(), vec![]).unwrap();
     }
 }
