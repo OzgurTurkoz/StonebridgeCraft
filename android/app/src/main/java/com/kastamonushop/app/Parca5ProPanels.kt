@@ -681,8 +681,8 @@ private val FILTER_PRO_SPECS = listOf(
     FilterProSpec("filter.blur.surfaceBlur", "Yüzey Bulanıklığı", 0, d1 = 8f, d2 = 20f),
     FilterProSpec("filter.blur.boxBlur", "Kutu Bulanıklığı", 0, d1 = 6f),
     FilterProSpec("filter.blur.smartBlur", "Akıllı Bulanıklık", 0, d1 = 5f, d2 = 25f),
-    FilterProSpec("filter.blur.tiltShift", "Tilt-Shift", 0, d1 = 15f, d2 = 30f),
-    FilterProSpec("filter.blur.irisBlur", "İris Bulanıklığı", 0, d1 = 15f, d2 = 35f),
+    FilterProSpec("filter.blurGallery.tiltShift", "Tilt-Shift", 0, d1 = 15f, d2 = 30f),
+    FilterProSpec("filter.blurGallery.irisBlur", "İris Bulanıklığı", 0, d1 = 15f, d2 = 35f),
     // Tab 1: Keskinleştir
     FilterProSpec("filter.sharpen.unsharpMask", "Keskinlik Maskesi", 1, d1 = 120f, d2 = 2.0f, d3 = 4f),
     FilterProSpec("filter.sharpen.smartSharpen", "Akıllı Keskinleştir", 1, d1 = 120f, d2 = 2.0f, d3 = 15f),
@@ -693,7 +693,7 @@ private val FILTER_PRO_SPECS = listOf(
     FilterProSpec("filter.noise.dustAndScratches", "Toz & Çizik", 2, d1 = 2f, d2 = 12f),
     FilterProSpec("filter.noise.median", "Medyan", 2, d1 = 2f),
     // Tab 3: Stilize & Özel
-    FilterProSpec("image.adjustments.hdrToning", "HDR Tonlama", 3, d1 = 25f, d2 = 25f, d3 = 20f),
+    FilterProSpec("image.adjustments.hdrToning", "HDR Tonlama", 3, d1 = 1.2f, d2 = 30f, d3 = 20f),
     FilterProSpec("filter.other.colorToAlpha", "Rengi Şeffaf Yap", 3, d1 = 25f),
     FilterProSpec("filter.stylize.wind", "Rüzgar", 3, dMode = "wind"),
     FilterProSpec("filter.stylize.findEdges", "Kenarları Bul", 3),
@@ -708,8 +708,8 @@ private fun buildFilterProJson(s: StudioSessionState): String {
         "filter.blur.surfaceBlur" -> String.format(loc, """{"radius":%.1f,"threshold":%d}""", s.filterProP1.coerceIn(1f, 100f), s.filterProP2.roundToInt().coerceIn(2, 255))
         "filter.blur.boxBlur" -> String.format(loc, """{"radius":%.1f}""", s.filterProP1.coerceIn(1f, 200f))
         "filter.blur.smartBlur" -> String.format(loc, """{"radius":%.1f,"threshold":%.1f}""", s.filterProP1.coerceIn(0.5f, 100f), s.filterProP2.coerceIn(1f, 100f))
-        "filter.blur.tiltShift" -> String.format(loc, """{"blur":%.1f,"distortion":%.1f}""", s.filterProP1.coerceIn(1f, 100f), s.filterProP2.coerceIn(0f, 100f))
-        "filter.blur.irisBlur" -> String.format(loc, """{"blur":%.1f,"radius":%.1f}""", s.filterProP1.coerceIn(1f, 100f), s.filterProP2.coerceIn(5f, 100f))
+        "filter.blurGallery.tiltShift" -> String.format(loc, """{"blur":%.1f}""", s.filterProP1.coerceIn(1f, 100f))
+        "filter.blurGallery.irisBlur" -> String.format(loc, """{"blur":%.1f}""", s.filterProP1.coerceIn(1f, 100f))
         "filter.sharpen.unsharpMask" -> String.format(loc, """{"amount":%.1f,"radius":%.2f,"threshold":%d}""", s.filterProP1.coerceIn(1f, 500f), s.filterProP2.coerceIn(0.1f, 64f), s.filterProP3.roundToInt().coerceIn(0, 255))
         "filter.sharpen.smartSharpen" -> String.format(loc, """{"amount":%.1f,"radius":%.2f,"reduceNoise":%.1f}""", s.filterProP1.coerceIn(1f, 500f), s.filterProP2.coerceIn(0.1f, 64f), s.filterProP3.coerceIn(0f, 100f))
         "filter.other.highPass" -> String.format(loc, """{"radius":%.2f}""", s.filterProP1.coerceIn(0.1f, 250f))
@@ -717,10 +717,10 @@ private fun buildFilterProJson(s: StudioSessionState): String {
         "filter.noise.reduceNoise" -> String.format(loc, """{"strength":%.1f,"preserveDetails":%.1f}""", s.filterProP1.coerceIn(0f, 10f), s.filterProP2.coerceIn(0f, 100f))
         "filter.noise.dustAndScratches" -> String.format(loc, """{"radius":%d,"threshold":%d}""", s.filterProP1.roundToInt().coerceIn(1, 50), s.filterProP2.roundToInt().coerceIn(0, 255))
         "filter.noise.median" -> String.format(loc, """{"radius":%d}""", s.filterProP1.roundToInt().coerceIn(1, 50))
-        "image.adjustments.hdrToning" -> String.format(loc, """{"strength":%.1f,"detail":%.1f,"saturation":%.1f}""", s.filterProP1.coerceIn(0f, 100f), s.filterProP2.coerceIn(0f, 100f), s.filterProP3.coerceIn(-100f, 100f))
-        "filter.other.colorToAlpha" -> String.format(loc, """{"color":"%s","threshold":%.1f}""", s.filterProColorHex, s.filterProP1.coerceIn(0f, 100f))
+        "image.adjustments.hdrToning" -> String.format(loc, """{"strength":%.2f,"detail":%.1f,"saturation":%.1f}""", s.filterProP1.coerceIn(0.1f, 4.0f), s.filterProP2.coerceIn(-100f, 300f), s.filterProP3.coerceIn(-100f, 100f))
+        "filter.other.colorToAlpha" -> String.format(loc, """{"color":"%s","transparencyThreshold":%.2f}""", s.filterProColorHex, (s.filterProP1 / 100f).coerceIn(0f, 0.95f))
         "filter.stylize.wind" -> String.format(loc, """{"method":"%s","direction":"%s"}""", if (s.filterProMode in listOf("wind", "blast", "stagger")) s.filterProMode else "wind", if (s.filterProFlag) "fromLeft" else "fromRight")
-        "filter.other.offset" -> String.format(loc, """{"horizontal":%d,"vertical":%d,"undefined":"%s"}""", s.filterProP1.roundToInt(), s.filterProP2.roundToInt(), if (s.filterProMode in listOf("wrap", "repeatEdge", "transparent")) s.filterProMode else "wrap")
+        "filter.other.offset" -> String.format(loc, """{"horizontal":%d,"vertical":%d,"undefinedAreas":"%s"}""", s.filterProP1.roundToInt(), s.filterProP2.roundToInt(), if (s.filterProMode in listOf("wrap", "repeat", "transparent")) s.filterProMode else "wrap")
         else -> "{}"
     }
 }
@@ -823,7 +823,7 @@ internal fun FilterStudioProPanel(
             "filter.blur.boxBlur" -> {
                 CompactSliderRow("Yarıçap", "${s.filterProP1.roundToInt()} px", s.filterProP1, 1f..100f, defaultValue = 6f, onChange = { s.filterProP1 = it; triggerPreview() })
             }
-            "filter.blur.tiltShift", "filter.blur.irisBlur" -> {
+            "filter.blurGallery.tiltShift", "filter.blurGallery.irisBlur" -> {
                 CompactSliderRow("Bulanıklık", "${s.filterProP1.roundToInt()} px", s.filterProP1, 1f..60f, defaultValue = 15f, onChange = { s.filterProP1 = it; triggerPreview() })
                 CompactSliderRow("Alan / Bozulma", "${s.filterProP2.roundToInt()}", s.filterProP2, 5f..100f, defaultValue = 30f, onChange = { s.filterProP2 = it; triggerPreview() })
             }
@@ -860,7 +860,7 @@ internal fun FilterStudioProPanel(
                 CompactSliderRow("Yarıçap", "${s.filterProP1.roundToInt()} px", s.filterProP1, 1f..20f, defaultValue = 2f, onChange = { s.filterProP1 = it; triggerPreview() })
             }
             "image.adjustments.hdrToning" -> {
-                CompactSliderRow("Güç", "%${s.filterProP1.roundToInt()}", s.filterProP1, 0f..100f, defaultValue = 25f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Güç", String.format(Locale.US, "%.1f", s.filterProP1), s.filterProP1, 0.1f..4.0f, defaultValue = 1.2f, onChange = { s.filterProP1 = it; triggerPreview() })
                 CompactSliderRow("Detay", "%${s.filterProP2.roundToInt()}", s.filterProP2, 0f..100f, defaultValue = 25f, onChange = { s.filterProP2 = it; triggerPreview() })
                 CompactSliderRow("Doygunluk", "${s.filterProP3.roundToInt()}", s.filterProP3, -50f..80f, defaultValue = 20f, onChange = { s.filterProP3 = it; triggerPreview() })
             }
@@ -888,7 +888,7 @@ internal fun FilterStudioProPanel(
                 CompactSliderRow("Yatay", "${s.filterProP1.roundToInt()} px", s.filterProP1, -512f..512f, defaultValue = 120f, onChange = { s.filterProP1 = it; triggerPreview() })
                 CompactSliderRow("Dikey", "${s.filterProP2.roundToInt()} px", s.filterProP2, -512f..512f, defaultValue = 120f, onChange = { s.filterProP2 = it; triggerPreview() })
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("wrap" to "Dikişsiz Sar", "repeatEdge" to "Kenar Tekrarla", "transparent" to "Şeffaf").forEach { (id, lbl) ->
+                    listOf("wrap" to "Dikişsiz Sar", "repeat" to "Kenar Tekrarla", "transparent" to "Şeffaf").forEach { (id, lbl) ->
                         ProPill(selected = s.filterProMode == id, onClick = { s.filterProMode = id; triggerPreview() }, label = { Text(lbl, fontSize = 10.sp) })
                     }
                 }

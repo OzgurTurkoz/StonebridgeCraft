@@ -13368,7 +13368,9 @@ LUT_3D_SIZE 2
             ("filter.stylize.findEdges", r#"{}"#),
             ("filter.stylize.solarize", r#"{}"#),
             ("filter.render.clouds", r#"{}"#),
-            ("filter.other.offset", r#"{"horizontal":12,"vertical":8,"undefined":"wrap"}"#),
+            ("filter.other.offset", r#"{"horizontal":12,"vertical":8,"undefinedAreas":"wrap"}"#),
+            ("filter.stylize.wind", r#"{"method":"wind","direction":"fromRight"}"#),
+            ("image.adjustments.hdrToning", r#"{"strength":1.5,"detail":40,"saturation":20}"#),
         ] {
             eng.update_proxy_filter_pro(cmd.into(), params.into()).unwrap();
             let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
