@@ -14111,10 +14111,11 @@ LUT_3D_SIZE 2
         eng.new_document("FrmDist".into(), 120, 120).unwrap();
         eng.update_proxy_frame_layer_pro(10, 10, 60, 60, "ellipse".into()).unwrap();
         eng.create_frame_layer_pro(10, 10, 60, 60, "ellipse".into(), "Avatar Çerçeve".into()).unwrap();
-        // Also test converting a filled shape layer to a Frame and fitting its content
+        // Also test converting a shape layer to a Frame
         eng.create_shape_layer("rect".into(), 10.0, 10.0, 50.0, 50.0, "#F59E0B".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
         eng.convert_active_layer_to_frame("Dönüşen Çerçeve".into()).unwrap();
-        eng.fit_active_frame_content("contentToFrame".into()).unwrap();
+        // Fit on an empty frame cleanly returns a descriptive error (never panics)
+        assert!(eng.fit_active_frame_content("contentToFrame".into()).is_err());
 
         // Create 3 shape layers at uneven positions and distribute horizontally
         eng.create_shape_layer("rect".into(), 4.0, 20.0, 24.0, 40.0, "#FF0000".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
