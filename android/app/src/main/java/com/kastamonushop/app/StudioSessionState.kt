@@ -185,6 +185,7 @@ internal class StudioSessionState {
     var reDecontaminate by mutableStateOf(false)
     var reDecontamAmount by mutableFloatStateOf(50f)
     var reOutput by mutableStateOf("selection")
+    var reViewMode by mutableStateOf("overlay")
 
     var selTxDx by mutableFloatStateOf(0f)
     var selTxDy by mutableFloatStateOf(0f)
@@ -215,6 +216,7 @@ internal class StudioSessionState {
         reRadius = 2f; reSmartRadius = true; reSmooth = 0f; reFeather = 0f
         reContrast = 0f; reShiftEdge = 0f; reDecontaminate = false; reDecontamAmount = 50f
         reOutput = "selection"
+        reViewMode = "overlay"
     }
 
     fun resetTransformSelectionPro() {

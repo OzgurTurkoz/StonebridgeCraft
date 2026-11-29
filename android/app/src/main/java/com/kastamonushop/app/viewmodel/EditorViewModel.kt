@@ -362,7 +362,7 @@ class EditorViewModel : ViewModel() {
         data class RefineEdgePro(
             val radius: Float, val smartRadius: Boolean, val smooth: Float, val feather: Float,
             val contrast: Float, val shiftEdge: Float, val decontaminate: Boolean,
-            val decontaminateAmount: Float, val output: String
+            val decontaminateAmount: Float, val output: String, val viewMode: String
         ) : ProxyJob()
         data class TransformSelection(
             val dx: Float, val dy: Float, val scaleXPct: Float, val scaleYPct: Float,
@@ -1645,7 +1645,7 @@ class EditorViewModel : ViewModel() {
                     )
                     is ProxyJob.RefineEdgePro -> engine.updateProxyRefineEdge(
                         job.radius, job.smartRadius, job.smooth, job.feather, job.contrast,
-                        job.shiftEdge, job.decontaminate, job.decontaminateAmount, job.output
+                        job.shiftEdge, job.decontaminate, job.decontaminateAmount, job.output, job.viewMode
                     )
                     is ProxyJob.TransformSelection -> engine.updateProxyTransformSelection(
                         job.dx, job.dy, job.scaleXPct, job.scaleYPct, job.rotateDeg,
@@ -5005,10 +5005,11 @@ class EditorViewModel : ViewModel() {
 
     fun updateProxyRefineEdge(
         radius: Float, smartRadius: Boolean, smooth: Float, feather: Float,
-        contrast: Float, shiftEdge: Float, decontaminate: Boolean, decontaminateAmount: Float, output: String
+        contrast: Float, shiftEdge: Float, decontaminate: Boolean, decontaminateAmount: Float,
+        output: String, viewMode: String = "overlay"
     ) {
         enqueueProxyJob(ProxyJob.RefineEdgePro(
-            radius, smartRadius, smooth, feather, contrast, shiftEdge, decontaminate, decontaminateAmount, output
+            radius, smartRadius, smooth, feather, contrast, shiftEdge, decontaminate, decontaminateAmount, output, viewMode
         ))
     }
 

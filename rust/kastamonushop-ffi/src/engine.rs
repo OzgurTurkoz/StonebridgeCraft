@@ -10313,6 +10313,7 @@ impl KastamonuEngine {
         decontaminate: bool,
         decontaminate_amount: f32,
         output: String,
+        view_mode: String,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         ensure_proxy_preview_sized_locked(&mut guard, 512)?;
@@ -10324,7 +10325,7 @@ impl KastamonuEngine {
         if let Some(aid) = active_id {
             ps.set_active_layer(Some(aid));
         }
-        let preview_output = if output == "selection" { "selection" } else { "layerMask" };
+        let preview_output = if view_mode == "transparent" { "layerMask" } else { "selection" };
         let _ = ps.execute(
             "select.refineEdge",
             json!({
@@ -10334,13 +10335,69 @@ impl KastamonuEngine {
                 "feather": (feather.clamp(0.0, 250.0) * scale) as f64,
                 "contrast": contrast.clamp(0.0, 100.0) as f64,
                 "shiftEdge": shift_edge.clamp(-100.0, 100.0) as f64,
-                "decontaminate": decontaminate,
+                "decontaminate": decontaminate && view_mode == "transparent",
                 "amount": decontaminate_amount.clamp(0.0, 100.0) as f64,
                 "output": preview_output
             }),
         );
-        proxy.session = ps;
-        proxy.selection_only = preview_output == "selection";
+        let _ = output;
+        match view_mode.as_str() {
+            "overlay" => {
+                // Render refined alpha mask as live 60 FPS GPU ruby-red overlay
+                if let Some(sel_surf) = ps.active().and_then(|ds| ds.doc().selection.clone()) {
+                    let mut overlay_doc = (*proxy.base_doc).clone();
+                    overlay_doc.quick_mask = Some(photocraft_doc::AlphaChannel::new("Refine Overlay", sel_surf));
+                    let mut ov_ps = Session::new();
+                    let _ = ov_ps.open_document(overlay_doc, None);
+                    proxy.session = ov_ps;
+                } else {
+                    proxy.session = ps;
+                }
+                proxy.selection_only = true;
+            }
+            "gray" => {
+                // Render pure black-and-white matte of refined selection
+                if let Some(ds) = ps.active() {
+                    let d = ds.doc();
+                    if let Some(sel_surf) = d.selection.as_ref() {
+                        let rect = d.bounds();
+                        let w = rect.width().max(1) as usize;
+                        let h = rect.height().max(1) as usize;
+                        let raw = sel_surf.read_region(rect);
+                        let stride = sel_surf.channels().max(1) as usize;
+                        let mut rgba_f32 = vec![0.0f32; w * h * 4];
+                        for i in 0..(w * h) {
+                            let v = raw.get(i * stride).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+                            rgba_f32[i * 4] = v;
+                            rgba_f32[i * 4 + 1] = v;
+                            rgba_f32[i * 4 + 2] = v;
+                            rgba_f32[i * 4 + 3] = 1.0;
+                        }
+                        let mut gray_surf = Surface::new(PixelFormat::RGBA8);
+                        gray_surf.write_region(rect, &rgba_f32);
+                        let mut gray_doc = Document::new("Refine Matte".to_string(), d.size, ColorMode::Rgb, SampleType::U8);
+                        gray_doc.layers.push(Layer::new("Matte", LayerContent::Raster(gray_surf)));
+                        let mut g_ps = Session::new();
+                        let _ = g_ps.open_document(gray_doc, None);
+                        proxy.session = g_ps;
+                    } else {
+                        proxy.session = ps;
+                    }
+                } else {
+                    proxy.session = ps;
+                }
+                proxy.selection_only = false;
+            }
+            "transparent" => {
+                proxy.session = ps;
+                proxy.selection_only = false;
+            }
+            _ => {
+                // "outline"
+                proxy.session = ps;
+                proxy.selection_only = true;
+            }
+        }
         guard.mark_full_dirty();
         guard.mark_selection_dirty();
         Ok(())
@@ -12778,6 +12835,9 @@ LUT_3D_SIZE 2
         assert!(b1.x1 - b1.x0 > b0.x1 - b0.x0, "transformed selection must widen");
 
         // Refine Edge Pro
+        for vm_mode in ["overlay", "transparent", "gray", "outline"] {
+            eng.update_proxy_refine_edge(3.0, true, 12.0, 1.5, 10.0, 15.0, false, 50.0, "selection".into(), vm_mode.into()).unwrap();
+        }
         let _info_re = eng.apply_refine_edge_pro(3.0, true, 12.0, 1.5, 10.0, 15.0, false, 50.0, "selection".into()).unwrap();
         assert!(eng.get_selection_bounds().is_some(), "refine edge must preserve selection");
 

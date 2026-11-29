@@ -541,6 +541,10 @@ internal fun WarpProPanel(
 
 @Composable
 internal fun RefineEdgeProPanel(
+    hasSelectionOrMask: Boolean,
+    viewMode: String, onViewMode: (String) -> Unit,
+    onQuickSelectSubject: () -> Unit,
+    onQuickSelectBrush: () -> Unit,
     radius: Float, onRadius: (Float) -> Unit,
     smartRadius: Boolean, onSmartRadius: (Boolean) -> Unit,
     smooth: Float, onSmooth: (Float) -> Unit,
@@ -562,47 +566,85 @@ internal fun RefineEdgeProPanel(
     ) {
         BottomEditorHeader(
             title = "Seç ve Maskele (Refine Edge)",
-            subtitle = "Saç/kürk kenarı, yumuşatma ve renk dekontaminasyonu",
-            applyLabel = "Uygula",
+            subtitle = if (hasSelectionOrMask) "Canlı maske önizlemesi ile saç ve kenar inceltme" else "Önce bir alan seçin veya maske ekleyin",
+            applyLabel = if (hasSelectionOrMask) "Uygula" else "Kapat",
             onClose = onClose,
-            onApply = onApply
+            onApply = { if (hasSelectionOrMask) onApply() else onClose() }
         )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ProPill(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Kenar Algılama", fontSize = 10.5.sp) })
-            ProPill(selected = tab == 1, onClick = { tab = 1 }, label = { Text("İnce Ayar & Çıktı", fontSize = 10.5.sp) })
-            Spacer(Modifier.weight(1f))
-            ProPill(selected = false, onClick = onReset, label = { Text("Sıfırla", fontSize = 10.5.sp) })
-        }
 
-        if (tab == 0) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Akıllı Yarıçap (Smart Radius)", color = Color.White, fontSize = 11.5.sp)
-                Switch(checked = smartRadius, onCheckedChange = onSmartRadius)
+        if (!hasSelectionOrMask) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = StudioV2Colors.AmberSoft,
+                border = BorderStroke(1.dp, StudioV2Colors.Amber.copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    "Bu araç mevcut bir seçimin veya maskenin kenarlarını inceltir. Hızlıca başlamak için aşağıdan bir seçim yap:",
+                    color = Color.White,
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                )
             }
-            CompactSliderRow("Yarıçap", "${radius.roundToInt()} px", radius, 0f..80f, 2f, onChange = onRadius)
-            CompactSliderRow("Pürüzsüzleştir", "${smooth.roundToInt()}", smooth, 0f..100f, 0f, onChange = onSmooth)
-            CompactSliderRow("Yumuşat (Feather)", "${feather.roundToInt()} px", feather, 0f..80f, 0f, onChange = onFeather)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SelectActionTile(Icons.Default.PersonSearch, "Konuyu Seç", Modifier.weight(1f), onClick = onQuickSelectSubject)
+                SelectActionTile(Icons.Default.AutoFixHigh, "Hızlı Seçim Fırçası", Modifier.weight(1f), onClick = onQuickSelectBrush)
+            }
         } else {
-            CompactSliderRow("Kontrast", "%${contrast.roundToInt()}", contrast, 0f..100f, 0f, onChange = onContrast)
-            CompactSliderRow("Kenar Kaydır", "%${shiftEdge.roundToInt()}", shiftEdge, -100f..100f, 0f, onChange = onShiftEdge)
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Renk Dekontaminasyonu", color = Color.White, fontSize = 11.5.sp)
-                Switch(checked = decontaminate, onCheckedChange = onDecontaminate)
-            }
-            if (decontaminate) {
-                CompactSliderRow("Dekont. Gücü", "%${decontamAmount.roundToInt()}", decontamAmount, 0f..100f, 50f, onChange = onDecontamAmount)
-            }
+            // Live Preview View Mode Selector (Photoshop Select & Mask style)
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Text("Görünüm:", color = Color(0xFF9CA3AF), fontSize = 10.sp)
                 listOf(
-                    "selection" to "Seçim",
-                    "layerMask" to "Katman Maskesi",
-                    "newLayer" to "Yeni Katman",
-                    "newLayerWithMask" to "Maskeli Katman"
+                    "overlay" to "Kırmızı",
+                    "transparent" to "Şeffaf",
+                    "gray" to "Siyah-Beyaz",
+                    "outline" to "Çizgi"
                 ).forEach { (id, lbl) ->
-                    ProPill(selected = output == id, onClick = { onOutput(id) }, label = { Text(lbl, fontSize = 10.sp) })
+                    ProPill(selected = viewMode == id, onClick = { onViewMode(id) }, label = { Text(lbl, fontSize = 10.sp) })
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ProPill(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Kenar Algılama", fontSize = 10.5.sp) })
+                ProPill(selected = tab == 1, onClick = { tab = 1 }, label = { Text("İnce Ayar & Çıktı", fontSize = 10.5.sp) })
+                Spacer(Modifier.weight(1f))
+                ProPill(selected = false, onClick = onReset, label = { Text("Sıfırla", fontSize = 10.5.sp) })
+            }
+
+            if (tab == 0) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Akıllı Yarıçap (Smart Radius)", color = Color.White, fontSize = 11.5.sp)
+                    Switch(checked = smartRadius, onCheckedChange = onSmartRadius)
+                }
+                CompactSliderRow("Yarıçap", "${radius.roundToInt()} px", radius, 0f..80f, 2f, onChange = onRadius)
+                CompactSliderRow("Pürüzsüzleştir", "${smooth.roundToInt()}", smooth, 0f..100f, 0f, onChange = onSmooth)
+                CompactSliderRow("Yumuşat (Feather)", "${feather.roundToInt()} px", feather, 0f..80f, 0f, onChange = onFeather)
+            } else {
+                CompactSliderRow("Kontrast", "%${contrast.roundToInt()}", contrast, 0f..100f, 0f, onChange = onContrast)
+                CompactSliderRow("Kenar Kaydır", "%${shiftEdge.roundToInt()}", shiftEdge, -100f..100f, 0f, onChange = onShiftEdge)
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Renk Dekontaminasyonu", color = Color.White, fontSize = 11.5.sp)
+                    Switch(checked = decontaminate, onCheckedChange = onDecontaminate)
+                }
+                if (decontaminate) {
+                    CompactSliderRow("Dekont. Gücü", "%${decontamAmount.roundToInt()}", decontamAmount, 0f..100f, 50f, onChange = onDecontamAmount)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    listOf(
+                        "selection" to "Seçim",
+                        "layerMask" to "Katman Maskesi",
+                        "newLayer" to "Yeni Katman",
+                        "newLayerWithMask" to "Maskeli Katman"
+                    ).forEach { (id, lbl) ->
+                        ProPill(selected = output == id, onClick = { onOutput(id) }, label = { Text(lbl, fontSize = 10.sp) })
+                    }
                 }
             }
         }
@@ -798,13 +840,29 @@ internal fun Parca4ExtendedPanelHost(
                     )
                 }
                 BottomPanel.REFINE_EDGE_EDIT -> {
+                    val hasSelOrMask = state.selectionBounds != null || state.layers.firstOrNull { it.isActive }?.hasMask == true
                     val pushRe: () -> Unit = {
                         vm.updateProxyRefineEdge(
                             s.reRadius, s.reSmartRadius, s.reSmooth, s.reFeather,
-                            s.reContrast, s.reShiftEdge, s.reDecontaminate, s.reDecontamAmount, s.reOutput
+                            s.reContrast, s.reShiftEdge, s.reDecontaminate, s.reDecontamAmount, s.reOutput, s.reViewMode
                         )
                     }
+                    LaunchedEffect(hasSelOrMask) {
+                        if (hasSelOrMask) {
+                            vm.endProxyPreview()
+                            vm.beginProxyPreview()
+                            pushRe()
+                        }
+                    }
                     RefineEdgeProPanel(
+                        hasSelectionOrMask = hasSelOrMask,
+                        viewMode = s.reViewMode, onViewMode = { s.reViewMode = it; pushRe() },
+                        onQuickSelectSubject = { vm.selectSubject() },
+                        onQuickSelectBrush = {
+                            vm.endProxyPreview()
+                            vm.setTool(ActiveTool.SELECT_QUICK)
+                            s.activePanel = BottomPanel.SELECT_MENU
+                        },
                         radius = s.reRadius, onRadius = { s.reRadius = it; pushRe() },
                         smartRadius = s.reSmartRadius, onSmartRadius = { s.reSmartRadius = it; pushRe() },
                         smooth = s.reSmooth, onSmooth = { s.reSmooth = it; pushRe() },
