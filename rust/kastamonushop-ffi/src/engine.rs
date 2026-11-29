@@ -10930,7 +10930,7 @@ impl KastamonuEngine {
             out_rgba.push((a * 255.0).round() as u8);
         }
         let surf = Surface::from_interleaved(PixelFormat::RGBA8, Rect::new(0, 0, pw as i32, ph as i32), &out_rgba);
-        let mut out_doc = Document::new("Fade Preview".into(), Size::new(pw, ph), ColorMode::Rgb, SampleType::U8);
+        let mut out_doc = Document::new("Fade Preview", Size::new(pw, ph), ColorMode::Rgb, SampleType::U8);
         out_doc.layers.push(Layer::new("Fade", LayerContent::Raster(surf)));
         let mut ps = Session::new();
         let _ = ps.open_document(out_doc, None);
@@ -13663,7 +13663,7 @@ LUT_3D_SIZE 2
         eng.select_rect(22, 22, 20, 20, false, "replace".into()).unwrap();
         eng.apply_stroke_pro(4.0, "#FFFFFF".into(), "inside".into(), 100.0, "normal".into()).unwrap();
         eng.select_deselect().unwrap();
-        eng.apply_layer_style_stack_json(r#"{"stroke":{"enabled":true,"size":4,"position":"outside","opacity":100,"color":"#FF0000"}}"#.into()).unwrap();
+        eng.apply_layer_style_stack_json(r##"{"stroke":{"enabled":true,"size":4,"position":"outside","opacity":100,"color":"#FF0000"}}"##.into()).unwrap();
         let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
         eng.merge_layer_down().unwrap();
         let after = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
