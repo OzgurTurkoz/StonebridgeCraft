@@ -164,7 +164,7 @@ internal fun CanvasSizeProPanel(
                 label = "Genişlik",
                 valueText = "${s.canvasSizeW} px",
                 value = s.canvasSizeW.toFloat(),
-                valueRange = 64f..(docW * 2.5f).coerceAtLeast(4096f),
+                range = 64f..(docW * 2.5f).coerceAtLeast(4096f),
                 defaultValue = docW.toFloat(),
                 onChange = { s.canvasSizeW = it.roundToInt() }
             )
@@ -172,7 +172,7 @@ internal fun CanvasSizeProPanel(
                 label = "Yükseklik",
                 valueText = "${s.canvasSizeH} px",
                 value = s.canvasSizeH.toFloat(),
-                valueRange = 64f..(docH * 2.5f).coerceAtLeast(4096f),
+                range = 64f..(docH * 2.5f).coerceAtLeast(4096f),
                 defaultValue = docH.toFloat(),
                 onChange = { s.canvasSizeH = it.roundToInt() }
             )
@@ -264,7 +264,7 @@ internal fun CanvasSizeProPanel(
                 label = "Serbest Döndür",
                 valueText = "${s.canvasRotateDeg.roundToInt()}°",
                 value = s.canvasRotateDeg,
-                valueRange = -180f..180f,
+                range = -180f..180f,
                 defaultValue = 0f,
                 onChange = { s.canvasRotateDeg = it }
             )
@@ -494,7 +494,7 @@ internal fun GradientProPanel(
             label = "Opaklık",
             valueText = "%${s.gradOpacity.roundToInt()}",
             value = s.gradOpacity,
-            valueRange = 5f..100f,
+            range = 5f..100f,
             defaultValue = 100f,
             onChange = { s.gradOpacity = it; triggerPreview() }
         )
@@ -543,7 +543,7 @@ internal fun StrokeProPanel(
             label = "Kalınlık",
             valueText = "${s.strokeWidthPx.roundToInt()} px",
             value = s.strokeWidthPx,
-            valueRange = 1f..100f,
+            range = 1f..100f,
             defaultValue = 6f,
             onChange = { s.strokeWidthPx = it }
         )
@@ -551,7 +551,7 @@ internal fun StrokeProPanel(
             label = "Opaklık",
             valueText = "%${s.strokeOpacityPct.roundToInt()}",
             value = s.strokeOpacityPct,
-            valueRange = 5f..100f,
+            range = 5f..100f,
             defaultValue = 100f,
             onChange = { s.strokeOpacityPct = it }
         )
@@ -644,7 +644,7 @@ internal fun FadeLastEditPanel(
             label = "Yoğunluk",
             valueText = "%${s.fadeOpacityPct.roundToInt()}",
             value = s.fadeOpacityPct,
-            valueRange = 0f..100f,
+            range = 0f..100f,
             defaultValue = 65f,
             onChange = { s.fadeOpacityPct = it }
         )
@@ -1190,7 +1190,7 @@ internal fun ExportProDialog(
                         label = "Kalite",
                         valueText = "%${s.exportProQuality}",
                         value = s.exportProQuality.toFloat(),
-                        valueRange = 10f..100f,
+                        range = 10f..100f,
                         defaultValue = 92f,
                         onChange = { s.exportProQuality = it.roundToInt() }
                     )
