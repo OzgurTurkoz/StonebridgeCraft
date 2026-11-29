@@ -651,6 +651,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Metin uygulandı")
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Metin hatası: ${err.message}")
@@ -972,7 +973,7 @@ class EditorViewModel : ViewModel() {
                     bold, italic, underline, strikethrough, caps, hScale, vScale, tracking, lineHeight,
                     vertical, warpStyle, warpBend, warpHDist, warpVDist
                 )
-                engine.applyTextProExtras(extras)
+                engine.applyTextProExtras(colorHex, extras)
                 val info = engine.rasterizeActiveTextLayer()
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }

@@ -309,7 +309,8 @@ internal fun StudioBottomPanelHost(
                                 bgOpacity = s.textBgOpacity,
                                 bgRadius = s.textBgRadius,
                                 bgPadding = s.textBgPadding,
-                                baselineShift = s.textBaselineShift
+                                baselineShift = s.textBaselineShift,
+                                boxWidthNorm = s.textBoxWidthNorm
                             )
                             vm.commitAndRasterizeTextPro(
                                 editLayerId = s.textEditLayerId,
