@@ -564,7 +564,7 @@ impl EngineCore {
                     if let Some(layer) = doc.layer(active_id) {
                         if let Some(mask) = layer.mask.as_ref() {
                             let mut cloned = (*doc).clone();
-                            cloned.quick_mask = Some(mask.surface.clone());
+                            cloned.quick_mask = Some(photocraft_doc::AlphaChannel::new("Mask Overlay", mask.surface.clone()));
                             return Some(Arc::new(cloned));
                         }
                     }
@@ -5647,9 +5647,9 @@ impl KastamonuEngine {
                 label_color: layer.label.id().to_string(),
                 mask_density: layer.mask.as_ref().map(|m| (m.density * 100.0).clamp(0.0, 100.0)).unwrap_or(100.0),
                 mask_feather: layer.mask.as_ref().map(|m| m.feather.max(0.0)).unwrap_or(0.0),
-                is_smart_object: matches!(layer.content, LayerContent::SmartObject(_)),
+                is_smart_object: matches!(layer.content, LayerContent::Smart(_)),
                 smart_filters_enabled: match &layer.content {
-                    LayerContent::SmartObject(sm) => sm.filters_enabled,
+                    LayerContent::Smart(sm) => sm.filters_enabled,
                     _ => false,
                 },
             });
@@ -10053,11 +10053,12 @@ impl KastamonuEngine {
     pub fn update_proxy_mask_props(&self, density_pct: f32, feather_px: f32) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05);
         let mut ps = Session::new();
-        let _ = ps.open_document(Arc::clone(&proxy.base_doc));
-        if let Some(aid) = proxy.active_layer {
+        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
+        if let Some(aid) = active_id {
             ps.set_active_layer(Some(aid));
         }
         let _ = ps.execute(
@@ -10148,11 +10149,12 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05);
         let mut ps = Session::new();
-        let _ = ps.open_document(Arc::clone(&proxy.base_doc));
-        if let Some(aid) = proxy.active_layer {
+        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
+        if let Some(aid) = active_id {
             ps.set_active_layer(Some(aid));
         }
         if let Some(ds) = ps.active() {
@@ -10242,10 +10244,11 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let mut ps = Session::new();
-        let _ = ps.open_document(Arc::clone(&proxy.base_doc));
-        if let Some(aid) = proxy.active_layer {
+        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
+        if let Some(aid) = active_id {
             ps.set_active_layer(Some(aid));
         }
         if style != "none" {
@@ -10313,11 +10316,12 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05);
         let mut ps = Session::new();
-        let _ = ps.open_document(Arc::clone(&proxy.base_doc));
-        if let Some(aid) = proxy.active_layer {
+        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
+        if let Some(aid) = active_id {
             ps.set_active_layer(Some(aid));
         }
         let preview_output = if output == "selection" { "selection" } else { "layerMask" };
@@ -10455,7 +10459,7 @@ impl KastamonuEngine {
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05);
         let mut ps = Session::new();
-        let _ = ps.open_document(Arc::clone(&proxy.base_doc));
+        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
         if let Some(ds) = ps.active() {
             if let Some(sel) = ds.doc().selection.as_ref() {
                 let b = sel.content_bounds();
@@ -12766,21 +12770,20 @@ LUT_3D_SIZE 2
             }
         }
         eng.open_rgba_bytes("p4_sel.png".into(), 64, 64, rgba).unwrap();
-        let info0 = eng.select_rect(16, 16, 24, 24, false, "replace".into()).unwrap();
-        let b0 = info0.selection_bounds.expect("initial selection bounds");
+        let b0 = eng.select_rect(16, 16, 24, 24, false, "replace".into()).unwrap().expect("initial selection bounds");
 
         // Transform Selection (scale + rotate)
-        let info_ts = eng.apply_transform_selection(4.0, 2.0, 130.0, 110.0, 15.0, 0.0, 0.0, 0.0, 0.0, false, false, "center".into()).unwrap();
-        let b1 = info_ts.selection_bounds.expect("transformed selection bounds");
+        let _info_ts = eng.apply_transform_selection(4.0, 2.0, 130.0, 110.0, 15.0, 0.0, 0.0, 0.0, 0.0, false, false, "center".into()).unwrap();
+        let b1 = eng.get_selection_bounds().unwrap().expect("transformed selection bounds");
         assert!(b1.x1 - b1.x0 > b0.x1 - b0.x0, "transformed selection must widen");
 
         // Refine Edge Pro
-        let info_re = eng.apply_refine_edge_pro(3.0, true, 12.0, 1.5, 10.0, 15.0, false, 50.0, "selection".into()).unwrap();
-        assert!(info_re.selection_bounds.is_some(), "refine edge must preserve selection");
+        let _info_re = eng.apply_refine_edge_pro(3.0, true, 12.0, 1.5, 10.0, 15.0, false, 50.0, "selection".into()).unwrap();
+        assert!(eng.get_selection_bounds().unwrap().is_some(), "refine edge must preserve selection");
 
         // Select All
-        let info_all = eng.select_all_canvas().unwrap();
-        let ba = info_all.selection_bounds.expect("select all bounds");
+        let _info_all = eng.select_all_canvas().unwrap();
+        let ba = eng.get_selection_bounds().unwrap().expect("select all bounds");
         assert_eq!(ba.x0, 0);
         assert_eq!(ba.x1, 64);
     }

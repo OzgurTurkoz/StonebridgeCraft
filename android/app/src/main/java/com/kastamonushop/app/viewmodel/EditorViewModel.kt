@@ -5023,7 +5023,8 @@ class EditorViewModel : ViewModel() {
                     radius, smartRadius, smooth, feather, contrast, shiftEdge, decontaminate, decontaminateAmount, output
                 )
                 val layers = engine.getLayers()
-                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                val bounds = engine.getSelectionBounds()
+                _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = bounds, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Kenar İnceltme uygulandı", 1800L)
             }.onFailure { err ->
@@ -5040,9 +5041,10 @@ class EditorViewModel : ViewModel() {
         paintExecutor.execute {
             runCatching {
                 val info = engine.selectObjectAt(x, y, mode, sampleAll, hardEdge)
-                _uiState.update { it.copy(docInfo = info, isBusy = false) }
+                val bounds = engine.getSelectionBounds()
+                _uiState.update { it.copy(docInfo = info, selectionBounds = bounds, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                showStatus(if (info.selectionBounds != null) "Nesne seçildi" else "Nesne bulunamadı", 1800L)
+                showStatus(if (bounds != null) "Nesne seçildi" else "Nesne bulunamadı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Nesne seçimi: ${err.message}", 2400L)
@@ -5057,9 +5059,10 @@ class EditorViewModel : ViewModel() {
         paintExecutor.execute {
             runCatching {
                 val info = engine.selectObjectRect(x, y, w, h, mode, sampleAll, hardEdge)
-                _uiState.update { it.copy(docInfo = info, isBusy = false) }
+                val bounds = engine.getSelectionBounds()
+                _uiState.update { it.copy(docInfo = info, selectionBounds = bounds, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                showStatus(if (info.selectionBounds != null) "Nesne seçildi" else "Nesne bulunamadı", 1800L)
+                showStatus(if (bounds != null) "Nesne seçildi" else "Nesne bulunamadı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Nesne seçimi: ${err.message}", 2400L)
@@ -5071,7 +5074,8 @@ class EditorViewModel : ViewModel() {
         paintExecutor.execute {
             runCatching {
                 val info = engine.selectAllCanvas()
-                _uiState.update { it.copy(docInfo = info) }
+                val bounds = engine.getSelectionBounds()
+                _uiState.update { it.copy(docInfo = info, selectionBounds = bounds) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Tüm tuval seçildi", 1400L)
             }.onFailure { err -> showStatus("Seçim hatası: ${err.message}", 2200L) }
@@ -5101,7 +5105,8 @@ class EditorViewModel : ViewModel() {
                     dx, dy, scaleXPct, scaleYPct, rotateDeg, skewXDeg, skewYDeg,
                     perspX, perspY, flipH, flipV, reference
                 )
-                _uiState.update { it.copy(docInfo = info, isBusy = false) }
+                val bounds = engine.getSelectionBounds()
+                _uiState.update { it.copy(docInfo = info, selectionBounds = bounds, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Seçim çerçevesi dönüştürüldü", 1600L)
             }.onFailure { err ->
