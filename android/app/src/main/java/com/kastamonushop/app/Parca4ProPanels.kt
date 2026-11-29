@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kastamonushop.app.viewmodel.ActiveTool
 import com.kastamonushop.app.viewmodel.EditorUiState
 import com.kastamonushop.app.viewmodel.EditorViewModel
 import uniffi.kastamonushop_ffi.LayerSummary
@@ -605,5 +606,272 @@ internal fun RefineEdgeProPanel(
                 }
             }
         }
+    }
+}
+
+
+// ==================== 7. EXTENDED PANEL HOST (KEEPS StudioBottomPanelHost UNDER JVM 64KB LIMIT) ====================
+
+@Composable
+internal fun Parca4ExtendedPanelHost(
+    panel: BottomPanel,
+    vm: EditorViewModel,
+    state: EditorUiState,
+    s: StudioSessionState,
+    onClearAdjustGpuPreviewOnly: () -> Unit
+) {
+    when (panel) {
+                BottomPanel.LAYER_TRANSFORM -> {
+                    val activeName = state.layers.firstOrNull { it.isActive }?.name ?: "Aktif Katman"
+                    val pushTx: () -> Unit = {
+                        vm.updateProxyTransformPro(
+                            s.layerDx, s.layerDy, s.layerScaleXPct, s.layerScaleYPct,
+                            s.layerRotDeg, s.layerSkewX, s.layerSkewY,
+                            s.layerPerspX, s.layerPerspY, s.layerFlipH, s.layerFlipV,
+                            s.layerPivot, s.layerInterp
+                        )
+                    }
+                    TransformProPanel(
+                        title = "Dönüştür Pro: $activeName",
+                        dx = s.layerDx, onDx = { s.layerDx = it; pushTx() },
+                        dy = s.layerDy, onDy = { s.layerDy = it; pushTx() },
+                        scaleX = s.layerScaleXPct, onScaleX = { s.layerScaleXPct = it; pushTx() },
+                        scaleY = s.layerScaleYPct, onScaleY = { s.layerScaleYPct = it; pushTx() },
+                        rotate = s.layerRotDeg, onRotate = { s.layerRotDeg = it; pushTx() },
+                        skewX = s.layerSkewX, onSkewX = { s.layerSkewX = it; pushTx() },
+                        skewY = s.layerSkewY, onSkewY = { s.layerSkewY = it; pushTx() },
+                        perspX = s.layerPerspX, onPerspX = { s.layerPerspX = it; pushTx() },
+                        perspY = s.layerPerspY, onPerspY = { s.layerPerspY = it; pushTx() },
+                        flipH = s.layerFlipH, onFlipH = { s.layerFlipH = !s.layerFlipH; pushTx() },
+                        flipV = s.layerFlipV, onFlipV = { s.layerFlipV = !s.layerFlipV; pushTx() },
+                        pivot = s.layerPivot, onPivot = { s.layerPivot = it; pushTx() },
+                        interp = s.layerInterp, onInterp = { s.layerInterp = it; pushTx() },
+                        onReset = { s.resetTransformPro(); vm.resetProxyPreview() },
+                        onClose = {
+                            vm.clearActiveLayerPreview()
+                            vm.endProxyPreview()
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        },
+                        onApply = {
+                            vm.applyTransformPro(
+                                s.layerDx, s.layerDy, s.layerScaleXPct, s.layerScaleYPct,
+                                s.layerRotDeg, s.layerSkewX, s.layerSkewY,
+                                s.layerPerspX, s.layerPerspY, s.layerFlipH, s.layerFlipV,
+                                s.layerPivot, s.layerInterp
+                            )
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = null
+                        }
+                    )
+                }
+
+                BottomPanel.LAYER_MASK_EDIT -> {
+                    val activeL = state.layers.firstOrNull { it.isActive }
+                    LaunchedEffect(activeL?.id, activeL?.hasMask) {
+                        if (activeL?.hasMask == true) {
+                            s.maskDensity = activeL.maskDensity
+                            s.maskFeather = activeL.maskFeather
+                        }
+                    }
+                    LayerMaskProPanel(
+                        layerName = activeL?.name ?: "Katman",
+                        hasMask = activeL?.hasMask == true,
+                        maskEnabled = activeL?.maskEnabled == true,
+                        hasSelection = state.selectionBounds != null,
+                        maskPaintMode = state.maskPaintMode,
+                        maskViewMode = state.maskViewMode,
+                        density = s.maskDensity,
+                        feather = s.maskFeather,
+                        onDensity = { s.maskDensity = it; vm.updateProxyMaskProps(s.maskDensity, s.maskFeather) },
+                        onFeather = { s.maskFeather = it; vm.updateProxyMaskProps(s.maskDensity, s.maskFeather) },
+                        onApplyProps = {
+                            vm.applyLayerMaskProps(s.maskDensity, s.maskFeather)
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = null
+                        },
+                        onSetViewMode = { vm.setMaskViewMode(it) },
+                        onAddRevealAll = { vm.addLayerMask("revealAll") },
+                        onAddHideAll = { vm.addLayerMask("hideAll") },
+                        onAddFromSelection = { vm.addLayerMask("revealSelection") },
+                        onAddHideSelection = { vm.maskHideSelection() },
+                        onAddFromTransparency = { vm.maskFromTransparency() },
+                        onMaskAllObjects = { vm.maskAllObjects(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
+                        onPaintHide = {
+                            vm.enterMaskPaintMode(hideWithBlack = true)
+                            s.activePanel = BottomPanel.DOCK
+                        },
+                        onPaintReveal = {
+                            vm.enterMaskPaintMode(hideWithBlack = false)
+                            s.activePanel = BottomPanel.DOCK
+                        },
+                        onToggleEnabled = {
+                            if (activeL != null) vm.toggleLayerMaskEnabled(activeL.id, !activeL.maskEnabled)
+                        },
+                        onInvert = { vm.invertActiveLayerMask() },
+                        onApplyMask = {
+                            if (state.maskViewMode != "off") vm.setMaskViewMode("off")
+                            vm.applyActiveLayerMask()
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = null
+                        },
+                        onDeleteMask = {
+                            if (state.maskViewMode != "off") vm.setMaskViewMode("off")
+                            vm.deleteActiveLayerMask()
+                        },
+                        onClose = {
+                            if (state.maskViewMode != "off") vm.setMaskViewMode("off")
+                            vm.endProxyPreview()
+                            vm.setTool(ActiveTool.NONE)
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        }
+                    )
+                }
+                BottomPanel.BW_PRO_EDIT -> BlackWhiteProPanel(
+                    s = s,
+                    onPreview = { vm.updateProxyAdjustment("blackWhite", s.buildBwProJson()) },
+                    onReset = {
+                        s.resetBwPro()
+                        vm.updateProxyAdjustment("blackWhite", s.buildBwProJson())
+                    },
+                    onClose = { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onApply = { vm.applyAdjustmentOnce("blackWhite", s.buildBwProJson(), "Siyah-Beyaz Pro"); s.resetBwPro(); vm.beginProxyPreview() }
+                )
+                BottomPanel.PHOTO_FILTER_EDIT -> PhotoFilterProPanel(
+                    s = s,
+                    onPreview = { vm.updateProxyAdjustment("photoFilter", s.buildPhotoFilterJson()) },
+                    onReset = {
+                        s.resetPhotoFilterPro()
+                        vm.updateProxyAdjustment("photoFilter", s.buildPhotoFilterJson())
+                    },
+                    onClose = { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onApply = { vm.applyAdjustmentOnce("photoFilter", s.buildPhotoFilterJson(), "Fotoğraf Filtresi"); s.resetPhotoFilterPro(); vm.beginProxyPreview() }
+                )
+                BottomPanel.SELECTIVE_COLOR_EDIT -> SelectiveColorProPanel(
+                    s = s,
+                    onPreview = { vm.updateProxyAdjustment("selectiveColor", s.buildSelectiveColorJson()) },
+                    onReset = {
+                        s.resetSelectiveColorPro()
+                        vm.resetProxyPreview()
+                    },
+                    onClose = { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onApply = { vm.applyAdjustmentOnce("selectiveColor", s.buildSelectiveColorJson(), "Seçici Renk"); s.resetSelectiveColorPro(); vm.beginProxyPreview() }
+                )
+                BottomPanel.CHANNEL_MIXER_EDIT -> ChannelMixerProPanel(
+                    s = s,
+                    onPreview = { vm.updateProxyAdjustment("channelMixer", s.buildChannelMixerJson()) },
+                    onReset = {
+                        s.resetChannelMixerPro()
+                        vm.resetProxyPreview()
+                    },
+                    onClose = { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onApply = { vm.applyAdjustmentOnce("channelMixer", s.buildChannelMixerJson(), "Kanal Karıştırıcı"); s.resetChannelMixerPro(); vm.beginProxyPreview() }
+                )
+                BottomPanel.GRADIENT_MAP_EDIT -> GradientMapProPanel(
+                    s = s,
+                    onPreview = { vm.updateProxyAdjustment("gradientMap", s.buildGradientMapJson()) },
+                    onReset = {
+                        s.resetGradientMapPro()
+                        vm.updateProxyAdjustment("gradientMap", s.buildGradientMapJson())
+                    },
+                    onClose = { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onApply = { vm.applyAdjustmentOnce("gradientMap", s.buildGradientMapJson(), "Degrade Eşleme"); s.resetGradientMapPro(); vm.beginProxyPreview() }
+                )
+                BottomPanel.WARP_PRO_EDIT -> {
+                    val pushWarp: () -> Unit = {
+                        vm.updateProxyWarpPro(s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp)
+                    }
+                    WarpProPanel(
+                        style = s.warpStyle, onStyle = { s.warpStyle = it; pushWarp() },
+                        bend = s.warpBend, onBend = { s.warpBend = it; pushWarp() },
+                        hDist = s.warpHDist, onHDist = { s.warpHDist = it; pushWarp() },
+                        vDist = s.warpVDist, onVDist = { s.warpVDist = it; pushWarp() },
+                        vertical = s.warpVertical, onVertical = { s.warpVertical = it; pushWarp() },
+                        onReset = { s.resetWarpPro(); pushWarp() },
+                        onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                        onApply = {
+                            vm.applyWarpPro(s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp)
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = null
+                        }
+                    )
+                }
+                BottomPanel.REFINE_EDGE_EDIT -> {
+                    val pushRe: () -> Unit = {
+                        vm.updateProxyRefineEdge(
+                            s.reRadius, s.reSmartRadius, s.reSmooth, s.reFeather,
+                            s.reContrast, s.reShiftEdge, s.reDecontaminate, s.reDecontamAmount, s.reOutput
+                        )
+                    }
+                    RefineEdgeProPanel(
+                        radius = s.reRadius, onRadius = { s.reRadius = it; pushRe() },
+                        smartRadius = s.reSmartRadius, onSmartRadius = { s.reSmartRadius = it; pushRe() },
+                        smooth = s.reSmooth, onSmooth = { s.reSmooth = it; pushRe() },
+                        feather = s.reFeather, onFeather = { s.reFeather = it; pushRe() },
+                        contrast = s.reContrast, onContrast = { s.reContrast = it; pushRe() },
+                        shiftEdge = s.reShiftEdge, onShiftEdge = { s.reShiftEdge = it; pushRe() },
+                        decontaminate = s.reDecontaminate, onDecontaminate = { s.reDecontaminate = it; pushRe() },
+                        decontamAmount = s.reDecontamAmount, onDecontamAmount = { s.reDecontamAmount = it; pushRe() },
+                        output = s.reOutput, onOutput = { s.reOutput = it; pushRe() },
+                        onReset = { s.resetRefineEdgePro(); pushRe() },
+                        onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                        onApply = {
+                            vm.applyRefineEdgePro(
+                                s.reRadius, s.reSmartRadius, s.reSmooth, s.reFeather,
+                                s.reContrast, s.reShiftEdge, s.reDecontaminate, s.reDecontamAmount, s.reOutput
+                            )
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = null
+                        }
+                    )
+                }
+                BottomPanel.TRANSFORM_SELECTION_EDIT -> {
+                    val pushSelTx: () -> Unit = {
+                        vm.updateProxyTransformSelection(
+                            s.selTxDx, s.selTxDy, s.selTxScaleX, s.selTxScaleY,
+                            s.selTxRot, s.selTxSkewX, s.selTxSkewY,
+                            s.selTxPerspX, s.selTxPerspY, s.selTxFlipH, s.selTxFlipV, s.selTxPivot
+                        )
+                    }
+                    TransformProPanel(
+                        title = "Seçimi Dönüştür",
+                        dx = s.selTxDx, onDx = { s.selTxDx = it; pushSelTx() },
+                        dy = s.selTxDy, onDy = { s.selTxDy = it; pushSelTx() },
+                        scaleX = s.selTxScaleX, onScaleX = { s.selTxScaleX = it; pushSelTx() },
+                        scaleY = s.selTxScaleY, onScaleY = { s.selTxScaleY = it; pushSelTx() },
+                        rotate = s.selTxRot, onRotate = { s.selTxRot = it; pushSelTx() },
+                        skewX = s.selTxSkewX, onSkewX = { s.selTxSkewX = it; pushSelTx() },
+                        skewY = s.selTxSkewY, onSkewY = { s.selTxSkewY = it; pushSelTx() },
+                        perspX = s.selTxPerspX, onPerspX = { s.selTxPerspX = it; pushSelTx() },
+                        perspY = s.selTxPerspY, onPerspY = { s.selTxPerspY = it; pushSelTx() },
+                        flipH = s.selTxFlipH, onFlipH = { s.selTxFlipH = !s.selTxFlipH; pushSelTx() },
+                        flipV = s.selTxFlipV, onFlipV = { s.selTxFlipV = !s.selTxFlipV; pushSelTx() },
+                        pivot = s.selTxPivot, onPivot = { s.selTxPivot = it; pushSelTx() },
+                        interp = null, onInterp = null,
+                        onReset = { s.resetTransformSelectionPro(); vm.resetProxyPreview() },
+                        onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                        onApply = {
+                            vm.applyTransformSelection(
+                                s.selTxDx, s.selTxDy, s.selTxScaleX, s.selTxScaleY,
+                                s.selTxRot, s.selTxSkewX, s.selTxSkewY,
+                                s.selTxPerspX, s.selTxPerspY, s.selTxFlipH, s.selTxFlipV, s.selTxPivot
+                            )
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = null
+                        }
+                    )
+                }
+                BottomPanel.LAYER_MATTING_EDIT -> LayerMattingPanel(
+                    radius = s.mattingRadius, onRadius = { s.mattingRadius = it },
+                    amount = s.mattingAmount, onAmount = { s.mattingAmount = it },
+                    onDefringe = { vm.layerMattingAction("defringe", s.mattingAmount, s.mattingRadius); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
+                    onRemoveBlackMatte = { vm.layerMattingAction("removeBlackMatte"); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
+                    onRemoveWhiteMatte = { vm.layerMattingAction("removeWhiteMatte"); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
+                    onDecontaminate = { vm.layerMattingAction("colorDecontaminate", s.mattingAmount, s.mattingRadius); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
+                    onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+                )
+
+        else -> Unit
     }
 }
