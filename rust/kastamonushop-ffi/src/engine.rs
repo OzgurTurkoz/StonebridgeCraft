@@ -12774,16 +12774,16 @@ LUT_3D_SIZE 2
 
         // Transform Selection (scale + rotate)
         let _info_ts = eng.apply_transform_selection(4.0, 2.0, 130.0, 110.0, 15.0, 0.0, 0.0, 0.0, 0.0, false, false, "center".into()).unwrap();
-        let b1 = eng.get_selection_bounds().unwrap().expect("transformed selection bounds");
+        let b1 = eng.get_selection_bounds().expect("transformed selection bounds");
         assert!(b1.x1 - b1.x0 > b0.x1 - b0.x0, "transformed selection must widen");
 
         // Refine Edge Pro
         let _info_re = eng.apply_refine_edge_pro(3.0, true, 12.0, 1.5, 10.0, 15.0, false, 50.0, "selection".into()).unwrap();
-        assert!(eng.get_selection_bounds().unwrap().is_some(), "refine edge must preserve selection");
+        assert!(eng.get_selection_bounds().is_some(), "refine edge must preserve selection");
 
         // Select All
         let _info_all = eng.select_all_canvas().unwrap();
-        let ba = eng.get_selection_bounds().unwrap().expect("select all bounds");
+        let ba = eng.get_selection_bounds().expect("select all bounds");
         assert_eq!(ba.x0, 0);
         assert_eq!(ba.x1, 64);
     }
