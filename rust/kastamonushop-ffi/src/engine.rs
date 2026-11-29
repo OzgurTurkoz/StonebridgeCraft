@@ -11236,7 +11236,7 @@ impl KastamonuEngine {
         if targets.len() >= 2 {
             let _ = guard.session.execute("layer.select", json!({ "layer": targets[0].0 }));
             for tid in &targets[1..] {
-                let _ = guard.session.execute("layer.select", json!({ "layer": tid.0, "add": true }));
+                let _ = guard.session.execute("layer.select", json!({ "layer": tid.0, "mode": "add" }));
             }
         }
         guard
@@ -11479,7 +11479,7 @@ impl KastamonuEngine {
         }
         let _ = guard.session.execute("layer.select", json!({ "layer": targets[0].0 }));
         for tid in &targets[1..] {
-            let _ = guard.session.execute("layer.select", json!({ "layer": tid.0, "add": true }));
+            let _ = guard.session.execute("layer.select", json!({ "layer": tid.0, "mode": "add" }));
         }
         guard
             .session
@@ -14111,6 +14111,9 @@ LUT_3D_SIZE 2
         eng.new_document("FrmDist".into(), 120, 120).unwrap();
         eng.update_proxy_frame_layer_pro(10, 10, 60, 60, "ellipse".into()).unwrap();
         eng.create_frame_layer_pro(10, 10, 60, 60, "ellipse".into(), "Avatar Çerçeve".into()).unwrap();
+        // Also test converting a filled shape layer to a Frame and fitting its content
+        eng.create_shape_layer("rect".into(), 10.0, 10.0, 50.0, 50.0, "#F59E0B".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
+        eng.convert_active_layer_to_frame("Dönüşen Çerçeve".into()).unwrap();
         eng.fit_active_frame_content("contentToFrame".into()).unwrap();
 
         // Create 3 shape layers at uneven positions and distribute horizontally
