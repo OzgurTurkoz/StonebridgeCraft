@@ -355,13 +355,13 @@ impl ActiveLiquifySession {
         if x0 >= x1 || y0 >= y1 {
             return;
         }
-        let layer_opt = self
+        let target_idx = self
             .preview_doc
             .layers
-            .iter_mut()
-            .find(|l| l.id == self.target_layer_id)
-            .or_else(|| self.preview_doc.layers.first_mut());
-        let Some(layer) = layer_opt else {
+            .iter()
+            .position(|l| l.id == self.target_layer_id)
+            .unwrap_or(0);
+        let Some(layer) = self.preview_doc.layers.get_mut(target_idx) else {
             return;
         };
         let LayerContent::Raster(surf) = &mut layer.content else {
@@ -4076,7 +4076,7 @@ impl KastamonuEngine {
                 doc.bounds(),
                 (doc.size.width.max(1), doc.size.height.max(1)),
                 s.clone(),
-                doc.clone(),
+                (**doc).clone(),
             )
         };
 
@@ -4108,7 +4108,7 @@ impl KastamonuEngine {
         }
         let mut preview_doc = ps_liq
             .active()
-            .map(|ds| ds.doc().clone())
+            .map(|ds| (**ds.doc()).clone())
             .unwrap_or_else(|| {
                 let mut d = Document::new(
                     "Liquify Preview".to_string(),
@@ -5896,10 +5896,10 @@ impl KastamonuEngine {
                 let mut out = Vec::new();
                 if let Some(aid) = ds.active_layer() {
                     if let Some(idx) = doc.layers.iter().position(|l| l.id == aid) {
-                        if !doc.layers[idx].effects.is_empty() {
+                        if (doc.layers[idx].effects.drop_shadow.is_some() || doc.layers[idx].effects.inner_shadow.is_some() || doc.layers[idx].effects.outer_glow.is_some() || doc.layers[idx].effects.inner_glow.is_some() || doc.layers[idx].effects.stroke.is_some() || doc.layers[idx].effects.color_overlay.is_some() || doc.layers[idx].effects.gradient_overlay.is_some()) {
                             out.push(aid);
                         }
-                        if idx > 0 && !doc.layers[idx - 1].effects.is_empty() {
+                        if idx > 0 && (doc.layers[idx - 1].effects.drop_shadow.is_some() || doc.layers[idx - 1].effects.inner_shadow.is_some() || doc.layers[idx - 1].effects.outer_glow.is_some() || doc.layers[idx - 1].effects.inner_glow.is_some() || doc.layers[idx - 1].effects.stroke.is_some() || doc.layers[idx - 1].effects.color_overlay.is_some() || doc.layers[idx - 1].effects.gradient_overlay.is_some()) {
                             out.push(doc.layers[idx - 1].id);
                         }
                     }
@@ -10889,7 +10889,7 @@ impl KastamonuEngine {
         let cur_proxy_doc = guard.proxy_preview.as_ref().ok_or(EngineError::NoActiveDocument)?.base_doc.as_ref().clone();
         // Temporarily step back 1 state on real session, snapshot downscaled prev doc, then step forward 1 state
         let prev_doc_opt = if guard.session.execute("edit.undo", json!({})).is_ok() {
-            let d = guard.session.active().map(|ds| ds.doc().clone());
+            let d = guard.session.active().map(|ds| (**ds.doc()).clone());
             let _ = guard.session.execute("edit.redo", json!({}));
             d
         } else {
@@ -13644,25 +13644,25 @@ LUT_3D_SIZE 2
         eng.new_document("LiqMulti".into(), 64, 64).unwrap();
         // Fill background layer with solid red, then add a transparent upper layer with a small blue square
         eng.apply_gradient_pro(0.0, 0.0, 64.0, 64.0, "linear".into(), vec!["#FF0000".into(), "#FF0000".into()], false, false, 100.0).unwrap();
-        eng.add_raster_layer("Top".into()).unwrap();
+        eng.add_layer("Top".into()).unwrap();
         eng.begin_liquify_session().unwrap();
         let layer_count = {
             let g = eng.core.lock();
             g.live_liquify.as_ref().map(|l| l.preview_doc.layers.len()).unwrap_or(0)
         };
         assert!(layer_count >= 2, "Liquify preview_doc must preserve all document layers (got {layer_count})");
-        eng.cancel_liquify_session().unwrap();
+        eng.cancel_liquify_session();
     }
 
     #[test]
     fn test_v261_merge_down_preserves_layer_fx_pixels() {
         let eng = test_engine();
         eng.new_document("MergeFx".into(), 64, 64).unwrap();
-        eng.add_raster_layer("Styled".into()).unwrap();
+        eng.add_layer("Styled".into()).unwrap();
         // Paint a small white dot in center and apply a bright red outer stroke / drop shadow fx
-        eng.select_rect(22, 22, 20, 20).unwrap();
+        eng.select_rect(22, 22, 20, 20, false, "replace".into()).unwrap();
         eng.apply_stroke_pro(4.0, "#FFFFFF".into(), "inside".into(), 100.0, "normal".into()).unwrap();
-        eng.deselect().unwrap();
+        eng.select_deselect().unwrap();
         eng.apply_layer_style_stack_json(r#"{"stroke":{"enabled":true,"size":4,"position":"outside","opacity":100,"color":"#FF0000"}}"#.into()).unwrap();
         let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
         eng.merge_layer_down().unwrap();
