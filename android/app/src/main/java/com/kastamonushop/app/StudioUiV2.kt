@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -271,6 +272,14 @@ internal fun StudioWorkspaceSheetV2(
                     )
                 }
             } else {
+                val groupedForAll = remember(tools, selectedGroup) {
+                    if (selectedGroup == "Tümü") {
+                        val order = tools.map { it.group }.distinct()
+                        order.map { g -> g to tools.filter { it.group == g } }
+                    } else {
+                        listOf("" to tools)
+                    }
+                }
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(3),
@@ -279,7 +288,40 @@ internal fun StudioWorkspaceSheetV2(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(tools, key = { it.id }) { tool ->
+                    groupedForAll.forEach { (sectionTitle, sectionTools) ->
+                        if (sectionTitle.isNotEmpty()) {
+                            item(
+                                key = "sec_hdr_$sectionTitle",
+                                span = { GridItemSpan(maxLineSpan) }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp, bottom = 2.dp, start = 2.dp, end = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(StudioV2Colors.Amber)
+                                    )
+                                    Text(
+                                        text = sectionTitle,
+                                        color = StudioV2Colors.TextPrimary,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "${sectionTools.size}",
+                                        color = StudioV2Colors.TextMuted,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                        }
+                        items(sectionTools, key = { it.id }) { tool ->
                         val isPinned = tool.id in pinnedIds
                         Box(
                             modifier = Modifier
@@ -337,6 +379,7 @@ internal fun StudioWorkspaceSheetV2(
                                 )
                             }
                         }
+                    }
                     }
                 }
             }

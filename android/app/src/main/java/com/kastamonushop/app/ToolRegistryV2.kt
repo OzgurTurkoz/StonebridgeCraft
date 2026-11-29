@@ -225,36 +225,6 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.COLOR_BAL_LIVE
         },
         StudioToolSpec(
-            id = "bw_pro",
-            title = "Siyah-Beyaz Pro",
-            workspace = StudioWorkspace.LIGHT,
-            group = "Pro Tonlama",
-            icon = Icons.Default.FilterBAndW,
-            keywords = listOf("siyah beyaz", "bw", "monokrom", "sepya", "kanal"),
-            pipeline = EnginePipeline.COALESCED_PROXY
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.resetBwPro()
-            vm.beginProxyPreview()
-            vm.updateProxyAdjustment("blackWhite", s.buildBwProJson())
-            s.activePanel = BottomPanel.BW_PRO_EDIT
-        },
-        StudioToolSpec(
-            id = "photo_filter",
-            title = "Fotoğraf Filtresi",
-            workspace = StudioWorkspace.LIGHT,
-            group = "Pro Tonlama",
-            icon = Icons.Default.FilterVintage,
-            keywords = listOf("fotoğraf filtresi", "ısıtma", "soğutma", "sepya", "optik"),
-            pipeline = EnginePipeline.COALESCED_PROXY
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.resetPhotoFilterPro()
-            vm.beginProxyPreview()
-            vm.updateProxyAdjustment("photoFilter", s.buildPhotoFilterJson())
-            s.activePanel = BottomPanel.PHOTO_FILTER_EDIT
-        },
-        StudioToolSpec(
             id = "selective_color",
             title = "Seçici Renk",
             workspace = StudioWorkspace.LIGHT,
@@ -283,6 +253,48 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.CHANNEL_MIXER_EDIT
         },
         StudioToolSpec(
+            id = "photo_filter",
+            title = "Fotoğraf Filtresi",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Pro Tonlama",
+            icon = Icons.Default.FilterVintage,
+            keywords = listOf("fotoğraf filtresi", "ısıtma", "soğutma", "sepya", "optik"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetPhotoFilterPro()
+            vm.beginProxyPreview()
+            vm.updateProxyAdjustment("photoFilter", s.buildPhotoFilterJson())
+            s.activePanel = BottomPanel.PHOTO_FILTER_EDIT
+        },
+        StudioToolSpec(
+            id = "bw_pro",
+            title = "Siyah-Beyaz Pro",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Pro Tonlama",
+            icon = Icons.Default.FilterBAndW,
+            keywords = listOf("siyah beyaz", "bw", "monokrom", "sepya", "kanal"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetBwPro()
+            vm.beginProxyPreview()
+            vm.updateProxyAdjustment("blackWhite", s.buildBwProJson())
+            s.activePanel = BottomPanel.BW_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "effect_menu",
+            title = "Siyah-Beyaz / Ters",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Pro Tonlama",
+            icon = Icons.Default.AutoAwesome,
+            keywords = listOf("efekt", "siyah beyaz", "bw", "invert", "ters"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.EFFECT_MENU
+        },
+        StudioToolSpec(
             id = "poster_thresh",
             title = "Posterize / Eşik",
             workspace = StudioWorkspace.LIGHT,
@@ -295,21 +307,6 @@ internal object ToolRegistryV2 {
             s.posterLevels = 6f; s.threshLevel = 128f; s.posterTouched = false
             vm.beginProxyPreview()
             s.activePanel = BottomPanel.POSTER_THRESH_LIVE
-        },
-        StudioToolSpec(
-            id = "gradient_map",
-            title = "Degrade Eşleme",
-            workspace = StudioWorkspace.LIGHT,
-            group = "Görünüm & LUT",
-            icon = Icons.Default.Gradient,
-            keywords = listOf("degrade eşleme", "gradient map", "duotone", "sinematik"),
-            pipeline = EnginePipeline.COALESCED_PROXY
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.resetGradientMapPro()
-            vm.beginProxyPreview()
-            vm.updateProxyAdjustment("gradientMap", s.buildGradientMapJson())
-            s.activePanel = BottomPanel.GRADIENT_MAP_EDIT
         },
         StudioToolSpec(
             id = "cinema_look",
@@ -341,6 +338,21 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.LUT_IMPORT_EDIT
         },
         StudioToolSpec(
+            id = "gradient_map",
+            title = "Degrade Eşleme",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Görünüm & LUT",
+            icon = Icons.Default.Gradient,
+            keywords = listOf("degrade eşleme", "gradient map", "duotone", "sinematik"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetGradientMapPro()
+            vm.beginProxyPreview()
+            vm.updateProxyAdjustment("gradientMap", s.buildGradientMapJson())
+            s.activePanel = BottomPanel.GRADIENT_MAP_EDIT
+        },
+        StudioToolSpec(
             id = "quick_actions",
             title = "Hızlı Aksiyonlar",
             workspace = StudioWorkspace.LIGHT,
@@ -356,7 +368,7 @@ internal object ToolRegistryV2 {
             id = "brush",
             title = "Fırça Stüdyosu",
             workspace = StudioWorkspace.DRAW,
-            group = "Çizim",
+            group = "Temel Çizim",
             icon = Icons.Default.Brush,
             keywords = listOf("fırça", "brush", "boya", "çizim", "simetri", "karıştırıcı", "abr"),
             pipeline = EnginePipeline.LIVE_60FPS
@@ -369,7 +381,7 @@ internal object ToolRegistryV2 {
             id = "pencil",
             title = "Keskin Kalem",
             workspace = StudioWorkspace.DRAW,
-            group = "Çizim",
+            group = "Temel Çizim",
             icon = Icons.Default.Edit,
             keywords = listOf("kalem", "pencil", "piksel", "sert uç", "çiz"),
             pipeline = EnginePipeline.LIVE_60FPS
@@ -382,7 +394,7 @@ internal object ToolRegistryV2 {
             id = "eraser",
             title = "Silgi",
             workspace = StudioWorkspace.DRAW,
-            group = "Çizim",
+            group = "Temel Çizim",
             icon = Icons.Default.AutoFixNormal,
             keywords = listOf("silgi", "eraser", "temizle"),
             pipeline = EnginePipeline.LIVE_60FPS
@@ -395,7 +407,7 @@ internal object ToolRegistryV2 {
             id = "bucket",
             title = "Boya Kovası",
             workspace = StudioWorkspace.DRAW,
-            group = "Çizim",
+            group = "Temel Çizim",
             icon = Icons.Default.FormatColorFill,
             keywords = listOf("kova", "doldur", "bucket", "fill"),
             pipeline = EnginePipeline.INSTANT_OP
@@ -408,7 +420,7 @@ internal object ToolRegistryV2 {
             id = "eyedropper",
             title = "Damlalık",
             workspace = StudioWorkspace.DRAW,
-            group = "Çizim",
+            group = "Temel Çizim",
             icon = Icons.Default.Colorize,
             keywords = listOf("damlalık", "eyedropper", "renk al"),
             pipeline = EnginePipeline.INSTANT_OP
@@ -418,101 +430,10 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.DRAW_MENU
         },
         StudioToolSpec(
-            id = "bg_eraser",
-            title = "Arka Plan Silgi",
-            workspace = StudioWorkspace.DRAW,
-            group = "Çizim",
-            icon = Icons.Default.ContentCut,
-            keywords = listOf("arka plan silgi", "background eraser", "şeffaf"),
-            pipeline = EnginePipeline.LIVE_60FPS
-        ) {
-            vm.setTool(ActiveTool.BG_ERASER)
-            s.showToolPopover = false
-            s.activePanel = BottomPanel.DRAW_MENU
-        },
-        StudioToolSpec(
-            id = "magic_eraser",
-            title = "Sihirli Silgi",
-            workspace = StudioWorkspace.DRAW,
-            group = "Çizim",
-            icon = Icons.Default.AutoAwesome,
-            keywords = listOf("sihirli silgi", "magic eraser", "tek tık sil"),
-            pipeline = EnginePipeline.INSTANT_OP
-        ) {
-            vm.setTool(ActiveTool.MAGIC_ERASER)
-            s.showToolPopover = false
-            s.activePanel = BottomPanel.DRAW_MENU
-        },
-        StudioToolSpec(
-            id = "mixer_brush",
-            title = "Karıştırıcı Fırça",
-            workspace = StudioWorkspace.DRAW,
-            group = "Çizim",
-            icon = Icons.Default.WaterDrop,
-            keywords = listOf("karıştırıcı", "mixer", "ıslak boya", "yağlı boya"),
-            pipeline = EnginePipeline.LIVE_60FPS
-        ) {
-            vm.setTool(ActiveTool.MIXER_BRUSH)
-            s.showToolPopover = false
-            s.activePanel = BottomPanel.DRAW_MENU
-        },
-        StudioToolSpec(
-            id = "color_replace",
-            title = "Renk Değiştirici",
-            workspace = StudioWorkspace.DRAW,
-            group = "Çizim",
-            icon = Icons.Default.InvertColors,
-            keywords = listOf("renk değiştir", "color replace", "ton değiştir"),
-            pipeline = EnginePipeline.LIVE_60FPS
-        ) {
-            vm.setTool(ActiveTool.COLOR_REPLACE)
-            s.showToolPopover = false
-            s.activePanel = BottomPanel.DRAW_MENU
-        },
-        StudioToolSpec(
-            id = "adjust_brush",
-            title = "Ayar Fırçası",
-            workspace = StudioWorkspace.DRAW,
-            group = "Çizim",
-            icon = Icons.Default.Flare,
-            keywords = listOf("ayar fırçası", "adjustment brush", "bölgesel pozlama"),
-            pipeline = EnginePipeline.LIVE_60FPS
-        ) {
-            vm.setTool(ActiveTool.ADJUST_BRUSH)
-            s.showToolPopover = false
-            s.activePanel = BottomPanel.DRAW_MENU
-        },
-        StudioToolSpec(
-            id = "history_brush",
-            title = "Geçmiş Fırçası",
-            workspace = StudioWorkspace.DRAW,
-            group = "Çizim",
-            icon = Icons.Default.History,
-            keywords = listOf("geçmiş fırçası", "history brush", "sanat geçmişi", "geri boya"),
-            pipeline = EnginePipeline.LIVE_60FPS
-        ) {
-            vm.setTool(ActiveTool.HISTORY_BRUSH)
-            s.showToolPopover = false
-            s.activePanel = BottomPanel.DRAW_MENU
-        },
-        StudioToolSpec(
-            id = "art_history_brush",
-            title = "Sanat Geçmişi",
-            workspace = StudioWorkspace.DRAW,
-            group = "Çizim",
-            icon = Icons.Default.ColorLens,
-            keywords = listOf("sanat geçmişi", "art history", "fırça"),
-            pipeline = EnginePipeline.LIVE_60FPS
-        ) {
-            vm.setTool(ActiveTool.ART_HISTORY_BRUSH)
-            s.showToolPopover = false
-            s.activePanel = BottomPanel.DRAW_MENU
-        },
-        StudioToolSpec(
             id = "draw_ruler",
             title = "Cetvel (Düz Çizgi)",
             workspace = StudioWorkspace.DRAW,
-            group = "Çizim",
+            group = "Temel Çizim",
             icon = Icons.Default.Straighten,
             keywords = listOf("cetvel", "ruler", "düz çizgi", "hiza"),
             pipeline = EnginePipeline.LIVE_60FPS
@@ -526,13 +447,104 @@ internal object ToolRegistryV2 {
             id = "draw_symmetry",
             title = "Ayna Çizimi (Simetri)",
             workspace = StudioWorkspace.DRAW,
-            group = "Çizim",
+            group = "Temel Çizim",
             icon = Icons.Default.Flip,
             keywords = listOf("ayna çizim", "simetri", "symmetry", "mandala"),
             pipeline = EnginePipeline.LIVE_60FPS
         ) {
             vm.cycleSymmetry()
             if (state.activeTool == ActiveTool.NONE) vm.setTool(ActiveTool.BRUSH)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.DRAW_MENU
+        },
+        StudioToolSpec(
+            id = "bg_eraser",
+            title = "Arka Plan Silgi",
+            workspace = StudioWorkspace.DRAW,
+            group = "Silgi & Özel Fırça",
+            icon = Icons.Default.ContentCut,
+            keywords = listOf("arka plan silgi", "background eraser", "şeffaf"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.BG_ERASER)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.DRAW_MENU
+        },
+        StudioToolSpec(
+            id = "magic_eraser",
+            title = "Sihirli Silgi",
+            workspace = StudioWorkspace.DRAW,
+            group = "Silgi & Özel Fırça",
+            icon = Icons.Default.AutoAwesome,
+            keywords = listOf("sihirli silgi", "magic eraser", "tek tık sil"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.MAGIC_ERASER)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.DRAW_MENU
+        },
+        StudioToolSpec(
+            id = "mixer_brush",
+            title = "Karıştırıcı Fırça",
+            workspace = StudioWorkspace.DRAW,
+            group = "Silgi & Özel Fırça",
+            icon = Icons.Default.WaterDrop,
+            keywords = listOf("karıştırıcı", "mixer", "ıslak boya", "yağlı boya"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.MIXER_BRUSH)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.DRAW_MENU
+        },
+        StudioToolSpec(
+            id = "color_replace",
+            title = "Renk Değiştirici",
+            workspace = StudioWorkspace.DRAW,
+            group = "Silgi & Özel Fırça",
+            icon = Icons.Default.InvertColors,
+            keywords = listOf("renk değiştir", "color replace", "ton değiştir"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.COLOR_REPLACE)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.DRAW_MENU
+        },
+        StudioToolSpec(
+            id = "adjust_brush",
+            title = "Ayar Fırçası",
+            workspace = StudioWorkspace.DRAW,
+            group = "Silgi & Özel Fırça",
+            icon = Icons.Default.Flare,
+            keywords = listOf("ayar fırçası", "adjustment brush", "bölgesel pozlama"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.ADJUST_BRUSH)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.DRAW_MENU
+        },
+        StudioToolSpec(
+            id = "history_brush",
+            title = "Geçmiş Fırçası",
+            workspace = StudioWorkspace.DRAW,
+            group = "Silgi & Özel Fırça",
+            icon = Icons.Default.History,
+            keywords = listOf("geçmiş fırçası", "history brush", "sanat geçmişi", "geri boya"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.HISTORY_BRUSH)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.DRAW_MENU
+        },
+        StudioToolSpec(
+            id = "art_history_brush",
+            title = "Sanat Geçmişi",
+            workspace = StudioWorkspace.DRAW,
+            group = "Silgi & Özel Fırça",
+            icon = Icons.Default.ColorLens,
+            keywords = listOf("sanat geçmişi", "art history", "fırça"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.ART_HISTORY_BRUSH)
             s.showToolPopover = false
             s.activePanel = BottomPanel.DRAW_MENU
         },
@@ -602,6 +614,32 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.RETOUCH_MENU
         },
         StudioToolSpec(
+            id = "blur_brush",
+            title = "Bulanık Fırça",
+            workspace = StudioWorkspace.DRAW,
+            group = "Rötuş & Onarım",
+            icon = Icons.Default.BlurOn,
+            keywords = listOf("bulanık fırça", "blur brush", "yumuşat"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.BLUR_BRUSH)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.RETOUCH_MENU
+        },
+        StudioToolSpec(
+            id = "sharpen_brush",
+            title = "Keskin Fırça",
+            workspace = StudioWorkspace.DRAW,
+            group = "Rötuş & Onarım",
+            icon = Icons.Default.Details,
+            keywords = listOf("keskin fırça", "sharpen brush", "netleştir"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.SHARPEN_BRUSH)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.RETOUCH_MENU
+        },
+        StudioToolSpec(
             id = "smudge_tool",
             title = "Dağıt (Smudge)",
             workspace = StudioWorkspace.DRAW,
@@ -667,36 +705,10 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.RETOUCH_MENU
         },
         StudioToolSpec(
-            id = "blur_brush",
-            title = "Bulanık Fırça",
-            workspace = StudioWorkspace.DRAW,
-            group = "Rötuş & Onarım",
-            icon = Icons.Default.BlurOn,
-            keywords = listOf("bulanık fırça", "blur brush", "yumuşat"),
-            pipeline = EnginePipeline.LIVE_60FPS
-        ) {
-            vm.setTool(ActiveTool.BLUR_BRUSH)
-            s.showToolPopover = false
-            s.activePanel = BottomPanel.RETOUCH_MENU
-        },
-        StudioToolSpec(
-            id = "sharpen_brush",
-            title = "Keskin Fırça",
-            workspace = StudioWorkspace.DRAW,
-            group = "Rötuş & Onarım",
-            icon = Icons.Default.Details,
-            keywords = listOf("keskin fırça", "sharpen brush", "netleştir"),
-            pipeline = EnginePipeline.LIVE_60FPS
-        ) {
-            vm.setTool(ActiveTool.SHARPEN_BRUSH)
-            s.showToolPopover = false
-            s.activePanel = BottomPanel.RETOUCH_MENU
-        },
-        StudioToolSpec(
             id = "remove_tool",
             title = "Akıllı Kaldır",
             workspace = StudioWorkspace.DRAW,
-            group = "Akıllı Dolgu",
+            group = "Akıllı & Şekillendir",
             icon = Icons.Default.CleaningServices,
             keywords = listOf("kaldır", "remove", "nesne sil", "temizle"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -709,7 +721,7 @@ internal object ToolRegistryV2 {
             id = "ca_fill",
             title = "İçeriğe Uygun Dolgu",
             workspace = StudioWorkspace.DRAW,
-            group = "Akıllı Dolgu",
+            group = "Akıllı & Şekillendir",
             icon = Icons.Default.AutoFixHigh,
             keywords = listOf("içeriğe uygun", "content aware", "dolgu", "fill"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -725,7 +737,7 @@ internal object ToolRegistryV2 {
             id = "ca_move",
             title = "İçeriğe Uygun Taşı",
             workspace = StudioWorkspace.DRAW,
-            group = "Akıllı Dolgu",
+            group = "Akıllı & Şekillendir",
             icon = Icons.Default.OpenWith,
             keywords = listOf("taşı", "content aware move", "uzat", "extend"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -741,7 +753,7 @@ internal object ToolRegistryV2 {
             id = "liquify",
             title = "Sıvılaştır (Liquify)",
             workspace = StudioWorkspace.DRAW,
-            group = "Şekillendir",
+            group = "Akıllı & Şekillendir",
             icon = Icons.Default.Waves,
             keywords = listOf("sıvılaştır", "liquify", "bük", "şekillendir", "yüz"),
             pipeline = EnginePipeline.LIVE_60FPS
@@ -757,7 +769,7 @@ internal object ToolRegistryV2 {
             id = "puppet_warp",
             title = "Kukla Bük (Puppet)",
             workspace = StudioWorkspace.DRAW,
-            group = "Şekillendir",
+            group = "Akıllı & Şekillendir",
             icon = Icons.Default.Hub,
             keywords = listOf("kukla", "puppet", "warp", "iğne", "pin"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -782,6 +794,18 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.SELECT_MENU
         },
         StudioToolSpec(
+            id = "select_brush",
+            title = "Seçim Fırçası",
+            workspace = StudioWorkspace.SELECT,
+            group = "Manuel Seçim",
+            icon = Icons.Default.AddCircleOutline,
+            keywords = listOf("fırça seçim", "ekle", "sil", "boyayarak seç"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.SELECT_BRUSH_ADD)
+            s.activePanel = BottomPanel.SELECT_MENU
+        },
+        StudioToolSpec(
             id = "select_lasso",
             title = "Kement Seçim",
             workspace = StudioWorkspace.SELECT,
@@ -803,18 +827,6 @@ internal object ToolRegistryV2 {
             pipeline = EnginePipeline.LIVE_60FPS
         ) {
             vm.setTool(ActiveTool.SELECT_MAGNETIC_LASSO)
-            s.activePanel = BottomPanel.SELECT_MENU
-        },
-        StudioToolSpec(
-            id = "select_brush",
-            title = "Seçim Fırçası",
-            workspace = StudioWorkspace.SELECT,
-            group = "Manuel Seçim",
-            icon = Icons.Default.AddCircleOutline,
-            keywords = listOf("fırça seçim", "ekle", "sil", "boyayarak seç"),
-            pipeline = EnginePipeline.LIVE_60FPS
-        ) {
-            vm.setTool(ActiveTool.SELECT_BRUSH_ADD)
             s.activePanel = BottomPanel.SELECT_MENU
         },
         StudioToolSpec(
@@ -921,20 +933,6 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.SELECT_FOCUS_AREA_EDIT
         },
         StudioToolSpec(
-            id = "select_modify",
-            title = "Seçimi İncelt",
-            workspace = StudioWorkspace.SELECT,
-            group = "Maske & İncelt",
-            icon = Icons.Default.Tune,
-            keywords = listOf("genişlet", "daralt", "yumuşat", "feather", "border", "smooth", "modify"),
-            pipeline = EnginePipeline.INSTANT_OP
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            vm.beginProxyPreview()
-            vm.updateProxyModifySelection(s.selModifyOp, s.selModifyRadius)
-            s.activePanel = BottomPanel.SELECT_MODIFY_EDIT
-        },
-        StudioToolSpec(
             id = "refine_edge_pro",
             title = "Seç ve Maskele",
             workspace = StudioWorkspace.SELECT,
@@ -948,6 +946,20 @@ internal object ToolRegistryV2 {
             vm.beginProxyPreview()
             vm.updateProxyRefineEdge(s.reRadius, s.reSmartRadius, s.reSmooth, s.reFeather, s.reContrast, s.reShiftEdge, s.reDecontaminate, s.reDecontamAmount, s.reOutput)
             s.activePanel = BottomPanel.REFINE_EDGE_EDIT
+        },
+        StudioToolSpec(
+            id = "select_modify",
+            title = "Seçimi İncelt",
+            workspace = StudioWorkspace.SELECT,
+            group = "Maske & İncelt",
+            icon = Icons.Default.Tune,
+            keywords = listOf("genişlet", "daralt", "yumuşat", "feather", "border", "smooth", "modify"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            vm.beginProxyPreview()
+            vm.updateProxyModifySelection(s.selModifyOp, s.selModifyRadius)
+            s.activePanel = BottomPanel.SELECT_MODIFY_EDIT
         },
         StudioToolSpec(
             id = "transform_selection",
@@ -988,144 +1000,10 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.SELECT_MENU
         },
         StudioToolSpec(
-            id = "crop_ratio",
-            title = "Kırp & Döndür",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Geometri",
-            icon = Icons.Default.Crop,
-            keywords = listOf("kırp", "crop", "döndür", "oran", "çevir"),
-            pipeline = EnginePipeline.LIVE_60FPS
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.pendingQuarterTurns = 0
-            s.pendingFlipH = false
-            s.pendingFlipV = false
-            s.activePanel = BottomPanel.CROP_MENU
-        },
-        StudioToolSpec(
-            id = "persp_crop",
-            title = "Perspektif Kırp",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Geometri",
-            icon = Icons.Default.GridOn,
-            keywords = listOf("perspektif", "perspective", "düzelt"),
-            pipeline = EnginePipeline.COALESCED_PROXY
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.pTl = Offset(0.12f, 0.12f); s.pTr = Offset(0.88f, 0.12f)
-            s.pBr = Offset(0.88f, 0.88f); s.pBl = Offset(0.12f, 0.88f)
-            s.activePanel = BottomPanel.PERSPECTIVE_CROP_EDIT
-        },
-        StudioToolSpec(
-            id = "canvas_size_pro",
-            title = "Tuval Boyutu & Trim Pro",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Geometri",
-            icon = Icons.Default.AspectRatio,
-            keywords = listOf("tuval", "canvas size", "trim", "reveal all", "döndür", "çerçeve", "boşluk"),
-            pipeline = EnginePipeline.INSTANT_OP
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.canvasSizeW = state.docInfo?.width?.toInt() ?: 2048
-            s.canvasSizeH = state.docInfo?.height?.toInt() ?: 2048
-            s.canvasRotateDeg = 0f
-            s.activePanel = BottomPanel.CANVAS_SIZE_EDIT
-        },
-        StudioToolSpec(
-            id = "image_resize",
-            title = "Yeniden Boyutlandır",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Geometri",
-            icon = Icons.Default.PhotoSizeSelectLarge,
-            keywords = listOf("boyut", "resize", "çözünürlük", "piksel"),
-            pipeline = EnginePipeline.INSTANT_OP
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            val dw0 = state.docInfo?.width?.toInt() ?: 1080
-            val dh0 = state.docInfo?.height?.toInt() ?: 1080
-            s.resizeWidthText = dw0.toString()
-            s.resizeHeightText = dh0.toString()
-            s.resizeLockAspect = true
-            s.resizeResample = "lanczos"
-            vm.beginProxyPreview()
-            s.activePanel = BottomPanel.IMAGE_RESIZE_EDIT
-        },
-        StudioToolSpec(
-            id = "ca_scale",
-            title = "Akıllı Ölçek",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Geometri",
-            icon = Icons.Default.AspectRatio,
-            keywords = listOf("akıllı ölçek", "content aware scale", "seam"),
-            pipeline = EnginePipeline.COALESCED_PROXY
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.casScaleX = 100f; s.casScaleY = 100f; s.casAmount = 100f; s.casProtectSkinTones = true; s.casBrushActive = false; s.casProtectStrokes = emptyList(); s.casActiveScreenStroke = emptyList()
-            vm.beginProxyPreview()
-            s.activePanel = BottomPanel.CONTENT_AWARE_SCALE_EDIT
-        },
-        StudioToolSpec(
-            id = "transform_pro",
-            title = "Dönüştür Pro",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Geometri",
-            icon = Icons.Default.Transform,
-            keywords = listOf("dönüştür", "transform", "skew", "eğme", "perspektif", "pivot", "çevir"),
-            pipeline = EnginePipeline.COALESCED_PROXY
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.resetTransformPro()
-            vm.beginProxyPreview()
-            s.activePanel = BottomPanel.LAYER_TRANSFORM
-        },
-        StudioToolSpec(
-            id = "warp_pro",
-            title = "Bükme (Mesh Warp)",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Geometri",
-            icon = Icons.Default.Waves,
-            keywords = listOf("warp", "bükme", "yay", "bayrak", "dalga", "silindir", "mesh"),
-            pipeline = EnginePipeline.COALESCED_PROXY
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.resetWarpPro()
-            vm.beginProxyPreview()
-            vm.updateProxyWarpPro(s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp)
-            s.activePanel = BottomPanel.WARP_PRO_EDIT
-        },
-        StudioToolSpec(
-            id = "lens_corr",
-            title = "Lens Düzeltme",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Geometri",
-            icon = Icons.Default.CameraEnhance,
-            keywords = listOf("lens", "bükülme", "vinyet", "kromatik"),
-            pipeline = EnginePipeline.COALESCED_PROXY
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.lensDistortion = 0f; s.lensVignette = 0f
-            s.lensRedCyan = 0f; s.lensBlueYellow = 0f
-            s.lensVertical = 0f; s.lensHorizontal = 0f
-            vm.beginProxyPreview()
-            s.activePanel = BottomPanel.LENS_CORRECTION_EDIT
-        },
-        StudioToolSpec(
-            id = "layer_matting",
-            title = "Kenar Temizle (Matting)",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Geometri",
-            icon = Icons.Default.AutoFixHigh,
-            keywords = listOf("defringe", "matting", "saçak", "hale", "siyah mat", "beyaz mat"),
-            pipeline = EnginePipeline.INSTANT_OP
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.activePanel = BottomPanel.LAYER_MATTING_EDIT
-        },
-        StudioToolSpec(
             id = "text_edit",
             title = "Metin Ekle",
             workspace = StudioWorkspace.STUDIO,
-            group = "Oluştur",
+            group = "Tasarım & Logo",
             icon = Icons.Default.Title,
             keywords = listOf("metin", "yazı", "font", "text", "tipografi"),
             pipeline = EnginePipeline.LIVE_60FPS
@@ -1167,7 +1045,7 @@ internal object ToolRegistryV2 {
             id = "shape_edit",
             title = "Vektör Şekil",
             workspace = StudioWorkspace.STUDIO,
-            group = "Oluştur",
+            group = "Tasarım & Logo",
             icon = Icons.Default.Category,
             keywords = listOf("şekil", "shape", "kare", "daire", "yıldız", "ok"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -1191,7 +1069,7 @@ internal object ToolRegistryV2 {
             id = "shape_boolean_pro",
             title = "Şekil Birleştir (Boolean)",
             workspace = StudioWorkspace.STUDIO,
-            group = "Oluştur",
+            group = "Tasarım & Logo",
             icon = Icons.Default.JoinInner,
             keywords = listOf("şekil", "boolean", "birleştir", "çıkar", "kesiştir", "hariç tut", "logo"),
             pipeline = EnginePipeline.INSTANT_OP
@@ -1203,7 +1081,7 @@ internal object ToolRegistryV2 {
             id = "frame_pro",
             title = "Çerçeve Aracı (Frame)",
             workspace = StudioWorkspace.STUDIO,
-            group = "Oluştur",
+            group = "Tasarım & Logo",
             icon = Icons.Default.FilterFrames,
             keywords = listOf("çerçeve", "frame", "yerleşim", "maske", "avatar", "elips"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -1215,7 +1093,7 @@ internal object ToolRegistryV2 {
             id = "gradient_edit",
             title = "Degrade",
             workspace = StudioWorkspace.STUDIO,
-            group = "Oluştur",
+            group = "Tasarım & Logo",
             icon = Icons.Default.Gradient,
             keywords = listOf("degrade", "gradient", "renk geçişi"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -1237,13 +1115,147 @@ internal object ToolRegistryV2 {
             id = "stroke_pro",
             title = "Kontur (Stroke) Pro",
             workspace = StudioWorkspace.STUDIO,
-            group = "Oluştur",
+            group = "Tasarım & Logo",
             icon = Icons.Default.BorderColor,
             keywords = listOf("kontur", "stroke", "kenarlık", "çerçeve", "border"),
             pipeline = EnginePipeline.INSTANT_OP
         ) {
             vm.setTool(ActiveTool.NONE)
             s.activePanel = BottomPanel.STROKE_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "crop_ratio",
+            title = "Kırp & Döndür",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Kırp & Geometri",
+            icon = Icons.Default.Crop,
+            keywords = listOf("kırp", "crop", "döndür", "oran", "çevir"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.pendingQuarterTurns = 0
+            s.pendingFlipH = false
+            s.pendingFlipV = false
+            s.activePanel = BottomPanel.CROP_MENU
+        },
+        StudioToolSpec(
+            id = "persp_crop",
+            title = "Perspektif Kırp",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Kırp & Geometri",
+            icon = Icons.Default.GridOn,
+            keywords = listOf("perspektif", "perspective", "düzelt"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.pTl = Offset(0.12f, 0.12f); s.pTr = Offset(0.88f, 0.12f)
+            s.pBr = Offset(0.88f, 0.88f); s.pBl = Offset(0.12f, 0.88f)
+            s.activePanel = BottomPanel.PERSPECTIVE_CROP_EDIT
+        },
+        StudioToolSpec(
+            id = "canvas_size_pro",
+            title = "Tuval Boyutu & Trim Pro",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Kırp & Geometri",
+            icon = Icons.Default.AspectRatio,
+            keywords = listOf("tuval", "canvas size", "trim", "reveal all", "döndür", "çerçeve", "boşluk"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.canvasSizeW = state.docInfo?.width?.toInt() ?: 2048
+            s.canvasSizeH = state.docInfo?.height?.toInt() ?: 2048
+            s.canvasRotateDeg = 0f
+            s.activePanel = BottomPanel.CANVAS_SIZE_EDIT
+        },
+        StudioToolSpec(
+            id = "image_resize",
+            title = "Yeniden Boyutlandır",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Kırp & Geometri",
+            icon = Icons.Default.PhotoSizeSelectLarge,
+            keywords = listOf("boyut", "resize", "çözünürlük", "piksel"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            val dw0 = state.docInfo?.width?.toInt() ?: 1080
+            val dh0 = state.docInfo?.height?.toInt() ?: 1080
+            s.resizeWidthText = dw0.toString()
+            s.resizeHeightText = dh0.toString()
+            s.resizeLockAspect = true
+            s.resizeResample = "lanczos"
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.IMAGE_RESIZE_EDIT
+        },
+        StudioToolSpec(
+            id = "transform_pro",
+            title = "Dönüştür Pro",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Kırp & Geometri",
+            icon = Icons.Default.Transform,
+            keywords = listOf("dönüştür", "transform", "skew", "eğme", "perspektif", "pivot", "çevir"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetTransformPro()
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.LAYER_TRANSFORM
+        },
+        StudioToolSpec(
+            id = "warp_pro",
+            title = "Bükme (Mesh Warp)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Kırp & Geometri",
+            icon = Icons.Default.Waves,
+            keywords = listOf("warp", "bükme", "yay", "bayrak", "dalga", "silindir", "mesh"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetWarpPro()
+            vm.beginProxyPreview()
+            vm.updateProxyWarpPro(s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp)
+            s.activePanel = BottomPanel.WARP_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "ca_scale",
+            title = "Akıllı Ölçek",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Kırp & Geometri",
+            icon = Icons.Default.AspectRatio,
+            keywords = listOf("akıllı ölçek", "content aware scale", "seam"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.casScaleX = 100f; s.casScaleY = 100f; s.casAmount = 100f; s.casProtectSkinTones = true; s.casBrushActive = false; s.casProtectStrokes = emptyList(); s.casActiveScreenStroke = emptyList()
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.CONTENT_AWARE_SCALE_EDIT
+        },
+        StudioToolSpec(
+            id = "lens_corr",
+            title = "Lens Düzeltme",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Kırp & Geometri",
+            icon = Icons.Default.CameraEnhance,
+            keywords = listOf("lens", "bükülme", "vinyet", "kromatik"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.lensDistortion = 0f; s.lensVignette = 0f
+            s.lensRedCyan = 0f; s.lensBlueYellow = 0f
+            s.lensVertical = 0f; s.lensHorizontal = 0f
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.LENS_CORRECTION_EDIT
+        },
+        StudioToolSpec(
+            id = "layer_matting",
+            title = "Kenar Temizle (Matting)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Kırp & Geometri",
+            icon = Icons.Default.AutoFixHigh,
+            keywords = listOf("defringe", "matting", "saçak", "hale", "siyah mat", "beyaz mat"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.LAYER_MATTING_EDIT
         },
         StudioToolSpec(
             id = "filter_studio_pro",
@@ -1270,20 +1282,6 @@ internal object ToolRegistryV2 {
             s.blurRadiusVal = 0f
             vm.beginProxyPreview()
             s.activePanel = BottomPanel.BLUR_EDIT
-        },
-        StudioToolSpec(
-            id = "sharpen_edit",
-            title = "Keskinleştir",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Filtre & Efekt",
-            icon = Icons.Default.Details,
-            keywords = listOf("keskinleştir", "sharpen", "netleştir"),
-            pipeline = EnginePipeline.COALESCED_PROXY
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.sharpenAmountVal = 0f
-            vm.beginProxyPreview()
-            s.activePanel = BottomPanel.SHARPEN_EDIT
         },
         StudioToolSpec(
             id = "motion_blur",
@@ -1314,6 +1312,20 @@ internal object ToolRegistryV2 {
             vm.beginProxyPreview()
             vm.updateProxyRadialBlur(s.radialBlurAmount, s.radialBlurMethod)
             s.activePanel = BottomPanel.RADIAL_BLUR_EDIT
+        },
+        StudioToolSpec(
+            id = "sharpen_edit",
+            title = "Keskinleştir",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Efekt",
+            icon = Icons.Default.Details,
+            keywords = listOf("keskinleştir", "sharpen", "netleştir"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.sharpenAmountVal = 0f
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.SHARPEN_EDIT
         },
         StudioToolSpec(
             id = "filter_gallery",
@@ -1372,18 +1384,6 @@ internal object ToolRegistryV2 {
         ) {
             vm.setTool(ActiveTool.NONE)
             s.activePanel = BottomPanel.FADE_PRO_EDIT
-        },
-        StudioToolSpec(
-            id = "effect_menu",
-            title = "Siyah-Beyaz / Ters",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Filtre & Efekt",
-            icon = Icons.Default.AutoAwesome,
-            keywords = listOf("efekt", "siyah beyaz", "bw", "invert", "ters"),
-            pipeline = EnginePipeline.INSTANT_OP
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.activePanel = BottomPanel.EFFECT_MENU
         }
     )
 
