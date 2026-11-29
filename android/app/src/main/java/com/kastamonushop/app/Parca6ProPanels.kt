@@ -111,7 +111,7 @@ internal fun ShapeBooleanProPanel(
     onCommitted: () -> Unit
 ) {
     val shapeLayers = remember(state.layers) {
-        state.layers.filter { it.kind.equals("shape", ignoreCase = true) || it.kind.equals("vector", ignoreCase = true) }
+        state.layers.filter { !it.isBackground && !it.isGroup && !it.isText }
     }
     var selectedIds by remember(shapeLayers) {
         mutableStateOf(shapeLayers.take(2).map { it.id.toLong() }.toSet())
