@@ -13350,14 +13350,16 @@ LUT_3D_SIZE 2
         let mut rgba = Vec::with_capacity(64 * 64 * 4);
         for y in 0..64u8 {
             for x in 0..64u8 {
-                let c = if (x / 8 + y / 8) % 2 == 0 { 220u8 } else { 40u8 };
+                let base = if (x / 8 + y / 8) % 2 == 0 { 190u8 } else { 55u8 };
+                let jitter = ((x.wrapping_mul(13) ^ y.wrapping_mul(7)) % 24) as u8;
+                let c = base.saturating_add(jitter);
                 rgba.extend_from_slice(&[c, c.saturating_sub(20), 255u8.saturating_sub(c), 255]);
             }
         }
         eng.open_rgba_bytes("p5_filters.png".into(), 64, 64, rgba).unwrap();
 
         for (cmd, params) in [
-            ("filter.blur.surfaceBlur", r#"{"radius":4,"threshold":25}"#),
+            ("filter.blur.surfaceBlur", r#"{"radius":4,"threshold":40}"#),
             ("filter.sharpen.unsharpMask", r#"{"amount":120,"radius":2,"threshold":0}"#),
             ("filter.sharpen.smartSharpen", r#"{"amount":120,"radius":2,"reduceNoise":15}"#),
             ("filter.other.highPass", r#"{"radius":4}"#),
