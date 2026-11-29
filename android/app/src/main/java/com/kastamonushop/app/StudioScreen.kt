@@ -24,6 +24,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -224,7 +225,7 @@ fun StonebridgeStudioScreen(
             else -> 190f
         }
         val fallbackPx = with(density) { fallbackDp.dp.toPx() }
-        val extraPadPx = with(density) { 26.dp.toPx() }
+        val extraPadPx = with(density) { 42.dp.toPx() }
         return if (s.measuredBottomBarPx > 10f) {
             s.measuredBottomBarPx + extraPadPx
         } else {
@@ -476,44 +477,7 @@ fun StonebridgeStudioScreen(
 
     LaunchedEffect(s.activePanel, state.activeTool, s.measuredBottomBarPx, s.curveOverlayExpanded, s.canvasViewRef) {
         if (s.canvasViewRef != null) {
-            when (s.activePanel) {
-                BottomPanel.DOCK,
-                BottomPanel.DRAW_MENU,
-                BottomPanel.RETOUCH_MENU,
-                BottomPanel.SELECT_MENU,
-                BottomPanel.ADJUST_MENU,
-                BottomPanel.CROP_MENU,
-                BottomPanel.FILTER_MENU,
-                BottomPanel.EFFECT_MENU,
-                BottomPanel.LAYER_MASK_EDIT,
-                BottomPanel.BLEND_IF_EDIT,
-                BottomPanel.LENS_CORRECTION_EDIT,
-                BottomPanel.LUT_IMPORT_EDIT,
-                BottomPanel.CURVES_LIVE,
-                BottomPanel.PERSPECTIVE_CROP_EDIT,
-                BottomPanel.CROP_RATIO_EDIT,
-                BottomPanel.MIRROR_EDIT,
-                BottomPanel.LIGHT_LIVE,
-                BottomPanel.COLOR_LIVE,
-                BottomPanel.LEVELS_LIVE,
-                BottomPanel.COLOR_BAL_LIVE,
-                BottomPanel.BLUR_EDIT,
-                BottomPanel.SHARPEN_EDIT,
-                BottomPanel.LAYER_TRANSFORM,
-                BottomPanel.LAYER_FX_EDIT,
-                BottomPanel.CAMERA_LIGHT_LIVE,
-                BottomPanel.GRADIENT_EDIT,
-                BottomPanel.SHAPE_EDIT,
-                BottomPanel.LIQUIFY_EDIT,
-                BottomPanel.CINEMA_LOOK_EDIT,
-                BottomPanel.MOTION_BLUR_EDIT,
-                BottomPanel.RADIAL_BLUR_EDIT,
-                BottomPanel.HSL_MIXER_LIVE,
-                BottomPanel.POSTER_THRESH_LIVE,
-                BottomPanel.FILTER_GALLERY_EDIT,
-                BottomPanel.DOCK -> fitToSafeArea(s.pendingQuarterTurns, s.activePanel)
-                else -> Unit
-            }
+            fitToSafeArea(s.pendingQuarterTurns, s.activePanel)
         }
     }
 
@@ -2611,16 +2575,17 @@ fun StonebridgeStudioScreen(
             }
         }
 
-        // Right Floating Layers Drawer
+        // Right Floating Layers Drawer (v2.5.1: 2-tab layout so layers list is ALWAYS spacious & visible)
         if (s.showLayers) {
             val activeLayer = state.layers.firstOrNull { it.isActive }
+            var layersDrawerTab by remember { mutableIntStateOf(0) } // 0: Katmanlar, 1: Özellikler
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
-                    .padding(end = 10.dp, top = 74.dp, bottom = 130.dp)
-                    .width(268.dp)
-                    .fillMaxHeight(0.62f),
+                    .padding(end = 10.dp, top = 74.dp, bottom = 104.dp)
+                    .width(276.dp)
+                    .fillMaxHeight(0.72f),
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                 tonalElevation = 8.dp
@@ -2631,208 +2596,225 @@ fun StonebridgeStudioScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Katmanlar", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Color.White)
+                        Text("Katmanlar (${state.layers.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, color = Color.White)
                         Row {
-                            IconButton(onClick = { vm.addLayer() }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Default.Add, contentDescription = "Yeni Katman", tint = Color.White, modifier = Modifier.size(20.dp))
+                            IconButton(onClick = { vm.addLayer() }, modifier = Modifier.size(30.dp)) {
+                                Icon(Icons.Default.Add, contentDescription = "Yeni Katman", tint = Color.White, modifier = Modifier.size(19.dp))
                             }
-                            IconButton(onClick = { vm.deleteActiveLayer() }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Default.Delete, contentDescription = "Katmanı Sil", tint = Color(0xFFFF6B6B), modifier = Modifier.size(20.dp))
+                            IconButton(onClick = { vm.deleteActiveLayer() }, modifier = Modifier.size(30.dp)) {
+                                Icon(Icons.Default.Delete, contentDescription = "Katmanı Sil", tint = Color(0xFFFF6B6B), modifier = Modifier.size(19.dp))
                             }
-                        }
-                    }
-                    // Synergistic Layer Quick-Actions: Taşı, fx, Yukarı, Aşağı, Çoğalt, Birleştir
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = {
-                                s.showLayers = false
-                                vm.setTool(ActiveTool.NONE)
-                                s.layerDx = 0f; s.layerDy = 0f; s.layerScalePct = 100f; s.layerScaleXPct = 100f; s.layerScaleYPct = 100f; s.layerRotDeg = 0f
-                                vm.loadActiveLayerPreview()
-                                s.activePanel = BottomPanel.LAYER_TRANSFORM
-                            },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(Icons.Default.OpenWith, contentDescription = "Taşı", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(
-                            onClick = {
-                                s.showLayers = false
-                                vm.setTool(ActiveTool.NONE)
-                                s.showFxFineTune = false
-                                vm.beginLayerProxyPreview()
-                                s.activePanel = BottomPanel.LAYER_FX_EDIT
-                            },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = "Efekt (fx)", tint = Color(0xFFFFD54F), modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(onClick = { vm.moveLayerUp() }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Default.ArrowUpward, contentDescription = "Yukarı", tint = Color.White, modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(onClick = { vm.moveLayerDown() }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Default.ArrowDownward, contentDescription = "Aşağı", tint = Color.White, modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(onClick = { vm.duplicateActiveLayer() }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = "Çoğalt", tint = Color.White, modifier = Modifier.size(17.dp))
-                        }
-                        IconButton(onClick = { vm.mergeLayerDown() }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Default.MergeType, contentDescription = "Birleştir", tint = Color.White, modifier = Modifier.size(18.dp))
                         }
                     }
 
-                    // v1.5.0 Non-Destructive Layer Pro row: Maske, Kırpma (↳), Grup/Dağıt, Blend If
+                    // 2-Tab Switcher: Katmanlar (Default) | Özellikler (Pro Controls)
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(top = 4.dp, bottom = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val isActiveGroup = activeLayer?.isGroup == true
-                        val isActiveClipped = activeLayer?.clipped == true
-                        val hasActiveMask = activeLayer?.hasMask == true
                         ProPill(
-                            selected = hasActiveMask || state.maskPaintMode,
-                            onClick = {
-                                s.showLayers = false
-                                s.activePanel = BottomPanel.LAYER_MASK_EDIT
-                            },
-                            label = { Text(if (hasActiveMask) "Maske ✓" else "Maske", fontSize = 10.sp) }
+                            selected = layersDrawerTab == 0,
+                            onClick = { layersDrawerTab = 0 },
+                            label = { Text("Katmanlar", fontSize = 10.5.sp) }
                         )
                         ProPill(
-                            selected = isActiveClipped,
-                            onClick = { vm.toggleClippingMask() },
-                            label = { Text(if (isActiveClipped) "↳ Kırp" else "Kırpma", fontSize = 10.sp) }
+                            selected = layersDrawerTab == 1,
+                            onClick = { layersDrawerTab = 1 },
+                            label = { Text("Özellikler", fontSize = 10.5.sp) }
                         )
-                        ProPill(
-                            selected = isActiveGroup,
-                            onClick = { if (isActiveGroup) vm.ungroupActiveLayer() else vm.groupActiveLayer() },
-                            label = { Text(if (isActiveGroup) "Dağıt" else "Grupla", fontSize = 10.sp) }
-                        )
-                        ProPill(
-                            selected = s.activePanel == BottomPanel.BLEND_IF_EDIT,
-                            onClick = {
-                                s.showLayers = false
-                                vm.setTool(ActiveTool.NONE)
-                                s.blendIfThisBlack = 0f; s.blendIfThisWhite = 255f
-                                s.blendIfUnderBlack = 0f; s.blendIfUnderWhite = 255f; s.blendIfFeather = 20f
-                                vm.beginLayerProxyPreview()
-                                s.activePanel = BottomPanel.BLEND_IF_EDIT
-                            },
-                            label = { Text("Blend If", fontSize = 10.sp) }
-                        )
-                        ProPill(
-                            selected = false,
-                            onClick = { vm.copyActiveLayerStyle() },
-                            label = { Text("Stil Kopyala", fontSize = 10.sp) }
-                        )
-                        if (state.hasCopiedStyle) {
-                            ProPill(
-                                selected = true,
-                                onClick = { vm.pasteLayerStyleToActive() },
-                                label = { Text("Stil Yapıştır", fontSize = 10.sp) }
-                            )
-                        }
-                        if (activeLayer?.isText == true) {
-                            ProPill(
-                                selected = false,
-                                onClick = { vm.rasterizeActiveTextLayer() },
-                                label = { Text("Rasterleştir", fontSize = 10.sp) }
-                            )
-                        }
-                        if (state.selectionBounds != null) {
-                            ProPill(
-                                selected = false,
-                                onClick = { vm.layerViaCopy() },
-                                label = { Text("Seçimden Katman", fontSize = 10.sp) }
-                            )
-                        }
                     }
-                    if (activeLayer != null) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        CompactSliderRow(
-                            label = "Opaklık",
-                            valueText = "${(activeLayer.opacity * 100).toInt()}%",
-                            value = activeLayer.opacity,
-                            range = 0f..1f,
-                            defaultValue = 1f
-                        ) {
-                            vm.setLayerOpacity(activeLayer.id, it)
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        LayerProControlsSection(
-                            activeLayer = activeLayer,
-                            state = state,
-                            vm = vm,
-                            onOpenMatting = {
-                                s.showLayers = false
-                                vm.setTool(ActiveTool.NONE)
-                                s.activePanel = BottomPanel.LAYER_MATTING_EDIT
-                            },
-                            onOpenWarp = {
-                                s.showLayers = false
-                                vm.setTool(ActiveTool.NONE)
-                                s.resetWarpPro()
-                                vm.beginProxyPreview()
-                                vm.updateProxyWarpPro(s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp)
-                                s.activePanel = BottomPanel.WARP_PRO_EDIT
-                            },
-                            onOpenTransform = {
-                                s.showLayers = false
-                                vm.setTool(ActiveTool.NONE)
-                                s.resetTransformPro()
-                                vm.beginProxyPreview()
-                                s.activePanel = BottomPanel.LAYER_TRANSFORM
-                            }
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
 
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            val currentOpt = BEGINNER_BLEND_MODES.firstOrNull {
-                                it.engineName.equals(activeLayer.blendMode, ignoreCase = true)
-                            }
-                            OutlinedButton(
-                                onClick = { s.showBlendMenu = true },
+                    if (layersDrawerTab == 1) {
+                        // Tab 1: Scrollable Pro Properties for Active Layer
+                        Column(
+                            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Karışım: ${currentOpt?.labelTr ?: activeLayer.blendMode}",
-                                    fontSize = 11.sp,
-                                    color = Color.White
+                                IconButton(
+                                    onClick = {
+                                        s.showLayers = false
+                                        vm.setTool(ActiveTool.NONE)
+                                        s.resetTransformPro()
+                                        vm.beginProxyPreview()
+                                        s.activePanel = BottomPanel.LAYER_TRANSFORM
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Default.OpenWith, contentDescription = "Dönüştür", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = {
+                                        s.showLayers = false
+                                        vm.setTool(ActiveTool.NONE)
+                                        s.showFxFineTune = false
+                                        vm.beginLayerProxyPreview()
+                                        s.activePanel = BottomPanel.LAYER_FX_EDIT
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = "Efekt (fx)", tint = Color(0xFFFFD54F), modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { vm.moveLayerUp() }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.ArrowUpward, contentDescription = "Yukarı", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { vm.moveLayerDown() }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.ArrowDownward, contentDescription = "Aşağı", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { vm.duplicateActiveLayer() }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = "Çoğalt", tint = Color.White, modifier = Modifier.size(17.dp))
+                                }
+                                IconButton(onClick = { vm.mergeLayerDown() }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.MergeType, contentDescription = "Birleştir", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val isActiveGroup = activeLayer?.isGroup == true
+                                val isActiveClipped = activeLayer?.clipped == true
+                                val hasActiveMask = activeLayer?.hasMask == true
+                                ProPill(
+                                    selected = hasActiveMask || state.maskPaintMode,
+                                    onClick = { s.showLayers = false; s.activePanel = BottomPanel.LAYER_MASK_EDIT },
+                                    label = { Text(if (hasActiveMask) "Maske ✓" else "Maske", fontSize = 10.sp) }
+                                )
+                                ProPill(
+                                    selected = isActiveClipped,
+                                    onClick = { vm.toggleClippingMask() },
+                                    label = { Text(if (isActiveClipped) "↳ Kırp" else "Kırpma", fontSize = 10.sp) }
+                                )
+                                ProPill(
+                                    selected = isActiveGroup,
+                                    onClick = { if (isActiveGroup) vm.ungroupActiveLayer() else vm.groupActiveLayer() },
+                                    label = { Text(if (isActiveGroup) "Dağıt" else "Grupla", fontSize = 10.sp) }
+                                )
+                                ProPill(
+                                    selected = s.activePanel == BottomPanel.BLEND_IF_EDIT,
+                                    onClick = {
+                                        s.showLayers = false
+                                        vm.setTool(ActiveTool.NONE)
+                                        s.blendIfThisBlack = 0f; s.blendIfThisWhite = 255f
+                                        s.blendIfUnderBlack = 0f; s.blendIfUnderWhite = 255f; s.blendIfFeather = 20f
+                                        vm.beginLayerProxyPreview()
+                                        s.activePanel = BottomPanel.BLEND_IF_EDIT
+                                    },
+                                    label = { Text("Blend If", fontSize = 10.sp) }
+                                )
+                                ProPill(selected = false, onClick = { vm.copyActiveLayerStyle() }, label = { Text("Stil Kopyala", fontSize = 10.sp) })
+                                if (state.hasCopiedStyle) {
+                                    ProPill(selected = true, onClick = { vm.pasteLayerStyleToActive() }, label = { Text("Stil Yapıştır", fontSize = 10.sp) })
+                                }
+                                if (activeLayer?.isText == true) {
+                                    ProPill(selected = false, onClick = { vm.rasterizeActiveTextLayer() }, label = { Text("Rasterleştir", fontSize = 10.sp) })
+                                }
+                                if (state.selectionBounds != null) {
+                                    ProPill(selected = false, onClick = { vm.layerViaCopy() }, label = { Text("Seçimden Katman", fontSize = 10.sp) })
+                                }
+                            }
+
+                            if (activeLayer != null) {
+                                LayerProControlsSection(
+                                    activeLayer = activeLayer,
+                                    state = state,
+                                    vm = vm,
+                                    onOpenMatting = {
+                                        s.showLayers = false
+                                        vm.setTool(ActiveTool.NONE)
+                                        s.activePanel = BottomPanel.LAYER_MATTING_EDIT
+                                    },
+                                    onOpenWarp = {
+                                        s.showLayers = false
+                                        vm.setTool(ActiveTool.NONE)
+                                        s.resetWarpPro()
+                                        vm.beginProxyPreview()
+                                        vm.updateProxyWarpPro(s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp)
+                                        s.activePanel = BottomPanel.WARP_PRO_EDIT
+                                    },
+                                    onOpenTransform = {
+                                        s.showLayers = false
+                                        vm.setTool(ActiveTool.NONE)
+                                        s.resetTransformPro()
+                                        vm.beginProxyPreview()
+                                        s.activePanel = BottomPanel.LAYER_TRANSFORM
+                                    }
                                 )
                             }
-                            DropdownMenu(
-                                expanded = s.showBlendMenu,
-                                onDismissRequest = { s.showBlendMenu = false }
+                        }
+                    } else {
+                        // Tab 0 (Default): Compact Opacity + Blend + Quick Order + FULL SPACIOUS LAYERS LIST
+                        if (activeLayer != null) {
+                            CompactSliderRow(
+                                label = "Opaklık",
+                                valueText = "${(activeLayer.opacity * 100).toInt()}%",
+                                value = activeLayer.opacity,
+                                range = 0f..1f,
+                                defaultValue = 1f
                             ) {
-                                BEGINNER_BLEND_MODES.forEach { opt ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(opt.labelTr, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                                                Text(opt.hintTr, fontSize = 10.sp, color = Color.Gray)
-                                            }
-                                        },
-                                        onClick = {
-                                            s.showBlendMenu = false
-                                            vm.setLayerBlendMode(activeLayer.id, opt.engineName)
+                                vm.setLayerOpacity(activeLayer.id, it)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    val currentOpt = BEGINNER_BLEND_MODES.firstOrNull {
+                                        it.engineName.equals(activeLayer.blendMode, ignoreCase = true)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { s.showBlendMenu = true },
+                                        modifier = Modifier.fillMaxWidth().height(32.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = currentOpt?.labelTr ?: activeLayer.blendMode,
+                                            fontSize = 10.5.sp,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = s.showBlendMenu,
+                                        onDismissRequest = { s.showBlendMenu = false }
+                                    ) {
+                                        BEGINNER_BLEND_MODES.forEach { opt ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Column {
+                                                        Text(opt.labelTr, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                                        Text(opt.hintTr, fontSize = 10.sp, color = Color.Gray)
+                                                    }
+                                                },
+                                                onClick = {
+                                                    s.showBlendMenu = false
+                                                    vm.setLayerBlendMode(activeLayer.id, opt.engineName)
+                                                }
+                                            )
                                         }
-                                    )
+                                    }
+                                }
+                                IconButton(onClick = { vm.moveLayerUp() }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Default.ArrowUpward, contentDescription = "Yukarı", tint = Color.White, modifier = Modifier.size(16.dp))
+                                }
+                                IconButton(onClick = { vm.moveLayerDown() }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Default.ArrowDownward, contentDescription = "Aşağı", tint = Color.White, modifier = Modifier.size(16.dp))
+                                }
+                                IconButton(onClick = { vm.duplicateActiveLayer() }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = "Çoğalt", tint = Color.White, modifier = Modifier.size(15.dp))
                                 }
                             }
                         }
-                    }
 
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
 
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -2872,7 +2854,16 @@ fun StonebridgeStudioScreen(
                                         if (layer.isGroup) {
                                             Icon(Icons.Default.Folder, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(14.dp))
                                         }
+                                        labelColorToCompose(layer.labelColor)?.let { dotCol ->
+                                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(dotCol))
+                                        }
                                         Text(layer.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (layer.isSmartObject) {
+                                            Text("SO", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF38BDF8))
+                                        }
+                                        if (layer.lockTransparency) {
+                                            Text("α", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = StudioV2Colors.Amber)
+                                        }
                                         if (layer.fxBadges.isNotEmpty()) {
                                             Text(
                                                 text = "fx: " + layer.fxBadges.joinToString(" · "),
@@ -2955,6 +2946,7 @@ fun StonebridgeStudioScreen(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
