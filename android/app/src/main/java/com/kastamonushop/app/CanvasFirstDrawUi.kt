@@ -652,6 +652,38 @@ internal fun ToolSettingsPopoverCard(
                 }
             }
 
+            // Quick Drawing Guides: Cetvel (Düz Çizgi) + Ayna Çizimi (Simetri)
+            if (state.activeTool in setOf(
+                    ActiveTool.BRUSH, ActiveTool.PENCIL, ActiveTool.ERASER,
+                    ActiveTool.MIXER_BRUSH, ActiveTool.COLOR_REPLACE,
+                    ActiveTool.ADJUST_BRUSH, ActiveTool.HISTORY_BRUSH, ActiveTool.ART_HISTORY_BRUSH
+                )
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ProPill(
+                        selected = state.rulerEnabled,
+                        onClick = { vm.toggleRuler() },
+                        label = { Text(if (state.rulerEnabled) "Cetvel ✓" else "Cetvel", fontSize = 10.5.sp) }
+                    )
+                    listOf(
+                        "off" to "Ayna: Yok",
+                        "vertical" to "Dikey Ayna",
+                        "horizontal" to "Yatay Ayna",
+                        "dual" to "4'lü Ayna"
+                    ).forEach { (mode, lbl) ->
+                        ProPill(
+                            selected = state.symmetryMode == mode,
+                            onClick = { vm.setSymmetry(mode) },
+                            label = { Text(lbl, fontSize = 10.5.sp) }
+                        )
+                    }
+                }
+            }
+
             when (state.activeTool) {
                 ActiveTool.BRUSH -> {
                     Row(

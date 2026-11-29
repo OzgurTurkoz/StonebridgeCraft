@@ -452,6 +452,86 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.DRAW_MENU
         },
         StudioToolSpec(
+            id = "mixer_brush",
+            title = "Karıştırıcı Fırça",
+            workspace = StudioWorkspace.DRAW,
+            group = "Çizim",
+            icon = Icons.Default.WaterDrop,
+            keywords = listOf("karıştırıcı", "mixer", "ıslak boya", "yağlı boya"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.MIXER_BRUSH)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.DRAW_MENU
+        },
+        StudioToolSpec(
+            id = "color_replace",
+            title = "Renk Değiştirici",
+            workspace = StudioWorkspace.DRAW,
+            group = "Çizim",
+            icon = Icons.Default.InvertColors,
+            keywords = listOf("renk değiştir", "color replace", "ton değiştir"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.COLOR_REPLACE)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.DRAW_MENU
+        },
+        StudioToolSpec(
+            id = "eyedropper",
+            title = "Damlalık",
+            workspace = StudioWorkspace.DRAW,
+            group = "Çizim",
+            icon = Icons.Default.Colorize,
+            keywords = listOf("damlalık", "eyedropper", "renk al"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.EYEDROPPER)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.DRAW_MENU
+        },
+        StudioToolSpec(
+            id = "art_history_brush",
+            title = "Sanat Geçmişi",
+            workspace = StudioWorkspace.DRAW,
+            group = "Çizim",
+            icon = Icons.Default.ColorLens,
+            keywords = listOf("sanat geçmişi", "art history", "fırça"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.ART_HISTORY_BRUSH)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.DRAW_MENU
+        },
+        StudioToolSpec(
+            id = "draw_ruler",
+            title = "Cetvel (Düz Çizgi)",
+            workspace = StudioWorkspace.DRAW,
+            group = "Çizim",
+            icon = Icons.Default.Straighten,
+            keywords = listOf("cetvel", "ruler", "düz çizgi", "hiza"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.toggleRuler()
+            if (state.activeTool == ActiveTool.NONE) vm.setTool(ActiveTool.BRUSH)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.DRAW_MENU
+        },
+        StudioToolSpec(
+            id = "draw_symmetry",
+            title = "Ayna Çizimi (Simetri)",
+            workspace = StudioWorkspace.DRAW,
+            group = "Çizim",
+            icon = Icons.Default.Flip,
+            keywords = listOf("ayna çizim", "simetri", "symmetry", "mandala"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.cycleSymmetry()
+            if (state.activeTool == ActiveTool.NONE) vm.setTool(ActiveTool.BRUSH)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.DRAW_MENU
+        },
+        StudioToolSpec(
             id = "spot_heal",
             title = "Nokta & Rötuş",
             workspace = StudioWorkspace.DRAW,
@@ -487,6 +567,123 @@ internal object ToolRegistryV2 {
             pipeline = EnginePipeline.LIVE_60FPS
         ) {
             vm.setTool(ActiveTool.CLONE_STAMP)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.RETOUCH_MENU
+        },
+        StudioToolSpec(
+            id = "patch_tool",
+            title = "Yama Aracı",
+            workspace = StudioWorkspace.DRAW,
+            group = "Rötuş & Onarım",
+            icon = Icons.Default.Texture,
+            keywords = listOf("yama", "patch", "doku taşı"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.PATCH)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.RETOUCH_MENU
+        },
+        StudioToolSpec(
+            id = "red_eye",
+            title = "Kırmızı Göz",
+            workspace = StudioWorkspace.DRAW,
+            group = "Rötuş & Onarım",
+            icon = Icons.Default.RemoveRedEye,
+            keywords = listOf("kırmızı göz", "red eye", "portre"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.RED_EYE)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.RETOUCH_MENU
+        },
+        StudioToolSpec(
+            id = "smudge_tool",
+            title = "Dağıt (Smudge)",
+            workspace = StudioWorkspace.DRAW,
+            group = "Rötuş & Onarım",
+            icon = Icons.Default.Gesture,
+            keywords = listOf("dağıt", "smudge", "yay", "parmak"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.SMUDGE)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.RETOUCH_MENU
+        },
+        StudioToolSpec(
+            id = "dodge_tool",
+            title = "Aydınlat (Dodge)",
+            workspace = StudioWorkspace.DRAW,
+            group = "Rötuş & Onarım",
+            icon = Icons.Default.WbSunny,
+            keywords = listOf("aydınlat", "dodge", "ışık ver"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.DODGE)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.RETOUCH_MENU
+        },
+        StudioToolSpec(
+            id = "burn_tool",
+            title = "Koyulaştır (Burn)",
+            workspace = StudioWorkspace.DRAW,
+            group = "Rötuş & Onarım",
+            icon = Icons.Default.NightsStay,
+            keywords = listOf("koyulaştır", "burn", "gölgele"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.BURN)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.RETOUCH_MENU
+        },
+        StudioToolSpec(
+            id = "sponge_sat",
+            title = "Sünger (+ Doygun)",
+            workspace = StudioWorkspace.DRAW,
+            group = "Rötuş & Onarım",
+            icon = Icons.Default.Tonality,
+            keywords = listOf("sünger", "sponge", "doygunluk"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.SPONGE_SAT)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.RETOUCH_MENU
+        },
+        StudioToolSpec(
+            id = "sponge_desat",
+            title = "Sünger (- Soldur)",
+            workspace = StudioWorkspace.DRAW,
+            group = "Rötuş & Onarım",
+            icon = Icons.Default.FilterBAndW,
+            keywords = listOf("sünger", "soldur", "desaturate"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.SPONGE_DESAT)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.RETOUCH_MENU
+        },
+        StudioToolSpec(
+            id = "blur_brush",
+            title = "Bulanık Fırça",
+            workspace = StudioWorkspace.DRAW,
+            group = "Rötuş & Onarım",
+            icon = Icons.Default.BlurOn,
+            keywords = listOf("bulanık fırça", "blur brush", "yumuşat"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.BLUR_BRUSH)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.RETOUCH_MENU
+        },
+        StudioToolSpec(
+            id = "sharpen_brush",
+            title = "Keskin Fırça",
+            workspace = StudioWorkspace.DRAW,
+            group = "Rötuş & Onarım",
+            icon = Icons.Default.Details,
+            keywords = listOf("keskin fırça", "sharpen brush", "netleştir"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.SHARPEN_BRUSH)
             s.showToolPopover = false
             s.activePanel = BottomPanel.RETOUCH_MENU
         },
