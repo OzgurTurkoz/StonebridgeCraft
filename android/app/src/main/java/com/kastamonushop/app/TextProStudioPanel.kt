@@ -365,6 +365,46 @@ internal fun TextProStudioPanel(
 }
 
 @Composable
+internal fun RainbowColorWheelTrigger(
+    currentHex: String,
+    sizeDp: androidx.compose.ui.unit.Dp = 26.dp,
+    onPickHex: (String) -> Unit
+) {
+    var openWheel by remember { mutableStateOf(false) }
+    val sweep = remember {
+        androidx.compose.ui.graphics.Brush.sweepGradient(
+            listOf(
+                Color(0xFFFF3B30), Color(0xFFFF9500), Color(0xFFFFCC00),
+                Color(0xFF34C759), Color(0xFF00C7BE), Color(0xFF007AFF),
+                Color(0xFFAF52DE), Color(0xFFFF2D55), Color(0xFFFF3B30)
+            )
+        )
+    }
+    Box(
+        modifier = Modifier
+            .size(sizeDp)
+            .clip(CircleShape)
+            .background(sweep)
+            .border(1.5.dp, Color.White, CircleShape)
+            .clickable { openWheel = true },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Default.ColorLens, contentDescription = "Renk Çarkı", tint = Color.White, modifier = Modifier.size(sizeDp * 0.58f))
+    }
+    if (openWheel) {
+        ProColorWheelDialog(
+            initialHex = currentHex,
+            showOpacity = false,
+            onDismiss = { openWheel = false },
+            onConfirm = { pickedHex, _ ->
+                openWheel = false
+                onPickHex(pickedHex)
+            }
+        )
+    }
+}
+
+@Composable
 private fun ColorSwatchRowV2(selectedHex: String, onSelect: (String) -> Unit) {
     Row(
         modifier = Modifier
@@ -373,6 +413,7 @@ private fun ColorSwatchRowV2(selectedHex: String, onSelect: (String) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        RainbowColorWheelTrigger(currentHex = selectedHex, sizeDp = 26.dp, onPickHex = onSelect)
         TEXT_PRO_SWATCHES.forEach { hex ->
             val col = remember(hex) { runCatching { Color(AndroidColor.parseColor(hex)) }.getOrDefault(Color.White) }
             val sel = selectedHex.equals(hex, ignoreCase = true)

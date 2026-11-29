@@ -700,10 +700,9 @@ internal fun Parca4ExtendedPanelHost(
                                 s.layerDx, s.layerDy, s.layerScaleXPct, s.layerScaleYPct,
                                 s.layerRotDeg, s.layerSkewX, s.layerSkewY,
                                 s.layerPerspX, s.layerPerspY, s.layerFlipH, s.layerFlipV,
-                                s.layerPivot, s.layerInterp
+                                s.layerPivot, s.layerInterp,
+                                onSuccess = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null }
                             )
-                            s.activePanel = BottomPanel.DOCK
-                            s.activeWorkspaceV2 = null
                         }
                     )
                 }
@@ -833,9 +832,10 @@ internal fun Parca4ExtendedPanelHost(
                         onReset = { s.resetWarpPro(); pushWarp() },
                         onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
                         onApply = {
-                            vm.applyWarpPro(s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp)
-                            s.activePanel = BottomPanel.DOCK
-                            s.activeWorkspaceV2 = null
+                            vm.applyWarpPro(
+                                s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp,
+                                onSuccess = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null }
+                            )
                         }
                     )
                 }
@@ -877,10 +877,9 @@ internal fun Parca4ExtendedPanelHost(
                         onApply = {
                             vm.applyRefineEdgePro(
                                 s.reRadius, s.reSmartRadius, s.reSmooth, s.reFeather,
-                                s.reContrast, s.reShiftEdge, s.reDecontaminate, s.reDecontamAmount, s.reOutput
+                                s.reContrast, s.reShiftEdge, s.reDecontaminate, s.reDecontamAmount, s.reOutput,
+                                onSuccess = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null }
                             )
-                            s.activePanel = BottomPanel.DOCK
-                            s.activeWorkspaceV2 = null
                         }
                     )
                 }
@@ -913,20 +912,19 @@ internal fun Parca4ExtendedPanelHost(
                             vm.applyTransformSelection(
                                 s.selTxDx, s.selTxDy, s.selTxScaleX, s.selTxScaleY,
                                 s.selTxRot, s.selTxSkewX, s.selTxSkewY,
-                                s.selTxPerspX, s.selTxPerspY, s.selTxFlipH, s.selTxFlipV, s.selTxPivot
+                                s.selTxPerspX, s.selTxPerspY, s.selTxFlipH, s.selTxFlipV, s.selTxPivot,
+                                onSuccess = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null }
                             )
-                            s.activePanel = BottomPanel.DOCK
-                            s.activeWorkspaceV2 = null
                         }
                     )
                 }
                 BottomPanel.LAYER_MATTING_EDIT -> LayerMattingPanel(
                     radius = s.mattingRadius, onRadius = { s.mattingRadius = it },
                     amount = s.mattingAmount, onAmount = { s.mattingAmount = it },
-                    onDefringe = { vm.layerMattingAction("defringe", s.mattingAmount, s.mattingRadius); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
-                    onRemoveBlackMatte = { vm.layerMattingAction("removeBlackMatte"); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
-                    onRemoveWhiteMatte = { vm.layerMattingAction("removeWhiteMatte"); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
-                    onDecontaminate = { vm.layerMattingAction("colorDecontaminate", s.mattingAmount, s.mattingRadius); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
+                    onDefringe = { vm.layerMattingAction("defringe", s.mattingAmount, s.mattingRadius) { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null } },
+                    onRemoveBlackMatte = { vm.layerMattingAction("removeBlackMatte") { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null } },
+                    onRemoveWhiteMatte = { vm.layerMattingAction("removeWhiteMatte") { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null } },
+                    onDecontaminate = { vm.layerMattingAction("colorDecontaminate", s.mattingAmount, s.mattingRadius) { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null } },
                     onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 )
 

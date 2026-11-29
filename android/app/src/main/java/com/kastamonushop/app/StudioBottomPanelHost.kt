@@ -276,13 +276,70 @@ internal fun StudioBottomPanelHost(
                                 warpStyle = s.textWarpStyle,
                                 warpBend = s.textWarpBend,
                                 warpHDist = s.textWarpHDist,
-                                warpVDist = s.textWarpVDist
+                                warpVDist = s.textWarpVDist,
+                                onSuccess = {
+                                    s.activePanel = BottomPanel.DOCK
+                                    s.activeWorkspaceV2 = null
+                                }
                             )
-                            s.activePanel = BottomPanel.DOCK
                         },
                         onRasterize = {
-                            vm.rasterizeActiveTextLayer()
-                            s.activePanel = BottomPanel.DOCK
+                            val finalTxt = if (!s.textVertical && s.textBoxWidthNorm >= 0.05f) {
+                                val maxChars = ((docW * s.textBoxWidthNorm) / (s.textSizePx * 0.58f).coerceAtLeast(10f)).roundToInt().coerceIn(4, 80)
+                                wrapTextForBox(s.textDraft, maxChars)
+                            } else s.textDraft
+                            val extras = uniffi.kastamonushop_ffi.TextProExtras(
+                                rotationDeg = s.textRotationDeg,
+                                opacity = s.textOpacity,
+                                blendMode = s.textBlendMode,
+                                strokeWidth = s.textStrokeWidth,
+                                strokeColor = s.textStrokeColor,
+                                shadowEnabled = s.textShadowEnabled,
+                                shadowDistance = s.textShadowDist,
+                                shadowBlur = s.textShadowBlur,
+                                shadowAngle = s.textShadowAngle,
+                                shadowColor = s.textShadowColor,
+                                glowSize = s.textGlowSize,
+                                glowColor = s.textGlowColor,
+                                gradientEnabled = s.textGradientEnabled,
+                                gradientEndColor = s.textGradientEndColor,
+                                gradientAngle = s.textGradientAngle,
+                                bgEnabled = s.textBgEnabled,
+                                bgColor = s.textBgColor,
+                                bgOpacity = s.textBgOpacity,
+                                bgRadius = s.textBgRadius,
+                                bgPadding = s.textBgPadding,
+                                baselineShift = s.textBaselineShift
+                            )
+                            vm.commitAndRasterizeTextPro(
+                                editLayerId = s.textEditLayerId,
+                                text = finalTxt,
+                                x = docW * s.textNormX,
+                                y = docH * s.textNormY,
+                                sizePx = s.textSizePx,
+                                colorHex = s.textColorHex,
+                                align = s.textAlign,
+                                fontFamily = s.textFontFamily,
+                                bold = s.textBold,
+                                italic = s.textItalic,
+                                underline = s.textUnderline,
+                                strikethrough = s.textStrike,
+                                caps = s.textCaps,
+                                hScale = s.textHScale,
+                                vScale = s.textVScale,
+                                tracking = s.textTracking,
+                                lineHeight = s.textLineHeight,
+                                vertical = s.textVertical,
+                                warpStyle = s.textWarpStyle,
+                                warpBend = s.textWarpBend,
+                                warpHDist = s.textWarpHDist,
+                                warpVDist = s.textWarpVDist,
+                                extras = extras,
+                                onSuccess = {
+                                    s.activePanel = BottomPanel.DOCK
+                                    s.activeWorkspaceV2 = null
+                                }
+                            )
                         },
                         onClose = {
                             s.resetTextProDefaults(docW)
@@ -343,10 +400,12 @@ internal fun StudioBottomPanelHost(
                                 warpBend = s.textWarpBend,
                                 warpHDist = s.textWarpHDist,
                                 warpVDist = s.textWarpVDist,
-                                extras = extras
+                                extras = extras,
+                                onSuccess = {
+                                    s.activePanel = BottomPanel.DOCK
+                                    s.activeWorkspaceV2 = null
+                                }
                             )
-                            s.activePanel = BottomPanel.DOCK
-                            s.activeWorkspaceV2 = null
                         }
                     )
                 }

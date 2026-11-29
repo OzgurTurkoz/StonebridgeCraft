@@ -634,7 +634,8 @@ class EditorViewModel : ViewModel() {
         warpBend: Float,
         warpHDist: Float,
         warpVDist: Float,
-        extras: uniffi.kastamonushop_ffi.TextProExtras
+        extras: uniffi.kastamonushop_ffi.TextProExtras,
+        onSuccess: () -> Unit = {}
     ) {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
@@ -805,7 +806,8 @@ class EditorViewModel : ViewModel() {
         warpStyle: String,
         warpBend: Float,
         warpHDist: Float,
-        warpVDist: Float
+        warpVDist: Float,
+        onSuccess: () -> Unit = {}
     ) {
         invalidateProxyQueue()
         dismissCompareOriginal()
@@ -835,6 +837,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Metin seçim maskesi oluşturuldu", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 showStatus("Maske hatası: ${err.message}", 2600L)
             }
@@ -917,7 +920,7 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun rasterizeActiveTextLayer() {
+    fun rasterizeActiveTextLayer(onSuccess: () -> Unit = {}) {
         dismissCompareOriginal()
         paintExecutor.execute {
             runCatching {
@@ -927,8 +930,59 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus("Metin piksel katmanına çevrildi", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 showStatus("Rasterleştirme hatası: ${err.message}", 2400L)
+            }
+        }
+    }
+
+    fun commitAndRasterizeTextPro(
+        editLayerId: ULong?,
+        text: String,
+        x: Float,
+        y: Float,
+        sizePx: Float,
+        colorHex: String,
+        align: String,
+        fontFamily: String,
+        bold: Boolean,
+        italic: Boolean,
+        underline: Boolean,
+        strikethrough: Boolean,
+        caps: String,
+        hScale: Float,
+        vScale: Float,
+        tracking: Float,
+        lineHeight: Float,
+        vertical: Boolean,
+        warpStyle: String,
+        warpBend: Float,
+        warpHDist: Float,
+        warpVDist: Float,
+        extras: uniffi.kastamonushop_ffi.TextProExtras,
+        onSuccess: () -> Unit = {}
+    ) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                engine.addOrEditTextLayer(
+                    editLayerId, text, x, y - extras.baselineShift, sizePx, colorHex, align, fontFamily,
+                    bold, italic, underline, strikethrough, caps, hScale, vScale, tracking, lineHeight,
+                    vertical, warpStyle, warpBend, warpHDist, warpVDist
+                )
+                engine.applyTextProExtras(extras)
+                val info = engine.rasterizeActiveTextLayer()
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Metin oluşturuldu ve piksel katmanına çevrildi", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Rasterleştirme hatası: ${err.message}", 2800L)
             }
         }
     }
@@ -4836,7 +4890,7 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun layerMattingAction(action: String, amount: Float = 80f, radius: Float = 2f) {
+    fun layerMattingAction(action: String, amount: Float = 80f, radius: Float = 2f, onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             runCatching {
@@ -4852,6 +4906,7 @@ class EditorViewModel : ViewModel() {
                     else -> "Uygulandı"
                 }
                 showStatus(msg, 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Matting hatası: ${err.message}", 2600L)
@@ -4961,7 +5016,8 @@ class EditorViewModel : ViewModel() {
     fun applyTransformPro(
         dx: Float, dy: Float, scaleXPct: Float, scaleYPct: Float, rotateDeg: Float,
         skewXDeg: Float, skewYDeg: Float, perspX: Float, perspY: Float,
-        flipH: Boolean, flipV: Boolean, reference: String, interpolation: String
+        flipH: Boolean, flipV: Boolean, reference: String, interpolation: String,
+        onSuccess: () -> Unit = {}
     ) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
@@ -4974,6 +5030,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Dönüştürme uygulandı", 1600L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Dönüştürme hatası: ${err.message}", 2600L)
@@ -4985,7 +5042,7 @@ class EditorViewModel : ViewModel() {
         enqueueProxyJob(ProxyJob.WarpPro(style, bend, hDistort, vDistort, vertical, interpolation))
     }
 
-    fun applyWarpPro(style: String, bend: Float, hDistort: Float, vDistort: Float, vertical: Boolean, interpolation: String) {
+    fun applyWarpPro(style: String, bend: Float, hDistort: Float, vDistort: Float, vertical: Boolean, interpolation: String, onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             runCatching {
@@ -4994,6 +5051,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Bükme (Warp) uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Bükme hatası: ${err.message}", 2600L)
@@ -5015,7 +5073,8 @@ class EditorViewModel : ViewModel() {
 
     fun applyRefineEdgePro(
         radius: Float, smartRadius: Boolean, smooth: Float, feather: Float,
-        contrast: Float, shiftEdge: Float, decontaminate: Boolean, decontaminateAmount: Float, output: String
+        contrast: Float, shiftEdge: Float, decontaminate: Boolean, decontaminateAmount: Float, output: String,
+        onSuccess: () -> Unit = {}
     ) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
@@ -5028,6 +5087,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = bounds, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Kenar İnceltme uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kenar İnceltme hatası: ${err.message}", 2600L)
@@ -5097,7 +5157,8 @@ class EditorViewModel : ViewModel() {
     fun applyTransformSelection(
         dx: Float, dy: Float, scaleXPct: Float, scaleYPct: Float, rotateDeg: Float,
         skewXDeg: Float, skewYDeg: Float, perspX: Float, perspY: Float,
-        flipH: Boolean, flipV: Boolean, reference: String
+        flipH: Boolean, flipV: Boolean, reference: String,
+        onSuccess: () -> Unit = {}
     ) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
@@ -5110,6 +5171,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, selectionBounds = bounds, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Seçim çerçevesi dönüştürüldü", 1600L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Seçim dönüştürme hatası: ${err.message}", 2400L)
