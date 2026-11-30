@@ -74,7 +74,8 @@ class VulkanCanvasView(
     private val onDirectDoubleTap: (Float, Float) -> Unit = { _, _ -> },
     private val onDirectDragStart: (Float, Float) -> Boolean = { _, _ -> false },
     private val onDirectDragMove: (Float, Float) -> Unit = { _, _ -> },
-    private val onDirectDragEnd: () -> Unit = {}
+    private val onDirectDragEnd: () -> Unit = {},
+    private val isCameraLocked: () -> Boolean = { false }
 ) : SurfaceView(context), SurfaceHolder.Callback {
 
     private var panX = 0f
@@ -160,6 +161,14 @@ class VulkanCanvasView(
     }
 
     fun getCurrentZoom(): Float = zoom
+    fun getCurrentRotationDeg(): Int {
+        val deg = Math.toDegrees(rotationRad.toDouble()).roundToInt() % 360
+        return when {
+            deg > 180 -> deg - 360
+            deg < -180 -> deg + 360
+            else -> deg
+        }
+    }
 
     fun fitToDocument(
         previewQuarterTurnsCw: Int = 0,
@@ -410,7 +419,8 @@ class VulkanCanvasView(
                         val dDist = dist - prevDist
                         multiTouchTotalMovePx += hypot(dMidX.toDouble(), dMidY.toDouble()).toFloat() + abs(dDist)
                         // Small deadzone on pinch scale so pure 2-finger panning never jitters zoom
-                        val rawScale = if (prevDist > 12f && abs(dDist) > 1.2f) (dist / prevDist).coerceIn(0.82f, 1.22f) else 1f
+                        val camLocked = isCameraLocked()
+                        val rawScale = if (!camLocked && prevDist > 12f && abs(dDist) > 1.2f) (dist / prevDist).coerceIn(0.82f, 1.22f) else 1f
                         val oldZoom = zoom.coerceAtLeast(0.05f)
                         val cx = width * 0.5f
                         val cy = height * 0.5f
@@ -423,12 +433,12 @@ class VulkanCanvasView(
                         val stepAngle = wrapAngleRad(angle - prevAngle).coerceIn(-0.45f, 0.45f)
                         rotAccumRad += stepAngle
                         val unlockThresh = Math.toRadians(12.0).toFloat()
-                        if (!rotUnlocked && abs(rotAccumRad) > unlockThresh) {
+                        if (!camLocked && !rotUnlocked && abs(rotAccumRad) > unlockThresh) {
                             rotUnlocked = true
                             rawRotationRad = rotationRad
                         }
                         var dRot = 0f
-                        if (rotUnlocked) {
+                        if (!camLocked && rotUnlocked) {
                             rawRotationRad = wrapAngleRad(rawRotationRad + stepAngle)
                             val halfPi = (Math.PI * 0.5).toFloat()
                             val nearestRight = (kotlin.math.round(rawRotationRad / halfPi) * halfPi)

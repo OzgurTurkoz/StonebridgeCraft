@@ -17,7 +17,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -550,6 +559,29 @@ fun StonebridgeStudioScreen(
         var directSmartGuides by remember { mutableStateOf<List<SmartGuideLine>>(emptyList()) }
         var directWasSnapX by remember { mutableStateOf(false) }
         var directWasSnapY by remember { mutableStateOf(false) }
+        var focusMode by remember { mutableStateOf(false) }
+        var cameraLocked by remember { mutableStateOf(false) }
+        val currentCameraLocked by rememberUpdatedState(cameraLocked)
+
+        // 3-second debounced background auto-save whenever document history changes
+        LaunchedEffect(state.docInfo?.canUndo, state.layers.size) {
+            if (state.docInfo?.canUndo == true) {
+                kotlinx.coroutines.delay(3000L)
+                vm.autoSaveDraft(context)
+            }
+        }
+
+        // Lifecycle ON_STOP auto-save so OS background kill never loses work
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+            val obs = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP && vm.uiState.value.docInfo?.canUndo == true) {
+                    vm.autoSaveDraft(context)
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(obs)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+        }
         var lastAutoFitPanel by remember { mutableStateOf(s.activePanel) }
 
         LaunchedEffect(state.layers, s.activePanel) {
@@ -841,6 +873,7 @@ fun StonebridgeStudioScreen(
                             directSmartGuides = snap.guides
                         }
                     },
+                    isCameraLocked = { currentCameraLocked },
                     onDirectDragEnd = {
                         val finalDx = directDragDx
                         val finalDy = directDragDy
@@ -2523,6 +2556,7 @@ fun StonebridgeStudioScreen(
                                     dismissLivePanelIfActive()
                                 }
                                 vm.undo()
+                                vm.showActionHud("Geri alındı")
                             }
                         }
                     }
@@ -2565,30 +2599,13 @@ fun StonebridgeStudioScreen(
                                     dismissLivePanelIfActive()
                                 }
                                 vm.redo()
+                                vm.showActionHud("İleri alındı")
                             }
                         }
                     }
                 )
 
-                TopBarButton(
-                    icon = Icons.Default.PanTool,
-                    label = "Tek El",
-                    selected = s.singleFingerPanMode,
-                    onClick = { s.singleFingerPanMode = !s.singleFingerPanMode }
-                )
 
-                TopBarButton(
-                    icon = Icons.Default.CenterFocusStrong,
-                    label = "Ortala",
-                    onClick = { fitToSafeArea(s.pendingQuarterTurns, s.activePanel) }
-                )
-
-                TopBarButton(
-                    icon = Icons.Default.Compare,
-                    label = "Önce",
-                    selected = state.compareOriginal,
-                    onClick = { vm.toggleCompareOriginal() }
-                )
 
                 TopBarButton(
                     icon = Icons.Default.Layers,
@@ -2652,6 +2669,35 @@ fun StonebridgeStudioScreen(
                         expanded = s.showOpenMenu,
                         onDismissRequest = { s.showOpenMenu = false }
                     ) {
+                        DropdownMenuItem(
+                            text = { Text(if (s.singleFingerPanMode) "Tek El Kaydır: AÇIK" else "Tek El Kaydır (Pan)", color = if (s.singleFingerPanMode) StudioDesignTokens.Accent else StudioDesignTokens.TextPrimary) },
+                            onClick = {
+                                s.showOpenMenu = false
+                                s.singleFingerPanMode = !s.singleFingerPanMode
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Tuvali Ortala (Sığdır)") },
+                            onClick = {
+                                s.showOpenMenu = false
+                                fitToSafeArea(s.pendingQuarterTurns, s.activePanel)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Tam Ekran Odak Modu") },
+                            onClick = {
+                                s.showOpenMenu = false
+                                focusMode = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Katmanlı Taslak Kaydet (.pcraft)", color = StudioDesignTokens.Accent, fontWeight = FontWeight.SemiBold) },
+                            onClick = {
+                                s.showOpenMenu = false
+                                vm.saveProjectDraft(context)
+                            }
+                        )
+                        HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text("Fotoğraf Aç (Galeri)") },
                             onClick = {
@@ -3409,7 +3455,74 @@ fun StonebridgeStudioScreen(
             )
         }
 
+        // Parça A2: Interactive Zoom/Angle + Lock + Hold-to-Compare HUD Row
+        if (!focusMode && !s.showLayers && s.activeWorkspaceV2 == null) {
+            val zPct = remember(s.cameraTick, state.docInfo) {
+                ((s.canvasViewRef?.getCurrentZoom() ?: 1f) * 100f).roundToInt().coerceIn(5, 2400)
+            }
+            val rotDeg = remember(s.cameraTick) {
+                s.canvasViewRef?.getCurrentRotationDeg() ?: 0
+            }
+            StudioCanvasHudRow(
+                zoomPercent = zPct,
+                rotationDeg = rotDeg,
+                cameraLocked = cameraLocked,
+                compareActive = state.compareOriginal,
+                onResetView = { fitToSafeArea(s.pendingQuarterTurns, s.activePanel) },
+                onToggleCameraLock = {
+                    cameraLocked = !cameraLocked
+                    vm.showActionHud(if (cameraLocked) "Zoom & Döndürme Kilitlendi" else "Kamera Kilidi Açıldı")
+                },
+                onCompareHold = { hold -> vm.setCompareOriginalHold(hold) },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 70.dp, end = 12.dp)
+            )
+        }
+
+        // Parça A2: Hidden Active Layer Warning Banner
+        val activeHiddenLayer = remember(state.layers) {
+            state.layers.firstOrNull { it.isActive && !it.visible }
+        }
+        if (!focusMode && activeHiddenLayer != null) {
+            HiddenActiveLayerBanner(
+                layerName = activeHiddenLayer.name,
+                onMakeVisible = { vm.toggleLayerVisibility(activeHiddenLayer.id, true) },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 112.dp)
+            )
+        }
+
+        // Parça A2: Undo/Redo & Camera Action HUD Toast
+        ActionHudToast(
+            message = state.actionHudMessage,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 74.dp)
+        )
+
+        // Parça A2: Focus Mode Exit Pill
+        if (focusMode) {
+            FocusModeExitPill(
+                onExitFocus = { focusMode = false },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, end = 12.dp)
+            )
+        }
+
         // Studio v2.0 Fixed 4+1 Bottom Dock & Focused Tool Host
+        AnimatedVisibility(
+            visible = !focusMode,
+            enter = slideInVertically(tween(200)) { it / 3 } + fadeIn(tween(180)),
+            exit = slideOutVertically(tween(160)) { it / 3 } + fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -3453,6 +3566,7 @@ fun StonebridgeStudioScreen(
                 onClearAdjustGpuPreviewOnly = { clearAdjustGpuPreviewOnly() },
                 onPushGpuTransformPreview = { turns, fh, fv -> pushGpuTransformPreview(turns, fh, fv) }
             )
+        }
         }
 
         // Studio v2.0 Instant Command Palette (Fuzzy Search across all registered tools)

@@ -20,6 +20,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kastamonushop.app.bridge.NativeSurfaceBridge
 import com.kastamonushop.app.data.SavedGalleryStore
+import com.kastamonushop.app.data.ProjectDraftStore
+import com.kastamonushop.app.data.QualityProfile
+import com.kastamonushop.app.data.QualitySettingsStore
 import com.kastamonushop.app.data.SavedPhotoItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -93,6 +96,8 @@ data class EditorUiState(
     val docInfo: DocumentInfo? = null,
     val layers: List<LayerSummary> = emptyList(),
     val allLayerBounds: List<LayerBoundsEntry> = emptyList(),
+    val qualityProfile: QualityProfile = QualityProfile.MEDIUM,
+    val actionHudMessage: String? = null,
     val savedPhotos: List<SavedPhotoItem> = emptyList(),
     val activeTool: ActiveTool = ActiveTool.NONE,
     val rulerEnabled: Boolean = false,
@@ -2259,6 +2264,98 @@ class EditorViewModel : ViewModel() {
     }
 
     // --- Independent Active Layer Move / Scale / Rotate ---
+    private var actionHudJob: kotlinx.coroutines.Job? = null
+
+    fun showActionHud(msg: String, durationMs: Long = 1350L) {
+        actionHudJob?.cancel()
+        _uiState.update { it.copy(actionHudMessage = msg) }
+        actionHudJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(durationMs)
+            _uiState.update { it.copy(actionHudMessage = null) }
+        }
+    }
+
+    fun initQualityProfile(context: Context) {
+        val loaded = QualitySettingsStore.load(context)
+        _uiState.update { it.copy(qualityProfile = loaded) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { engine.setProxyQuality(loaded.proxyMaxDim.toUInt()) }
+        }
+    }
+
+    fun setQualityProfile(context: Context, profile: QualityProfile) {
+        QualitySettingsStore.save(context, profile)
+        _uiState.update { it.copy(qualityProfile = profile) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { engine.setProxyQuality(profile.proxyMaxDim.toUInt()) }
+        }
+        showStatus("Önizleme kalitesi: ${profile.labelTr.substringBefore(" (")} (${profile.proxyMaxDim}px)", 2200L)
+    }
+
+    fun setCompareOriginalHold(active: Boolean) {
+        if (_uiState.value.compareOriginal == active) return
+        toggleCompareOriginal()
+    }
+
+    fun openPcraftFile(file: File) {
+        currentSavedPhotoId = null
+        currentSavedDisplayName = file.nameWithoutExtension
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                val bytes = file.readBytes()
+                val info = engine.openDocumentBytes(file.name, bytes)
+                val layers = engine.getLayers()
+                val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
+                _uiState.update {
+                    it.copy(
+                        docInfo = info,
+                        layers = layers,
+                        allLayerBounds = bounds,
+                        isBusy = false,
+                        bwLayerId = null,
+                        invertLayerId = null,
+                        symmetryMode = "off",
+                        rulerEnabled = false,
+                        activeTool = ActiveTool.NONE,
+                        fitCameraSignal = it.fitCameraSignal + 1
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Proje açılamadı: ${err.message}", 3200L)
+            }
+        }
+    }
+
+    fun saveProjectDraft(context: Context, title: String? = null, onDone: (Boolean) -> Unit = {}) {
+        val docName = title ?: currentSavedDisplayName ?: _uiState.value.docInfo?.name ?: "Proje"
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = runCatching {
+                val pcraftBytes = engine.exportDocumentBytes("pcraft")
+                val thumbPng = runCatching { engine.exportDocumentBytes("png") }.getOrNull()
+                val saved = ProjectDraftStore.saveProject(context, docName, pcraftBytes, thumbPng)
+                if (saved != null) {
+                    ProjectDraftStore.clearAutosave(context)
+                }
+                saved != null
+            }.getOrDefault(false)
+            if (ok) showStatus("Katmanlı proje kaydedildi (.pcraft)", 2200L)
+            else showStatus("Proje kaydedilemedi", 2600L)
+            withContext(Dispatchers.Main) { onDone(ok) }
+        }
+    }
+
+    fun autoSaveDraft(context: Context) {
+        if (_uiState.value.docInfo == null) return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val pcraftBytes = engine.exportDocumentBytes("pcraft")
+                ProjectDraftStore.writeAutosave(context, pcraftBytes, null)
+            }
+        }
+    }
+
     fun refreshAllLayerBounds() {
         viewModelScope.launch(Dispatchers.IO) {
             val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
@@ -3401,12 +3498,14 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun newBlankCanvas() {
+    fun newBlankCanvas(width: Int = 2048, height: Int = 2048, title: String = "StonebridgeCraft Canvas") {
         currentSavedPhotoId = null
-        currentSavedDisplayName = null
+        currentSavedDisplayName = title
+        val w = width.coerceIn(128, 4096).toUInt()
+        val h = height.coerceIn(128, 4096).toUInt()
         paintExecutor.execute {
             runCatching {
-                val info = engine.newDocument("StonebridgeCraft Canvas", 2048u, 2048u)
+                val info = engine.newDocument(title, w, h)
                 val layers = engine.getLayers()
                 _uiState.update {
                     it.copy(
@@ -3557,7 +3656,9 @@ class EditorViewModel : ViewModel() {
                             else -> 4096
                         }
                     }.getOrDefault(2560)
-                    val fastDecoded = decodeHardwareSafeRgba(resolver, uri, maxLongEdge = ramMaxEdge)
+                    val userMaxEdge = _uiState.value.qualityProfile.maxCanvasEdge
+                val effectiveMaxEdge = userMaxEdge.coerceIn(1024, 4096)
+                val fastDecoded = decodeHardwareSafeRgba(resolver, uri, maxLongEdge = effectiveMaxEdge)
                     if (fastDecoded != null) {
                         val (w, h, payload) = fastDecoded
                         downscaledNote = payload.second

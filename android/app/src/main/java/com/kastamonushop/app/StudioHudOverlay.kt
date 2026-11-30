@@ -1,0 +1,240 @@
+package com.kastamonushop.app
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Compact interactive Zoom % / Angle ° capsule + Camera Lock + Hold-to-Compare ("Önce") pill.
+ */
+@Composable
+internal fun StudioCanvasHudRow(
+    zoomPercent: Int,
+    rotationDeg: Int,
+    cameraLocked: Boolean,
+    compareActive: Boolean,
+    onResetView: () -> Unit,
+    onToggleCameraLock: () -> Unit,
+    onCompareHold: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Zoom % & Angle ° Pill (tap to reset to Fit/0°) + Lock toggle
+        Surface(
+            shape = RoundedCornerShape(StudioDesignTokens.RadiusPill),
+            color = StudioDesignTokens.Surface1.copy(alpha = 0.88f),
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (cameraLocked) StudioDesignTokens.AccentBorder else StudioDesignTokens.HairlineBorder
+            )
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(StudioDesignTokens.RadiusPill))
+                        .clickable(onClick = onResetView)
+                        .padding(horizontal = 9.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = if (abs(rotationDeg) >= 1) "${zoomPercent}% · ${rotationDeg}°" else "${zoomPercent}%",
+                        color = StudioDesignTokens.TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(StudioDesignTokens.RadiusPill))
+                        .clickable(onClick = onToggleCameraLock),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (cameraLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                        contentDescription = if (cameraLocked) "Kamera Kilitli" else "Kamerayı Kilitle",
+                        tint = if (cameraLocked) StudioDesignTokens.Accent else StudioDesignTokens.TextMuted,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+        }
+
+        // Hold-to-Compare ("Önce") pill — press & hold shows original, release returns immediately
+        Surface(
+            modifier = Modifier
+                .clip(RoundedCornerShape(StudioDesignTokens.RadiusPill))
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onPress = {
+                            onCompareHold(true)
+                            tryAwaitRelease()
+                            onCompareHold(false)
+                        }
+                    )
+                },
+            shape = RoundedCornerShape(StudioDesignTokens.RadiusPill),
+            color = if (compareActive) StudioDesignTokens.Accent else StudioDesignTokens.Surface1.copy(alpha = 0.88f),
+            border = BorderStroke(1.dp, if (compareActive) StudioDesignTokens.Accent else StudioDesignTokens.HairlineBorder)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Compare,
+                    contentDescription = "Önce / Sonra (Basılı Tut)",
+                    tint = if (compareActive) Color(0xFF111215) else StudioDesignTokens.TextPrimary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = if (compareActive) "Orijinal" else "Önce",
+                    color = if (compareActive) Color(0xFF111215) else StudioDesignTokens.TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HiddenActiveLayerBanner(
+    layerName: String,
+    onMakeVisible: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(StudioDesignTokens.RadiusPill),
+        color = StudioDesignTokens.Surface1.copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, StudioDesignTokens.AccentBorder)
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.VisibilityOff,
+                contentDescription = null,
+                tint = StudioDesignTokens.Accent,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = "Seçili katman gizli ($layerName)",
+                color = StudioDesignTokens.TextPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(StudioDesignTokens.RadiusPill))
+                    .clickable(onClick = onMakeVisible),
+                shape = RoundedCornerShape(StudioDesignTokens.RadiusPill),
+                color = StudioDesignTokens.Accent
+            ) {
+                Text(
+                    text = "Göster",
+                    color = Color(0xFF111215),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ActionHudToast(
+    message: String?,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = !message.isNullOrBlank(),
+        enter = fadeIn(tween(140)),
+        exit = fadeOut(tween(220)),
+        modifier = modifier
+    ) {
+        Surface(
+            shape = RoundedCornerShape(StudioDesignTokens.RadiusPill),
+            color = StudioDesignTokens.Surface2.copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, StudioDesignTokens.HairlineBorder),
+            shadowElevation = 6.dp
+        ) {
+            Text(
+                text = message ?: "",
+                color = StudioDesignTokens.TextPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun FocusModeExitPill(
+    onExitFocus: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(StudioDesignTokens.RadiusPill))
+            .clickable(onClick = onExitFocus),
+        shape = RoundedCornerShape(StudioDesignTokens.RadiusPill),
+        color = StudioDesignTokens.Surface1.copy(alpha = 0.88f),
+        border = BorderStroke(1.dp, StudioDesignTokens.AccentBorder)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.FullscreenExit,
+                contentDescription = "Odak Modundan Çık",
+                tint = StudioDesignTokens.Accent,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = "Arayüzü Göster",
+                color = StudioDesignTokens.TextPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}

@@ -468,6 +468,7 @@ pub(crate) struct EngineCore {
     live_adjustment: Option<LiveAdjustmentSession>,
     live_filter: Option<LiveFilterSession>,
     proxy_preview: Option<ProxyPreviewSession>,
+    pub proxy_max_dim: u32,
     live_liquify: Option<ActiveLiquifySession>,
     transform_hidden_layer: Option<LayerId>,
     original_snapshot: Option<Arc<Document>>,
@@ -512,6 +513,7 @@ impl EngineCore {
             live_adjustment: None,
             live_filter: None,
             proxy_preview: None,
+            proxy_max_dim: 768,
             live_liquify: None,
             transform_hidden_layer: None,
             original_snapshot: initial_snapshot,
@@ -1015,22 +1017,29 @@ fn ensure_proxy_preview_locked(guard: &mut EngineCore) -> Result<(), EngineError
 }
 
 fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_proxy: u32) -> Result<(), EngineError> {
-    if let Some(ref p) = guard.proxy_preview {
-        let cur_max = p.base_doc.size.width.max(p.base_doc.size.height);
-        if cur_max <= max_proxy {
-            return Ok(());
-        }
-        guard.proxy_preview = None;
-    }
+    let user_cap = guard.proxy_max_dim.clamp(256, 1536);
+    let effective_max = if max_proxy == 512 {
+        user_cap
+    } else {
+        max_proxy.min(user_cap)
+    };
     let (real_doc, active_id) = {
         let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
         (Arc::clone(ds.doc()), ds.active_layer())
     };
     let real_w = real_doc.size.width.max(1);
     let real_h = real_doc.size.height.max(1);
-    let scale = (max_proxy as f32 / real_w.max(real_h) as f32).min(1.0);
-    let pw = ((real_w as f32 * scale).round() as u32).clamp(1, max_proxy);
-    let ph = ((real_h as f32 * scale).round() as u32).clamp(1, max_proxy);
+    let target_max = effective_max.min(real_w.max(real_h));
+    if let Some(ref p) = guard.proxy_preview {
+        let cur_max = p.base_doc.size.width.max(p.base_doc.size.height);
+        if cur_max == target_max || (cur_max <= target_max && cur_max + 2 >= target_max) {
+            return Ok(());
+        }
+        guard.proxy_preview = None;
+    }
+    let scale = (effective_max as f32 / real_w.max(real_h) as f32).min(1.0);
+    let pw = ((real_w as f32 * scale).round() as u32).clamp(1, effective_max);
+    let ph = ((real_h as f32 * scale).round() as u32).clamp(1, effective_max);
 
     let mut ps = Session::new();
     ps.add_document((*real_doc).clone(), None);
@@ -5323,6 +5332,17 @@ impl KastamonuEngine {
     }
 
     /// Returns bounds for all visible non-group layers for direct manipulation & Smart Guides.
+    /// Sets the live proxy preview max dimension (Yüksek 1280, Orta 768, Düşük 512, Patates 320).
+    pub fn set_proxy_quality(&self, max_dim: u32) {
+        let mut guard = self.core.lock();
+        let clamped = max_dim.clamp(256, 1536);
+        if guard.proxy_max_dim != clamped {
+            guard.proxy_max_dim = clamped;
+            guard.proxy_preview = None;
+            guard.mark_full_dirty();
+        }
+    }
+
     pub fn get_all_layer_bounds(&self) -> Vec<LayerBoundsEntry> {
         let guard = self.core.lock();
         let Some(ds) = guard.session.active() else {
@@ -14604,5 +14624,31 @@ LUT_3D_SIZE 2
         let entry_after = bounds_after.iter().find(|b| b.layer_id == lid).expect("entry after");
         assert!(entry_after.x0 >= 68 && entry_after.x0 <= 72, "x0 shifted by +30: {}", entry_after.x0);
         assert!(entry_after.y0 >= 68 && entry_after.y0 <= 72, "y0 shifted by +20: {}", entry_after.y0);
+    }
+
+    #[test]
+    fn test_a2_proxy_quality_tier_scales_preview_resolution() {
+        let eng = test_engine();
+        eng.new_document("a2_quality".into(), 1600, 1200).expect("new_document");
+
+        // Potato tier: 320px
+        eng.set_proxy_quality(320);
+        {
+            let mut guard = eng.core.lock();
+            ensure_proxy_preview_sized_locked(&mut guard, 512).expect("potato proxy");
+            let p = guard.proxy_preview.as_ref().expect("proxy exists");
+            assert_eq!(p.base_doc.size.width, 320);
+            assert_eq!(p.base_doc.size.height, 240);
+        }
+
+        // High tier: 1280px — must invalidate 320px proxy and rebuild at 1280x960
+        eng.set_proxy_quality(1280);
+        {
+            let mut guard = eng.core.lock();
+            ensure_proxy_preview_sized_locked(&mut guard, 512).expect("high proxy");
+            let p = guard.proxy_preview.as_ref().expect("proxy exists");
+            assert_eq!(p.base_doc.size.width, 1280);
+            assert_eq!(p.base_doc.size.height, 960);
+        }
     }
 }
