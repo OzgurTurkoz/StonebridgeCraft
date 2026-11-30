@@ -1150,7 +1150,7 @@ internal object ToolRegistryV2 {
             vm.setTool(ActiveTool.NONE)
             s.pTl = Offset(0.12f, 0.12f); s.pTr = Offset(0.88f, 0.12f)
             s.pBr = Offset(0.88f, 0.88f); s.pBl = Offset(0.12f, 0.88f)
-            s.activePanel = BottomPanel.PERSPECTIVE_CROP_EDIT
+            s.activePanel = BottomPanel.PERSPECTIVE_CROP_PRO_EDIT
         },
         StudioToolSpec(
             id = "canvas_size_pro",

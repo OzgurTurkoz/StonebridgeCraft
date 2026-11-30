@@ -2503,47 +2503,49 @@ class EditorViewModel : ViewModel() {
         onSuccess: () -> Unit = {}
     ) {
         if (corners.size != 4) return
-        val cStr = corners.joinToString(prefix = "[", postfix = "]") { (x, y) ->
-            String.format(java.util.Locale.US, "[%.2f,%.2f]", x, y)
+        val planesArr = org.json.JSONArray()
+        val cornersArr = org.json.JSONArray()
+        corners.forEach { (x, y) ->
+            cornersArr.put(org.json.JSONArray().put(x.toDouble()).put(y.toDouble()))
         }
-        val planesSb = StringBuilder("[{"corners":$cStr}")
+        planesArr.put(org.json.JSONObject().put("corners", cornersArr))
         if (tearOffEnabled) {
-            planesSb.append(
-                String.format(
-                    java.util.Locale.US,
-                    ",{"from":0,"edge":"%s","angle":%.1f,"depth":%.2f}",
-                    tearOffEdge, tearOffAngle, tearOffDepth
-                )
+            planesArr.put(
+                org.json.JSONObject()
+                    .put("from", 0)
+                    .put("edge", tearOffEdge)
+                    .put("angle", tearOffAngle.toDouble())
+                    .put("depth", tearOffDepth.toDouble())
             )
         }
-        planesSb.append("]")
-
-        val bodySb = StringBuilder("{"planes":$planesSb,"newLayer":$newLayer")
+        val body = org.json.JSONObject()
+            .put("planes", planesArr)
+            .put("newLayer", newLayer)
         if (mode == "paste" && pasteLayerId != null) {
-            bodySb.append(
-                String.format(
-                    java.util.Locale.US,
-                    ","paste":[{"plane":%d,"layer":%s,"at":[%.3f,%.3f],"width":%.3f}]",
-                    pastePlane, pasteLayerId.toString(), pasteU, pasteV, pasteWidth
-                )
-            )
+            val pasteItem = org.json.JSONObject()
+                .put("plane", pastePlane)
+                .put("layer", pasteLayerId.toLong())
+                .put("at", org.json.JSONArray().put(pasteU.toDouble()).put(pasteV.toDouble()))
+                .put("width", pasteWidth.toDouble())
+            body.put("paste", org.json.JSONArray().put(pasteItem))
         } else if (mode == "clone" && cloneSource != null && clonePoints.isNotEmpty()) {
-            val ptsStr = clonePoints.joinToString(prefix = "[", postfix = "]") { (x, y) ->
-                String.format(java.util.Locale.US, "[%.2f,%.2f]", x, y)
+            val ptsArr = org.json.JSONArray()
+            clonePoints.forEach { (x, y) ->
+                ptsArr.put(org.json.JSONArray().put(x.toDouble()).put(y.toDouble()))
             }
-            bodySb.append(
-                String.format(
-                    java.util.Locale.US,
-                    ","clone":[{"source":[%.2f,%.2f],"points":%s,"size":%.1f,"hardness":%.1f,"opacity":%.1f}]",
-                    cloneSource.first, cloneSource.second, ptsStr, cloneSize, cloneHardness, cloneOpacity
-                )
-            )
+            val cloneItem = org.json.JSONObject()
+                .put("source", org.json.JSONArray().put(cloneSource.first.toDouble()).put(cloneSource.second.toDouble()))
+                .put("points", ptsArr)
+                .put("size", cloneSize.toDouble())
+                .put("hardness", cloneHardness.toDouble())
+                .put("opacity", cloneOpacity.toDouble())
+            body.put("clone", org.json.JSONArray().put(cloneItem))
         }
-        bodySb.append("}")
+        val paramsJson = body.toString()
 
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(isBusy = true) }
-            runCatching { engine.applyVanishingPointPro(bodySb.toString()) }
+            runCatching { engine.applyVanishingPointPro(paramsJson) }
                 .onSuccess { info ->
                     val layers = runCatching { engine.getLayers() }.getOrNull()
                     _uiState.update { it.copy(docInfo = info, layers = layers ?: it.layers, isBusy = false) }

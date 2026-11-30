@@ -1903,7 +1903,7 @@ internal fun StudioBottomPanelHost(
                     s = s
                 )
                 BottomPanel.REMOVE_BG_PRO_EDIT,
-                BottomPanel.PERSPECTIVE_CROP_EDIT,
+                BottomPanel.PERSPECTIVE_CROP_PRO_EDIT,
                 BottomPanel.VANISHING_POINT_EDIT -> Parca9ExtendedPanelHost(
                     panel = panel,
                     vm = vm,

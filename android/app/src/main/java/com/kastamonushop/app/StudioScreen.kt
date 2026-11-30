@@ -953,7 +953,7 @@ fun StonebridgeStudioScreen(
         }
 
         // Parça 9: Interactive 4-Corner Perspective Crop & 3D Vanishing Point Overlay
-        if (s.activePanel == BottomPanel.PERSPECTIVE_CROP_EDIT || s.activePanel == BottomPanel.VANISHING_POINT_EDIT) {
+        if (s.activePanel == BottomPanel.PERSPECTIVE_CROP_PRO_EDIT || s.activePanel == BottomPanel.VANISHING_POINT_EDIT) {
             val docW = (state.docInfo?.width ?: 2048u).toFloat()
             val docH = (state.docInfo?.height ?: 2048u).toFloat()
             QuadPerspectiveOverlay(
