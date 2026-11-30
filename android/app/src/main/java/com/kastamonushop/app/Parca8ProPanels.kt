@@ -108,8 +108,8 @@ private fun PaletteHarmonyProPanel(
     var showSaveDialog by remember { mutableStateOf(false) }
     var paletteNameDraft by remember { mutableStateOf("Marka Paletim") }
 
-    val harmonies = remember(state.brushColorHex, harmonyMode) {
-        computeColorHarmonies(state.brushColorHex, harmonyMode)
+    val harmonies = remember(state.colorHex, harmonyMode) {
+        computeColorHarmonies(state.colorHex, harmonyMode)
     }
 
     LaunchedEffect(Unit) {
@@ -129,7 +129,7 @@ private fun PaletteHarmonyProPanel(
     ) {
         BottomEditorHeader(
             title = "Renk Paleti & Uyum Stüdyosu",
-            subtitle = "Aktif Renk: ${state.brushColorHex.uppercase()}",
+            subtitle = "Aktif Renk: ${state.colorHex.uppercase()}",
             applyLabel = null,
             onClose = onClose,
             onApply = null
@@ -178,8 +178,8 @@ private fun PaletteHarmonyProPanel(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 extracted.forEach { hex ->
-                    PaletteSwatchTile(hex = hex, selected = state.brushColorHex.equals(hex, true)) {
-                        vm.setBrushColor(hex)
+                    PaletteSwatchTile(hex = hex, selected = state.colorHex.equals(hex, true)) {
+                        vm.updateBrush(colorHex = hex)
                         vm.showActionHud("Renk seçildi: $hex")
                     }
                 }
@@ -201,8 +201,8 @@ private fun PaletteHarmonyProPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             harmonies.forEach { hex ->
-                PaletteSwatchTile(hex = hex, selected = state.brushColorHex.equals(hex, true)) {
-                    vm.setBrushColor(hex)
+                PaletteSwatchTile(hex = hex, selected = state.colorHex.equals(hex, true)) {
+                    vm.updateBrush(colorHex = hex)
                     vm.showActionHud("Uyum rengi: $hex")
                 }
             }
@@ -232,7 +232,7 @@ private fun PaletteHarmonyProPanel(
                                         .background(parseSafeHex(hex))
                                         .border(1.dp, StudioDesignTokens.HairlineBorder, CircleShape)
                                         .clickable {
-                                            vm.setBrushColor(hex)
+                                            vm.updateBrush(colorHex = hex)
                                             vm.showActionHud("Renk: $hex")
                                         }
                                 )
@@ -327,7 +327,7 @@ private fun BrushDynamicsProPanel(
     var brushNameDraft by remember { mutableStateOf("Özel Fırçam") }
 
     val pushDynamics: () -> Unit = {
-        vm.setBrushDynamics(
+        vm.updateBrushDynamics(
             spacing = s.brushSpacing,
             scatter = s.brushScatter,
             sizeJitter = s.brushSizeJitter,
@@ -372,9 +372,7 @@ private fun BrushDynamicsProPanel(
                         Row(
                             modifier = Modifier
                                 .clickable {
-                                    vm.setBrushSize(b.size)
-                                    vm.setBrushHardness(b.hardness)
-                                    vm.setBrushOpacity(b.opacity)
+                                    vm.updateBrush(size = b.size, hardness = b.hardness, opacity = b.opacity, flow = b.flow)
                                     s.brushSpacing = b.spacing
                                     s.brushScatter = b.scatter
                                     s.brushSizeJitter = b.sizeJitter
@@ -511,7 +509,7 @@ private fun PenBezierPathProPanel(
             Button(
                 enabled = canRun,
                 onClick = {
-                    vm.applyBezierPathPro(s.penPathPoints, true, "select", s.penStrokeWidth, state.brushColorHex) {
+                    vm.applyBezierPathPro(s.penPathPoints, true, "select", s.penStrokeWidth, state.colorHex) {
                         s.penPathPoints = emptyList()
                         onCommitted()
                     }
@@ -524,7 +522,7 @@ private fun PenBezierPathProPanel(
             Button(
                 enabled = canRun,
                 onClick = {
-                    vm.applyBezierPathPro(s.penPathPoints, s.penPathClosed, "stroke", s.penStrokeWidth, state.brushColorHex) {
+                    vm.applyBezierPathPro(s.penPathPoints, s.penPathClosed, "stroke", s.penStrokeWidth, state.colorHex) {
                         s.penPathPoints = emptyList()
                         onCommitted()
                     }
@@ -537,7 +535,7 @@ private fun PenBezierPathProPanel(
             Button(
                 enabled = s.penPathPoints.size >= 3,
                 onClick = {
-                    vm.applyBezierPathPro(s.penPathPoints, true, "fill", s.penStrokeWidth, state.brushColorHex) {
+                    vm.applyBezierPathPro(s.penPathPoints, true, "fill", s.penStrokeWidth, state.colorHex) {
                         s.penPathPoints = emptyList()
                         onCommitted()
                     }
