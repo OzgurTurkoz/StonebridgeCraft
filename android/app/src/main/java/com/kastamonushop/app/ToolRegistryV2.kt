@@ -1456,6 +1456,46 @@ internal object ToolRegistryV2 {
         ) {
             vm.setTool(ActiveTool.NONE)
             s.activePanel = BottomPanel.ACTIONS_GRID_PRO_EDIT
+        }        ,
+        StudioToolSpec(
+            id = "remove_bg_pro",
+            title = "Arka Planı Kaldır",
+            workspace = StudioWorkspace.SELECT,
+            group = "Akıllı Seçim",
+            icon = Icons.Default.AutoFixHigh,
+            keywords = listOf("arka plan", "kaldır", "sil", "remove background", "dekupe", "maske", "şeffaf"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.REMOVE_BG_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "perspective_crop_pro",
+            title = "Perspektif Kırpma",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Tuval & Çıktı",
+            icon = Icons.Default.CropFree,
+            keywords = listOf("perspektif", "kırp", "perspective crop", "belge", "düzelt", "köşe", "tarama"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            val d = state.docInfo
+            s.resetPerspCorners((d?.width ?: 2048u).toFloat(), (d?.height ?: 2048u).toFloat())
+            s.activePanel = BottomPanel.PERSPECTIVE_CROP_EDIT
+        },
+        StudioToolSpec(
+            id = "vanishing_point_pro",
+            title = "3D Perspektif (VP)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Dönüşüm & Bük",
+            icon = Icons.Default.ViewInAr,
+            keywords = listOf("vanishing point", "3d", "perspektif", "düzlem", "mockup", "duvar", "klon"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            val d = state.docInfo
+            s.resetPerspCorners((d?.width ?: 2048u).toFloat(), (d?.height ?: 2048u).toFloat())
+            s.activePanel = BottomPanel.VANISHING_POINT_EDIT
         }
     )
 

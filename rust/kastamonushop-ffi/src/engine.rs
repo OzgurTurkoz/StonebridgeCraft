@@ -5396,6 +5396,91 @@ impl KastamonuEngine {
     }
 
     /// Sets the document undo/history depth (35..200) and proportional history memory budget.
+    /// One-tap offline Remove Background (`layer.removeBackground`) creating a non-destructive layer mask.
+    pub fn remove_background_pro(
+        &self,
+        refine: bool,
+        sample_all_layers: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        // Unlock active layer if locked so background removal succeeds cleanly
+        if let Some(ds) = guard.session.active() {
+            if let Some(aid) = ds.active_layer() {
+                if ds.doc().layer(aid).is_some_and(|l| l.locks.pixels || l.locks.all) {
+                    let _ = guard.session.execute("layer.setProps", json!({ "lockPixels": false, "lockAll": false }));
+                }
+            }
+        }
+        guard
+            .session
+            .execute(
+                "layer.removeBackground",
+                json!({ "refine": refine, "sampleAllLayers": sample_all_layers }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// 4-corner Perspective Crop (`image.perspectiveCrop`) rectifying a skewed quad onto an upright canvas.
+    pub fn apply_perspective_crop_pro(
+        &self,
+        corners_json: String,
+        width: Option<u32>,
+        height: Option<u32>,
+        interpolation: String,
+        flatten_unsupported: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let corners_val: Value = serde_json::from_str(&corners_json)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        if flatten_unsupported {
+            let _ = guard.session.execute("layer.flattenImage", json!({}));
+        }
+        let mut params = json!({
+            "corners": corners_val,
+            "interpolation": match interpolation.as_str() {
+                "bilinear" | "nearest" | "bicubic" => interpolation.as_str(),
+                _ => "bicubic",
+            }
+        });
+        if let Some(w) = width {
+            if w >= 16 {
+                params["width"] = json!(w);
+            }
+        }
+        if let Some(h) = height {
+            if h >= 16 {
+                params["height"] = json!(h);
+            }
+        }
+        guard
+            .session
+            .execute("image.perspectiveCrop", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// 3D Vanishing Point (`filter.vanishingPoint`) supporting perspective planes, tear-off planes, layer paste & 3D clone.
+    pub fn apply_vanishing_point_pro(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
+        let params: Value = serde_json::from_str(&params_json)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("filter.vanishingPoint", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
     pub fn set_history_limit(&self, max_states: u32) {
         let mut guard = self.core.lock();
         let states = max_states.clamp(20, 250);
@@ -14961,5 +15046,51 @@ LUT_3D_SIZE 2
             .apply_bezier_path_pro(pts, true, "fill".into(), 6.0, "#10B981".into())
             .expect("bezier fill");
         assert_eq!(info.width, 160);
+    }
+
+    #[test]
+    fn test_p9_remove_background_pro_creates_non_destructive_mask() {
+        let eng = test_engine();
+        eng.new_document("p9_rembg".into(), 160, 160).expect("new_document");
+        // Draw a distinct centered dark-red subject on white background
+        let _ = eng.select_rect(45, 45, 70, 70, false, "replace".into()).expect("sel");
+        let _ = eng.fill_selection_pixels("#B91C1C".into()).expect("fill");
+        let _ = eng.select_deselect().expect("desel");
+        let info = eng.remove_background_pro(true, false).expect("remove_background_pro");
+        assert_eq!(info.width, 160);
+        let layers = eng.get_layers().expect("layers");
+        assert!(layers.iter().any(|l| l.has_mask), "Remove Background must create a non-destructive layer mask");
+    }
+
+    #[test]
+    fn test_p9_perspective_crop_pro_rectifies_quad() {
+        let eng = test_engine();
+        eng.new_document("p9_pcrop".into(), 200, 200).expect("new_document");
+        let corners = "[[30,20],[170,35],[180,175],[20,165]]".to_string();
+        let info = eng
+            .apply_perspective_crop_pro(corners, Some(120), Some(100), "bicubic".into(), false)
+            .expect("perspective crop");
+        assert_eq!(info.width, 120);
+        assert_eq!(info.height, 100);
+    }
+
+    #[test]
+    fn test_p9_vanishing_point_pro_pastes_layer_onto_3d_plane() {
+        let eng = test_engine();
+        eng.new_document("p9_vp".into(), 200, 200).expect("new_document");
+        // Create a logo/patch layer to paste onto the 3D plane
+        let layers = eng.add_layer("Logo".into()).expect("add logo");
+        let logo_id = layers.iter().find(|l| l.name == "Logo").expect("logo_id").id;
+        eng.select_layer(logo_id).expect("sel logo");
+        let _ = eng.select_rect(20, 20, 60, 60, false, "replace".into()).expect("rect");
+        let _ = eng.fill_selection_pixels("#2563EB".into()).expect("fill");
+        let _ = eng.select_deselect().expect("desel");
+
+        let vp_json = format!(
+            r#"{{"planes":[{{"corners":[[30,40],[170,25],[175,165],[35,175]]}}],"paste":[{{"plane":0,"layer":{},"at":[0.2,0.2],"width":0.6}}],"newLayer":true}}"#,
+            logo_id
+        );
+        let info = eng.apply_vanishing_point_pro(vp_json).expect("vanishing point paste");
+        assert!(info.layer_count >= 3, "newLayer=true must create a new layer for VP paste");
     }
 }

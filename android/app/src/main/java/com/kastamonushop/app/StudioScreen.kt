@@ -952,6 +952,40 @@ fun StonebridgeStudioScreen(
             )
         }
 
+        // Parça 9: Interactive 4-Corner Perspective Crop & 3D Vanishing Point Overlay
+        if (s.activePanel == BottomPanel.PERSPECTIVE_CROP_EDIT || s.activePanel == BottomPanel.VANISHING_POINT_EDIT) {
+            val docW = (state.docInfo?.width ?: 2048u).toFloat()
+            val docH = (state.docInfo?.height ?: 2048u).toFloat()
+            QuadPerspectiveOverlay(
+                canvasView = s.canvasViewRef,
+                cameraTick = s.cameraTick,
+                corners = s.perspCorners,
+                accentColor = if (s.activePanel == BottomPanel.VANISHING_POINT_EDIT) Color(0xFF22D3EE) else StudioDesignTokens.Accent,
+                isVpCloneMode = s.activePanel == BottomPanel.VANISHING_POINT_EDIT && s.vpMode == "clone",
+                vpPickingSource = s.vpPickingCloneSource,
+                vpCloneSource = s.vpCloneSource,
+                vpClonePoints = s.vpClonePoints,
+                onCornerMove = { idx, nx, ny ->
+                    if (idx in 0..3 && s.perspCorners.size == 4) {
+                        val clampedX = nx.coerceIn(-docW * 0.25f, docW * 1.25f)
+                        val clampedY = ny.coerceIn(-docH * 0.25f, docH * 1.25f)
+                        val mut = s.perspCorners.toMutableList()
+                        mut[idx] = clampedX to clampedY
+                        s.perspCorners = mut
+                    }
+                },
+                onVpTap = { dx, dy ->
+                    if (s.vpPickingCloneSource) {
+                        s.vpCloneSource = dx to dy
+                        s.vpPickingCloneSource = false
+                        vm.showActionHud("3D Klon kaynağı seçildi")
+                    } else {
+                        s.vpClonePoints = s.vpClonePoints + (dx to dy)
+                    }
+                }
+            )
+        }
+
         // Parça 8: Design Grid, Custom Guides & Live Pen Bezier Path Overlay
         Parca8CanvasOverlays(
             canvasView = s.canvasViewRef,

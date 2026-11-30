@@ -110,7 +110,9 @@ fun StonebridgeAppRoot(vm: EditorViewModel = viewModel()) {
             projectDrafts = projectDrafts,
             hasAutosave = hasAutosave,
             qualityProfile = state.qualityProfile,
+            historyLimit = state.historyLimit,
             onSelectQuality = { profile -> vm.setQualityProfile(context, profile) },
+            onSelectHistoryLimit = { steps -> vm.setHistoryLimit(context, steps) },
             onPickPhoto = {
                 homePhotoLauncher.launch(buildDirectGalleryPickIntent(context))
             },
@@ -156,7 +158,9 @@ private fun StonebridgeHomeScreen(
     projectDrafts: List<ProjectDraftItem>,
     hasAutosave: Boolean,
     qualityProfile: QualityProfile,
+    historyLimit: Int,
     onSelectQuality: (QualityProfile) -> Unit,
+    onSelectHistoryLimit: (Int) -> Unit,
     onPickPhoto: () -> Unit,
     onCreateCanvas: (Int, Int, String) -> Unit,
     onResumeAutosave: () -> Unit,
@@ -200,7 +204,7 @@ private fun StonebridgeHomeScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Kalite: ${qualityProfile.labelTr.substringBefore(" (")} (${qualityProfile.proxyMaxDim}px)",
+                    text = "Kalite: ${qualityProfile.labelTr.substringBefore(" (")} · $historyLimit Geri Alma",
                     color = StudioDesignTokens.TextMuted,
                     fontSize = 11.sp
                 )
@@ -223,7 +227,7 @@ private fun StonebridgeHomeScreen(
                 }
                 Surface(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .clip(RoundedCornerShape(StudioDesignTokens.RadiusMd))
                         .clickable { showSettingsDialog = true },
                     shape = RoundedCornerShape(StudioDesignTokens.RadiusMd),
@@ -234,8 +238,8 @@ private fun StonebridgeHomeScreen(
                         Icon(
                             imageVector = Icons.Default.Settings,
                             contentDescription = "Ayarlar",
-                            tint = StudioDesignTokens.TextPrimary,
-                            modifier = Modifier.size(20.dp)
+                            tint = StudioDesignTokens.Accent,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
@@ -502,9 +506,9 @@ private fun StonebridgeHomeScreen(
     if (showSettingsDialog) {
         QualitySettingsDialog(
             currentProfile = qualityProfile,
-            onSelect = { profile ->
-                onSelectQuality(profile)
-            },
+            currentHistoryLimit = historyLimit,
+            onSelect = { profile -> onSelectQuality(profile) },
+            onSelectHistoryLimit = { steps -> onSelectHistoryLimit(steps) },
             onDismiss = { showSettingsDialog = false }
         )
     }
@@ -552,7 +556,9 @@ private fun ColumnScope.EmptyHubPlaceholder(
 @Composable
 private fun QualitySettingsDialog(
     currentProfile: QualityProfile,
+    currentHistoryLimit: Int,
     onSelect: (QualityProfile) -> Unit,
+    onSelectHistoryLimit: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -569,7 +575,7 @@ private fun QualitySettingsDialog(
                     tint = StudioDesignTokens.Accent
                 )
                 Text(
-                    text = "Ayarlar · Önizleme Kalitesi",
+                    text = "Ayarlar · Performans",
                     color = StudioDesignTokens.TextPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
@@ -621,6 +627,45 @@ private fun QualitySettingsDialog(
                                     text = profile.subtitleTr,
                                     color = StudioDesignTokens.TextMuted,
                                     fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Geri Alma Limiti (Bağımsız)",
+                    color = StudioDesignTokens.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Önizleme kalitesinden bağımsız olarak kaç geri alma adımı saklanacağını seç.",
+                    color = StudioDesignTokens.TextMuted,
+                    fontSize = 11.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    com.kastamonushop.app.data.QualitySettingsStore.HISTORY_LIMIT_OPTIONS.forEach { steps ->
+                        val active = steps == currentHistoryLimit
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(StudioDesignTokens.RadiusSm))
+                                .clickable { onSelectHistoryLimit(steps) },
+                            shape = RoundedCornerShape(StudioDesignTokens.RadiusSm),
+                            color = if (active) StudioDesignTokens.Accent else StudioDesignTokens.Surface2,
+                            border = BorderStroke(1.dp, if (active) StudioDesignTokens.Accent else StudioDesignTokens.HairlineBorder)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "$steps",
+                                    color = if (active) Color(0xFF111215) else StudioDesignTokens.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                                 )
                             }
                         }

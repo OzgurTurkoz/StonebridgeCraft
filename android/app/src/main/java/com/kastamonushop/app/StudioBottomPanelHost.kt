@@ -1902,6 +1902,14 @@ internal fun StudioBottomPanelHost(
                     state = state,
                     s = s
                 )
+                BottomPanel.REMOVE_BG_PRO_EDIT,
+                BottomPanel.PERSPECTIVE_CROP_EDIT,
+                BottomPanel.VANISHING_POINT_EDIT -> Parca9ExtendedPanelHost(
+                    panel = panel,
+                    vm = vm,
+                    state = state,
+                    s = s
+                )
                 BottomPanel.PALETTE_STUDIO_PRO_EDIT,
                 BottomPanel.BRUSH_DYNAMICS_PRO_EDIT,
                 BottomPanel.PEN_PATH_PRO_EDIT,

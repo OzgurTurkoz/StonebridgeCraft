@@ -777,6 +777,39 @@ internal class StudioSessionState {
     var renderProP3 by mutableFloatStateOf(100f)
     var renderProMode by mutableStateOf("vineWithFlowers")
     var artGalleryTab by mutableIntStateOf(0)
+    var removeBgRefine by mutableStateOf(true)
+    var removeBgSampleAll by mutableStateOf(false)
+    var perspCorners by mutableStateOf<List<Pair<Float, Float>>>(emptyList())
+    var perspInterp by mutableStateOf("bicubic")
+    var vpTearOffEnabled by mutableStateOf(false)
+    var vpTearOffEdge by mutableStateOf("right")
+    var vpTearOffAngle by mutableFloatStateOf(90f)
+    var vpTearOffDepth by mutableFloatStateOf(1.0f)
+    var vpMode by mutableStateOf("paste")
+    var vpPasteLayerId by mutableStateOf<ULong?>(null)
+    var vpPasteOnSecondPlane by mutableStateOf(false)
+    var vpPasteU by mutableFloatStateOf(0.25f)
+    var vpPasteV by mutableFloatStateOf(0.25f)
+    var vpPasteWidth by mutableFloatStateOf(0.55f)
+    var vpCloneSource by mutableStateOf<Pair<Float, Float>?>(null)
+    var vpClonePoints by mutableStateOf<List<Pair<Float, Float>>>(emptyList())
+    var vpPickingCloneSource by mutableStateOf(true)
+    var vpCloneSize by mutableFloatStateOf(44f)
+    var vpCloneHardness by mutableFloatStateOf(50f)
+    var vpCloneOpacity by mutableFloatStateOf(100f)
+    var vpNewLayer by mutableStateOf(true)
+
+    fun resetPerspCorners(docW: Float, docH: Float) {
+        val mx = docW * 0.14f
+        val my = docH * 0.14f
+        perspCorners = listOf(
+            mx to my,
+            (docW - mx) to my,
+            (docW - mx) to (docH - my),
+            mx to (docH - my)
+        )
+    }
+
     var brushSpacing by mutableFloatStateOf(0.15f)
     var brushScatter by mutableFloatStateOf(0f)
     var brushSizeJitter by mutableFloatStateOf(0f)

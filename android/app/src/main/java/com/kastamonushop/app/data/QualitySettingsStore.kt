@@ -53,6 +53,8 @@ enum class QualityProfile(
 object QualitySettingsStore {
     private const val PREFS_NAME = "stonebridge_settings"
     private const val KEY_QUALITY = "quality_profile"
+    private const val KEY_HISTORY_LIMIT = "history_limit_steps"
+    val HISTORY_LIMIT_OPTIONS = listOf(35, 60, 100, 150, 200)
 
     fun load(context: Context): QualityProfile {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -63,6 +65,18 @@ object QualitySettingsStore {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_QUALITY, profile.id)
+            .apply()
+    }
+
+    fun loadHistoryLimit(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getInt(KEY_HISTORY_LIMIT, 100).coerceIn(20, 250)
+    }
+
+    fun saveHistoryLimit(context: Context, steps: Int) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_HISTORY_LIMIT, steps.coerceIn(20, 250))
             .apply()
     }
 }

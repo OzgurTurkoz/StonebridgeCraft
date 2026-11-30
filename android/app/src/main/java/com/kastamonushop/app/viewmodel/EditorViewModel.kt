@@ -98,6 +98,7 @@ data class EditorUiState(
     val layers: List<LayerSummary> = emptyList(),
     val allLayerBounds: List<LayerBoundsEntry> = emptyList(),
     val qualityProfile: QualityProfile = QualityProfile.MEDIUM,
+    val historyLimit: Int = 100,
     val actionHudMessage: String? = null,
     val savedPhotos: List<SavedPhotoItem> = emptyList(),
     val activeTool: ActiveTool = ActiveTool.NONE,
@@ -2321,9 +2322,13 @@ class EditorViewModel : ViewModel() {
 
     fun initQualityProfile(context: Context) {
         val loaded = QualitySettingsStore.load(context)
-        _uiState.update { it.copy(qualityProfile = loaded) }
+        val histLimit = QualitySettingsStore.loadHistoryLimit(context)
+        _uiState.update { it.copy(qualityProfile = loaded, historyLimit = histLimit) }
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { engine.setProxyQuality(loaded.proxyMaxDim.toUInt()); engine.setHistoryLimit(loaded.historySteps.toUInt()) }
+            runCatching {
+                engine.setProxyQuality(loaded.proxyMaxDim.toUInt())
+                engine.setHistoryLimit(histLimit.toUInt())
+            }
         }
     }
 
@@ -2331,9 +2336,19 @@ class EditorViewModel : ViewModel() {
         QualitySettingsStore.save(context, profile)
         _uiState.update { it.copy(qualityProfile = profile) }
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { engine.setProxyQuality(profile.proxyMaxDim.toUInt()); engine.setHistoryLimit(profile.historySteps.toUInt()) }
+            runCatching { engine.setProxyQuality(profile.proxyMaxDim.toUInt()) }
         }
         showStatus("Önizleme kalitesi: ${profile.labelTr.substringBefore(" (")} (${profile.proxyMaxDim}px)", 2200L)
+    }
+
+    fun setHistoryLimit(context: Context, steps: Int) {
+        val clamped = steps.coerceIn(20, 250)
+        QualitySettingsStore.saveHistoryLimit(context, clamped)
+        _uiState.update { it.copy(historyLimit = clamped) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { engine.setHistoryLimit(clamped.toUInt()) }
+        }
+        showStatus("Geri alma limiti: $clamped adım", 2000L)
     }
 
     fun setCompareOriginalHold(active: Boolean) {
@@ -2397,6 +2412,148 @@ class EditorViewModel : ViewModel() {
                 val pcraftBytes = engine.exportDocumentBytes("pcraft")
                 ProjectDraftStore.writeAutosave(context, pcraftBytes, null)
             }
+        }
+    }
+
+    fun removeBackgroundPro(
+        refine: Boolean,
+        sampleAllLayers: Boolean,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching { engine.removeBackgroundPro(refine, sampleAllLayers) }
+                .onSuccess { info ->
+                    val layers = runCatching { engine.getLayers() }.getOrNull()
+                    _uiState.update { it.copy(docInfo = info, layers = layers ?: it.layers, isBusy = false) }
+                    showActionHud("Arka plan kaldırıldı (Maske)")
+                    withContext(Dispatchers.Main) { onSuccess() }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Arka plan kaldırılamadı: ${err.message}", 3200L)
+                }
+        }
+    }
+
+    fun applyPerspectiveCropPro(
+        corners: List<Pair<Float, Float>>,
+        width: Int?,
+        height: Int?,
+        interpolation: String,
+        flattenUnsupported: Boolean,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (corners.size != 4) return
+        val jsonCorners = corners.joinToString(prefix = "[", postfix = "]") { (x, y) ->
+            String.format(java.util.Locale.US, "[%.2f,%.2f]", x, y)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                engine.applyPerspectiveCropPro(
+                    jsonCorners,
+                    width?.toUInt(),
+                    height?.toUInt(),
+                    interpolation,
+                    flattenUnsupported
+                )
+            }.onSuccess { info ->
+                val layers = runCatching { engine.getLayers() }.getOrNull()
+                _uiState.update {
+                    it.copy(
+                        docInfo = info,
+                        layers = layers ?: it.layers,
+                        isBusy = false,
+                        fitCameraSignal = it.fitCameraSignal + 1
+                    )
+                }
+                showActionHud("Perspektif kırpıldı (${info.width}×${info.height})")
+                withContext(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                val msg = err.message ?: ""
+                if (msg.contains("unsupported layers", ignoreCase = true)) {
+                    showStatus("Metin/Akıllı Nesne katmanı var — 'Metin/SO Birleştir' seçeneğini açıp tekrar dene", 4200L)
+                } else {
+                    showStatus("Perspektif kırpma hatası: $msg", 3400L)
+                }
+            }
+        }
+    }
+
+    fun applyVanishingPointPro(
+        corners: List<Pair<Float, Float>>,
+        tearOffEnabled: Boolean,
+        tearOffEdge: String,
+        tearOffAngle: Float,
+        tearOffDepth: Float,
+        mode: String,
+        pasteLayerId: ULong?,
+        pastePlane: Int,
+        pasteU: Float,
+        pasteV: Float,
+        pasteWidth: Float,
+        cloneSource: Pair<Float, Float>?,
+        clonePoints: List<Pair<Float, Float>>,
+        cloneSize: Float,
+        cloneHardness: Float,
+        cloneOpacity: Float,
+        newLayer: Boolean,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (corners.size != 4) return
+        val cStr = corners.joinToString(prefix = "[", postfix = "]") { (x, y) ->
+            String.format(java.util.Locale.US, "[%.2f,%.2f]", x, y)
+        }
+        val planesSb = StringBuilder("[{"corners":$cStr}")
+        if (tearOffEnabled) {
+            planesSb.append(
+                String.format(
+                    java.util.Locale.US,
+                    ",{"from":0,"edge":"%s","angle":%.1f,"depth":%.2f}",
+                    tearOffEdge, tearOffAngle, tearOffDepth
+                )
+            )
+        }
+        planesSb.append("]")
+
+        val bodySb = StringBuilder("{"planes":$planesSb,"newLayer":$newLayer")
+        if (mode == "paste" && pasteLayerId != null) {
+            bodySb.append(
+                String.format(
+                    java.util.Locale.US,
+                    ","paste":[{"plane":%d,"layer":%s,"at":[%.3f,%.3f],"width":%.3f}]",
+                    pastePlane, pasteLayerId.toString(), pasteU, pasteV, pasteWidth
+                )
+            )
+        } else if (mode == "clone" && cloneSource != null && clonePoints.isNotEmpty()) {
+            val ptsStr = clonePoints.joinToString(prefix = "[", postfix = "]") { (x, y) ->
+                String.format(java.util.Locale.US, "[%.2f,%.2f]", x, y)
+            }
+            bodySb.append(
+                String.format(
+                    java.util.Locale.US,
+                    ","clone":[{"source":[%.2f,%.2f],"points":%s,"size":%.1f,"hardness":%.1f,"opacity":%.1f}]",
+                    cloneSource.first, cloneSource.second, ptsStr, cloneSize, cloneHardness, cloneOpacity
+                )
+            )
+        }
+        bodySb.append("}")
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching { engine.applyVanishingPointPro(bodySb.toString()) }
+                .onSuccess { info ->
+                    val layers = runCatching { engine.getLayers() }.getOrNull()
+                    _uiState.update { it.copy(docInfo = info, layers = layers ?: it.layers, isBusy = false) }
+                    showActionHud(if (mode == "paste") "3D Perspektife yapıştırıldı" else "3D Klonlama uygulandı")
+                    withContext(Dispatchers.Main) { onSuccess() }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("3D Perspektif hatası: ${err.message}", 3400L)
+                }
         }
     }
 
