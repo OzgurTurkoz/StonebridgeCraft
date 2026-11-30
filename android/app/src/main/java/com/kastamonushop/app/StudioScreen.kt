@@ -18,6 +18,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -538,8 +539,57 @@ fun StonebridgeStudioScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
+        val directPreviewPair by vm.activeLayerPreview.collectAsState()
+        val directHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+        var directSelectedLayerId by remember { mutableStateOf<ULong?>(null) }
+        var directDragging by remember { mutableStateOf(false) }
+        var directDragStartDocX by remember { mutableFloatStateOf(0f) }
+        var directDragStartDocY by remember { mutableFloatStateOf(0f) }
+        var directDragDx by remember { mutableFloatStateOf(0f) }
+        var directDragDy by remember { mutableFloatStateOf(0f) }
+        var directSmartGuides by remember { mutableStateOf<List<SmartGuideLine>>(emptyList()) }
+        var directWasSnapX by remember { mutableStateOf(false) }
+        var directWasSnapY by remember { mutableStateOf(false) }
+        var lastAutoFitPanel by remember { mutableStateOf(s.activePanel) }
+
+        LaunchedEffect(state.layers, s.activePanel) {
+            if (s.activePanel == BottomPanel.DOCK) {
+                vm.refreshAllLayerBounds()
+            } else {
+                directSelectedLayerId = null
+                directDragging = false
+                directSmartGuides = emptyList()
+            }
+        }
+
+        // Auto-refit canvas into remaining visible area when a bottom panel opens or closes
+        LaunchedEffect(s.activePanel, s.measuredBottomBarPx) {
+            if (s.activePanel != lastAutoFitPanel && s.measuredBottomBarPx > 16f) {
+                lastAutoFitPanel = s.activePanel
+                kotlinx.coroutines.delay(45L)
+                val topPx = with(density) { 68.dp.toPx() }
+                val botPx = s.measuredBottomBarPx + with(density) { 20.dp.toPx() }
+                s.canvasViewRef?.fitToDocument(0, topPx, botPx)
+            }
+        }
+
+        val currentDirectSelectedId by rememberUpdatedState(directSelectedLayerId)
+        val currentAllLayerBounds by rememberUpdatedState(state.allLayerBounds)
+        val currentLayersList by rememberUpdatedState(state.layers)
+
+        val directSelectedBounds = remember(directSelectedLayerId, state.allLayerBounds) {
+            val id = directSelectedLayerId ?: return@remember null
+            state.allLayerBounds.firstOrNull { it.layerId == id }
+        }
+        val directSelectedLayerSummary = remember(directSelectedLayerId, state.layers) {
+            val id = directSelectedLayerId ?: return@remember null
+            state.layers.firstOrNull { it.id == id }
+        }
+
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .systemGestureExclusion(),
             factory = { ctx ->
                 VulkanCanvasView(
                     context = ctx,
@@ -704,10 +754,166 @@ fun StonebridgeStudioScreen(
                             vm.hideLoupe()
                         }
                     },
-                    onCameraChanged = { s.cameraTick++ }
+                    onCameraChanged = { s.cameraTick++ },
+                    isDirectSelectActive = {
+                        currentPanelState == BottomPanel.DOCK &&
+                            !currentHandPanState &&
+                            vm.uiState.value.activeTool == ActiveTool.NONE
+                    },
+                    onDirectTap = { dx, dy ->
+                        if (s.showToolPopover) s.showToolPopover = false
+                        vm.hitTestAndSelectLayer(dx, dy) { entry ->
+                            val layers = vm.uiState.value.layers
+                            // Avoid showing selection box on the single background layer when only 1 layer exists
+                            directSelectedLayerId = if (entry != null && (layers.size > 1 || entry.layerKind == "text")) {
+                                entry.layerId
+                            } else {
+                                null
+                            }
+                        }
+                    },
+                    onDirectDoubleTap = { dx, dy ->
+                        vm.hitTestAndSelectLayer(dx, dy) { entry ->
+                            if (entry != null && entry.layerKind == "text") {
+                                directSelectedLayerId = null
+                                vm.inspectActiveTextLayer { style ->
+                                    if (style != null) {
+                                        s.textDraft = style.text
+                                        s.textSizePx = style.sizePx
+                                        s.textColorHex = style.colorHex
+                                        s.textEditLayerId = entry.layerId
+                                    }
+                                    s.activePanel = BottomPanel.TEXT_EDIT
+                                }
+                            } else if (entry != null && !entry.locked) {
+                                directSelectedLayerId = entry.layerId
+                            }
+                        }
+                    },
+                    onDirectDragStart = { startDx, startDy ->
+                        val selId = currentDirectSelectedId
+                        val b = currentAllLayerBounds.firstOrNull { it.layerId == selId }
+                        val sum = currentLayersList.firstOrNull { it.id == selId }
+                        if (b != null && sum != null && !sum.locked && !b.locked) {
+                            val pad = 24f
+                            if (startDx >= b.x0 - pad && startDx <= b.x1 + pad && startDy >= b.y0 - pad && startDy <= b.y1 + pad) {
+                                directDragging = true
+                                directDragStartDocX = startDx
+                                directDragStartDocY = startDy
+                                directDragDx = 0f
+                                directDragDy = 0f
+                                directSmartGuides = emptyList()
+                                directWasSnapX = false
+                                directWasSnapY = false
+                                vm.loadActiveLayerPreview()
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        }
+                    },
+                    onDirectDragMove = { curDx, curDy ->
+                        val selId = currentDirectSelectedId
+                        val b = currentAllLayerBounds.firstOrNull { it.layerId == selId }
+                        val doc = vm.uiState.value.docInfo
+                        if (b != null && doc != null) {
+                            val rawDx = curDx - directDragStartDocX
+                            val rawDy = curDy - directDragStartDocY
+                            val z = s.canvasViewRef?.getCurrentZoom() ?: 1f
+                            val snap = computeDirectSmartSnap(
+                                active = b,
+                                rawDx = rawDx,
+                                rawDy = rawDy,
+                                docW = doc.width.toFloat(),
+                                docH = doc.height.toFloat(),
+                                others = currentAllLayerBounds,
+                                zoom = z
+                            )
+                            if ((snap.snappedX && !directWasSnapX) || (snap.snappedY && !directWasSnapY)) {
+                                directHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            }
+                            directWasSnapX = snap.snappedX
+                            directWasSnapY = snap.snappedY
+                            directDragDx = snap.dx
+                            directDragDy = snap.dy
+                            directSmartGuides = snap.guides
+                        }
+                    },
+                    onDirectDragEnd = {
+                        val finalDx = directDragDx
+                        val finalDy = directDragDy
+                        directDragging = false
+                        directSmartGuides = emptyList()
+                        directWasSnapX = false
+                        directWasSnapY = false
+                        directDragDx = 0f
+                        directDragDy = 0f
+                        vm.clearActiveLayerPreview()
+                        if (kotlin.math.abs(finalDx) >= 1f || kotlin.math.abs(finalDy) >= 1f) {
+                            vm.transformActiveLayer(finalDx, finalDy, 100f, 0f)
+                        }
+                        vm.refreshAllLayerBounds()
+                    }
                 ).also { s.canvasViewRef = it }
             }
         )
+
+        // Parça A1: Direct Canvas Selection Box, Smart Guides & Floating Contextual Bar
+        if (s.activePanel == BottomPanel.DOCK && state.activeTool == ActiveTool.NONE && directSelectedBounds != null && directSelectedLayerSummary != null) {
+            DirectManipulationOverlay(
+                canvasView = s.canvasViewRef,
+                cameraRev = s.cameraTick,
+                activeBounds = directSelectedBounds,
+                docWidth = state.docInfo?.width?.toInt() ?: 2048,
+                docHeight = state.docInfo?.height?.toInt() ?: 2048,
+                isDragging = directDragging,
+                dragDx = directDragDx,
+                dragDy = directDragDy,
+                dragPreviewBitmap = directPreviewPair?.second,
+                smartGuides = directSmartGuides,
+                showFloatingBar = !s.showToolPopover && !state.layersDrawerOpen,
+                isTextLayer = directSelectedBounds.layerKind == "text",
+                isLocked = directSelectedLayerSummary.locked,
+                canDelete = state.layers.size > 1,
+                onEdit = {
+                    val b = directSelectedBounds
+                    directSelectedLayerId = null
+                    if (b.layerKind == "text") {
+                        vm.inspectActiveTextLayer { style ->
+                            if (style != null) {
+                                s.textDraft = style.text
+                                s.textSizePx = style.sizePx
+                                s.textColorHex = style.colorHex
+                                s.textEditLayerId = b.layerId
+                            }
+                            s.activePanel = BottomPanel.TEXT_EDIT
+                        }
+                    } else {
+                        vm.loadActiveLayerPreview()
+                        s.activePanel = BottomPanel.LAYER_TRANSFORM
+                    }
+                },
+                onDuplicate = {
+                    vm.duplicateActiveLayer()
+                    vm.refreshAllLayerBounds()
+                },
+                onToggleLock = {
+                    vm.toggleLayerLocked(directSelectedLayerSummary.id, !directSelectedLayerSummary.locked)
+                    vm.refreshAllLayerBounds()
+                },
+                onBringForward = {
+                    vm.moveLayerUp()
+                    vm.refreshAllLayerBounds()
+                },
+                onDelete = {
+                    directSelectedLayerId = null
+                    vm.deleteActiveLayer()
+                    vm.refreshAllLayerBounds()
+                }
+            )
+        }
 
         // Live Selection Box & Active Selection Indicator
         s.selectPreviewRect?.let { r ->

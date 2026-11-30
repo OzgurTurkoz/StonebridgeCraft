@@ -121,6 +121,18 @@ pub struct SelectionBounds {
     pub y1: i32,
 }
 
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LayerBoundsEntry {
+    pub layer_id: u64,
+    pub name: String,
+    pub layer_kind: String,
+    pub locked: bool,
+    pub x0: i32,
+    pub y0: i32,
+    pub x1: i32,
+    pub y1: i32,
+}
+
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct PuppetPinPoint {
@@ -5308,6 +5320,149 @@ impl KastamonuEngine {
         } else {
             Some(SelectionBounds { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 })
         }
+    }
+
+    /// Returns bounds for all visible non-group layers for direct manipulation & Smart Guides.
+    pub fn get_all_layer_bounds(&self) -> Vec<LayerBoundsEntry> {
+        let guard = self.core.lock();
+        let Some(ds) = guard.session.active() else {
+            return Vec::new();
+        };
+        let doc = ds.doc();
+        let dpi = doc.dpi.max(1.0) as f32;
+        let mut out = Vec::with_capacity(doc.layers.len());
+        for layer in &doc.layers {
+            if !layer.visible {
+                continue;
+            }
+            let (kind, rect_opt) = match &layer.content {
+                LayerContent::Group => continue,
+                LayerContent::Raster(surf) => {
+                    let cb = surf.content_bounds();
+                    if cb.is_empty() {
+                        ("raster", None)
+                    } else {
+                        ("raster", Some(cb))
+                    }
+                }
+                LayerContent::Text(t) => {
+                    let runs = t.char_runs();
+                    let st = runs.first().map(|r| &r.style);
+                    let size_pt = st.map(|s| s.size_pt).unwrap_or(48.0).max(0.5);
+                    let spx = (size_pt * dpi / 72.0).clamp(8.0, 600.0);
+                    let hs = st
+                        .map(|s| if s.horizontal_scale <= 5.0 { s.horizontal_scale } else { s.horizontal_scale / 100.0 })
+                        .unwrap_or(1.0)
+                        .clamp(0.5, 2.0);
+                    let vs = st
+                        .map(|s| if s.vertical_scale <= 5.0 { s.vertical_scale } else { s.vertical_scale / 100.0 })
+                        .unwrap_or(1.0)
+                        .clamp(0.5, 2.0);
+                    let lines: Vec<&str> = t.text.split('\n').collect();
+                    let max_chars = lines.iter().map(|ln| ln.chars().count()).max().unwrap_or(1).max(1) as f32;
+                    let est_w = (max_chars * spx * 0.62 * hs).max(spx * 1.4);
+                    let est_h = (lines.len() as f32 * spx * 1.25 * vs).max(spx * 1.1);
+                    let cx = t.transform.m[4] as f32;
+                    let cy = t.transform.m[5] as f32;
+                    (
+                        "text",
+                        Some(Rect {
+                            x0: (cx - est_w * 0.5).floor() as i32,
+                            y0: (cy - est_h * 0.5).floor() as i32,
+                            x1: (cx + est_w * 0.5).ceil() as i32,
+                            y1: (cy + est_h * 0.5).ceil() as i32,
+                        }),
+                    )
+                }
+                LayerContent::Shape(_) => ("shape", Some(doc.bounds())),
+                LayerContent::Smart(_) => ("smart", Some(doc.bounds())),
+            };
+            if let Some(b) = rect_opt {
+                out.push(LayerBoundsEntry {
+                    layer_id: layer.id.0,
+                    name: layer.name.clone(),
+                    layer_kind: kind.to_string(),
+                    locked: layer.locked,
+                    x0: b.x0,
+                    y0: b.y0,
+                    x1: b.x1,
+                    y1: b.y1,
+                });
+            }
+        }
+        out
+    }
+
+    /// Hit-tests visible layers from top to bottom at document pixel `(doc_x, doc_y)`.
+    /// Skips fully transparent pixels on raster layers (with a small 6px touch tolerance for thin strokes)
+    /// and returns the topmost matching layer ID, or `None` if tapping empty space.
+    pub fn hit_test_layer_at(&self, doc_x: f32, doc_y: f32) -> Option<u64> {
+        let guard = self.core.lock();
+        let ds = guard.session.active()?;
+        let doc = ds.doc();
+        let dpi = doc.dpi.max(1.0) as f32;
+        let ix = doc_x.round() as i32;
+        let iy = doc_y.round() as i32;
+        let offsets: [(i32, i32); 5] = [(0, 0), (-5, 0), (5, 0), (0, -5), (0, 5)];
+
+        for layer in doc.layers.iter().rev() {
+            if !layer.visible {
+                continue;
+            }
+            match &layer.content {
+                LayerContent::Group => continue,
+                LayerContent::Raster(surf) => {
+                    let cb = surf.content_bounds();
+                    if cb.is_empty() {
+                        continue;
+                    }
+                    if ix < cb.x0 - 6 || ix > cb.x1 + 6 || iy < cb.y0 - 6 || iy > cb.y1 + 6 {
+                        continue;
+                    }
+                    let hit = offsets.iter().any(|&(ox, oy)| {
+                        let px = surf.rgba(ix + ox, iy + oy);
+                        px[3] > 0.06
+                    });
+                    if hit {
+                        return Some(layer.id.0);
+                    }
+                }
+                LayerContent::Text(t) => {
+                    let runs = t.char_runs();
+                    let st = runs.first().map(|r| &r.style);
+                    let size_pt = st.map(|s| s.size_pt).unwrap_or(48.0).max(0.5);
+                    let spx = (size_pt * dpi / 72.0).clamp(8.0, 600.0);
+                    let hs = st
+                        .map(|s| if s.horizontal_scale <= 5.0 { s.horizontal_scale } else { s.horizontal_scale / 100.0 })
+                        .unwrap_or(1.0)
+                        .clamp(0.5, 2.0);
+                    let vs = st
+                        .map(|s| if s.vertical_scale <= 5.0 { s.vertical_scale } else { s.vertical_scale / 100.0 })
+                        .unwrap_or(1.0)
+                        .clamp(0.5, 2.0);
+                    let lines: Vec<&str> = t.text.split('\n').collect();
+                    let max_chars = lines.iter().map(|ln| ln.chars().count()).max().unwrap_or(1).max(1) as f32;
+                    let est_w = (max_chars * spx * 0.62 * hs).max(spx * 1.4);
+                    let est_h = (lines.len() as f32 * spx * 1.25 * vs).max(spx * 1.1);
+                    let cx = t.transform.m[4] as f32;
+                    let cy = t.transform.m[5] as f32;
+                    let pad = 16.0;
+                    if doc_x >= cx - est_w * 0.5 - pad
+                        && doc_x <= cx + est_w * 0.5 + pad
+                        && doc_y >= cy - est_h * 0.5 - pad
+                        && doc_y <= cy + est_h * 0.5 + pad
+                    {
+                        return Some(layer.id.0);
+                    }
+                }
+                LayerContent::Shape(_) | LayerContent::Smart(_) => {
+                    if ix >= 0 && iy >= 0 && ix < doc.size.width as i32 && iy < doc.size.height as i32 {
+                        return Some(layer.id.0);
+                    }
+                }
+            }
+        }
+        None
     }
 
     /// Temporarily hides a layer in the GPU composite while dragging its floating preview (zero undo steps).
@@ -14390,5 +14545,62 @@ LUT_3D_SIZE 2
             assert!(diff > 15, "Blur/Distort/Stylize filter {cmd} must mutate pixels (diff={diff})");
             eng.undo().unwrap();
         }
+    }
+
+    #[test]
+    fn test_a1_hit_test_layer_at_picks_topmost_opaque_layer() {
+        let eng = test_engine();
+        eng.new_document("a1_hit".into(), 256, 256).expect("new_document");
+        // Hide opaque white background so empty corners return None
+        let init_layers = eng.get_layers().expect("layers");
+        if let Some(bg) = init_layers.first() {
+            eng.set_layer_visibility(bg.id, false).expect("hide bg");
+        }
+
+        // Create bottom red box layer at (20..100, 20..100)
+        let l1 = eng.add_layer("Alt Kutu".into()).expect("add l1");
+        let l1_id = l1.last().expect("l1 id").id;
+        eng.select_layer(l1_id).expect("select l1");
+        eng.select_rect(20, 20, 80, 80, false, "replace".into()).expect("rect1");
+        eng.fill_selection_pixels("#FF0000".into()).expect("fill1");
+        eng.select_deselect().expect("none1");
+
+        // Create top blue box layer at (60..140, 60..140) overlapping (60..100)
+        let l2 = eng.add_layer("Ust Kutu".into()).expect("add l2");
+        let l2_id = l2.last().expect("l2 id").id;
+        eng.select_layer(l2_id).expect("select l2");
+        eng.select_rect(60, 60, 80, 80, false, "replace".into()).expect("rect2");
+        eng.fill_selection_pixels("#0000FF".into()).expect("fill2");
+        eng.select_deselect().expect("none2");
+
+        // Overlap region (80, 80) must hit top layer l2
+        assert_eq!(eng.hit_test_layer_at(80.0, 80.0), Some(l2_id));
+        // Non-overlap region of l1 (35, 35) must skip transparent l2 and hit l1
+        assert_eq!(eng.hit_test_layer_at(35.0, 35.0), Some(l1_id));
+        // Empty transparent corner (230, 230) must return None
+        assert_eq!(eng.hit_test_layer_at(230.0, 230.0), None);
+    }
+
+    #[test]
+    fn test_a1_get_all_layer_bounds_and_direct_translate() {
+        let eng = test_engine();
+        eng.new_document("a1_bounds".into(), 256, 256).expect("new_document");
+        let layers = eng.add_layer("Kutu".into()).expect("add layer");
+        let lid = layers.last().expect("lid").id;
+        eng.select_layer(lid).expect("select");
+        eng.select_rect(40, 50, 60, 40, false, "replace".into()).expect("rect");
+        eng.fill_selection_pixels("#00FF00".into()).expect("fill");
+        eng.select_deselect().expect("none");
+
+        let bounds_before = eng.get_all_layer_bounds();
+        let entry_before = bounds_before.iter().find(|b| b.layer_id == lid).expect("entry before");
+        assert!(entry_before.x0 >= 38 && entry_before.x0 <= 42);
+        assert!(entry_before.y0 >= 48 && entry_before.y0 <= 52);
+
+        eng.transform_active_layer(30.0, 20.0, 100.0, 0.0).expect("translate");
+        let bounds_after = eng.get_all_layer_bounds();
+        let entry_after = bounds_after.iter().find(|b| b.layer_id == lid).expect("entry after");
+        assert!(entry_after.x0 >= 68 && entry_after.x0 <= 72, "x0 shifted by +30: {}", entry_after.x0);
+        assert!(entry_after.y0 >= 68 && entry_after.y0 <= 72, "y0 shifted by +20: {}", entry_after.y0);
     }
 }

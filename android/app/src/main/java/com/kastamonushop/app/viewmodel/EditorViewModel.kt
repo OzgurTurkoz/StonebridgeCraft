@@ -37,6 +37,7 @@ import uniffi.kastamonushop_ffi.HistogramData
 import uniffi.kastamonushop_ffi.SampledColorInfo
 import uniffi.kastamonushop_ffi.KastamonuEngine
 import uniffi.kastamonushop_ffi.LayerSummary
+import uniffi.kastamonushop_ffi.LayerBoundsEntry
 import uniffi.kastamonushop_ffi.SelectionBounds
 import uniffi.kastamonushop_ffi.StrokeSample
 import uniffi.kastamonushop_ffi.TextLayerStyle
@@ -91,6 +92,7 @@ data class EditorUiState(
     val engineVersion: String = "",
     val docInfo: DocumentInfo? = null,
     val layers: List<LayerSummary> = emptyList(),
+    val allLayerBounds: List<LayerBoundsEntry> = emptyList(),
     val savedPhotos: List<SavedPhotoItem> = emptyList(),
     val activeTool: ActiveTool = ActiveTool.NONE,
     val rulerEnabled: Boolean = false,
@@ -2257,6 +2259,36 @@ class EditorViewModel : ViewModel() {
     }
 
     // --- Independent Active Layer Move / Scale / Rotate ---
+    fun refreshAllLayerBounds() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
+            _uiState.update { it.copy(allLayerBounds = bounds) }
+        }
+    }
+
+    fun hitTestAndSelectLayer(docX: Float, docY: Float, onResult: (LayerBoundsEntry?) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val hitId = runCatching { engine.hitTestLayerAt(docX, docY) }.getOrNull()
+            if (hitId != null) {
+                runCatching { engine.selectLayer(hitId) }
+                val layers = runCatching { engine.getLayers() }.getOrNull()
+                val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
+                _uiState.update {
+                    it.copy(
+                        layers = layers ?: it.layers,
+                        allLayerBounds = bounds
+                    )
+                }
+                val entry = bounds.firstOrNull { it.layerId == hitId }
+                withContext(Dispatchers.Main) { onResult(entry) }
+            } else {
+                val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
+                _uiState.update { it.copy(allLayerBounds = bounds) }
+                withContext(Dispatchers.Main) { onResult(null) }
+            }
+        }
+    }
+
     fun loadActiveLayerPreview() {
         paintExecutor.execute {
             runCatching {

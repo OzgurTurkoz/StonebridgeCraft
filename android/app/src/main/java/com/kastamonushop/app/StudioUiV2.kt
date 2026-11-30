@@ -36,8 +36,28 @@ import androidx.compose.ui.unit.sp
 /**
  * StonebridgeCraft Studio v2.0 OLED Charcoal + Warm Amber Design Tokens.
  */
+internal object StudioDesignTokens {
+    val Surface0 = Color(0xFF111215)      // Neutral dark studio backdrop
+    val Surface1 = Color(0xFF181A20)      // Bars & floating panels
+    val Surface2 = Color(0xFF20232B)      // Cards & secondary controls
+    val Surface3 = Color(0xFF2A2E38)      // Pressed / elevated chips
+    val Accent = Color(0xFFF59E0B)        // Single primary studio accent (Amber)
+    val AccentSoft = Color(0x2AF59E0B)
+    val AccentBorder = Color(0x66F59E0B)
+    val Success = Color(0xFF22C55E)
+    val Danger = Color(0xFFEF4444)
+    val TextPrimary = Color(0xFFF3F4F6)
+    val TextSecondary = Color(0xFFB4BAC6)
+    val TextMuted = Color(0xFF8B92A2)
+    val HairlineBorder = Color(0x1EFFFFFF)
+    val RadiusSm = 8.dp
+    val RadiusMd = 12.dp
+    val RadiusLg = 18.dp
+    val RadiusPill = 999.dp
+}
+
 internal object StudioV2Colors {
-    val OledCanvasBg = Color(0xFF07080A)
+    val OledCanvasBg = StudioDesignTokens.Surface0
     val GlassBar = Color(0xE8101218)
     val GlassSheet = Color(0xF50E1016)
     val GlassBorder = Color(0x22FFFFFF)

@@ -104,7 +104,18 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let doc_px = rotated / zoom + doc_size * 0.5;
 
     if (doc_px.x < 0.0 || doc_px.y < 0.0 || doc_px.x > doc_size.x || doc_px.y > doc_size.y) {
-        return vec4<f32>(u.style.y, u.style.z, u.style.w, 1.0);
+        let dx_out = max(max(-doc_px.x, doc_px.x - doc_size.x), 0.0) * zoom;
+        let dy_out = max(max(-doc_px.y, doc_px.y - doc_size.y), 0.0) * zoom;
+        let dist_px = max(dx_out, dy_out);
+        let bg = vec3<f32>(u.style.y, u.style.z, u.style.w);
+        if (dist_px <= 1.25) {
+            return vec4<f32>(mix(bg, vec3<f32>(0.26, 0.28, 0.33), 0.85), 1.0);
+        }
+        if (dist_px <= 10.0) {
+            let shadow_t = 1.0 - (dist_px - 1.25) / 8.75;
+            return vec4<f32>(bg * (1.0 - 0.36 * shadow_t * shadow_t), 1.0);
+        }
+        return vec4<f32>(bg, 1.0);
     }
 
     let cell = floor(in.screen_px / max(u.style.x, 4.0));

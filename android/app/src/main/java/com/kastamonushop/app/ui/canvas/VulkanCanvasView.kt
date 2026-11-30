@@ -2,6 +2,7 @@ package com.kastamonushop.app.ui.canvas
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -67,7 +68,13 @@ class VulkanCanvasView(
     private val onThreeFingerRedo: () -> Unit = {},
     private val onCloneSourcePick: (Float, Float) -> Unit = { _, _ -> },
     private val onLoupePointer: (Float, Float, Float, Float, Boolean) -> Unit = { _, _, _, _, _ -> },
-    private val onCameraChanged: () -> Unit = {}
+    private val onCameraChanged: () -> Unit = {},
+    private val isDirectSelectActive: () -> Boolean = { false },
+    private val onDirectTap: (Float, Float) -> Unit = { _, _ -> },
+    private val onDirectDoubleTap: (Float, Float) -> Unit = { _, _ -> },
+    private val onDirectDragStart: (Float, Float) -> Boolean = { _, _ -> false },
+    private val onDirectDragMove: (Float, Float) -> Unit = { _, _ -> },
+    private val onDirectDragEnd: () -> Unit = {}
 ) : SurfaceView(context), SurfaceHolder.Callback {
 
     private var panX = 0f
@@ -83,6 +90,19 @@ class VulkanCanvasView(
     private var lastSinglePanX = 0f
     private var lastSinglePanY = 0f
     private var strokeActive = false
+    private var pendingStrokeSample: StrokeSample? = null
+    private var pendingStrokeDownMs = 0L
+    private var pendingStrokeDownX = 0f
+    private var pendingStrokeDownY = 0f
+    private var wasRotSnapped = false
+    private var directTouchPending = false
+    private var directDraggingLayer = false
+    private var directDownX = 0f
+    private var directDownY = 0f
+    private var directDownMs = 0L
+    private var lastDirectTapMs = 0L
+    private var lastDirectTapX = 0f
+    private var lastDirectTapY = 0f
     private var retouchActive = false
     private var rulerActive = false
     private var eyedropperActive = false
@@ -365,6 +385,12 @@ class VulkanCanvasView(
                         rulerActive = false
                         onRulerPreview(null)
                     }
+                    pendingStrokeSample = null
+                    directTouchPending = false
+                    if (directDraggingLayer) {
+                        directDraggingLayer = false
+                        onDirectDragEnd()
+                    }
                     if (strokeActive) {
                         strokeActive = false
                         onStrokeCancel()
@@ -407,7 +433,12 @@ class VulkanCanvasView(
                             val halfPi = (Math.PI * 0.5).toFloat()
                             val nearestRight = (kotlin.math.round(rawRotationRad / halfPi) * halfPi)
                             val snapThresh = Math.toRadians(4.0).toFloat()
-                            val targetRot = if (abs(wrapAngleRad(rawRotationRad - nearestRight)) < snapThresh) {
+                            val isSnappedNow = abs(wrapAngleRad(rawRotationRad - nearestRight)) < snapThresh
+                            if (isSnappedNow && !wasRotSnapped) {
+                                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                            wasRotSnapped = isSnappedNow
+                            val targetRot = if (isSnappedNow) {
                                 nearestRight
                             } else {
                                 rawRotationRad
@@ -533,7 +564,6 @@ class VulkanCanvasView(
                     val (dx, dy) = screenToDoc(event.x, event.y)
                     onLoupePointer(event.x, event.y, dx, dy, true)
                 } else if (isDrawingActive()) {
-                    strokeActive = true
                     val sample = makeSample(
                         event.x,
                         event.y,
@@ -541,10 +571,18 @@ class VulkanCanvasView(
                         event.getAxisValue(MotionEvent.AXIS_TILT),
                         event.orientation
                     )
+                    pendingStrokeSample = sample
+                    pendingStrokeDownMs = System.currentTimeMillis()
+                    pendingStrokeDownX = event.x
+                    pendingStrokeDownY = event.y
                     lastSampleDocX = sample.x
                     lastSampleDocY = sample.y
-                    onStrokeBegin(sample)
-                    onLoupePointer(event.x, event.y, sample.x, sample.y, true)
+                } else if (isDirectSelectActive()) {
+                    directTouchPending = true
+                    directDraggingLayer = false
+                    directDownX = event.x
+                    directDownY = event.y
+                    directDownMs = System.currentTimeMillis()
                 }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -606,6 +644,41 @@ class VulkanCanvasView(
                     onLoupePointer(ex, ey, dx, dy, true)
                     return true
                 }
+                if (directDraggingLayer) {
+                    val (dx, dy) = screenToDoc(event.x, event.y)
+                    onDirectDragMove(dx, dy)
+                    return true
+                }
+                if (directTouchPending) {
+                    val moved = hypot((event.x - directDownX).toDouble(), (event.y - directDownY).toDouble()).toFloat()
+                    if (moved >= 10f) {
+                        directTouchPending = false
+                        val (startDx, startDy) = screenToDoc(directDownX, directDownY)
+                        if (onDirectDragStart(startDx, startDy)) {
+                            directDraggingLayer = true
+                            val (curDx, curDy) = screenToDoc(event.x, event.y)
+                            onDirectDragMove(curDx, curDy)
+                        } else {
+                            singlePanActive = true
+                            lastSinglePanX = event.x
+                            lastSinglePanY = event.y
+                        }
+                    }
+                    return true
+                }
+                val pending = pendingStrokeSample
+                if (pending != null) {
+                    val dt = System.currentTimeMillis() - pendingStrokeDownMs
+                    val dist = hypot((event.x - pendingStrokeDownX).toDouble(), (event.y - pendingStrokeDownY).toDouble()).toFloat()
+                    if (dt >= 35L || dist >= 6f) {
+                        pendingStrokeSample = null
+                        strokeActive = true
+                        onStrokeBegin(pending)
+                        onLoupePointer(event.x, event.y, pending.x, pending.y, true)
+                    } else {
+                        return true
+                    }
+                }
                 if (!strokeActive) return true
                 val batch = ArrayList<StrokeSample>(4)
                 for (h in 0 until event.historySize) {
@@ -657,6 +730,35 @@ class VulkanCanvasView(
                         onRulerStrokeCommit(samples)
                     }
                 }
+                val pendingUp = pendingStrokeSample
+                if (pendingUp != null) {
+                    pendingStrokeSample = null
+                    onStrokeBegin(pendingUp)
+                    onStrokeEnd()
+                }
+                if (directDraggingLayer) {
+                    directDraggingLayer = false
+                    onDirectDragEnd()
+                } else if (directTouchPending) {
+                    directTouchPending = false
+                    val now = System.currentTimeMillis()
+                    val dtTap = now - directDownMs
+                    val moved = hypot((event.x - directDownX).toDouble(), (event.y - directDownY).toDouble()).toFloat()
+                    if (dtTap <= 300L && moved < 14f) {
+                        val (docX, docY) = screenToDoc(event.x, event.y)
+                        val isDouble = (now - lastDirectTapMs) <= 320L &&
+                            hypot((event.x - lastDirectTapX).toDouble(), (event.y - lastDirectTapY).toDouble()) < 48.0
+                        if (isDouble) {
+                            lastDirectTapMs = 0L
+                            onDirectDoubleTap(docX, docY)
+                        } else {
+                            lastDirectTapMs = now
+                            lastDirectTapX = event.x
+                            lastDirectTapY = event.y
+                            onDirectTap(docX, docY)
+                        }
+                    }
+                }
                 if (strokeActive) {
                     strokeActive = false
                     onStrokeEnd()
@@ -676,6 +778,12 @@ class VulkanCanvasView(
                 if (rulerActive) {
                     rulerActive = false
                     onRulerPreview(null)
+                }
+                pendingStrokeSample = null
+                directTouchPending = false
+                if (directDraggingLayer) {
+                    directDraggingLayer = false
+                    onDirectDragEnd()
                 }
                 if (strokeActive) {
                     strokeActive = false

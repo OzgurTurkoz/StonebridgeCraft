@@ -67,7 +67,7 @@ internal fun TextProStudioPanel(
     var formatParam by remember { mutableIntStateOf(0) } // Single-slider selector in Biçim tab!
 
     Column(
-        modifier = Modifier
+        modifier = Modifier.imePadding()
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
