@@ -100,6 +100,13 @@ class VulkanCanvasView(
     private var prevMidY = 0f
     private var prevDist = 1f
     private var prevAngle = 0f
+    private var rotAccumRad = 0f
+    private var rotUnlocked = false
+    private var rawRotationRad = 0f
+
+    private fun wrapAngleRad(a: Float): Float {
+        return atan2(sin(a.toDouble()), cos(a.toDouble())).toFloat()
+    }
 
     private var rulerStartScreenX = 0f
     private var rulerStartScreenY = 0f
@@ -366,6 +373,9 @@ class VulkanCanvasView(
                     prevMidY = midY
                     prevDist = dist
                     prevAngle = angle
+                    rotAccumRad = 0f
+                    rotUnlocked = false
+                    rawRotationRad = rotationRad
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (isMultiTouch) {
@@ -383,9 +393,38 @@ class VulkanCanvasView(
                         val minZ = (fit * 0.45f).coerceIn(0.08f, 0.85f)
                         val newZoom = (oldZoom * rawScale).coerceIn(minZ, 24f)
                         val ratio = newZoom / oldZoom
-                        // Focal-point zoom around finger midpoint (midX, midY); keep rotation locked so canvas never spins unintentionally
-                        panX = (midX - cx) - ((midX - cx) - panX) * ratio + dMidX
-                        panY = (midY - cy) - ((midY - cy) - panY) * ratio + dMidY
+                        // Wrap-safe angle delta + 12° intentional rotation deadzone + 0°/90°/180°/270° magnetic snap
+                        val stepAngle = wrapAngleRad(angle - prevAngle).coerceIn(-0.45f, 0.45f)
+                        rotAccumRad += stepAngle
+                        val unlockThresh = Math.toRadians(12.0).toFloat()
+                        if (!rotUnlocked && abs(rotAccumRad) > unlockThresh) {
+                            rotUnlocked = true
+                            rawRotationRad = rotationRad
+                        }
+                        var dRot = 0f
+                        if (rotUnlocked) {
+                            rawRotationRad = wrapAngleRad(rawRotationRad + stepAngle)
+                            val halfPi = (Math.PI * 0.5).toFloat()
+                            val nearestRight = (kotlin.math.round(rawRotationRad / halfPi) * halfPi)
+                            val snapThresh = Math.toRadians(4.0).toFloat()
+                            val targetRot = if (abs(wrapAngleRad(rawRotationRad - nearestRight)) < snapThresh) {
+                                nearestRight
+                            } else {
+                                rawRotationRad
+                            }
+                            dRot = wrapAngleRad(targetRot - rotationRad)
+                            rotationRad = targetRot
+                        }
+
+                        // Focal-point zoom + rotation around exact finger midpoint (midX, midY)
+                        val vx = (midX - cx) - panX
+                        val vy = (midY - cy) - panY
+                        val cR = cos(dRot)
+                        val sR = sin(dRot)
+                        val rvx = (vx * cR - vy * sR) * ratio
+                        val rvy = (vx * sR + vy * cR) * ratio
+                        panX = (midX - cx) - rvx + dMidX
+                        panY = (midY - cy) - rvy + dMidY
                         zoom = newZoom
                         clampCameraBounds()
 
@@ -434,6 +473,8 @@ class VulkanCanvasView(
                     }
                 }
                 isMultiTouch = false
+                rotUnlocked = false
+                rotAccumRad = 0f
                 multiTouchMaxPointers = 0
                 multiTouchTotalMovePx = 0f
             }
