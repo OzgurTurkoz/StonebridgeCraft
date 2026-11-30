@@ -57,6 +57,8 @@ internal fun LayerProControlsSection(
     onOpenMatting: () -> Unit,
     onOpenWarp: () -> Unit,
     onOpenTransform: () -> Unit
+,
+    onPickReplaceSmartObject: () -> Unit = {}
 ) {
     var showAlignMenu by remember { mutableStateOf(false) }
     var showDistributeMenu by remember { mutableStateOf(false) }

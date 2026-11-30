@@ -2807,18 +2807,18 @@ fun StonebridgeStudioScreen(
                                     activeLayer = activeLayer,
                                     state = state,
                                     vm = vm,
-                                    onOpenMatting = {,
-                                onPickReplaceSmartObject = {
-                                    s.replaceSmartObjectPending = true
-                                    val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
-                                        type = "image/*"
-                                        addCategory(Intent.CATEGORY_OPENABLE)
-                                    }
-                                    imageChooserLauncher.launch(Intent.createChooser(pick, "Akıllı Nesne İçeriğini Seç"))
-                                }
+                                    onOpenMatting = {
                                         s.showLayers = false
                                         vm.setTool(ActiveTool.NONE)
                                         s.activePanel = BottomPanel.LAYER_MATTING_EDIT
+                                    },
+                                    onPickReplaceSmartObject = {
+                                        s.replaceSmartObjectPending = true
+                                        val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
+                                            type = "image/*"
+                                            addCategory(Intent.CATEGORY_OPENABLE)
+                                        }
+                                        imageChooserLauncher.launch(Intent.createChooser(pick, "Akıllı Nesne İçeriğini Seç"))
                                     },
                                     onOpenWarp = {
                                         s.showLayers = false
