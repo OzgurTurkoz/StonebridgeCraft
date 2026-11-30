@@ -5366,23 +5366,27 @@ impl KastamonuEngine {
             let _ = ps.execute(&cmd_id, params);
         }
         let ds = ps.active().ok_or(EngineError::NoActiveDocument)?;
+        let _ = ps.execute("layer.flattenImage", json!({}));
+        let ds = ps.active().ok_or(EngineError::NoActiveDocument)?;
         let out_doc = ds.doc();
-        let comp = photocraft_render::composite_document(out_doc);
-        let cw = comp.width();
-        let ch = comp.height();
+        let cw = out_doc.size.width.max(1);
+        let ch = out_doc.size.height.max(1);
         let mut rgba = vec![0u8; (cw as usize) * (ch as usize) * 4];
-        for y in 0..ch {
-            for x in 0..cw {
-                let p = comp.rgba(x as i32, y as i32);
-                let idx = ((y as usize) * (cw as usize) + (x as usize)) * 4;
-                rgba[idx] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[idx + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[idx + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[idx + 3] = (p[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+        if let Some(layer) = out_doc.layers.iter().rev().find(|l| l.visible) {
+            if let LayerContent::Raster(surf) = &layer.content {
+                for y in 0..ch {
+                    for x in 0..cw {
+                        let p = surf.rgba(x as i32, y as i32);
+                        let idx = ((y as usize) * (cw as usize) + (x as usize)) * 4;
+                        rgba[idx] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        rgba[idx + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        rgba[idx + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        rgba[idx + 3] = (p[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                    }
+                }
             }
         }
         Ok(LayerThumbnail {
-            layer_id: 0,
             width: cw,
             height: ch,
             rgba,
