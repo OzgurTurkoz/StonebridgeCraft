@@ -14936,7 +14936,7 @@ LUT_3D_SIZE 2
         for i in 0..45 {
             let _ = eng.add_layer(format!("L{}", i)).expect("add_layer");
         }
-        let hist = eng.get_history_panel().expect("history");
+        let hist = eng.get_history_panel_data().expect("history");
         assert!(hist.states.len() >= 45, "Expected >=45 history states, got {}", hist.states.len());
     }
 
