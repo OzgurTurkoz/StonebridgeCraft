@@ -961,6 +961,4 @@ internal fun Parca4ExtendedPanelHost(
 
         else -> Unit
     }
-},
-    onPickReplaceSmartObject: () -> Unit = {}
-
+}
