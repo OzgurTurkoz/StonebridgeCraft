@@ -788,12 +788,16 @@ fun StonebridgeStudioScreen(
                     },
                     onCameraChanged = { s.cameraTick++ },
                     isDirectSelectActive = {
-                        currentPanelState == BottomPanel.DOCK &&
+                        (currentPanelState == BottomPanel.DOCK || currentPanelState == BottomPanel.PEN_PATH_PRO_EDIT) &&
                             !currentHandPanState &&
                             vm.uiState.value.activeTool == ActiveTool.NONE
                     },
                     onDirectTap = { dx, dy ->
                         if (s.showToolPopover) s.showToolPopover = false
+                        if (currentPanelState == BottomPanel.PEN_PATH_PRO_EDIT) {
+                            s.penPathPoints = s.penPathPoints + (dx to dy)
+                            return@VulkanCanvasView
+                        }
                         vm.hitTestAndSelectLayer(dx, dy) { entry ->
                             val layers = vm.uiState.value.layers
                             // Avoid showing selection box on the single background layer when only 1 layer exists
@@ -947,6 +951,21 @@ fun StonebridgeStudioScreen(
                 }
             )
         }
+
+        // Parça 8: Design Grid, Custom Guides & Live Pen Bezier Path Overlay
+        Parca8CanvasOverlays(
+            canvasView = s.canvasViewRef,
+            cameraTick = s.cameraTick,
+            docW = (state.docInfo?.width ?: 2048u).toFloat(),
+            docH = (state.docInfo?.height ?: 2048u).toFloat(),
+            gridEnabled = s.designGridEnabled,
+            gridDivisions = s.designGridDivisions,
+            vGuides = s.customVGuides,
+            hGuides = s.customHGuides,
+            penModeActive = s.activePanel == BottomPanel.PEN_PATH_PRO_EDIT,
+            penPoints = s.penPathPoints,
+            penClosed = s.penPathClosed
+        )
 
         // Live Selection Box & Active Selection Indicator
         s.selectPreviewRect?.let { r ->

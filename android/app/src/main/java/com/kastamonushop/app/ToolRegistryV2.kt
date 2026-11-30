@@ -1408,6 +1408,54 @@ internal object ToolRegistryV2 {
         ) {
             vm.setTool(ActiveTool.NONE)
             s.activePanel = BottomPanel.FADE_PRO_EDIT
+        }        ,
+        StudioToolSpec(
+            id = "palette_studio_pro",
+            title = "Renk Paleti & Uyum",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Pro Tonlama",
+            icon = Icons.Default.ColorLens,
+            keywords = listOf("palet", "uyum", "dominant", "marka", "renk", "palette", "harmony"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.PALETTE_STUDIO_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "brush_dynamics_pro",
+            title = "Fırça Stüdyosu Pro",
+            workspace = StudioWorkspace.DRAW,
+            group = "Fırça & Boyama",
+            icon = Icons.Default.AutoFixNormal,
+            keywords = listOf("fırça", "dinamik", "dağılma", "scatter", "jitter", "aralık", "özel fırça"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.BRUSH)
+            s.activePanel = BottomPanel.BRUSH_DYNAMICS_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "pen_path_pro",
+            title = "Vektör Kalem (Pen)",
+            workspace = StudioWorkspace.DRAW,
+            group = "Fırça & Boyama",
+            icon = Icons.Default.Draw,
+            keywords = listOf("kalem", "pen", "bezier", "yol", "path", "vektör", "çizim"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.PEN_PATH_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "actions_grid_pro",
+            title = "Tarifler & Izgara",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Tuval & Çıktı",
+            icon = Icons.Default.GridOn,
+            keywords = listOf("tarif", "aksiyon", "makro", "ızgara", "grid", "kılavuz", "guide"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.ACTIONS_GRID_PRO_EDIT
         }
     )
 

@@ -486,6 +486,8 @@ impl EngineCore {
         let mut session = Session::new();
         session.edit_prefs(|p| {
             p.history_options.make_layer_visibility_changes_undoable = false;
+            p.performance.history_states = 100;
+            p.performance.memory_usage_mb = 512;
         });
         let _ = session.execute(
             "file.new",
@@ -5391,6 +5393,208 @@ impl KastamonuEngine {
             height: ch,
             rgba,
         })
+    }
+
+    /// Sets the document undo/history depth (35..200) and proportional history memory budget.
+    pub fn set_history_limit(&self, max_states: u32) {
+        let mut guard = self.core.lock();
+        let states = max_states.clamp(20, 250);
+        let mem_mb = match states {
+            0..=40 => 192,
+            41..=75 => 320,
+            76..=120 => 512,
+            _ => 768,
+        };
+        guard.session.edit_prefs(|p| {
+            p.performance.history_states = states;
+            p.performance.memory_usage_mb = mem_mb;
+        });
+    }
+
+    /// Extracts dominant HEX colors (#RRGGBB) from the active document via fast k-means quantization.
+    pub fn extract_dominant_palette(&self, count: u32) -> Result<Vec<String>, EngineError> {
+        let k = (count.clamp(3, 8)) as usize;
+        let real_doc = {
+            let guard = self.core.lock();
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            Arc::clone(ds.doc())
+        };
+        let mut ps = Session::new();
+        ps.add_document((*real_doc).clone(), None);
+        ps.set_active(0);
+        let _ = ps.execute("image.imageSize", json!({ "width": 48, "height": 48, "resample": "bilinear" }));
+        let _ = ps.execute("layer.flattenImage", json!({}));
+        let ds = ps.active().ok_or(EngineError::NoActiveDocument)?;
+        let out_doc = ds.doc();
+        let mut samples: Vec<[f32; 3]> = Vec::new();
+        if let Some(layer) = out_doc.layers.iter().rev().find(|l| l.visible) {
+            if let LayerContent::Raster(surf) = &layer.content {
+                let w = out_doc.size.width.max(1);
+                let h = out_doc.size.height.max(1);
+                for y in 0..h {
+                    for x in 0..w {
+                        let p = surf.rgba(x as i32, y as i32);
+                        if p[3] > 0.25 {
+                            samples.push([
+                                p[0].clamp(0.0, 1.0) * 255.0,
+                                p[1].clamp(0.0, 1.0) * 255.0,
+                                p[2].clamp(0.0, 1.0) * 255.0,
+                            ]);
+                        }
+                    }
+                }
+            }
+        }
+        if samples.is_empty() {
+            return Ok(vec!["#181A20".into(), "#F59E0B".into(), "#F3F4F6".into()]);
+        }
+        let step = (samples.len() / k).max(1);
+        let mut centroids: Vec<[f32; 3]> = (0..k)
+            .map(|i| samples[(i * step).min(samples.len() - 1)])
+            .collect();
+        let mut counts = vec![0usize; k];
+        for _ in 0..8 {
+            let mut sums = vec![[0.0f32; 3]; k];
+            counts.fill(0);
+            for s in &samples {
+                let mut best = 0usize;
+                let mut best_d = f32::MAX;
+                for (ci, c) in centroids.iter().enumerate() {
+                    let dr = s[0] - c[0];
+                    let dg = s[1] - c[1];
+                    let db = s[2] - c[2];
+                    let d = dr * dr + dg * dg + db * db;
+                    if d < best_d {
+                        best_d = d;
+                        best = ci;
+                    }
+                }
+                sums[best][0] += s[0];
+                sums[best][1] += s[1];
+                sums[best][2] += s[2];
+                counts[best] += 1;
+            }
+            for ci in 0..k {
+                if counts[ci] > 0 {
+                    let inv = 1.0 / counts[ci] as f32;
+                    centroids[ci] = [sums[ci][0] * inv, sums[ci][1] * inv, sums[ci][2] * inv];
+                }
+            }
+        }
+        let mut ranked: Vec<(usize, [f32; 3])> = counts.into_iter().zip(centroids.into_iter()).collect();
+        ranked.sort_by(|a, b| b.0.cmp(&a.0));
+        let mut out = Vec::new();
+        for (_, c) in ranked {
+            let hex = format!(
+                "#{:02X}{:02X}{:02X}",
+                c[0].round().clamp(0.0, 255.0) as u8,
+                c[1].round().clamp(0.0, 255.0) as u8,
+                c[2].round().clamp(0.0, 255.0) as u8
+            );
+            if !out.contains(&hex) {
+                out.push(hex);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Executes a Pen/Bezier vector path action: "select", "stroke", or "fill".
+    pub fn apply_bezier_path_pro(
+        &self,
+        points_json: String,
+        closed: bool,
+        action: String,
+        stroke_width: f32,
+        color_hex: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let raw: Vec<[f64; 2]> = serde_json::from_str(&points_json)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if raw.len() < 2 {
+            return Err(EngineError::CommandFailed { detail: "En az 2 yol noktası gerekli".into() });
+        }
+        // Smooth Chaikin subdivision (2 passes) for silky vector curves
+        let mut pts = raw;
+        if pts.len() >= 3 {
+            for _ in 0..2 {
+                let mut next = Vec::with_capacity(pts.len() * 2);
+                let n = pts.len();
+                if !closed {
+                    next.push(pts[0]);
+                }
+                let segs = if closed { n } else { n - 1 };
+                for i in 0..segs {
+                    let a = pts[i];
+                    let b = pts[(i + 1) % n];
+                    next.push([0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]]);
+                    next.push([0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]]);
+                }
+                if !closed {
+                    next.push(pts[n - 1]);
+                }
+                pts = next;
+            }
+        }
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        match action.as_str() {
+            "select" => {
+                let poly: Vec<Value> = pts.iter().map(|p| json!([p[0], p[1]])).collect();
+                guard
+                    .session
+                    .execute("select.lasso", json!({ "points": poly, "mode": "replace", "feather": 0.0 }))
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            }
+            "fill" => {
+                let poly: Vec<Value> = pts.iter().map(|p| json!([p[0], p[1]])).collect();
+                guard
+                    .session
+                    .execute("select.lasso", json!({ "points": poly, "mode": "replace", "feather": 0.0 }))
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                guard
+                    .session
+                    .execute("edit.fill", json!({ "color": color_hex, "opacity": 1.0 }))
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                let _ = guard.session.execute("select.deselect", json!({}));
+            }
+            _ => {
+                // "stroke": paint along path using PhotoCraft brush tool
+                let mut stroke_pts: Vec<Value> = pts.iter().map(|p| json!([p[0], p[1], 1.0])).collect();
+                if closed && pts.len() >= 3 {
+                    stroke_pts.push(json!([pts[0][0], pts[0][1], 1.0]));
+                }
+                guard
+                    .session
+                    .execute(
+                        "tool.brush",
+                        json!({
+                            "points": stroke_pts,
+                            "size": stroke_width.clamp(1.0, 200.0),
+                            "hardness": 0.9,
+                            "opacity": 1.0,
+                            "flow": 1.0,
+                            "color": color_hex
+                        }),
+                    )
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            }
+        }
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// Runs a single Macro/Recipe PhotoCraft command step on the active document.
+    pub fn run_macro_step(&self, cmd_id: String, params_json: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let params: Value = serde_json::from_str(&params_json).unwrap_or_else(|_| json!({}));
+        guard
+            .session
+            .execute(&cmd_id, params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
     }
 
     pub fn set_proxy_quality(&self, max_dim: u32) {
@@ -14722,5 +14926,40 @@ LUT_3D_SIZE 2
         assert_eq!(t.width, 88);
         assert_eq!(t.height, 66);
         assert_eq!(t.rgba.len(), (88 * 66 * 4) as usize);
+    }
+
+    #[test]
+    fn test_p8_set_history_limit_retains_deep_undo_stack() {
+        let eng = test_engine();
+        eng.set_history_limit(150);
+        eng.new_document("p8_hist".into(), 128, 128).expect("new_document");
+        for i in 0..45 {
+            let _ = eng.add_layer(format!("L{}", i)).expect("add_layer");
+        }
+        let hist = eng.get_history_panel().expect("history");
+        assert!(hist.states.len() >= 45, "Expected >=45 history states, got {}", hist.states.len());
+    }
+
+    #[test]
+    fn test_p8_extract_dominant_palette_returns_valid_hex_colors() {
+        let eng = test_engine();
+        eng.new_document("p8_pal".into(), 128, 128).expect("new_document");
+        let _ = eng.select_rect(0, 0, 64, 128, false, "replace".into()).expect("sel");
+        let _ = eng.fill_selection_pixels("#FF2200".into()).expect("fill");
+        let _ = eng.select_deselect().expect("desel");
+        let pal = eng.extract_dominant_palette(5).expect("palette");
+        assert!(!pal.is_empty());
+        assert!(pal.iter().all(|h| h.starts_with('#') && h.len() == 7));
+    }
+
+    #[test]
+    fn test_p8_apply_bezier_path_pro_select_and_fill() {
+        let eng = test_engine();
+        eng.new_document("p8_pen".into(), 160, 160).expect("new_document");
+        let pts = "[[20,20],[140,20],[140,140],[20,140]]".to_string();
+        let info = eng
+            .apply_bezier_path_pro(pts, true, "fill".into(), 6.0, "#10B981".into())
+            .expect("bezier fill");
+        assert_eq!(info.width, 160);
     }
 }

@@ -22,6 +22,7 @@ import com.kastamonushop.app.bridge.NativeSurfaceBridge
 import com.kastamonushop.app.data.SavedGalleryStore
 import com.kastamonushop.app.data.ProjectDraftStore
 import com.kastamonushop.app.data.QualityProfile
+import com.kastamonushop.app.data.MacroRecipe
 import com.kastamonushop.app.data.QualitySettingsStore
 import com.kastamonushop.app.data.SavedPhotoItem
 import kotlinx.coroutines.Dispatchers
@@ -2322,7 +2323,7 @@ class EditorViewModel : ViewModel() {
         val loaded = QualitySettingsStore.load(context)
         _uiState.update { it.copy(qualityProfile = loaded) }
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { engine.setProxyQuality(loaded.proxyMaxDim.toUInt()) }
+            runCatching { engine.setProxyQuality(loaded.proxyMaxDim.toUInt()); engine.setHistoryLimit(loaded.historySteps.toUInt()) }
         }
     }
 
@@ -2330,7 +2331,7 @@ class EditorViewModel : ViewModel() {
         QualitySettingsStore.save(context, profile)
         _uiState.update { it.copy(qualityProfile = profile) }
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { engine.setProxyQuality(profile.proxyMaxDim.toUInt()) }
+            runCatching { engine.setProxyQuality(profile.proxyMaxDim.toUInt()); engine.setHistoryLimit(profile.historySteps.toUInt()) }
         }
         showStatus("Önizleme kalitesi: ${profile.labelTr.substringBefore(" (")} (${profile.proxyMaxDim}px)", 2200L)
     }
@@ -2396,6 +2397,63 @@ class EditorViewModel : ViewModel() {
                 val pcraftBytes = engine.exportDocumentBytes("pcraft")
                 ProjectDraftStore.writeAutosave(context, pcraftBytes, null)
             }
+        }
+    }
+
+    fun extractDominantPalette(count: Int = 6, onResult: (List<String>) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cols = runCatching { engine.extractDominantPalette(count.toUInt()) }.getOrDefault(emptyList())
+            withContext(Dispatchers.Main) { onResult(cols) }
+        }
+    }
+
+    fun applyBezierPathPro(
+        points: List<Pair<Float, Float>>,
+        closed: Boolean,
+        action: String,
+        strokeWidth: Float,
+        colorHex: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        val jsonPts = points.joinToString(prefix = "[", postfix = "]") { (x, y) ->
+            String.format(java.util.Locale.US, "[%.2f,%.2f]", x, y)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = runCatching {
+                engine.applyBezierPathPro(jsonPts, closed, action, strokeWidth, colorHex)
+            }
+            res.onSuccess { info ->
+                val layers = runCatching { engine.getLayers() }.getOrNull()
+                _uiState.update { it.copy(docInfo = info, layers = layers ?: it.layers, isBusy = false) }
+                showActionHud(when (action) {
+                    "select" -> "Yol seçime çevrildi"
+                    "fill" -> "Yol dolduruldu"
+                    else -> "Yol çizildi"
+                })
+                withContext(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Yol uygulanamadı: ${err.message}", 2800L)
+            }
+        }
+    }
+
+    fun runMacroRecipe(recipe: MacroRecipe) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            var lastInfo = _uiState.value.docInfo
+            var okCount = 0
+            for (step in recipe.steps) {
+                runCatching { engine.runMacroStep(step.cmdId, step.paramsJson) }
+                    .onSuccess { info ->
+                        lastInfo = info
+                        okCount++
+                    }
+            }
+            val layers = runCatching { engine.getLayers() }.getOrNull()
+            _uiState.update { it.copy(docInfo = lastInfo, layers = layers ?: it.layers, isBusy = false) }
+            showActionHud("${recipe.name} uygulandı ($okCount adım)")
         }
     }
 

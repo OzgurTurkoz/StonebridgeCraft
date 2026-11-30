@@ -8,35 +8,40 @@ enum class QualityProfile(
     val labelTr: String,
     val subtitleTr: String,
     val proxyMaxDim: Int,
-    val maxCanvasEdge: Int
+    val maxCanvasEdge: Int,
+    val historySteps: Int
 ) {
     HIGH(
         id = "high",
         labelTr = "Yüksek",
-        subtitleTr = "1280px canlı önizleme · 4096px tuval · Detaylı rötuş & güçlü cihazlar",
+        subtitleTr = "1280px önizleme · 4096px tuval · 150 geri alma",
         proxyMaxDim = 1280,
-        maxCanvasEdge = 4096
+        maxCanvasEdge = 4096,
+        historySteps = 150
     ),
     MEDIUM(
         id = "medium",
         labelTr = "Orta (Varsayılan)",
-        subtitleTr = "768px canlı önizleme · 3072px tuval · Netlik ve hız dengesi",
+        subtitleTr = "768px önizleme · 3072px tuval · 100 geri alma",
         proxyMaxDim = 768,
-        maxCanvasEdge = 3072
+        maxCanvasEdge = 3072,
+        historySteps = 100
     ),
     LOW(
         id = "low",
         labelTr = "Düşük",
-        subtitleTr = "512px canlı önizleme · 2048px tuval · Eski / orta-alt cihazlar",
+        subtitleTr = "512px önizleme · 2048px tuval · 60 geri alma",
         proxyMaxDim = 512,
-        maxCanvasEdge = 2048
+        maxCanvasEdge = 2048,
+        historySteps = 60
     ),
     POTATO(
         id = "potato",
         labelTr = "Patates",
-        subtitleTr = "320px canlı önizleme · 1536px tuval · 2–3 GB RAM, minimum ısı & çökme koruması",
+        subtitleTr = "320px önizleme · 1536px tuval · 35 geri alma · Düşük RAM",
         proxyMaxDim = 320,
-        maxCanvasEdge = 1536
+        maxCanvasEdge = 1536,
+        historySteps = 35
     );
 
     companion object {

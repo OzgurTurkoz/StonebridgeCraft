@@ -1,0 +1,748 @@
+package com.kastamonushop.app
+
+import android.graphics.Color as AndroidColor
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kastamonushop.app.data.CustomBrushPreset
+import com.kastamonushop.app.data.MacroRecipe
+import com.kastamonushop.app.data.MacroStep
+import com.kastamonushop.app.data.Parca8Stores
+import com.kastamonushop.app.data.SavedColorPalette
+import com.kastamonushop.app.ui.canvas.VulkanCanvasView
+import com.kastamonushop.app.viewmodel.EditorUiState
+import com.kastamonushop.app.viewmodel.EditorViewModel
+import kotlin.math.roundToInt
+
+/**
+ * Isolated host for Parça 8 panels so StudioBottomPanelHost stays well below JVM 64KB bytecode limit.
+ */
+@Composable
+internal fun Parca8ExtendedPanelHost(
+    panel: BottomPanel,
+    vm: EditorViewModel,
+    state: EditorUiState,
+    s: StudioSessionState
+) {
+    val closeToDock: () -> Unit = {
+        vm.endProxyPreview()
+        s.singleFingerPanMode = false
+        s.activePanel = BottomPanel.DOCK
+        s.activeWorkspaceV2 = s.lastWorkspaceV2
+    }
+    val commitToDock: () -> Unit = {
+        s.singleFingerPanMode = false
+        s.activePanel = BottomPanel.DOCK
+        s.activeWorkspaceV2 = null
+    }
+    when (panel) {
+        BottomPanel.PALETTE_STUDIO_PRO_EDIT -> PaletteHarmonyProPanel(vm, state, closeToDock)
+        BottomPanel.BRUSH_DYNAMICS_PRO_EDIT -> BrushDynamicsProPanel(vm, state, s, closeToDock)
+        BottomPanel.PEN_PATH_PRO_EDIT -> PenBezierPathProPanel(vm, state, s, closeToDock, commitToDock)
+        BottomPanel.ACTIONS_GRID_PRO_EDIT -> ActionsAndGridProPanel(vm, s, closeToDock)
+        else -> Unit
+    }
+}
+
+private fun parseSafeHex(hex: String): Color =
+    runCatching { Color(AndroidColor.parseColor(if (hex.startsWith("#")) hex else "#$hex")) }
+        .getOrDefault(Color.White)
+
+private fun computeColorHarmonies(baseHex: String, mode: Int): List<String> {
+    val argb = runCatching { AndroidColor.parseColor(if (baseHex.startsWith("#")) baseHex else "#$baseHex") }
+        .getOrDefault(AndroidColor.WHITE)
+    val hsv = FloatArray(3)
+    AndroidColor.colorToHSV(argb, hsv)
+    val shifts = when (mode) {
+        0 -> listOf(0f, 180f)                      // Tamamlayıcı
+        1 -> listOf(-30f, 0f, 30f)                 // Analog
+        2 -> listOf(0f, 120f, 240f)                // Üçlü
+        else -> listOf(0f, 150f, 210f)             // Bölünmüş Tamamlayıcı
+    }
+    return shifts.map { dh ->
+        val h = ((hsv[0] + dh) % 360f + 360f) % 360f
+        val c = AndroidColor.HSVToColor(floatArrayOf(h, hsv[1].coerceAtLeast(0.25f), hsv[2].coerceAtLeast(0.25f)))
+        String.format("#%06X", 0xFFFFFF and c)
+    }
+}
+
+// =========================================================================
+// 1. SMART PALETTE & COLOR HARMONY STUDIO PRO
+// =========================================================================
+@Composable
+private fun PaletteHarmonyProPanel(
+    vm: EditorViewModel,
+    state: EditorUiState,
+    onClose: () -> Unit
+) {
+    val ctx = LocalContext.current
+    var extracted by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var harmonyMode by remember { mutableIntStateOf(0) }
+    var savedPalettes by remember { mutableStateOf(Parca8Stores.loadPalettes(ctx)) }
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var paletteNameDraft by remember { mutableStateOf("Marka Paletim") }
+
+    val harmonies = remember(state.brushColorHex, harmonyMode) {
+        computeColorHarmonies(state.brushColorHex, harmonyMode)
+    }
+
+    LaunchedEffect(Unit) {
+        loading = true
+        vm.extractDominantPalette(6) { cols ->
+            extracted = cols
+            loading = false
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        BottomEditorHeader(
+            title = "Renk Paleti & Uyum Stüdyosu",
+            subtitle = "Aktif Renk: ${state.brushColorHex.uppercase()}",
+            applyLabel = null,
+            onClose = onClose,
+            onApply = null
+        )
+
+        // Extracted Dominant Palette from Photo
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Fotoğraftan Çıkarılan Palet", color = StudioDesignTokens.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(
+                    onClick = {
+                        loading = true
+                        vm.extractDominantPalette(6) { cols ->
+                            extracted = cols
+                            loading = false
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text("Yenile", color = StudioDesignTokens.TextSecondary, fontSize = 11.sp)
+                }
+                if (extracted.isNotEmpty()) {
+                    TextButton(
+                        onClick = { showSaveDialog = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text("Paleti Kaydet", color = StudioDesignTokens.Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        if (loading) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(3.dp),
+                color = StudioDesignTokens.Accent,
+                trackColor = StudioDesignTokens.Surface3
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                extracted.forEach { hex ->
+                    PaletteSwatchTile(hex = hex, selected = state.brushColorHex.equals(hex, true)) {
+                        vm.setBrushColor(hex)
+                        vm.showActionHud("Renk seçildi: $hex")
+                    }
+                }
+            }
+        }
+
+        // Color Harmony Generator
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf("Tamamlayıcı", "Analog", "Üçlü", "Bölünmüş").forEachIndexed { idx, lbl ->
+                ProPill(selected = harmonyMode == idx, onClick = { harmonyMode = idx }, label = { Text(lbl, fontSize = 10.sp) })
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            harmonies.forEach { hex ->
+                PaletteSwatchTile(hex = hex, selected = state.brushColorHex.equals(hex, true)) {
+                    vm.setBrushColor(hex)
+                    vm.showActionHud("Uyum rengi: $hex")
+                }
+            }
+        }
+
+        // Saved Palettes
+        if (savedPalettes.isNotEmpty()) {
+            Text("Kayıtlı Paletlerim", color = StudioDesignTokens.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            savedPalettes.forEach { pal ->
+                Surface(
+                    shape = RoundedCornerShape(StudioDesignTokens.RadiusMd),
+                    color = StudioDesignTokens.Surface2,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(pal.name, color = StudioDesignTokens.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.widthIn(max = 90.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            pal.colors.forEach { hex ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(parseSafeHex(hex))
+                                        .border(1.dp, StudioDesignTokens.HairlineBorder, CircleShape)
+                                        .clickable {
+                                            vm.setBrushColor(hex)
+                                            vm.showActionHud("Renk: $hex")
+                                        }
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                val next = savedPalettes.filterNot { it.id == pal.id }
+                                Parca8Stores.savePalettes(ctx, next)
+                                savedPalettes = next
+                            },
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = "Sil", tint = StudioDesignTokens.Danger, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSaveDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            containerColor = StudioDesignTokens.Surface1,
+            title = { Text("Paleti Kaydet", color = StudioDesignTokens.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = paletteNameDraft,
+                    onValueChange = { paletteNameDraft = it.take(28) },
+                    label = { Text("Palet Adı") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val item = SavedColorPalette(
+                        id = "pal_${System.currentTimeMillis()}",
+                        name = paletteNameDraft.ifBlank { "Paletim" },
+                        colors = extracted.ifEmpty { harmonies }
+                    )
+                    val next = listOf(item) + savedPalettes
+                    Parca8Stores.savePalettes(ctx, next)
+                    savedPalettes = next
+                    showSaveDialog = false
+                }) { Text("Kaydet", color = StudioDesignTokens.Accent, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) { Text("İptal", color = StudioDesignTokens.TextMuted) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PaletteSwatchTile(hex: String, selected: Boolean, onClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(StudioDesignTokens.RadiusSm))
+            .clickable(onClick = onClick)
+            .padding(2.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(StudioDesignTokens.RadiusSm))
+                .background(parseSafeHex(hex))
+                .border(
+                    width = if (selected) 2.dp else 1.dp,
+                    color = if (selected) StudioDesignTokens.Accent else StudioDesignTokens.HairlineBorder,
+                    shape = RoundedCornerShape(StudioDesignTokens.RadiusSm)
+                )
+        )
+        Text(hex.uppercase(), color = StudioDesignTokens.TextMuted, fontSize = 9.5.sp)
+    }
+}
+
+// =========================================================================
+// 2. BRUSH DYNAMICS PRO & CUSTOM BRUSH PRESET STUDIO
+// =========================================================================
+@Composable
+private fun BrushDynamicsProPanel(
+    vm: EditorViewModel,
+    state: EditorUiState,
+    s: StudioSessionState,
+    onClose: () -> Unit
+) {
+    val ctx = LocalContext.current
+    var savedBrushes by remember { mutableStateOf(Parca8Stores.loadBrushes(ctx)) }
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var brushNameDraft by remember { mutableStateOf("Özel Fırçam") }
+
+    val pushDynamics: () -> Unit = {
+        vm.setBrushDynamics(
+            spacing = s.brushSpacing,
+            scatter = s.brushScatter,
+            sizeJitter = s.brushSizeJitter,
+            angleJitter = s.brushAngleJitter,
+            opacityJitter = s.brushOpacityJitter
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        BottomEditorHeader(
+            title = "Fırça Stüdyosu Pro",
+            subtitle = "Dinamikler & Özel Fırça Kaydet",
+            applyLabel = "Kaydet",
+            onClose = onClose,
+            onApply = { showSaveDialog = true }
+        )
+
+        CompactSliderRow("Aralık", "${(s.brushSpacing * 100).roundToInt()}%", s.brushSpacing, range = 0.05f..2.0f, defaultValue = 0.15f, onChange = { s.brushSpacing = it; pushDynamics() })
+        CompactSliderRow("Dağılma", "${(s.brushScatter * 100).roundToInt()}%", s.brushScatter, range = 0f..5.0f, defaultValue = 0f, onChange = { s.brushScatter = it; pushDynamics() })
+        CompactSliderRow("Boyut Tit.", "${(s.brushSizeJitter * 100).roundToInt()}%", s.brushSizeJitter, range = 0f..1f, defaultValue = 0f, onChange = { s.brushSizeJitter = it; pushDynamics() })
+        CompactSliderRow("Açı Tit.", "${(s.brushAngleJitter * 100).roundToInt()}%", s.brushAngleJitter, range = 0f..1f, defaultValue = 0f, onChange = { s.brushAngleJitter = it; pushDynamics() })
+        CompactSliderRow("Opak. Tit.", "${(s.brushOpacityJitter * 100).roundToInt()}%", s.brushOpacityJitter, range = 0f..1f, defaultValue = 0f, onChange = { s.brushOpacityJitter = it; pushDynamics() })
+
+        if (savedBrushes.isNotEmpty()) {
+            Text("Kayıtlı Fırçalarım (${savedBrushes.size})", color = StudioDesignTokens.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                savedBrushes.forEach { b ->
+                    Surface(
+                        shape = RoundedCornerShape(StudioDesignTokens.RadiusPill),
+                        color = StudioDesignTokens.Surface2,
+                        border = BorderStroke(1.dp, StudioDesignTokens.HairlineBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clickable {
+                                    vm.setBrushSize(b.size)
+                                    vm.setBrushHardness(b.hardness)
+                                    vm.setBrushOpacity(b.opacity)
+                                    s.brushSpacing = b.spacing
+                                    s.brushScatter = b.scatter
+                                    s.brushSizeJitter = b.sizeJitter
+                                    s.brushAngleJitter = b.angleJitter
+                                    s.brushOpacityJitter = b.opacityJitter
+                                    pushDynamics()
+                                    vm.showActionHud("Fırça yüklendi: ${b.name}")
+                                }
+                                .padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(b.name, color = StudioDesignTokens.TextPrimary, fontSize = 11.sp)
+                            IconButton(
+                                onClick = {
+                                    val next = savedBrushes.filterNot { it.id == b.id }
+                                    Parca8Stores.saveBrushes(ctx, next)
+                                    savedBrushes = next
+                                },
+                                modifier = Modifier.size(22.dp)
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Sil", tint = StudioDesignTokens.TextMuted, modifier = Modifier.size(13.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSaveDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            containerColor = StudioDesignTokens.Surface1,
+            title = { Text("Özel Fırça Kaydet", color = StudioDesignTokens.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = brushNameDraft,
+                    onValueChange = { brushNameDraft = it.take(24) },
+                    label = { Text("Fırça Adı") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val preset = CustomBrushPreset(
+                        id = "br_${System.currentTimeMillis()}",
+                        name = brushNameDraft.ifBlank { "Fırçam" },
+                        size = state.brushSize,
+                        hardness = state.brushHardness,
+                        opacity = state.brushOpacity,
+                        flow = state.brushFlow,
+                        spacing = s.brushSpacing,
+                        scatter = s.brushScatter,
+                        sizeJitter = s.brushSizeJitter,
+                        angleJitter = s.brushAngleJitter,
+                        opacityJitter = s.brushOpacityJitter
+                    )
+                    val next = listOf(preset) + savedBrushes
+                    Parca8Stores.saveBrushes(ctx, next)
+                    savedBrushes = next
+                    showSaveDialog = false
+                    vm.showActionHud("Fırça kaydedildi: ${preset.name}")
+                }) { Text("Kaydet", color = StudioDesignTokens.Accent, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) { Text("İptal", color = StudioDesignTokens.TextMuted) }
+            }
+        )
+    }
+}
+
+// =========================================================================
+// 3. PEN TOOL & BEZIER PATH STUDIO PRO
+// =========================================================================
+@Composable
+private fun PenBezierPathProPanel(
+    vm: EditorViewModel,
+    state: EditorUiState,
+    s: StudioSessionState,
+    onClose: () -> Unit,
+    onCommitted: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        BottomEditorHeader(
+            title = "Vektör Kalem (Pen & Yol)",
+            subtitle = "${s.penPathPoints.size} nokta · Tuvale dokunarak yol çiz",
+            applyLabel = null,
+            onClose = onClose,
+            onApply = null
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ProPill(
+                selected = s.penPathClosed,
+                onClick = { s.penPathClosed = !s.penPathClosed },
+                label = { Text(if (s.penPathClosed) "Kapalı Yol" else "Açık Yol", fontSize = 10.5.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = { if (s.penPathPoints.isNotEmpty()) s.penPathPoints = s.penPathPoints.dropLast(1) },
+                label = { Text("Son Noktayı Al", fontSize = 10.5.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = { s.penPathPoints = emptyList() },
+                label = { Text("Temizle", fontSize = 10.5.sp, color = StudioDesignTokens.Danger) }
+            )
+        }
+
+        CompactSliderRow(
+            label = "Kontur",
+            valueText = "${s.penStrokeWidth.roundToInt()}px",
+            value = s.penStrokeWidth,
+            range = 1f..48f,
+            defaultValue = 6f,
+            onChange = { s.penStrokeWidth = it }
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val canRun = s.penPathPoints.size >= 2
+            Button(
+                enabled = canRun,
+                onClick = {
+                    vm.applyBezierPathPro(s.penPathPoints, true, "select", s.penStrokeWidth, state.brushColorHex) {
+                        s.penPathPoints = emptyList()
+                        onCommitted()
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = StudioDesignTokens.Surface3, contentColor = StudioDesignTokens.TextPrimary),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+            ) { Text("Seçim Yap", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+
+            Button(
+                enabled = canRun,
+                onClick = {
+                    vm.applyBezierPathPro(s.penPathPoints, s.penPathClosed, "stroke", s.penStrokeWidth, state.brushColorHex) {
+                        s.penPathPoints = emptyList()
+                        onCommitted()
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = StudioDesignTokens.Surface3, contentColor = StudioDesignTokens.TextPrimary),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+            ) { Text("Yolu Çiz", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+
+            Button(
+                enabled = s.penPathPoints.size >= 3,
+                onClick = {
+                    vm.applyBezierPathPro(s.penPathPoints, true, "fill", s.penStrokeWidth, state.brushColorHex) {
+                        s.penPathPoints = emptyList()
+                        onCommitted()
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = StudioDesignTokens.Accent, contentColor = Color(0xFF111215)),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+            ) { Text("Doldur", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+// =========================================================================
+// 4. MACRO ACTIONS / RECIPES & DESIGN GRID + GUIDES PRO
+// =========================================================================
+@Composable
+private fun ActionsAndGridProPanel(
+    vm: EditorViewModel,
+    s: StudioSessionState,
+    onClose: () -> Unit
+) {
+    val ctx = LocalContext.current
+    var userMacros by remember { mutableStateOf(Parca8Stores.loadUserMacros(ctx)) }
+    val allMacros = remember(userMacros) { Parca8Stores.builtInMacros + userMacros }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        BottomEditorHeader(
+            title = "Tarifler (Aksiyon) & Izgara",
+            subtitle = "Tek tıkla çoklu işlem + tasarım kılavuzları",
+            applyLabel = null,
+            onClose = onClose,
+            onApply = null
+        )
+
+        // Macro Recipes
+        Text("Hazır & Özel Tarifler", color = StudioDesignTokens.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            allMacros.forEach { recipe ->
+                Surface(
+                    shape = RoundedCornerShape(StudioDesignTokens.RadiusMd),
+                    color = StudioDesignTokens.Surface2,
+                    border = BorderStroke(1.dp, StudioDesignTokens.HairlineBorder),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(StudioDesignTokens.RadiusMd))
+                        .clickable { vm.runMacroRecipe(recipe) }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = StudioDesignTokens.Accent, modifier = Modifier.size(15.dp))
+                            Text(recipe.name, color = StudioDesignTokens.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text("${recipe.steps.size} adım · Tek tık", color = StudioDesignTokens.TextMuted, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+
+        // Design Grid & Custom Guides
+        Text("Tasarım Izgarası & Kılavuzlar", color = StudioDesignTokens.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ProPill(
+                selected = s.designGridEnabled,
+                onClick = { s.designGridEnabled = !s.designGridEnabled },
+                label = { Text(if (s.designGridEnabled) "Izgara: AÇIK" else "Izgara: Kapalı", fontSize = 10.5.sp) }
+            )
+            listOf(2, 3, 4, 8, 12).forEach { div ->
+                ProPill(
+                    selected = s.designGridEnabled && s.designGridDivisions == div,
+                    onClick = {
+                        s.designGridEnabled = true
+                        s.designGridDivisions = div
+                    },
+                    label = { Text("${div}×${div}", fontSize = 10.5.sp) }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ProPill(
+                selected = false,
+                onClick = { s.customVGuides = (s.customVGuides + 0.5f).distinct() },
+                label = { Text("+ Dikey Merkez", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = { s.customHGuides = (s.customHGuides + 0.5f).distinct() },
+                label = { Text("+ Yatay Merkez", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = {
+                    s.customVGuides = listOf(0.25f, 0.5f, 0.75f)
+                    s.customHGuides = listOf(0.25f, 0.5f, 0.75f)
+                },
+                label = { Text("+ Çeyrek Kılavuzlar", fontSize = 10.sp) }
+            )
+            if (s.customVGuides.isNotEmpty() || s.customHGuides.isNotEmpty()) {
+                ProPill(
+                    selected = false,
+                    onClick = {
+                        s.customVGuides = emptyList()
+                        s.customHGuides = emptyList()
+                    },
+                    label = { Text("Kılavuzları Temizle", fontSize = 10.sp, color = StudioDesignTokens.Danger) }
+                )
+            }
+        }
+    }
+}
+
+// =========================================================================
+// 5. CANVAS OVERLAYS: DESIGN GRID, CUSTOM GUIDES & LIVE PEN BEZIER PATH
+// =========================================================================
+@Composable
+internal fun Parca8CanvasOverlays(
+    canvasView: VulkanCanvasView?,
+    cameraTick: Int,
+    docW: Float,
+    docH: Float,
+    gridEnabled: Boolean,
+    gridDivisions: Int,
+    vGuides: List<Float>,
+    hGuides: List<Float>,
+    penModeActive: Boolean,
+    penPoints: List<Pair<Float, Float>>,
+    penClosed: Boolean
+) {
+    if (canvasView == null) return
+    if (!gridEnabled && vGuides.isEmpty() && hGuides.isEmpty() && (!penModeActive || penPoints.isEmpty())) return
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        if (cameraTick < 0) return@Canvas
+        val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+
+        // Design Grid
+        if (gridEnabled && gridDivisions >= 2) {
+            val gridColor = Color(0x44FFFFFF)
+            for (i in 1 until gridDivisions) {
+                val frac = i.toFloat() / gridDivisions.toFloat()
+                val (vx0, vy0) = canvasView.docToScreen(docW * frac, 0f)
+                val (vx1, vy1) = canvasView.docToScreen(docW * frac, docH)
+                drawLine(gridColor, Offset(vx0, vy0), Offset(vx1, vy1), strokeWidth = 1.2f)
+
+                val (hx0, hy0) = canvasView.docToScreen(0f, docH * frac)
+                val (hx1, hy1) = canvasView.docToScreen(docW, docH * frac)
+                drawLine(gridColor, Offset(hx0, hy0), Offset(hx1, hy1), strokeWidth = 1.2f)
+            }
+        }
+
+        // Custom Guides (Cyan)
+        val guideColor = Color(0xCC22D3EE)
+        vGuides.forEach { frac ->
+            val (x0, y0) = canvasView.docToScreen(docW * frac, 0f)
+            val (x1, y1) = canvasView.docToScreen(docW * frac, docH)
+            drawLine(guideColor, Offset(x0, y0), Offset(x1, y1), strokeWidth = 1.8f, pathEffect = dash)
+        }
+        hGuides.forEach { frac ->
+            val (x0, y0) = canvasView.docToScreen(0f, docH * frac)
+            val (x1, y1) = canvasView.docToScreen(docW, docH * frac)
+            drawLine(guideColor, Offset(x0, y0), Offset(x1, y1), strokeWidth = 1.8f, pathEffect = dash)
+        }
+
+        // Live Pen Tool Path Preview
+        if (penModeActive && penPoints.isNotEmpty()) {
+            val screenPts = penPoints.map { (dx, dy) ->
+                val (sx, sy) = canvasView.docToScreen(dx, dy)
+                Offset(sx, sy)
+            }
+            if (screenPts.size >= 2) {
+                val p = Path().apply {
+                    moveTo(screenPts[0].x, screenPts[0].y)
+                    for (i in 1 until screenPts.size) {
+                        lineTo(screenPts[i].x, screenPts[i].y)
+                    }
+                    if (penClosed && screenPts.size >= 3) close()
+                }
+                drawPath(p, Color(0x88000000), style = Stroke(width = 4.5f))
+                drawPath(p, StudioDesignTokens.Accent, style = Stroke(width = 2.4f))
+            }
+            screenPts.forEachIndexed { idx, pt ->
+                drawCircle(Color.White, radius = 8f, center = pt)
+                drawCircle(
+                    if (idx == 0) StudioDesignTokens.Success else StudioDesignTokens.Accent,
+                    radius = 5f,
+                    center = pt
+                )
+            }
+        }
+    }
+}

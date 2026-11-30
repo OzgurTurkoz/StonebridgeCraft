@@ -1902,6 +1902,15 @@ internal fun StudioBottomPanelHost(
                     state = state,
                     s = s
                 )
+                BottomPanel.PALETTE_STUDIO_PRO_EDIT,
+                BottomPanel.BRUSH_DYNAMICS_PRO_EDIT,
+                BottomPanel.PEN_PATH_PRO_EDIT,
+                BottomPanel.ACTIONS_GRID_PRO_EDIT -> Parca8ExtendedPanelHost(
+                    panel = panel,
+                    vm = vm,
+                    state = state,
+                    s = s
+                )
                 BottomPanel.RENDER_STUDIO_PRO_EDIT,
                 BottomPanel.ART_GALLERY_PRO_EDIT -> Parca7ExtendedPanelHost(
                     panel = panel,

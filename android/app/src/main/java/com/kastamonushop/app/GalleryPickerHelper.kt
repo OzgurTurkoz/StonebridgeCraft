@@ -39,7 +39,7 @@ internal fun buildDirectGalleryPickIntent(context: Context): Intent {
         type = "image/*"
     }
     if (galleryIntent.resolveActivity(context.packageManager) != null) {
-        return galleryIntent
+        return Intent.createChooser(galleryIntent, "Galeri Seç")
     }
     val fallback = Intent(Intent.ACTION_GET_CONTENT).apply {
         type = "image/*"
