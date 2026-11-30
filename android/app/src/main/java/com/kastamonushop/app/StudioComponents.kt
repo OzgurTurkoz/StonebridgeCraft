@@ -479,13 +479,16 @@ internal fun CompactSliderRow(
     onChange: (Float) -> Unit
 ) {
     val isModified = forceResetEnabled || abs(value - defaultValue) > ((range.endInclusive - range.start) * 0.004f)
+    var showExactInput by remember { mutableStateOf(false) }
+    var exactDraft by remember { mutableStateOf("") }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
-            color = Color(0xFFC8CEE0),
+            color = StudioDesignTokens.TextSecondary,
             fontSize = 11.sp,
             lineHeight = 13.sp,
             maxLines = 1,
@@ -499,31 +502,95 @@ internal fun CompactSliderRow(
             onChange = onChange,
             modifier = Modifier.weight(1f)
         )
-        Text(
-            text = valueText,
-            color = if (isModified) StudioV2Colors.Amber else StudioV2Colors.TextPrimary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.End,
-            modifier = Modifier
-                .width(44.dp)
-                .padding(end = 4.dp)
-        )
+        // Tap value to type exact numeric value via keyboard (NN/G precision rule)
         Box(
             modifier = Modifier
-                .size(24.dp)
+                .width(48.dp)
+                .clip(RoundedCornerShape(StudioDesignTokens.RadiusSm))
+                .clickable {
+                    exactDraft = if (range.endInclusive - range.start <= 10f) {
+                        String.format(java.util.Locale.US, "%.2f", value)
+                    } else {
+                        value.roundToInt().toString()
+                    }
+                    showExactInput = true
+                }
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Text(
+                text = valueText,
+                color = if (isModified) StudioDesignTokens.Accent else StudioDesignTokens.TextPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.End,
+                maxLines = 1
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(34.dp)
                 .clip(CircleShape)
-                .background(if (isModified) StudioV2Colors.AmberSoft else Color.Transparent)
+                .background(if (isModified) StudioDesignTokens.AccentSoft else Color.Transparent)
                 .clickable(enabled = isModified) { if (onReset != null) onReset() else onChange(defaultValue) },
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Default.RestartAlt,
                 contentDescription = "Sıfırla",
-                tint = if (isModified) StudioV2Colors.Amber else Color(0xFF454959),
-                modifier = Modifier.size(14.dp)
+                tint = if (isModified) StudioDesignTokens.Accent else StudioDesignTokens.TextMuted.copy(alpha = 0.45f),
+                modifier = Modifier.size(16.dp)
             )
         }
+    }
+
+    if (showExactInput) {
+        AlertDialog(
+            onDismissRequest = { showExactInput = false },
+            containerColor = StudioDesignTokens.Surface1,
+            title = {
+                Text(
+                    text = "$label · Kesin Değer",
+                    color = StudioDesignTokens.TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Aralık: ${range.start.roundToInt()} – ${range.endInclusive.roundToInt()}",
+                        color = StudioDesignTokens.TextMuted,
+                        fontSize = 11.sp
+                    )
+                    OutlinedTextField(
+                        value = exactDraft,
+                        onValueChange = { s -> exactDraft = s.filter { it.isDigit() || it == '.' || it == '-' || it == ',' }.take(10) },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val parsed = exactDraft.replace(',', '.').toFloatOrNull()
+                    if (parsed != null) {
+                        onChange(parsed.coerceIn(range.start, range.endInclusive))
+                    }
+                    showExactInput = false
+                }) {
+                    Text("Uygula", color = StudioDesignTokens.Accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExactInput = false }) {
+                    Text("İptal", color = StudioDesignTokens.TextMuted)
+                }
+            }
+        )
     }
 }
 
@@ -569,7 +636,7 @@ internal fun BottomEditorHeader(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
+            IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White, modifier = Modifier.size(18.dp))
             }
             Column(modifier = Modifier.padding(start = 4.dp)) {
@@ -586,7 +653,7 @@ internal fun BottomEditorHeader(
                     contentColor = Color(0xFF0A0B0E)
                 ),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(30.dp)
+                modifier = Modifier.height(36.dp)
             ) {
                 Text(applyLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }

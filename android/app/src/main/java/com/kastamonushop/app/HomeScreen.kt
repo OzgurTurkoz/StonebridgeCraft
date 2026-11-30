@@ -112,11 +112,7 @@ fun StonebridgeAppRoot(vm: EditorViewModel = viewModel()) {
             qualityProfile = state.qualityProfile,
             onSelectQuality = { profile -> vm.setQualityProfile(context, profile) },
             onPickPhoto = {
-                val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
-                    type = "image/*"
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                }
-                homePhotoLauncher.launch(Intent.createChooser(pick, "Fotoğraf Seç"))
+                homePhotoLauncher.launch(buildDirectGalleryPickIntent(context))
             },
             onCreateCanvas = { w, h, title ->
                 vm.newBlankCanvas(w, h, title)

@@ -160,10 +160,13 @@ internal fun RenderLightingProPanel(
 
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             RENDER_PRO_SPECS.forEach { spec ->
-                ProPill(
+                FilterPreviewThumbCard(
+                    vm = vm,
+                    cmdId = spec.cmdId,
+                    label = spec.labelTr,
                     selected = s.renderProCmd == spec.cmdId,
                     onClick = {
                         s.renderProCmd = spec.cmdId
@@ -173,8 +176,7 @@ internal fun RenderLightingProPanel(
                             "filter.render.pictureFrame" -> { s.renderProMode = "vineWithFlowers" }
                         }
                         triggerPreview()
-                    },
-                    label = { Text(spec.labelTr, fontSize = 10.sp) }
+                    }
                 )
             }
         }
@@ -204,7 +206,7 @@ internal fun RenderLightingProPanel(
                 CompactSliderRow("Güç", "${s.renderProP2.roundToInt()}", s.renderProP2, range = 1f..64f, defaultValue = 4f, onChange = { s.renderProP2 = it; triggerPreview() })
             }
             else -> {
-                Text("Canlı 512px önizleme aktif — uygulamak için Uygula'ya dokun.", color = Color(0xFF9AA4BD), fontSize = 11.sp)
+                Text("Canlı önizleme aktif — uygulamak için Uygula'ya dokun.", color = Color(0xFF9AA4BD), fontSize = 11.sp)
             }
         }
     }
@@ -330,24 +332,26 @@ internal fun ArtFilterGalleryProPanel(
             }
         }
 
-        // Filter pills in selected category
+        // Live visual preview cards for selected category (lazy 88px LRU cached)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             tabItems.forEach { item ->
-                ProPill(
+                FilterPreviewThumbCard(
+                    vm = vm,
+                    cmdId = item.cmdId,
+                    label = item.labelTr,
                     selected = s.artGalleryCmd == item.cmdId,
                     onClick = {
                         s.artGalleryCmd = item.cmdId
                         vm.updateProxyFilterPro(item.cmdId, "{}")
-                    },
-                    label = { Text(item.labelTr, fontSize = 10.sp) }
+                    }
                 )
             }
         }
 
-        Text("Canlı 512px önizleme aktif — beğendiğin sanat filtresini Uygula ile katmana işle.", color = Color(0xFF9AA4BD), fontSize = 11.sp)
+        Text("Canlı önizleme aktif — beğendiğin sanat filtresini Uygula ile katmana işle.", color = Color(0xFF9AA4BD), fontSize = 11.sp)
     }
 }
 
@@ -371,7 +375,7 @@ internal fun SmartObjectProStrip(
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF1A2030),
+        color = StudioDesignTokens.Surface2,
         border = BorderStroke(1.dp, Color(0x444F9CFF)),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -412,14 +416,14 @@ internal fun SmartObjectProStrip(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF232A3E))
+                                .background(StudioDesignTokens.Surface3)
                                 .padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             IconButton(
                                 onClick = { vm.setSmartFilterVisible(sf.index, !sf.visible) },
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
                                     imageVector = if (sf.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
@@ -439,14 +443,14 @@ internal fun SmartObjectProStrip(
                             if (idxInt > 0) {
                                 IconButton(
                                     onClick = { vm.moveSmartFilter(sf.index, (idxInt - 1).toUInt()) },
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Yukarı", tint = Color(0xFFB4BCD0), modifier = Modifier.size(14.dp))
                                 }
                             }
                             IconButton(
                                 onClick = { vm.deleteSmartFilter(sf.index) },
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(Icons.Default.Delete, contentDescription = "Sil", tint = Color(0xFFFF8A8A), modifier = Modifier.size(14.dp))
                             }

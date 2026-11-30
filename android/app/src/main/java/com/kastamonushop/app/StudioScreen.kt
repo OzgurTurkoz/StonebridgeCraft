@@ -2651,7 +2651,7 @@ fun StonebridgeStudioScreen(
                                 onClick = {
                                     s.showExportMenu = false
                                     s.pendingExportFormat = ext
-                                    exportDocLauncher.launch("stonebridgecraft.$ext")
+                                    exportDocLauncher.launch(buildUniqueExportFilename(ext))
                                 }
                             )
                         }
@@ -2703,11 +2703,7 @@ fun StonebridgeStudioScreen(
                             onClick = {
                                 s.showOpenMenu = false
                                 s.openAsLayer = false
-                                val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
-                                    type = "image/*"
-                                    addCategory(Intent.CATEGORY_OPENABLE)
-                                }
-                                imageChooserLauncher.launch(Intent.createChooser(pick, "Fotoğraf Seç"))
+                                imageChooserLauncher.launch(buildDirectGalleryPickIntent(context))
                             }
                         )
                         DropdownMenuItem(
@@ -2715,11 +2711,7 @@ fun StonebridgeStudioScreen(
                             onClick = {
                                 s.showOpenMenu = false
                                 s.openAsLayer = true
-                                val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
-                                    type = "image/*"
-                                    addCategory(Intent.CATEGORY_OPENABLE)
-                                }
-                                imageChooserLauncher.launch(Intent.createChooser(pick, "Katman İçin Fotoğraf Seç"))
+                                imageChooserLauncher.launch(buildDirectGalleryPickIntent(context))
                             }
                         )
                         DropdownMenuItem(
@@ -2785,7 +2777,7 @@ fun StonebridgeStudioScreen(
                 onLaunchSavePicker = { ext ->
                     s.pendingExportFromPro = true
                     s.pendingExportFormat = ext
-                    exportDocLauncher.launch("stonebridgecraft.$ext")
+                    exportDocLauncher.launch(buildUniqueExportFilename(ext))
                 }
             )
         }
@@ -3109,11 +3101,7 @@ fun StonebridgeStudioScreen(
                                     },
                                     onPickReplaceSmartObject = {
                                         s.replaceSmartObjectPending = true
-                                        val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
-                                            type = "image/*"
-                                            addCategory(Intent.CATEGORY_OPENABLE)
-                                        }
-                                        imageChooserLauncher.launch(Intent.createChooser(pick, "Akıllı Nesne İçeriğini Seç"))
+                                        imageChooserLauncher.launch(buildDirectGalleryPickIntent(context))
                                     },
                                     onOpenWarp = {
                                         s.showLayers = false
@@ -3244,15 +3232,15 @@ fun StonebridgeStudioScreen(
                                         }
                                         Text(layer.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         if (layer.isSmartObject) {
-                                            Text("SO", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF38BDF8))
+                                            Text("SO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF38BDF8))
                                         }
                                         if (layer.lockTransparency) {
-                                            Text("α", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = StudioV2Colors.Amber)
+                                            Text("α", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = StudioV2Colors.Amber)
                                         }
                                         if (layer.fxBadges.isNotEmpty()) {
                                             Text(
                                                 text = "fx: " + layer.fxBadges.joinToString(" · "),
-                                                fontSize = 9.sp,
+                                                fontSize = 10.sp,
                                                 color = Color(0xFFFFD54F),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -3268,17 +3256,53 @@ fun StonebridgeStudioScreen(
                                         if (layer.hasMask) {
                                             Text(
                                                 text = if (layer.maskEnabled) "Maske" else "Maske (Kapalı)",
-                                                fontSize = 9.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = if (layer.maskEnabled) Color(0xFF2ED573) else Color(0xFFFF8A80)
                                             )
                                         }
                                     }
                                 }
+                                // Parça A3: Tactile vertical drag-to-reorder handle
+                                var dragAccumPx by remember(layer.id) { mutableFloatStateOf(0f) }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(StudioDesignTokens.RadiusSm))
+                                        .pointerInput(layer.id) {
+                                            detectDragGestures(
+                                                onDragStart = {
+                                                    dragAccumPx = 0f
+                                                    if (!layer.isActive) vm.selectLayer(layer.id)
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    dragAccumPx += dragAmount.y
+                                                    if (dragAccumPx <= -44f) {
+                                                        dragAccumPx = 0f
+                                                        vm.moveLayerUp()
+                                                    } else if (dragAccumPx >= 44f) {
+                                                        dragAccumPx = 0f
+                                                        vm.moveLayerDown()
+                                                    }
+                                                },
+                                                onDragEnd = { dragAccumPx = 0f },
+                                                onDragCancel = { dragAccumPx = 0f }
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DragHandle,
+                                        contentDescription = "Sürükleyerek Sırala",
+                                        tint = StudioDesignTokens.TextMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                                 if (layer.isBackground) {
                                     IconButton(
                                         onClick = { vm.toggleLayerLocked(layer.id, !layer.locked) },
-                                        modifier = Modifier.size(26.dp)
+                                        modifier = Modifier.size(36.dp)
                                     ) {
                                         Icon(
                                             if (layer.locked) Icons.Default.Lock else Icons.Default.LockOpen,

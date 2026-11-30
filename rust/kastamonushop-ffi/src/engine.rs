@@ -5333,6 +5333,62 @@ impl KastamonuEngine {
 
     /// Returns bounds for all visible non-group layers for direct manipulation & Smart Guides.
     /// Sets the live proxy preview max dimension (Yüksek 1280, Orta 768, Düşük 512, Patates 320).
+    /// Renders a tiny (e.g. 88px) live thumbnail of the active document with a PhotoCraft filter command applied.
+    pub fn render_filter_pro_thumbnail(
+        &self,
+        cmd_id: String,
+        params_json: String,
+        max_dim: u32,
+    ) -> Result<LayerThumbnail, EngineError> {
+        let real_doc = {
+            let guard = self.core.lock();
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            Arc::clone(ds.doc())
+        };
+        let cap = max_dim.clamp(48, 128);
+        let rw = real_doc.size.width.max(1);
+        let rh = real_doc.size.height.max(1);
+        let scale = (cap as f32 / rw.max(rh) as f32).min(1.0);
+        let tw = ((rw as f32 * scale).round() as u32).clamp(1, cap);
+        let th = ((rh as f32 * scale).round() as u32).clamp(1, cap);
+
+        let mut ps = Session::new();
+        ps.add_document((*real_doc).clone(), None);
+        ps.set_active(0);
+        let _ = ps.execute(
+            "image.imageSize",
+            json!({ "width": tw, "height": th, "resample": "bilinear" }),
+        );
+        let _ = ps.execute("layer.flattenImage", json!({}));
+        let params: serde_json::Value =
+            serde_json::from_str(&params_json).unwrap_or_else(|_| json!({}));
+        if !cmd_id.is_empty() && cmd_id != "original" {
+            let _ = ps.execute(&cmd_id, params);
+        }
+        let ds = ps.active().ok_or(EngineError::NoActiveDocument)?;
+        let out_doc = ds.doc();
+        let comp = photocraft_render::composite_document(out_doc);
+        let cw = comp.width();
+        let ch = comp.height();
+        let mut rgba = vec![0u8; (cw as usize) * (ch as usize) * 4];
+        for y in 0..ch {
+            for x in 0..cw {
+                let p = comp.rgba(x as i32, y as i32);
+                let idx = ((y as usize) * (cw as usize) + (x as usize)) * 4;
+                rgba[idx] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[idx + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[idx + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[idx + 3] = (p[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+        }
+        Ok(LayerThumbnail {
+            layer_id: 0,
+            width: cw,
+            height: ch,
+            rgba,
+        })
+    }
+
     pub fn set_proxy_quality(&self, max_dim: u32) {
         let mut guard = self.core.lock();
         let clamped = max_dim.clamp(256, 1536);
@@ -14650,5 +14706,17 @@ LUT_3D_SIZE 2
             assert_eq!(p.base_doc.size.width, 1280);
             assert_eq!(p.base_doc.size.height, 960);
         }
+    }
+
+    #[test]
+    fn test_a3_render_filter_pro_thumbnail_produces_valid_88px_preview() {
+        let eng = test_engine();
+        eng.new_document("a3_thumb".into(), 320, 240).expect("new_document");
+        let t = eng
+            .render_filter_pro_thumbnail("filter.gallery.dryBrush".into(), "{}".into(), 88)
+            .expect("render_filter_pro_thumbnail");
+        assert_eq!(t.width, 88);
+        assert_eq!(t.height, 66);
+        assert_eq!(t.rgba.len(), (88 * 66 * 4) as usize);
     }
 }

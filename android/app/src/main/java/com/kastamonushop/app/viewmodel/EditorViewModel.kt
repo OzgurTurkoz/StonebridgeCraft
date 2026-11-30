@@ -2264,6 +2264,49 @@ class EditorViewModel : ViewModel() {
     }
 
     // --- Independent Active Layer Move / Scale / Rotate ---
+    private var latestProxyJob: kotlinx.coroutines.Job? = null
+    private val filterThumbCache = object : LinkedHashMap<String, ImageBitmap>(48, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean = size > 48
+    }
+
+    private fun launchLatestProxy(conflateMs: Long = 26L, block: suspend () -> Unit) {
+        latestProxyJob?.cancel()
+        latestProxyJob = viewModelScope.launch(Dispatchers.IO) {
+            if (conflateMs > 0L) kotlinx.coroutines.delay(conflateMs)
+            block()
+        }
+    }
+
+    suspend fun loadFilterProThumbnail(cmdId: String, paramsJson: String = "{}"): ImageBitmap? {
+        val doc = _uiState.value.docInfo ?: return null
+        val key = "${doc.name}_${doc.width}x${doc.height}_${doc.layerCount}_${cmdId}_${paramsJson}"
+        synchronized(filterThumbCache) {
+            filterThumbCache[key]?.let { return it }
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val thumb = engine.renderFilterProThumbnail(cmdId, paramsJson, 88u)
+                val w = thumb.width.toInt().coerceAtLeast(1)
+                val h = thumb.height.toInt().coerceAtLeast(1)
+                val pixels = IntArray(w * h)
+                val bytes = thumb.rgba
+                for (i in 0 until w * h) {
+                    val o = i * 4
+                    val r = bytes[o].toInt() and 0xFF
+                    val g = bytes[o + 1].toInt() and 0xFF
+                    val b = bytes[o + 2].toInt() and 0xFF
+                    val a = bytes[o + 3].toInt() and 0xFF
+                    pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                }
+                val bmp = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+                synchronized(filterThumbCache) {
+                    filterThumbCache[key] = bmp
+                }
+                bmp
+            }.getOrNull()
+        }
+    }
+
     private var actionHudJob: kotlinx.coroutines.Job? = null
 
     fun showActionHud(msg: String, durationMs: Long = 1350L) {
