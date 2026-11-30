@@ -14561,7 +14561,7 @@ LUT_3D_SIZE 2
 
         // Create bottom red box layer at (20..100, 20..100)
         let l1 = eng.add_layer("Alt Kutu".into()).expect("add l1");
-        let l1_id = l1.last().expect("l1 id").id;
+        let l1_id = l1.iter().find(|l| l.name == "Alt Kutu").expect("l1 id").id;
         eng.select_layer(l1_id).expect("select l1");
         eng.select_rect(20, 20, 80, 80, false, "replace".into()).expect("rect1");
         eng.fill_selection_pixels("#FF0000".into()).expect("fill1");
@@ -14569,7 +14569,7 @@ LUT_3D_SIZE 2
 
         // Create top blue box layer at (60..140, 60..140) overlapping (60..100)
         let l2 = eng.add_layer("Ust Kutu".into()).expect("add l2");
-        let l2_id = l2.last().expect("l2 id").id;
+        let l2_id = l2.iter().find(|l| l.name == "Ust Kutu").expect("l2 id").id;
         eng.select_layer(l2_id).expect("select l2");
         eng.select_rect(60, 60, 80, 80, false, "replace".into()).expect("rect2");
         eng.fill_selection_pixels("#0000FF".into()).expect("fill2");
@@ -14588,7 +14588,7 @@ LUT_3D_SIZE 2
         let eng = test_engine();
         eng.new_document("a1_bounds".into(), 256, 256).expect("new_document");
         let layers = eng.add_layer("Kutu".into()).expect("add layer");
-        let lid = layers.last().expect("lid").id;
+        let lid = layers.iter().find(|l| l.name == "Kutu").expect("lid").id;
         eng.select_layer(lid).expect("select");
         eng.select_rect(40, 50, 60, 40, false, "replace".into()).expect("rect");
         eng.fill_selection_pixels("#00FF00".into()).expect("fill");
