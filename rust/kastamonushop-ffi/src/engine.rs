@@ -5376,6 +5376,7 @@ impl KastamonuEngine {
                 }
                 LayerContent::Shape(_) => ("shape", Some(doc.bounds())),
                 LayerContent::Smart(_) => ("smart", Some(doc.bounds())),
+                _ => continue,
             };
             if let Some(b) = rect_opt {
                 out.push(LayerBoundsEntry {
@@ -5460,6 +5461,7 @@ impl KastamonuEngine {
                         return Some(layer.id.0);
                     }
                 }
+                _ => continue,
             }
         }
         None
