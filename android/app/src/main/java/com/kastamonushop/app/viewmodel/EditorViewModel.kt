@@ -2604,15 +2604,15 @@ class EditorViewModel : ViewModel() {
         val isEraser = s.activeTool == ActiveTool.ERASER
         paintExecutor.execute {
             runCatching {
-                val info = if (s.activeTool == ActiveTool.PENCIL) {
-                    engine.beginLivePencil(samples, s.colorHex)
+                if (s.activeTool == ActiveTool.PENCIL) {
+                    engine.beginLivePencil(samples.first(), s.colorHex)
                 } else {
                     engine.beginLiveStroke(samples.first(), s.colorHex, isEraser)
-                    if (samples.size > 1) {
-                        engine.pushLiveStroke(samples.drop(1))
-                    }
-                    engine.finishLiveStroke()
                 }
+                if (samples.size > 1) {
+                    engine.pushLiveStroke(samples.drop(1))
+                }
+                val info = engine.finishLiveStroke()
                 _uiState.update { it.copy(docInfo = info) }
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { err ->
