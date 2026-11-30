@@ -14312,8 +14312,13 @@ LUT_3D_SIZE 2
     #[test]
     fn test_v280_parca7_render_lighting_relight_tree_frame_fibers() {
         let eng = test_engine();
-        eng.new_document("P7Ren".into(), 64, 64).unwrap();
-        eng.apply_gradient_pro(0.0, 0.0, 64.0, 64.0, "linear".into(), vec!["#1E293B".into(), "#64748B".into()], false, false, 100.0).unwrap();
+        let mut rgba = Vec::with_capacity(64 * 64 * 4);
+        for y in 0..64u8 {
+            for x in 0..64u8 {
+                rgba.extend_from_slice(&[60u8.saturating_add(x * 2), 90u8.saturating_add(y * 2), 140, 255]);
+            }
+        }
+        eng.open_rgba_bytes("p7_ren.png".into(), 64, 64, rgba).unwrap();
 
         for (cmd, params) in [
             ("filter.render.lightingEffects", "{}"),
