@@ -5329,14 +5329,14 @@ impl KastamonuEngine {
             return Vec::new();
         };
         let doc = ds.doc();
-        let dpi = doc.dpi.max(1.0) as f32;
+        let dpi = doc.resolution_dpi.max(1.0) as f32;
         let mut out = Vec::with_capacity(doc.layers.len());
         for layer in &doc.layers {
             if !layer.visible {
                 continue;
             }
             let (kind, rect_opt) = match &layer.content {
-                LayerContent::Group => continue,
+                LayerContent::Group(_) => continue,
                 LayerContent::Raster(surf) => {
                     let cb = surf.content_bounds();
                     if cb.is_empty() {
@@ -5382,7 +5382,7 @@ impl KastamonuEngine {
                     layer_id: layer.id.0,
                     name: layer.name.clone(),
                     layer_kind: kind.to_string(),
-                    locked: layer.locked,
+                    locked: layer.locks.pixels || layer.locks.all,
                     x0: b.x0,
                     y0: b.y0,
                     x1: b.x1,
@@ -5400,7 +5400,7 @@ impl KastamonuEngine {
         let guard = self.core.lock();
         let ds = guard.session.active()?;
         let doc = ds.doc();
-        let dpi = doc.dpi.max(1.0) as f32;
+        let dpi = doc.resolution_dpi.max(1.0) as f32;
         let ix = doc_x.round() as i32;
         let iy = doc_y.round() as i32;
         let offsets: [(i32, i32); 5] = [(0, 0), (-5, 0), (5, 0), (0, -5), (0, 5)];
@@ -5410,7 +5410,7 @@ impl KastamonuEngine {
                 continue;
             }
             match &layer.content {
-                LayerContent::Group => continue,
+                LayerContent::Group(_) => continue,
                 LayerContent::Raster(surf) => {
                     let cb = surf.content_bounds();
                     if cb.is_empty() {
