@@ -873,7 +873,7 @@ fun StonebridgeStudioScreen(
                 dragDy = directDragDy,
                 dragPreviewBitmap = directPreviewPair?.second,
                 smartGuides = directSmartGuides,
-                showFloatingBar = !s.showToolPopover && !state.layersDrawerOpen,
+                showFloatingBar = !s.showToolPopover && !s.showLayers,
                 isTextLayer = directSelectedBounds.layerKind == "text",
                 isLocked = directSelectedLayerSummary.locked,
                 canDelete = state.layers.size > 1,
