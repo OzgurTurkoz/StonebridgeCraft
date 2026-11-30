@@ -156,7 +156,10 @@ internal fun StudioWorkspaceSheetV2(
 ) {
     val haptic = LocalHapticFeedback.current
     val groups = remember(workspace) { ToolRegistryV2.groupsFor(workspace) }
-    var selectedGroup by remember(workspace, initialGroup) { mutableStateOf(initialGroup) }
+    val defaultGroup = remember(workspace, initialGroup, pinnedIds) {
+        if (initialGroup == "Sabitlenenler" && ToolRegistryV2.toolsFor(workspace).none { it.id in pinnedIds }) "Tümü" else initialGroup
+    }
+    var selectedGroup by remember(workspace, defaultGroup) { mutableStateOf(defaultGroup) }
 
     val tools = remember(workspace, selectedGroup, pinnedIds) {
         val base = ToolRegistryV2.toolsFor(workspace)

@@ -305,6 +305,12 @@ fun StonebridgeStudioScreen(
         }
     }
 
+    LaunchedEffect(s.activeWorkspaceV2) {
+        if (s.activeWorkspaceV2 != null) s.showToolPopover = false
+    }
+    LaunchedEffect(s.showToolPopover) {
+        if (s.showToolPopover) s.activeWorkspaceV2 = null
+    }
     LaunchedEffect(s.activePanel) { s.singleFingerPanMode = false }
     BackHandler(enabled = true) {
         if (s.showExportProDialog) {
@@ -834,7 +840,33 @@ fun StonebridgeStudioScreen(
             brushSize = state.brushSize,
             zoomProvider = { s.canvasViewRef?.getCurrentZoom() ?: 1f }
         )
-        if (state.symmetryMode != "off") {
+        if (s.activePanel == BottomPanel.TEXT_EDIT) {
+            val degInt = s.textRotationDeg.roundToInt()
+            val isLevel = degInt == 0 || degInt == 90 || degInt == -90 || degInt == 180 || degInt == -180
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(top = 60.dp),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isLevel) Color(0xE6143326) else Color(0xE6141720),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (isLevel) Color(0xFF10B981) else Color(0x55FFFFFF))
+                ) {
+                    Text(
+                        text = if (isLevel) "Açı: ${degInt}° (Düz ✓) • ${s.textSizePx.roundToInt()}px" else "Açı: ${degInt}° • ${s.textSizePx.roundToInt()}px",
+                        color = if (isLevel) Color(0xFF6EE7B7) else Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+        // Fix #5 (v2.8.1): Show symmetry axis guides ONLY while actively in Draw/Brush/Pencil/Eraser mode!
+        if (state.symmetryMode != "off" && (s.activePanel == BottomPanel.DRAW_MENU || state.activeTool in setOf(ActiveTool.BRUSH, ActiveTool.PENCIL, ActiveTool.ERASER, ActiveTool.MIXER_BRUSH, ActiveTool.COLOR_REPLACE))) {
             SymmetryAxisOverlay(
                 mode = state.symmetryMode,
                 canvasViewRef = s.canvasViewRef,
@@ -1632,6 +1664,17 @@ fun StonebridgeStudioScreen(
                                         var deg = (s.textRotationDeg + rotation) % 360f
                                         if (deg > 180f) deg -= 360f
                                         if (deg < -180f) deg += 360f
+                                        // Magnetic snap to 0°, ±90°, ±180° within ±4° so user knows text is perfectly level!
+                                        val snapTargets = floatArrayOf(-180f, -90f, 0f, 90f, 180f)
+                                        for (st in snapTargets) {
+                                            if (kotlin.math.abs(deg - st) < 4.0f) {
+                                                if (kotlin.math.abs(s.textRotationDeg - st) >= 0.5f) {
+                                                    hapticText.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                }
+                                                deg = if (st == -180f) 180f else st
+                                                break
+                                            }
+                                        }
                                         s.textRotationDeg = deg
                                     }
                                 }

@@ -297,7 +297,13 @@ internal fun ProColorWheelDialog(
                         OutlinedTextField(
                             value = hexInputDraft,
                             onValueChange = { raw ->
-                                hexInputDraft = raw.uppercase().take(7)
+                                val cleaned = raw.trim().uppercase().take(7)
+                                hexInputDraft = cleaned
+                                val norm = if (cleaned.startsWith("#")) cleaned else "#$cleaned"
+                                if (norm.matches(Regex("^#[0-9A-F]{6}$"))) {
+                                    val (nh, ns, nv) = hexToHsvTriple(norm)
+                                    hue = nh; sat = ns; value = nv
+                                }
                             },
                             singleLine = true,
                             label = { Text("HEX Kodu (#RRGGBB)", fontSize = 11.sp) },

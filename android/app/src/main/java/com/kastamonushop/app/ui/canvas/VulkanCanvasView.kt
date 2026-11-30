@@ -530,6 +530,8 @@ class VulkanCanvasView(
                     rulerEndScreenX = event.x
                     rulerEndScreenY = event.y
                     onRulerPreview(RulerLinePreview(event.x, event.y, event.x, event.y, 0, false))
+                    val (dx, dy) = screenToDoc(event.x, event.y)
+                    onLoupePointer(event.x, event.y, dx, dy, true)
                 } else if (isDrawingActive()) {
                     strokeActive = true
                     val sample = makeSample(
@@ -600,6 +602,8 @@ class VulkanCanvasView(
                             isSnapped = degInfo.second
                         )
                     )
+                    val (dx, dy) = screenToDoc(ex, ey)
+                    onLoupePointer(ex, ey, dx, dy, true)
                     return true
                 }
                 if (!strokeActive) return true

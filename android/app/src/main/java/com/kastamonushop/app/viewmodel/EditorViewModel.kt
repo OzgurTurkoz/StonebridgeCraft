@@ -1222,7 +1222,7 @@ class EditorViewModel : ViewModel() {
 
     fun setLayersDrawerOpen(open: Boolean) {
         layersDrawerOpen = open
-        if (open) refreshLayerThumbnails(force = true)
+        if (open) refreshLayerThumbnails(force = false)
     }
 
     fun refreshLayerThumbnails(force: Boolean = false) {
@@ -2584,7 +2584,8 @@ class EditorViewModel : ViewModel() {
                     isDab -> engine.finishLiveDab()
                     else -> engine.finishLiveStroke()
                 }
-                _uiState.update { it.copy(docInfo = info) }
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { err ->
                 showStatus("Kayıt hatası: ${err.message}")
@@ -2594,7 +2595,7 @@ class EditorViewModel : ViewModel() {
 
     fun commitRulerStroke(samples: List<StrokeSample>) {
         val s = _uiState.value
-        if ((s.activeTool != ActiveTool.BRUSH && s.activeTool != ActiveTool.ERASER) || samples.isEmpty()) return
+        if ((s.activeTool != ActiveTool.BRUSH && s.activeTool != ActiveTool.ERASER && s.activeTool != ActiveTool.PENCIL) || samples.isEmpty()) return
         val activeLayer = s.layers.firstOrNull { it.isActive }
         if (activeLayer?.locked == true) {
             showStatus("Orijinal fotoğraf kilitli — düzenlemek için Katman panelinden kilidi açabilirsin", 3200L)
@@ -2603,11 +2604,15 @@ class EditorViewModel : ViewModel() {
         val isEraser = s.activeTool == ActiveTool.ERASER
         paintExecutor.execute {
             runCatching {
-                engine.beginLiveStroke(samples.first(), s.colorHex, isEraser)
-                if (samples.size > 1) {
-                    engine.pushLiveStroke(samples.drop(1))
+                val info = if (s.activeTool == ActiveTool.PENCIL) {
+                    engine.beginLivePencil(samples, s.colorHex)
+                } else {
+                    engine.beginLiveStroke(samples.first(), s.colorHex, isEraser)
+                    if (samples.size > 1) {
+                        engine.pushLiveStroke(samples.drop(1))
+                    }
+                    engine.finishLiveStroke()
                 }
-                val info = engine.finishLiveStroke()
                 _uiState.update { it.copy(docInfo = info) }
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { err ->
@@ -3511,7 +3516,16 @@ class EditorViewModel : ViewModel() {
 
                 var downscaledNote = false
                 val info = if (!asLayer && !isComplexFormat) {
-                    val fastDecoded = decodeHardwareSafeRgba(resolver, uri, maxLongEdge = 4096)
+                    val ramMaxEdge = runCatching {
+                        val rt = Runtime.getRuntime().maxMemory()
+                        // Low-RAM Android devices typically get <=256MB Dalvik heap or <4.5GB total RAM
+                        when {
+                            rt <= 268_435_456L -> 2048
+                            rt <= 402_653_184L -> 2560
+                            else -> 4096
+                        }
+                    }.getOrDefault(2560)
+                    val fastDecoded = decodeHardwareSafeRgba(resolver, uri, maxLongEdge = ramMaxEdge)
                     if (fastDecoded != null) {
                         val (w, h, payload) = fastDecoded
                         downscaledNote = payload.second
@@ -5255,7 +5269,7 @@ class EditorViewModel : ViewModel() {
                 val bounds = engine.getSelectionBounds()
                 _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = bounds, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Kırpıldı (${info.width}×${info.height})", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5280,7 +5294,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Tuval boyutu: ${info.width}×${info.height}", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5298,7 +5312,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Boşluklar kırpıldı (${info.width}×${info.height})", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5316,7 +5330,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Tüm taşan alanlar açıldı (${info.width}×${info.height})", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5334,7 +5348,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Tuval ${angleDeg.toInt()}° döndürüldü", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5366,7 +5380,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Çok duraklı degrade uygulandı", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5388,7 +5402,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Kontur (${widthPx.toInt()} px) uygulandı", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5406,7 +5420,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Son işlem yumuşatıldı (%${opacityPct.toInt()})", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5434,7 +5448,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("$labelTr uygulandı", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5463,7 +5477,7 @@ class EditorViewModel : ViewModel() {
                 val hData = engine.getHistoryPanelData()
                 _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = bounds, historyData = hData, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Geçmiş adımı hatası: ${err.message}", 2400L)
@@ -5493,7 +5507,7 @@ class EditorViewModel : ViewModel() {
                 val hData = engine.getHistoryPanelData()
                 _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = bounds, historyData = hData, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Anlık görüntüye dönüldü", 1600L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
@@ -5601,7 +5615,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Şekiller birleştirildi", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5624,7 +5638,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("$labelTr ayar katmanı eklendi", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5647,7 +5661,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Çerçeve katmanı eklendi", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5666,7 +5680,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Katman çerçeveye dönüştürüldü", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5685,7 +5699,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Çerçeve sığdırıldı", 1600L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5708,7 +5722,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Vektör maske uygulandı", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5727,7 +5741,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Vektör maske silindi", 1600L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5746,7 +5760,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Vektör maske piksele çevrildi", 1600L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
@@ -5764,7 +5778,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Katmanlar eşit dağıtıldı", 1600L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
@@ -5793,7 +5807,7 @@ class EditorViewModel : ViewModel() {
                 val sfs = engine.getActiveSmartFilters()
                 _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Bağımsız Akıllı Nesne kopyalandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
@@ -5821,7 +5835,7 @@ class EditorViewModel : ViewModel() {
                         val sfs = engine.getActiveSmartFilters()
                         _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs, isBusy = false) }
                         NativeSurfaceBridge.nativeRenderFrame()
-                        refreshLayerThumbnails(force = true)
+                        refreshLayerThumbnails(force = false)
                         showStatus("Akıllı Nesne içeriği değiştirildi", 1800L)
                     }.onFailure { err ->
                         _uiState.update { it.copy(isBusy = false) }
@@ -5843,7 +5857,7 @@ class EditorViewModel : ViewModel() {
                 val sfs = engine.getActiveSmartFilters()
                 _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
             }.onFailure { err ->
                 showStatus("Akıllı filtre hatası: ${err.message}", 2400L)
             }
@@ -5858,7 +5872,7 @@ class EditorViewModel : ViewModel() {
                 val sfs = engine.getActiveSmartFilters()
                 _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Akıllı filtre silindi", 1400L)
             }.onFailure { err ->
                 showStatus("Silme hatası: ${err.message}", 2400L)
@@ -5886,7 +5900,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = emptyList()) }
                 NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Tüm akıllı filtreler temizlendi", 1600L)
             }.onFailure { err ->
                 showStatus("Temizleme hatası: ${err.message}", 2400L)

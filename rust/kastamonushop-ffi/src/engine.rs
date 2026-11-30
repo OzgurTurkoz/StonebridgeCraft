@@ -6612,6 +6612,18 @@ impl KastamonuEngine {
                     .and_then(|aid| ds.doc().layer(aid))
                     .is_some_and(|l| l.mask.is_some())
             });
+        // Fix #2 (v2.8.1): If user paints with Brush/Pencil while a Type/Shape/Fill/Smart layer is active
+        // (and not painting a mask), automatically create a new transparent raster layer above it!
+        if !target_mask && !is_eraser {
+            let needs_raster = guard.session.active().is_some_and(|ds| {
+                ds.active_layer()
+                    .and_then(|aid| ds.doc().layer(aid))
+                    .is_some_and(|l| !matches!(l.content, LayerContent::Raster(_)))
+            });
+            if needs_raster {
+                let _ = guard.session.execute("layer.new.layer", json!({ "name": "Çizim Katmanı" }));
+            }
+        }
         let pt_json = sample_to_json(&sample);
         let effective_color = if target_mask && is_eraser {
             "#000000".to_string()
@@ -8981,6 +8993,14 @@ impl KastamonuEngine {
         color_hex: String,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
+        let needs_raster = guard.session.active().is_some_and(|ds| {
+            ds.active_layer()
+                .and_then(|aid| ds.doc().layer(aid))
+                .is_some_and(|l| !matches!(l.content, LayerContent::Raster(_)))
+        });
+        if needs_raster {
+            let _ = guard.session.execute("layer.new.layer", json!({ "name": "Çizim Katmanı" }));
+        }
         guard.dismiss_compare();
         let pt_json = sample_to_json(&sample);
         let eff_color = if color_hex.trim().is_empty() { "#000000".to_string() } else { color_hex.trim().to_string() };
