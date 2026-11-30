@@ -770,4 +770,13 @@ internal class StudioSessionState {
     var vmaskW by mutableFloatStateOf(0.72f)
     var vmaskH by mutableFloatStateOf(0.72f)
     var vmaskInvert by mutableStateOf(false)
+    // v2.8.0 Parça 7: Render & 3D Lighting Pro, 47-Filter Art Gallery Pro, Smart Object Replace
+    var renderProCmd by mutableStateOf("filter.render.lightingEffects")
+    var renderProP1 by mutableFloatStateOf(16f)
+    var renderProP2 by mutableFloatStateOf(50f)
+    var renderProP3 by mutableFloatStateOf(100f)
+    var renderProMode by mutableStateOf("vineWithFlowers")
+    var artGalleryTab by mutableIntStateOf(0)
+    var artGalleryCmd by mutableStateOf("filter.gallery.dryBrush")
+    var replaceSmartObjectPending by mutableStateOf(false)
 }

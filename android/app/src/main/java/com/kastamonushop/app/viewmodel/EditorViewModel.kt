@@ -183,7 +183,9 @@ data class EditorUiState(
     val sharpenProtectDetail: Boolean = true,
     val retouchSampleAll: Boolean = false,
     // v2.6.0 Parça 5: Visual History & Snapshots
-    val historyData: uniffi.kastamonushop_ffi.HistoryPanelData? = null
+    val historyData: uniffi.kastamonushop_ffi.HistoryPanelData? = null,
+    // v2.8.0 Parça 7: Smart Filters
+    val activeSmartFilters: List<uniffi.kastamonushop_ffi.SmartFilterItem> = emptyList()
 )
 
 class EditorViewModel : ViewModel() {
@@ -5767,6 +5769,127 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Dağıtma hatası: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    // ==================== v2.8.0 PARÇA 7 SMART OBJECT & SMART FILTER METHODS ====================
+
+    fun refreshActiveSmartFilters() {
+        paintExecutor.execute {
+            runCatching {
+                val list = engine.getActiveSmartFilters()
+                _uiState.update { it.copy(activeSmartFilters = list) }
+            }
+        }
+    }
+
+    fun newSmartObjectViaCopy() {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.newSmartObjectViaCopy()
+                val layers = engine.getLayers()
+                val sfs = engine.getActiveSmartFilters()
+                _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Bağımsız Akıllı Nesne kopyalandı", 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Kopyalama hatası: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun replaceSmartObjectContentsFromUri(context: Context, uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error("Görsel okunamadı")
+                val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+                val ext = when {
+                    mime.contains("jpeg") || mime.contains("jpg") -> "jpg"
+                    mime.contains("webp") -> "webp"
+                    else -> "png"
+                }
+                paintExecutor.execute {
+                    runCatching {
+                        val info = engine.replaceSmartObjectContentsBytes(bytes, ext)
+                        val layers = engine.getLayers()
+                        val sfs = engine.getActiveSmartFilters()
+                        _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs, isBusy = false) }
+                        NativeSurfaceBridge.nativeRenderFrame()
+                        refreshLayerThumbnails(force = true)
+                        showStatus("Akıllı Nesne içeriği değiştirildi", 1800L)
+                    }.onFailure { err ->
+                        _uiState.update { it.copy(isBusy = false) }
+                        showStatus("İçerik değiştirme hatası: ${err.message}", 2800L)
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Görsel okunamadı: ${err.message}", 2600L)
+            }
+        }
+    }
+
+    fun setSmartFilterVisible(index: UInt, visible: Boolean) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.setSmartFilterVisible(index, visible)
+                val layers = engine.getLayers()
+                val sfs = engine.getActiveSmartFilters()
+                _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+            }.onFailure { err ->
+                showStatus("Akıllı filtre hatası: ${err.message}", 2400L)
+            }
+        }
+    }
+
+    fun deleteSmartFilter(index: UInt) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.deleteSmartFilter(index)
+                val layers = engine.getLayers()
+                val sfs = engine.getActiveSmartFilters()
+                _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Akıllı filtre silindi", 1400L)
+            }.onFailure { err ->
+                showStatus("Silme hatası: ${err.message}", 2400L)
+            }
+        }
+    }
+
+    fun moveSmartFilter(fromIndex: UInt, toIndex: UInt) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.moveSmartFilter(fromIndex, toIndex)
+                val sfs = engine.getActiveSmartFilters()
+                _uiState.update { it.copy(docInfo = info, activeSmartFilters = sfs) }
+                NativeSurfaceBridge.nativeRenderFrame()
+            }.onFailure { err ->
+                showStatus("Sıralama hatası: ${err.message}", 2400L)
+            }
+        }
+    }
+
+    fun clearSmartFilters() {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.clearSmartFilters()
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = emptyList()) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = true)
+                showStatus("Tüm akıllı filtreler temizlendi", 1600L)
+            }.onFailure { err ->
+                showStatus("Temizleme hatası: ${err.message}", 2400L)
             }
         }
     }

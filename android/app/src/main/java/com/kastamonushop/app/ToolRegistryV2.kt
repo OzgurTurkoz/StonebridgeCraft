@@ -1343,6 +1343,30 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.FILTER_GALLERY_EDIT
         },
         StudioToolSpec(
+            id = "art_gallery_pro",
+            title = "Sanat Galerisi (47)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Efekt",
+            icon = Icons.Default.Palette,
+            keywords = listOf("sanat", "galeri", "kuru fırça", "film greni", "neon", "vitray", "mozaik", "eskiz", "kömür", "suluboya"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.ART_GALLERY_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "render_studio_pro",
+            title = "Işık & Render Pro",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Efekt",
+            icon = Icons.Default.WbIncandescent,
+            keywords = listOf("render", "3d ışık", "lighting", "relight", "alev", "ağaç", "çerçeve", "lifler", "bulut"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.RENDER_STUDIO_PRO_EDIT
+        },
+        StudioToolSpec(
             id = "light_distort",
             title = "Işık & Distorsiyon",
             workspace = StudioWorkspace.STUDIO,

@@ -153,7 +153,9 @@ internal enum class BottomPanel {
     SHAPE_BOOLEAN_EDIT,
     ADJ_LAYER_PRO_EDIT,
     FRAME_PRO_EDIT,
-    VECTOR_MASK_PRO_EDIT
+    VECTOR_MASK_PRO_EDIT,
+    RENDER_STUDIO_PRO_EDIT,
+    ART_GALLERY_PRO_EDIT
 }
 
 internal data class BlendModeOption(

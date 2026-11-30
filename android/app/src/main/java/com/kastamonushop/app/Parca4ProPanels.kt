@@ -249,6 +249,12 @@ internal fun LayerProControlsSection(
                 )
             }
         }
+
+        SmartObjectProStrip(
+            vm = vm,
+            state = state,
+            onPickReplaceContent = onPickReplaceSmartObject
+        )
     }
 }
 
@@ -953,4 +959,6 @@ internal fun Parca4ExtendedPanelHost(
 
         else -> Unit
     }
-}
+},
+    onPickReplaceSmartObject: () -> Unit = {}
+

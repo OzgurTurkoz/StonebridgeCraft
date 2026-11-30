@@ -99,6 +99,14 @@ pub struct HistoryPanelData {
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
+pub struct SmartFilterItem {
+    pub index: u32,
+    pub command: String,
+    pub opacity: f32,
+    pub visible: bool,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
 pub struct LayerThumbnail {
     pub width: u32,
     pub height: u32,
@@ -11489,6 +11497,124 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
+
+    // ==================== v2.8.0 PARÇA 7: SMART OBJECTS & SMART FILTERS PRO ====================
+
+    pub fn get_active_smart_filters(&self) -> Result<Vec<SmartFilterItem>, EngineError> {
+        let guard = self.core.lock();
+        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+        let Some(aid) = ds.active_layer() else {
+            return Ok(Vec::new());
+        };
+        let Some(layer) = ds.doc().layer(aid) else {
+            return Ok(Vec::new());
+        };
+        match &layer.content {
+            LayerContent::Smart(sm) => Ok(sm
+                .smart_filters
+                .iter()
+                .enumerate()
+                .map(|(i, sf)| SmartFilterItem {
+                    index: i as u32,
+                    command: sf.command.clone(),
+                    opacity: sf.opacity,
+                    visible: sf.visible,
+                })
+                .collect()),
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    pub fn new_smart_object_via_copy(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("layer.smartObjects.newSmartObjectViaCopy", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn replace_smart_object_contents_bytes(&self, bytes: Vec<u8>, ext: String) -> Result<DocumentInfo, EngineError> {
+        let clean_ext = match ext.to_lowercase().as_str() {
+            "jpg" | "jpeg" => "jpg",
+            "webp" => "webp",
+            "psd" => "psd",
+            _ => "png",
+        };
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp_path = std::env::temp_dir().join(format!("sbc_so_replace_{ts}.{clean_ext}"));
+        std::fs::write(&tmp_path, &bytes)
+            .map_err(|e| EngineError::CommandFailed { detail: format!("Geçici dosya yazılamadı: {e}") })?;
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let res = guard
+            .session
+            .execute(
+                "layer.smartObjects.replaceContents",
+                json!({ "path": tmp_path.to_string_lossy().to_string() }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() });
+        let _ = std::fs::remove_file(&tmp_path);
+        res?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn set_smart_filter_visible(&self, index: u32, visible: bool) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("layer.smartFilter.setVisible", json!({ "index": index, "visible": visible }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn delete_smart_filter(&self, index: u32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("layer.smartFilter.delete", json!({ "index": index }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn move_smart_filter(&self, from_index: u32, to_index: u32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("layer.smartFilter.move", json!({ "index": from_index, "to": to_index }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn clear_smart_filters(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("layer.smartFilter.clearSmartFilters", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
 }
 
 impl KastamonuEngine {
@@ -14122,5 +14248,122 @@ LUT_3D_SIZE 2
         eng.create_shape_layer("rect".into(), 12.0, 20.0, 32.0, 40.0, "#00FF00".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
         eng.create_shape_layer("rect".into(), 90.0, 20.0, 110.0, 40.0, "#0000FF".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
         eng.distribute_layers_pro("horizontalCenters".into(), vec![]).unwrap();
+    }
+
+    #[test]
+    fn test_v280_parca7_smart_object_copy_replace_and_smart_filters() {
+        let eng = test_engine();
+        eng.new_document("SmartP7".into(), 64, 64).unwrap();
+        eng.apply_gradient_pro(0.0, 0.0, 64.0, 64.0, "linear".into(), vec!["#EF4444".into(), "#3B82F6".into()], false, false, 100.0).unwrap();
+        eng.convert_active_layer_to_smart_object().unwrap();
+        // Apply two filters onto the smart object -> become editable Smart Filters!
+        eng.apply_filter_pro("filter.blur.boxBlur".into(), r#"{"radius":3}"#.into()).unwrap();
+        eng.apply_filter_pro("filter.stylize.solarize".into(), "{}".into()).unwrap();
+        let filters = eng.get_active_smart_filters().unwrap();
+        assert!(filters.len() >= 2, "Smart object must record smart filters (got {})", filters.len());
+        eng.set_smart_filter_visible(0, false).unwrap();
+        let f_after = eng.get_active_smart_filters().unwrap();
+        assert!(!f_after[0].visible, "Smart filter 0 must be hidden");
+        eng.move_smart_filter(0, 1).unwrap();
+        eng.delete_smart_filter(0).unwrap();
+        eng.clear_smart_filters().unwrap();
+        assert!(eng.get_active_smart_filters().unwrap().is_empty());
+
+        // Copy & replace contents with a real encoded PNG
+        let png_bytes = eng.export_document_pro("png".into(), 95, 100).unwrap();
+        eng.new_smart_object_via_copy().unwrap();
+        eng.replace_smart_object_contents_bytes(png_bytes, "png".into()).unwrap();
+    }
+
+    #[test]
+    fn test_v280_parca7_gallery_artistic_filters_real_pixels() {
+        let eng = test_engine();
+        let mut rgba = Vec::with_capacity(64 * 64 * 4);
+        for y in 0..64u8 {
+            for x in 0..64u8 {
+                let r = (x.wrapping_mul(4)).saturating_add((y / 4) * 3);
+                let g = (y.wrapping_mul(4)).saturating_add(((x ^ y) % 32));
+                let b = 255u8.saturating_sub(r / 2);
+                rgba.extend_from_slice(&[r, g, b, 255]);
+            }
+        }
+        eng.open_rgba_bytes("p7_gal.png".into(), 64, 64, rgba).unwrap();
+
+        for cmd in [
+            "filter.gallery.dryBrush",
+            "filter.gallery.filmGrain",
+            "filter.gallery.neonGlow",
+            "filter.gallery.posterEdges",
+            "filter.gallery.crosshatch",
+            "filter.gallery.charcoal",
+            "filter.gallery.stainedGlass",
+            "filter.gallery.mosaicTiles",
+        ] {
+            eng.update_proxy_filter_pro(cmd.into(), "{}".into()).unwrap();
+            let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+            eng.apply_filter_pro(cmd.into(), "{}".into()).unwrap();
+            let after = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+            let diff = before.iter().zip(after.iter()).filter(|(a, b)| (a[0] - b[0]).abs() > 0.02 || (a[1] - b[1]).abs() > 0.02).count();
+            assert!(diff > 20, "Gallery filter {cmd} must mutate pixels (diff={diff})");
+            eng.undo().unwrap();
+        }
+    }
+
+    #[test]
+    fn test_v280_parca7_render_lighting_relight_tree_frame_fibers() {
+        let eng = test_engine();
+        eng.new_document("P7Ren".into(), 64, 64).unwrap();
+        eng.apply_gradient_pro(0.0, 0.0, 64.0, 64.0, "linear".into(), vec!["#1E293B".into(), "#64748B".into()], false, false, 100.0).unwrap();
+
+        for (cmd, params) in [
+            ("filter.render.lightingEffects", "{}"),
+            ("filter.render.relight", "{}"),
+            ("filter.render.fibers", "{}"),
+            ("filter.render.differenceClouds", "{}"),
+            ("filter.render.tree", "{}"),
+            ("filter.render.pictureFrame", "{}"),
+        ] {
+            eng.update_proxy_filter_pro(cmd.into(), params.into()).unwrap();
+            let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+            eng.apply_filter_pro(cmd.into(), params.into()).unwrap();
+            let after = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+            let diff = before.iter().zip(after.iter()).filter(|(a, b)| (a[0] - b[0]).abs() > 0.02 || (a[1] - b[1]).abs() > 0.02).count();
+            assert!(diff > 15, "Render filter {cmd} must mutate pixels (diff={diff})");
+            eng.undo().unwrap();
+        }
+    }
+
+    #[test]
+    fn test_v280_parca7_blur_gallery_and_distort_stylize_real_pixels() {
+        let eng = test_engine();
+        let mut rgba = Vec::with_capacity(64 * 64 * 4);
+        for y in 0..64u8 {
+            for x in 0..64u8 {
+                let c = if (x / 8 + y / 8) % 2 == 0 { 220u8 } else { 40u8 };
+                rgba.extend_from_slice(&[c, 255u8.saturating_sub(c), (x.wrapping_mul(3)), 255]);
+            }
+        }
+        eng.open_rgba_bytes("p7_dist.png".into(), 64, 64, rgba).unwrap();
+
+        for (cmd, params) in [
+            ("filter.blurGallery.fieldBlur", "{}"),
+            ("filter.blurGallery.spinBlur", "{}"),
+            ("filter.blurGallery.pathBlur", "{}"),
+            ("filter.blur.shapeBlur", "{}"),
+            ("filter.distort.pinch", r#"{"amount":65}"#),
+            ("filter.distort.ripple", r#"{"amount":180,"size":"medium"}"#),
+            ("filter.distort.polarCoordinates", r#"{"mode":"rectangularToPolar"}"#),
+            ("filter.distort.zigZag", "{}"),
+            ("filter.stylize.tiles", "{}"),
+            ("filter.stylize.diffuse", "{}"),
+        ] {
+            eng.update_proxy_filter_pro(cmd.into(), params.into()).unwrap();
+            let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+            eng.apply_filter_pro(cmd.into(), params.into()).unwrap();
+            let after = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+            let diff = before.iter().zip(after.iter()).filter(|(a, b)| (a[0] - b[0]).abs() > 0.02 || (a[1] - b[1]).abs() > 0.02).count();
+            assert!(diff > 15, "Blur/Distort/Stylize filter {cmd} must mutate pixels (diff={diff})");
+            eng.undo().unwrap();
+        }
     }
 }
