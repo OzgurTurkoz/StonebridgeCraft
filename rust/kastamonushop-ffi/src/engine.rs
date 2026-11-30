@@ -14255,7 +14255,7 @@ LUT_3D_SIZE 2
         let eng = test_engine();
         eng.new_document("SmartP7".into(), 64, 64).unwrap();
         eng.apply_gradient_pro(0.0, 0.0, 64.0, 64.0, "linear".into(), vec!["#EF4444".into(), "#3B82F6".into()], false, false, 100.0).unwrap();
-        eng.convert_active_layer_to_smart_object().unwrap();
+        eng.smart_object_action("convert".into()).unwrap();
         // Apply two filters onto the smart object -> become editable Smart Filters!
         eng.apply_filter_pro("filter.blur.boxBlur".into(), r#"{"radius":3}"#.into()).unwrap();
         eng.apply_filter_pro("filter.stylize.solarize".into(), "{}".into()).unwrap();
