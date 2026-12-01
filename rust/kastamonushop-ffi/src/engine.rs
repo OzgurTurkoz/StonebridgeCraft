@@ -15420,7 +15420,7 @@ LUT_3D_SIZE 2
                 let x = 10 + gx * 32 + ((gy * 7) % 9);
                 let y = 10 + gy * 32 + ((gx * 5) % 9);
                 let c = colors[(gx + gy * 3) % colors.len()];
-                let _ = eng.select_rect(x, y, 18, 18, false, "replace".into()).unwrap();
+                let _ = eng.select_rect(x as i32, y as i32, 18, 18, false, "replace".into()).unwrap();
                 let _ = eng.fill_selection_pixels(c.into()).unwrap();
             }
         }
