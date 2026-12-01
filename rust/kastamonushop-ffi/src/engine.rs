@@ -6929,11 +6929,15 @@ impl KastamonuEngine {
             .execute("layer.newFillLayer.pattern", params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         if (opacity - 1.0).abs() > 0.01 {
-            if let Some(lid) = guard.session.active().and_then(|ds| ds.active_layer()) {
-                let _ = guard.session.execute("layer.setProps", json!({
-                    "layer": lid.0,
-                    "opacity": opacity.clamp(0.05, 1.0)
-                }));
+            let op_clamped = opacity.clamp(0.05, 1.0);
+            if let Some(ds) = guard.session.active_mut() {
+                let target_id = ds.active_layer();
+                let doc = Arc::make_mut(ds.doc_mut());
+                if let Some(tid) = target_id {
+                    if let Some(layer) = doc.layers.iter_mut().find(|l| l.id == tid) {
+                        layer.opacity = op_clamped;
+                    }
+                }
             }
         }
         guard.mark_full_dirty();
@@ -6971,6 +6975,27 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         Ok(val.to_string())
+    }
+
+    pub fn timeline_restore_layer_visibilities_pro(
+        &self,
+        visible_layer_ids: Vec<u64>,
+        show_all: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        if let Some(ds) = guard.session.active_mut() {
+            let doc = Arc::make_mut(ds.doc_mut());
+            for layer in doc.layers.iter_mut() {
+                layer.visible = if show_all {
+                    true
+                } else {
+                    visible_layer_ids.contains(&layer.id.0)
+                };
+            }
+        }
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
     }
 
     pub fn timeline_delete_pro(&self) -> Result<String, EngineError> {
@@ -17062,8 +17087,13 @@ LUT_3D_SIZE 2
         let list_json = eng.list_patterns_json().unwrap();
         assert!(list_json.contains("Checkerboard"));
         eng.update_proxy_pattern_fill_pro("Checkerboard".into(), 120.0, 15.0, 0.0, 0.0, 0.8).unwrap();
+        let before_layers = eng.get_layers().unwrap().len();
         let info = eng.apply_pattern_fill_pro("Checkerboard".into(), 120.0, 15.0, 0.0, 0.0, 0.8).unwrap();
         assert!(info.can_undo);
+        assert_eq!(eng.get_layers().unwrap().len(), before_layers + 1);
+        // Single undo must remove the pattern fill layer completely (no double undo!)
+        eng.undo().unwrap();
+        assert_eq!(eng.get_layers().unwrap().len(), before_layers, "apply_pattern_fill_pro must be a single undo step");
     }
 
     #[test]

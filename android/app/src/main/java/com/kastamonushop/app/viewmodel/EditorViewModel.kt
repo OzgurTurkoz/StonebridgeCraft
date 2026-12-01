@@ -2783,9 +2783,12 @@ class EditorViewModel : ViewModel() {
     fun listPatternsAsync(onResult: (List<Pair<String, String>>) -> Unit) {
         paintExecutor.execute {
             val list = runCatching {
-                val raw = engine.listPatternsJson()
-                val root = org.json.JSONObject(raw)
-                val arr = root.optJSONArray("patterns") ?: org.json.JSONArray()
+                val raw = engine.listPatternsJson().trim()
+                val arr = if (raw.startsWith("[")) {
+                    org.json.JSONArray(raw)
+                } else {
+                    org.json.JSONObject(raw).optJSONArray("patterns") ?: org.json.JSONArray()
+                }
                 val items = mutableListOf<Pair<String, String>>()
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
@@ -2804,7 +2807,9 @@ class EditorViewModel : ViewModel() {
             runCatching {
                 val raw = engine.definePatternPro(name)
                 val obj = runCatching { org.json.JSONObject(raw) }.getOrNull()
-                val newId = obj?.optString("id")?.takeIf { it.isNotBlank() } ?: name
+                val newId = obj?.optString("pattern")?.takeIf { it.isNotBlank() }
+                    ?: obj?.optString("id")?.takeIf { it.isNotBlank() }
+                    ?: name
                 showStatus("'$name' deseni kütüphaneye kaydedildi", 2000L)
                 viewModelScope.launch(Dispatchers.Main) { onDone(newId) }
             }.onFailure { err ->
@@ -2923,6 +2928,18 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onDone(layers.size) }
             }.onFailure { err ->
                 showStatus("Kare eklenemedi: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        }
+    }
+
+    fun timelineRestoreLayerVisibilitiesPro(visibleIds: List<ULong>, showAll: Boolean = false) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.timelineRestoreLayerVisibilitiesPro(visibleIds, showAll)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                if (showAll) showStatus("Tüm katmanlar görünür yapıldı", 1600L)
             }
         }
     }

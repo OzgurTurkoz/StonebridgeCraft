@@ -414,6 +414,22 @@ private fun PatternFillProPanel(
             valueText = "${(s.patOpacity * 100).roundToInt()}%",
             onChange = { s.patOpacity = it }
         )
+        CompactSliderRow(
+            label = "Yatay Kaydır (X)",
+            value = s.patPhaseX,
+            range = -200f..200f,
+            defaultValue = 0f,
+            valueText = "${s.patPhaseX.roundToInt()} px",
+            onChange = { s.patPhaseX = it }
+        )
+        CompactSliderRow(
+            label = "Dikey Kaydır (Y)",
+            value = s.patPhaseY,
+            range = -200f..200f,
+            defaultValue = 0f,
+            valueText = "${s.patPhaseY.roundToInt()} px",
+            onChange = { s.patPhaseY = it }
+        )
     }
 }
 
@@ -428,8 +444,17 @@ private fun TimelineAnimProPanel(
     onClose: () -> Unit,
     onExportGifRequest: () -> Unit
 ) {
+    val initialVisibleLayerIds = remember {
+        state.layers.filter { it.visible }.map { it.id }
+    }
+
     DisposableEffect(Unit) {
-        onDispose { s.tlPlaying = false }
+        onDispose {
+            s.tlPlaying = false
+            if (initialVisibleLayerIds.isNotEmpty()) {
+                vm.timelineRestoreLayerVisibilitiesPro(initialVisibleLayerIds, showAll = false)
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -524,6 +549,30 @@ private fun TimelineAnimProPanel(
                 onClick = { s.tlLoop = !s.tlLoop },
                 label = { Text(if (s.tlLoop) "Döngü: Açık" else "Döngü: Kapalı", fontSize = 10.5.sp) }
             )
+            ProPill(
+                selected = false,
+                onClick = {
+                    s.tlPlaying = false
+                    vm.timelineRestoreLayerVisibilitiesPro(emptyList(), showAll = true)
+                },
+                label = { Text("Tüm Katmanları Göster", fontSize = 10.5.sp) }
+            )
+        }
+
+        // GIF export resolution selector (360px / 512px / 720px)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("GIF Boyutu:", color = Color(0xFF9CA3AF), fontSize = 10.5.sp)
+            listOf(360, 512, 720).forEach { dim ->
+                ProPill(
+                    selected = s.tlExportMaxDim == dim,
+                    onClick = { s.tlExportMaxDim = dim },
+                    label = { Text("${dim}px", fontSize = 10.5.sp) }
+                )
+            }
         }
 
         // Frame filmstrip

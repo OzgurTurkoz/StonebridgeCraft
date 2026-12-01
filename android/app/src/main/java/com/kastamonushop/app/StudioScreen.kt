@@ -1023,6 +1023,43 @@ val openDocLauncher = rememberLauncherForActivityResult(
         ) {
             val docW = (state.docInfo?.width ?: 2048u).toFloat()
             val docH = (state.docInfo?.height ?: 2048u).toFloat()
+            QuadPerspectiveOverlay(
+                canvasView = s.canvasViewRef,
+                cameraTick = s.cameraTick,
+                corners = s.perspCorners,
+                accentColor = if (s.activePanel == BottomPanel.VANISHING_POINT_EDIT) Color(0xFF22D3EE) else StudioDesignTokens.Accent,
+                isVpCloneMode = s.activePanel == BottomPanel.VANISHING_POINT_EDIT && s.vpMode == "clone",
+                vpPickingSource = s.vpPickingCloneSource,
+                vpCloneSource = s.vpCloneSource,
+                vpCloneStrokes = s.vpCloneStrokes,
+                onCornerMove = { idx, nx, ny ->
+                    if (idx in 0..3 && s.perspCorners.size == 4) {
+                        val clampedX = nx.coerceIn(-docW * 0.25f, docW * 1.25f)
+                        val clampedY = ny.coerceIn(-docH * 0.25f, docH * 1.25f)
+                        val mut = s.perspCorners.toMutableList()
+                        mut[idx] = clampedX to clampedY
+                        s.perspCorners = mut
+                    }
+                },
+                onVpSetSource = { dx, dy ->
+                    s.vpCloneSource = dx to dy
+                    s.vpPickingCloneSource = false
+                    vm.showActionHud("3D Klon kaynağı ayarlandı")
+                },
+                onVpCloneStrokeStart = { dx, dy ->
+                    s.vpCloneStrokes = s.vpCloneStrokes + listOf(listOf(dx to dy))
+                },
+                onVpCloneStrokeAppend = { dx, dy ->
+                    val list = s.vpCloneStrokes
+                    if (list.isEmpty()) {
+                        s.vpCloneStrokes = listOf(listOf(dx to dy))
+                    } else {
+                        s.vpCloneStrokes = list.dropLast(1) + listOf(list.last() + (dx to dy))
+                    }
+                }
+            )
+        }
+
         // v2.9.12 Interactive Local Light Mask Overlay (Linear / Radial)
         if (s.activePanel == BottomPanel.LOCAL_LIGHT_MASK_PRO_EDIT) {
             val lDocW = (state.docInfo?.width ?: 2048u).toFloat()
@@ -1162,42 +1199,6 @@ val openDocLauncher = rememberLauncherForActivityResult(
             )
         }
 
-            QuadPerspectiveOverlay(
-                canvasView = s.canvasViewRef,
-                cameraTick = s.cameraTick,
-                corners = s.perspCorners,
-                accentColor = if (s.activePanel == BottomPanel.VANISHING_POINT_EDIT) Color(0xFF22D3EE) else StudioDesignTokens.Accent,
-                isVpCloneMode = s.activePanel == BottomPanel.VANISHING_POINT_EDIT && s.vpMode == "clone",
-                vpPickingSource = s.vpPickingCloneSource,
-                vpCloneSource = s.vpCloneSource,
-                vpCloneStrokes = s.vpCloneStrokes,
-                onCornerMove = { idx, nx, ny ->
-                    if (idx in 0..3 && s.perspCorners.size == 4) {
-                        val clampedX = nx.coerceIn(-docW * 0.25f, docW * 1.25f)
-                        val clampedY = ny.coerceIn(-docH * 0.25f, docH * 1.25f)
-                        val mut = s.perspCorners.toMutableList()
-                        mut[idx] = clampedX to clampedY
-                        s.perspCorners = mut
-                    }
-                },
-                onVpSetSource = { dx, dy ->
-                    s.vpCloneSource = dx to dy
-                    s.vpPickingCloneSource = false
-                    vm.showActionHud("3D Klon kaynağı ayarlandı")
-                },
-                onVpCloneStrokeStart = { dx, dy ->
-                    s.vpCloneStrokes = s.vpCloneStrokes + listOf(listOf(dx to dy))
-                },
-                onVpCloneStrokeAppend = { dx, dy ->
-                    val list = s.vpCloneStrokes
-                    if (list.isEmpty()) {
-                        s.vpCloneStrokes = listOf(listOf(dx to dy))
-                    } else {
-                        s.vpCloneStrokes = list.dropLast(1) + listOf(list.last() + (dx to dy))
-                    }
-                }
-            )
-        }
 
         // Parça 8: Design Grid, Custom Guides & Live Pen Bezier Path Overlay
         Parca8CanvasOverlays(

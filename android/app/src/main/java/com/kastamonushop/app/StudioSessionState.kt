@@ -978,6 +978,6 @@ internal class StudioSessionState {
     var tlPlaying by mutableStateOf(false)
     var tlLoop by mutableStateOf(true)
     var tlUseLayersAsFrames by mutableStateOf(true)
-    var tlExportMaxDim by mutableIntStateOf(640)
+    var tlExportMaxDim by mutableIntStateOf(512)
 
 }
