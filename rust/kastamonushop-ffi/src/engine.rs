@@ -497,6 +497,45 @@ fn transform_stroke_points_json(
         .collect()
 }
 
+fn commit_generated_doc_into_active(
+    guard: &mut EngineCore,
+    orig_doc_count: usize,
+    generated_idx: usize,
+    history_label: &str,
+) -> Result<(), EngineError> {
+    let new_doc = guard
+        .session
+        .documents()
+        .get(generated_idx)
+        .map(|ds| (**ds.doc()).clone())
+        .ok_or_else(|| EngineError::CommandFailed {
+            detail: "Oluşturulan belge okunamadı".into(),
+        })?;
+    while guard.session.documents().len() > orig_doc_count {
+        let _ = guard.session.close(orig_doc_count);
+    }
+    if orig_doc_count > 0 {
+        let _ = guard.session.set_active(orig_doc_count - 1);
+        guard
+            .session
+            .edit(history_label, |doc, active| {
+                *doc = new_doc.clone();
+                *active = doc.layers.last().map(|l| l.id);
+                Ok(())
+            })
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let top_id = guard
+            .session
+            .active()
+            .and_then(|ds| ds.doc().layers.last().map(|l| l.id));
+        guard.session.set_active_layer(top_id);
+    } else {
+        let idx = guard.session.add_document(new_doc, None);
+        guard.session.set_active(idx);
+    }
+    Ok(())
+}
+
 pub(crate) struct EngineCore {
     pub session: Session,
     pub render_generation: u64,
@@ -5600,47 +5639,6 @@ impl KastamonuEngine {
 
     // ==================== v2.9.8 PARÇA 10: COMPUTATIONAL PHOTOGRAPHY & SYMMETRY PRO ====================
 
-    /// Helper: commits a newly generated PhotoCraft document into the CURRENT active document as a single
-    /// Undoable history step (preserving the user's full Geri/İleri history!) and closes temp documents.
-    fn commit_generated_doc_into_active(
-        guard: &mut EngineCore,
-        orig_doc_count: usize,
-        generated_idx: usize,
-        history_label: &str,
-    ) -> Result<(), EngineError> {
-        let new_doc = guard
-            .session
-            .documents()
-            .get(generated_idx)
-            .map(|ds| (**ds.doc()).clone())
-            .ok_or_else(|| EngineError::CommandFailed {
-                detail: "Oluşturulan belge okunamadı".into(),
-            })?;
-        while guard.session.documents().len() > orig_doc_count {
-            let _ = guard.session.close(orig_doc_count);
-        }
-        if orig_doc_count > 0 {
-            let _ = guard.session.set_active(orig_doc_count - 1);
-            guard
-                .session
-                .edit(history_label, |doc, active| {
-                    *doc = new_doc.clone();
-                    *active = doc.layers.last().map(|l| l.id);
-                    Ok(())
-                })
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-            let top_id = guard
-                .session
-                .active()
-                .and_then(|ds| ds.doc().layers.last().map(|l| l.id));
-            guard.session.set_active_layer(top_id);
-        } else {
-            let idx = guard.session.add_document(new_doc, None);
-            guard.session.set_active(idx);
-        }
-        Ok(())
-    }
-
     /// Panorama Stitching (`file.automate.photomerge`) — commits stitched panorama as an Undoable step.
     pub fn photomerge_pro(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
         let params: Value = serde_json::from_str(&params_json)
@@ -5658,7 +5656,7 @@ impl KastamonuEngine {
             .and_then(Value::as_u64)
             .map(|v| v as usize)
             .unwrap_or_else(|| guard.session.documents().len().saturating_sub(1));
-        Self::commit_generated_doc_into_active(&mut guard, orig_count, gen_idx, "Panorama Birleştirme")?;
+        commit_generated_doc_into_active(&mut guard, orig_count, gen_idx, "Panorama Birleştirme")?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -5680,7 +5678,7 @@ impl KastamonuEngine {
             .and_then(Value::as_u64)
             .map(|v| v as usize)
             .unwrap_or_else(|| guard.session.documents().len().saturating_sub(1));
-        Self::commit_generated_doc_into_active(&mut guard, orig_count, gen_idx, "HDR Pro Birleştirme")?;
+        commit_generated_doc_into_active(&mut guard, orig_count, gen_idx, "HDR Pro Birleştirme")?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -5710,7 +5708,7 @@ impl KastamonuEngine {
             .and_then(Value::as_u64)
             .map(|v| v as usize)
             .unwrap_or(orig_count);
-        Self::commit_generated_doc_into_active(&mut guard, orig_count, first_idx, "Oto Kırp & Düzleştir")?;
+        commit_generated_doc_into_active(&mut guard, orig_count, first_idx, "Oto Kırp & Düzleştir")?;
         guard.mark_full_dirty();
         Ok(photos.len() as u32)
     }
