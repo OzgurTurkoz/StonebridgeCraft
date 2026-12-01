@@ -299,6 +299,7 @@ fun StonebridgeStudioScreen(
             }
             BottomPanel.LAYER_TRANSFORM -> {
                 vm.clearActiveLayerPreview()
+                vm.endProxyPreview()
                 s.activePanel = BottomPanel.DOCK
             }
             BottomPanel.CROP_MENU -> {
@@ -358,7 +359,7 @@ fun StonebridgeStudioScreen(
                 BottomPanel.CROP_RATIO_EDIT, BottomPanel.PERSPECTIVE_CROP_EDIT -> { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 BottomPanel.IMAGE_RESIZE_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 BottomPanel.PUPPET_WARP_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-                BottomPanel.LAYER_TRANSFORM -> { vm.clearActiveLayerPreview(); s.activePanel = BottomPanel.DOCK }
+                BottomPanel.LAYER_TRANSFORM -> { vm.clearActiveLayerPreview(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK }
                 BottomPanel.LAYER_FX_EDIT, BottomPanel.BLEND_IF_EDIT, BottomPanel.GRADIENT_EDIT, BottomPanel.SHAPE_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK }
                 BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.LUT_IMPORT_EDIT -> { s.curveOverlayExpanded = false; clearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 BottomPanel.LIQUIFY_EDIT -> { vm.cancelLiquify(); s.liquifyCursorScreen = null; s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
@@ -928,6 +929,8 @@ fun StonebridgeStudioScreen(
                             s.activePanel = BottomPanel.TEXT_EDIT
                         }
                     } else {
+                        s.resetTransformPro()
+                        vm.beginProxyPreview()
                         vm.loadActiveLayerPreview()
                         s.activePanel = BottomPanel.LAYER_TRANSFORM
                     }
@@ -1746,12 +1749,7 @@ fun StonebridgeStudioScreen(
         val curActiveLayerId = state.layers.firstOrNull { it.isActive }?.id
         LaunchedEffect(s.activePanel, curActiveLayerId) {
             if (s.activePanel == BottomPanel.LAYER_TRANSFORM && curActiveLayerId != null) {
-                s.layerDx = 0f
-                s.layerDy = 0f
-                s.layerScaleXPct = 100f
-                s.layerScaleYPct = 100f
-                s.layerScalePct = 100f
-                s.layerRotDeg = 0f
+                s.resetTransformPro()
                 vm.loadActiveLayerPreview()
             }
         }
@@ -1832,6 +1830,12 @@ fun StonebridgeStudioScreen(
                                                 if (dAng < -180f) dAng += 360f
                                                 val nextRot = s.layerRotDeg + dAng
                                                 s.layerRotDeg = ((nextRot + 180f) % 360f + 360f) % 360f - 180f
+                                                vm.updateProxyTransformPro(
+                                                    s.layerDx, s.layerDy, s.layerScaleXPct, s.layerScaleYPct,
+                                                    s.layerRotDeg, s.layerSkewX, s.layerSkewY,
+                                                    s.layerPerspX, s.layerPerspY, s.layerFlipH, s.layerFlipV,
+                                                    s.layerPivot, s.layerInterp
+                                                )
                                             }
                                             prevDist = dist; prevAngle = ang; prevMid = mid; wasMulti = true
                                             active.forEach { it.consume() }
@@ -1874,6 +1878,12 @@ fun StonebridgeStudioScreen(
                                                 s.layerDx += shiftLocalX * cR - shiftLocalY * sR
                                                 s.layerDy += shiftLocalX * sR + shiftLocalY * cR
                                             }
+                                            vm.updateProxyTransformPro(
+                                                s.layerDx, s.layerDy, s.layerScaleXPct, s.layerScaleYPct,
+                                                s.layerRotDeg, s.layerSkewX, s.layerSkewY,
+                                                s.layerPerspX, s.layerPerspY, s.layerFlipH, s.layerFlipV,
+                                                s.layerPivot, s.layerInterp
+                                            )
                                             ch.consume()
                                         }
                                     }
@@ -1894,17 +1904,7 @@ fun StonebridgeStudioScreen(
                             .size(boxWDp, boxHDp)
                             .graphicsLayer { rotationZ = s.layerRotDeg }
                             .border(2.dp, Color(0xFF4F9CFF), RoundedCornerShape(4.dp))
-                    ) {
-                        prev.second?.let { bmp ->
-                            Image(
-                                bitmap = bmp,
-                                contentDescription = "Aktif katman",
-                                contentScale = ContentScale.FillBounds,
-                                alpha = 1.0f,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
+                    )
                     // Draw 4 corner handles + 4 edge stretch handles on top (always crisp regardless of scale!)
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val _t = s.cameraTick
