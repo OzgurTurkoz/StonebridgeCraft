@@ -856,4 +856,65 @@ internal class StudioSessionState {
     var symSegments by mutableIntStateOf(6)
     var symShowGuide by mutableStateOf(true)
     var symPathLabel by mutableStateOf<String?>(null)
+
+    // ==================== v2.9.10 PARÇA 1: MESH WARP, FREE DISTORT, C2A, CAST SHADOW/LIGHT WRAP, TILT/IRIS ====================
+    var meshWarpCols by mutableIntStateOf(4)
+    var meshWarpRows by mutableIntStateOf(4)
+    var meshWarpRect by mutableStateOf<List<Float>>(emptyList())
+    var meshWarpPoints by mutableStateOf<List<Pair<Float, Float>>>(emptyList())
+    var meshWarpInterp by mutableStateOf("bicubic")
+
+    fun resetMeshWarpGrid(docW: Float, docH: Float, cols: Int = 4, rows: Int = 4) {
+        meshWarpCols = cols
+        meshWarpRows = rows
+        val x0 = docW * 0.10f
+        val y0 = docH * 0.10f
+        val x1 = docW * 0.90f
+        val y1 = docH * 0.90f
+        meshWarpRect = listOf(x0, y0, x1, y1)
+        val pts = mutableListOf<Pair<Float, Float>>()
+        for (r in 0 until rows) {
+            val v = r.toFloat() / (rows - 1).coerceAtLeast(1).toFloat()
+            for (c in 0 until cols) {
+                val u = c.toFloat() / (cols - 1).coerceAtLeast(1).toFloat()
+                pts.add((x0 + (x1 - x0) * u) to (y0 + (y1 - y0) * v))
+            }
+        }
+        meshWarpPoints = pts
+    }
+
+    var freeDistortRect by mutableStateOf<List<Float>>(emptyList())
+    var freeDistortQuad by mutableStateOf<List<Pair<Float, Float>>>(emptyList())
+    var freeDistortInterp by mutableStateOf("bicubic")
+
+    fun resetFreeDistortQuad(docW: Float, docH: Float) {
+        val x0 = docW * 0.10f
+        val y0 = docH * 0.10f
+        val x1 = docW * 0.90f
+        val y1 = docH * 0.90f
+        freeDistortRect = listOf(x0, y0, x1, y1)
+        freeDistortQuad = listOf(x0 to y0, x1 to y0, x1 to y1, x0 to y1)
+    }
+
+    var c2aColorHex by mutableStateOf("#FFFFFF")
+    var c2aTransThresh by mutableFloatStateOf(0f)
+    var c2aOpacThresh by mutableFloatStateOf(1f)
+    var c2aPickingColor by mutableStateOf(false)
+
+    var csWrapTab by mutableIntStateOf(0)
+    var csAngleDeg by mutableFloatStateOf(25f)
+    var csLengthPct by mutableFloatStateOf(55f)
+    var csBlurPx by mutableFloatStateOf(16f)
+    var csOpacity by mutableFloatStateOf(0.55f)
+    var csOffsetYPx by mutableFloatStateOf(0f)
+    var lwRadiusPx by mutableFloatStateOf(18f)
+    var lwStrength by mutableFloatStateOf(0.45f)
+
+    var tiMode by mutableStateOf("tiltShift")
+    var tiCenterXNorm by mutableFloatStateOf(0.5f)
+    var tiCenterYNorm by mutableFloatStateOf(0.5f)
+    var tiRadiusNorm by mutableFloatStateOf(0.22f)
+    var tiAngleDeg by mutableFloatStateOf(0f)
+    var tiBlurPx by mutableFloatStateOf(18f)
+    var tiFeather by mutableFloatStateOf(0.4f)
 }

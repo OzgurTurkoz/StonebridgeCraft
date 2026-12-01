@@ -1925,6 +1925,16 @@ internal fun StudioBottomPanelHost(
                     onPickPanoPhotos = onPickPanoPhotos,
                     onPickHdrPhotos = onPickHdrPhotos
                 )
+                BottomPanel.MESH_WARP_PRO_EDIT,
+                BottomPanel.FREE_DISTORT_PRO_EDIT,
+                BottomPanel.COLOR_TO_ALPHA_PRO_EDIT,
+                BottomPanel.CAST_SHADOW_WRAP_PRO_EDIT,
+                BottomPanel.TILT_IRIS_PRO_EDIT -> Parca11ExtendedPanelHost(
+                    panel = panel,
+                    vm = vm,
+                    state = state,
+                    s = s
+                )
                 BottomPanel.PALETTE_STUDIO_PRO_EDIT,
                 BottomPanel.BRUSH_DYNAMICS_PRO_EDIT,
                 BottomPanel.PEN_PATH_PRO_EDIT,

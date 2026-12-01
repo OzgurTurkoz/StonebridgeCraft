@@ -980,6 +980,96 @@ fun StonebridgeStudioScreen(
         ) {
             val docW = (state.docInfo?.width ?: 2048u).toFloat()
             val docH = (state.docInfo?.height ?: 2048u).toFloat()
+        // v2.9.10 Interactive Mesh Warp Grid Overlay
+        if (s.activePanel == BottomPanel.MESH_WARP_PRO_EDIT) {
+            MeshWarpGridOverlay(
+                canvasView = s.canvasViewRef,
+                cameraTick = s.cameraTick,
+                cols = s.meshWarpCols,
+                rows = s.meshWarpRows,
+                points = s.meshWarpPoints,
+                onPointDragged = { idx, nx, ny ->
+                    if (idx in s.meshWarpPoints.indices) {
+                        val copy = s.meshWarpPoints.toMutableList()
+                        copy[idx] = nx to ny
+                        s.meshWarpPoints = copy
+                    }
+                }
+            )
+        }
+
+        // v2.9.10 4-Corner Free Distort Interactive Quad Overlay
+        if (s.activePanel == BottomPanel.FREE_DISTORT_PRO_EDIT) {
+            QuadPerspectiveOverlay(
+                canvasView = s.canvasViewRef,
+                cameraTick = s.cameraTick,
+                corners = s.freeDistortQuad,
+                isVanishingPoint = false,
+                vpCloneMode = false,
+                vpPickingSource = false,
+                vpCloneSource = null,
+                vpCloneStrokes = emptyList(),
+                onCornerDragged = { idx, nx, ny ->
+                    if (idx in s.freeDistortQuad.indices) {
+                        val copy = s.freeDistortQuad.toMutableList()
+                        copy[idx] = nx to ny
+                        s.freeDistortQuad = copy
+                    }
+                },
+                onVpPickSource = { _, _ -> },
+                onVpAddClonePoint = { _, _, _ -> }
+            )
+        }
+
+        // v2.9.10 Color to Alpha Tap-on-Canvas Eyedropper Overlay
+        if (s.activePanel == BottomPanel.COLOR_TO_ALPHA_PRO_EDIT && s.c2aPickingColor) {
+            val view = s.canvasViewRef
+            val cDocW = (state.docInfo?.width ?: 2048u).toFloat().coerceAtLeast(1f)
+            val cDocH = (state.docInfo?.height ?: 2048u).toFloat().coerceAtLeast(1f)
+            if (view != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(view, cDocW, cDocH) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
+                                    val (dx, dy) = view.screenToDoc(down.position.x, down.position.y)
+                                    vm.sampleColorAtNorm((dx / cDocW).coerceIn(0f, 1f), (dy / cDocH).coerceIn(0f, 1f)) { info ->
+                                        s.c2aColorHex = info.hex
+                                        s.c2aPickingColor = false
+                                    }
+                                }
+                            }
+                        }
+                )
+            }
+        }
+
+        // v2.9.10 Tilt-Shift / Iris Blur Interactive Focus Handle Overlay
+        if (s.activePanel == BottomPanel.TILT_IRIS_PRO_EDIT) {
+            val tiW = (state.docInfo?.width ?: 2048u).toFloat().coerceAtLeast(1f)
+            val tiH = (state.docInfo?.height ?: 2048u).toFloat().coerceAtLeast(1f)
+            BlurFocusHandleOverlay(
+                canvasView = s.canvasViewRef,
+                cameraTick = s.cameraTick,
+                docW = tiW,
+                docH = tiH,
+                mode = s.tiMode,
+                centerXNorm = s.tiCenterXNorm,
+                centerYNorm = s.tiCenterYNorm,
+                radiusNorm = s.tiRadiusNorm,
+                angleDeg = s.tiAngleDeg,
+                onUpdate = { cx, cy, rad, ang ->
+                    s.tiCenterXNorm = cx
+                    s.tiCenterYNorm = cy
+                    s.tiRadiusNorm = rad
+                    s.tiAngleDeg = ang
+                }
+            )
+        }
+
         // Parça 10 Live Symmetry & Mandala Axis Guide Overlay (touch-transparent while painting!)
         if (s.symMode != "off" && s.symShowGuide) {
             val symDocW = (state.docInfo?.width ?: 2048u).toFloat()

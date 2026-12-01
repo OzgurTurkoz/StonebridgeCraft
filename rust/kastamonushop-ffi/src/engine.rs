@@ -536,6 +536,214 @@ fn commit_generated_doc_into_active(
     Ok(())
 }
 
+fn box_blur_rgba_f32(buf: &mut [[f32; 4]], w: usize, h: usize, radius: usize) {
+    if radius == 0 || w == 0 || h == 0 {
+        return;
+    }
+    let r = radius.min(64);
+    let mut tmp = vec![[0.0f32; 4]; w * h];
+    let win = (2 * r + 1) as f32;
+    for _pass in 0..2 {
+        // Horizontal
+        for y in 0..h {
+            let row = y * w;
+            let mut acc = [0.0f32; 4];
+            for dx in -(r as isize)..=(r as isize) {
+                let sx = dx.clamp(0, (w - 1) as isize) as usize;
+                let p = buf[row + sx];
+                for c in 0..4 { acc[c] += p[c]; }
+            }
+            for x in 0..w {
+                tmp[row + x] = [acc[0] / win, acc[1] / win, acc[2] / win, acc[3] / win];
+                let rm = (x as isize - r as isize).clamp(0, (w - 1) as isize) as usize;
+                let ad = (x as isize + r as isize + 1).clamp(0, (w - 1) as isize) as usize;
+                let pr = buf[row + rm];
+                let pa = buf[row + ad];
+                for c in 0..4 { acc[c] += pa[c] - pr[c]; }
+            }
+        }
+        // Vertical
+        for x in 0..w {
+            let mut acc = [0.0f32; 4];
+            for dy in -(r as isize)..=(r as isize) {
+                let sy = dy.clamp(0, (h - 1) as isize) as usize;
+                let p = tmp[sy * w + x];
+                for c in 0..4 { acc[c] += p[c]; }
+            }
+            for y in 0..h {
+                buf[y * w + x] = [acc[0] / win, acc[1] / win, acc[2] / win, acc[3] / win];
+                let rm = (y as isize - r as isize).clamp(0, (h - 1) as isize) as usize;
+                let ad = (y as isize + r as isize + 1).clamp(0, (h - 1) as isize) as usize;
+                let pr = tmp[rm * w + x];
+                let pa = tmp[ad * w + x];
+                for c in 0..4 { acc[c] += pa[c] - pr[c]; }
+            }
+        }
+    }
+}
+
+fn apply_cast_shadow_on_session(
+    session: &mut Session,
+    angle_deg: f32,
+    length_pct: f32,
+    blur_px: f32,
+    opacity: f32,
+    offset_y_px: f32,
+    label: &str,
+) -> Result<(), EngineError> {
+    let (doc_w, doc_h, fmt, active_id, active_idx, src_rgba, base_y) = {
+        let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        let aid = ds.active_layer().or_else(|| doc.layers.last().map(|l| l.id))
+            .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
+        let idx = doc.layers.iter().position(|l| l.id == aid)
+            .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
+        let layer = &doc.layers[idx];
+        let surf = layer.surface().ok_or_else(|| EngineError::CommandFailed {
+            detail: "Zemin gölgesi piksel katmanlarında çalışır".into(),
+        })?;
+        let w = doc.size.width.max(1) as usize;
+        let h = doc.size.height.max(1) as usize;
+        let area = Rect::new(0, 0, w as i32, h as i32);
+        let mut rgba = vec![[0.0f32; 4]; w * h];
+        surf.read_rgba_into(area, &mut rgba);
+        // Find lowest non-transparent row (foot baseline)
+        let mut max_y = 0usize;
+        for y in 0..h {
+            for x in 0..w {
+                if rgba[y * w + x][3] > 0.05 {
+                    max_y = y;
+                    break;
+                }
+            }
+        }
+        (w, h, doc.pixel_format(), aid, idx, rgba, max_y as f32)
+    };
+
+    let len_scale = (length_pct / 100.0).clamp(0.10, 2.0);
+    let skew_x = angle_deg.clamp(-70.0, 70.0).to_radians().tan();
+    let op = opacity.clamp(0.02, 1.0);
+    let mut shadow = vec![[0.0f32; 4]; doc_w * doc_h];
+
+    for y in 0..doc_h {
+        let dy = (y as f32) - (base_y + offset_y_px);
+        if dy < 0.0 { continue; }
+        let src_yf = base_y - (dy / len_scale);
+        let sy = src_yf.round() as isize;
+        if sy < 0 || sy >= doc_h as isize { continue; }
+        let syu = sy as usize;
+        let shift_x = dy * skew_x;
+        let fade = (1.0 - (dy / ((doc_h as f32) * 0.85)).clamp(0.0, 0.65));
+        for x in 0..doc_w {
+            let sx = ((x as f32) - shift_x).round() as isize;
+            if sx < 0 || sx >= doc_w as isize { continue; }
+            let a = src_rgba[syu * doc_w + (sx as usize)][3] * op * fade;
+            if a > 0.001 {
+                shadow[y * doc_w + x] = [0.0, 0.0, 0.0, a.clamp(0.0, 1.0)];
+            }
+        }
+    }
+    let rad = blur_px.round().clamp(0.0, 48.0) as usize;
+    if rad > 0 {
+        box_blur_rgba_f32(&mut shadow, doc_w, doc_h, rad);
+    }
+
+    let mut u8_rgba = vec![0u8; doc_w * doc_h * 4];
+    for (i, p) in shadow.iter().enumerate() {
+        u8_rgba[i * 4] = 0;
+        u8_rgba[i * 4 + 1] = 0;
+        u8_rgba[i * 4 + 2] = 0;
+        u8_rgba[i * 4 + 3] = (p[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
+    let surf = Surface::from_interleaved(fmt, rect, &u8_rgba);
+
+    session
+        .edit(label, |doc, active| {
+            let sh_layer = Layer::new("Zemin Gölgesi", LayerContent::Raster(surf.clone()));
+            let insert_at = active_idx.min(doc.layers.len());
+            doc.layers.insert(insert_at, sh_layer);
+            *active = Some(active_id);
+            Ok(())
+        })
+        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+    Ok(())
+}
+
+fn apply_light_wrap_on_session(
+    session: &mut Session,
+    radius_px: f32,
+    strength: f32,
+    label: &str,
+) -> Result<(), EngineError> {
+    let (doc_w, doc_h, fmt, active_id, fg_rgba, bg_rgba) = {
+        let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        let aid = ds.active_layer().or_else(|| doc.layers.last().map(|l| l.id))
+            .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
+        let idx = doc.layers.iter().position(|l| l.id == aid)
+            .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
+        let surf = doc.layers[idx].surface().ok_or_else(|| EngineError::CommandFailed {
+            detail: "Işık sarma piksel katmanlarında çalışır".into(),
+        })?;
+        let w = doc.size.width.max(1) as usize;
+        let h = doc.size.height.max(1) as usize;
+        let area = Rect::new(0, 0, w as i32, h as i32);
+        let mut fg = vec![[0.0f32; 4]; w * h];
+        surf.read_rgba_into(area, &mut fg);
+
+        // Build background-only document from layers strictly below active layer
+        let mut bg_doc = doc.clone();
+        bg_doc.layers.truncate(idx);
+        let bg = if bg_doc.layers.is_empty() {
+            vec![[1.0f32, 0.96, 0.88, 1.0]; w * h]
+        } else {
+            let flat = photocraft_compose::flatten(&bg_doc);
+            flat.px
+        };
+        (w, h, doc.pixel_format(), aid, fg, bg)
+    };
+
+    let rad = radius_px.round().clamp(1.0, 48.0) as usize;
+    let strn = strength.clamp(0.0, 1.0);
+    let mut bg_blur = bg_rgba;
+    box_blur_rgba_f32(&mut bg_blur, doc_w, doc_h, rad);
+
+    let mut alpha_blur: Vec<[f32; 4]> = fg_rgba.iter().map(|p| [0.0, 0.0, 0.0, p[3]]).collect();
+    box_blur_rgba_f32(&mut alpha_blur, doc_w, doc_h, rad);
+
+    let mut out_u8 = vec![0u8; doc_w * doc_h * 4];
+    for i in 0..(doc_w * doc_h) {
+        let fg = fg_rgba[i];
+        let a = fg[3];
+        if a <= 0.001 {
+            continue;
+        }
+        // Inward edge weight: high near transparent boundary, 0 deep inside subject
+        let edge = (1.0 - alpha_blur[i][3]).clamp(0.0, 1.0) * strn;
+        let bgc = bg_blur[i];
+        // Screen-blend light wrap into foreground RGB
+        let r = fg[0] + edge * (1.0 - fg[0]) * bgc[0];
+        let g = fg[1] + edge * (1.0 - fg[1]) * bgc[1];
+        let b = fg[2] + edge * (1.0 - fg[2]) * bgc[2];
+        out_u8[i * 4] = (r.clamp(0.0, 1.0) * 255.0).round() as u8;
+        out_u8[i * 4 + 1] = (g.clamp(0.0, 1.0) * 255.0).round() as u8;
+        out_u8[i * 4 + 2] = (b.clamp(0.0, 1.0) * 255.0).round() as u8;
+        out_u8[i * 4 + 3] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
+    let new_surf = Surface::from_interleaved(fmt, rect, &out_u8);
+    session
+        .edit(label, |doc, _| {
+            if let Some(layer) = doc.layer_mut(active_id) {
+                layer.content = LayerContent::Raster(new_surf.clone());
+            }
+            Ok(())
+        })
+        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+    Ok(())
+}
+
 pub(crate) struct EngineCore {
     pub session: Session,
     pub render_generation: u64,
@@ -5784,6 +5992,303 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         Ok(res.get("segments").and_then(Value::as_u64).unwrap_or(1) as u32)
+    }
+
+    // ==================== v2.9.10 PARÇA 1: MESH WARP, FREE DISTORT, COLOR TO ALPHA, CAST SHADOW, LIGHT WRAP, TILT/IRIS ====================
+
+    pub fn update_proxy_mesh_warp_pro(&self, params_json: String) -> Result<(), EngineError> {
+        let mut params: Value = serde_json::from_str(&params_json)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0) as f64;
+        if let Some(rect) = params.get_mut("rect").and_then(Value::as_array_mut) {
+            for v in rect.iter_mut() {
+                if let Some(f) = v.as_f64() { *v = json!(f * scale); }
+            }
+        }
+        if let Some(pts) = params.get_mut("mesh").and_then(|m| m.get_mut("points")).and_then(Value::as_array_mut) {
+            for pt in pts.iter_mut() {
+                if let Some(xy) = pt.as_array_mut() {
+                    if xy.len() == 2 {
+                        if let (Some(x), Some(y)) = (xy[0].as_f64(), xy[1].as_f64()) {
+                            xy[0] = json!(x * scale);
+                            xy[1] = json!(y * scale);
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            let base = Arc::clone(&proxy.base_doc);
+            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
+            let mut fresh = Session::new();
+            fresh.add_document((*base).clone(), None);
+            fresh.set_active(0);
+            if active_id.is_some() { fresh.set_active_layer(active_id); }
+            let _ = fresh.execute("edit.transform.warp", params);
+            proxy.session = fresh;
+        }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_mesh_warp_pro(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
+        let params: Value = serde_json::from_str(&params_json)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("edit.transform.warp", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_free_distort_pro(&self, params_json: String) -> Result<(), EngineError> {
+        let mut params: Value = serde_json::from_str(&params_json)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0) as f64;
+        if let Some(rect) = params.get_mut("rect").and_then(Value::as_array_mut) {
+            for v in rect.iter_mut() {
+                if let Some(f) = v.as_f64() { *v = json!(f * scale); }
+            }
+        }
+        if let Some(quad) = params.get_mut("quad").and_then(Value::as_array_mut) {
+            for pt in quad.iter_mut() {
+                if let Some(xy) = pt.as_array_mut() {
+                    if xy.len() == 2 {
+                        if let (Some(x), Some(y)) = (xy[0].as_f64(), xy[1].as_f64()) {
+                            xy[0] = json!(x * scale);
+                            xy[1] = json!(y * scale);
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            let base = Arc::clone(&proxy.base_doc);
+            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
+            let mut fresh = Session::new();
+            fresh.add_document((*base).clone(), None);
+            fresh.set_active(0);
+            if active_id.is_some() { fresh.set_active_layer(active_id); }
+            let _ = fresh.execute("edit.transform", params);
+            proxy.session = fresh;
+        }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_free_distort_pro(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
+        let params: Value = serde_json::from_str(&params_json)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("edit.transform", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_color_to_alpha_pro(
+        &self,
+        color_hex: String,
+        trans_thresh: f32,
+        opac_thresh: f32,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        ensure_proxy_preview_sized_locked(&mut guard, 640)?;
+        let params = json!({
+            "color": color_hex,
+            "transparencyThreshold": f64::from(trans_thresh.clamp(0.0, 0.98)),
+            "opacityThreshold": f64::from(opac_thresh.clamp(0.02, 1.0))
+        });
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            let base = Arc::clone(&proxy.base_doc);
+            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
+            let mut fresh = Session::new();
+            fresh.add_document((*base).clone(), None);
+            fresh.set_active(0);
+            if active_id.is_some() { fresh.set_active_layer(active_id); }
+            let _ = fresh.execute("filter.other.colorToAlpha", params);
+            proxy.session = fresh;
+        }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_color_to_alpha_pro(
+        &self,
+        color_hex: String,
+        trans_thresh: f32,
+        opac_thresh: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let params = json!({
+            "color": color_hex,
+            "transparencyThreshold": f64::from(trans_thresh.clamp(0.0, 0.98)),
+            "opacityThreshold": f64::from(opac_thresh.clamp(0.02, 1.0))
+        });
+        guard
+            .session
+            .execute("filter.other.colorToAlpha", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_cast_shadow_pro(
+        &self,
+        angle_deg: f32,
+        length_pct: f32,
+        blur_px: f32,
+        opacity: f32,
+        offset_y_px: f32,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            let base = Arc::clone(&proxy.base_doc);
+            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
+            let mut fresh = Session::new();
+            fresh.add_document((*base).clone(), None);
+            fresh.set_active(0);
+            if active_id.is_some() { fresh.set_active_layer(active_id); }
+            let _ = apply_cast_shadow_on_session(&mut fresh, angle_deg, length_pct, blur_px * scale, opacity, offset_y_px * scale, "Zemin Gölgesi");
+            proxy.session = fresh;
+        }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_cast_shadow_pro(
+        &self,
+        angle_deg: f32,
+        length_pct: f32,
+        blur_px: f32,
+        opacity: f32,
+        offset_y_px: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        apply_cast_shadow_on_session(&mut guard.session, angle_deg, length_pct, blur_px, opacity, offset_y_px, "Zemin Gölgesi")?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_light_wrap_pro(&self, radius_px: f32, strength: f32) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            let base = Arc::clone(&proxy.base_doc);
+            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
+            let mut fresh = Session::new();
+            fresh.add_document((*base).clone(), None);
+            fresh.set_active(0);
+            if active_id.is_some() { fresh.set_active_layer(active_id); }
+            let _ = apply_light_wrap_on_session(&mut fresh, (radius_px * scale).max(1.0), strength, "Işık Sarma");
+            proxy.session = fresh;
+        }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_light_wrap_pro(&self, radius_px: f32, strength: f32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        apply_light_wrap_on_session(&mut guard.session, radius_px, strength, "Işık Sarma")?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_tilt_iris_pro(
+        &self,
+        mode: String,
+        cx: f32,
+        cy: f32,
+        radius_x: f32,
+        radius_y: f32,
+        angle_deg: f32,
+        blur_px: f32,
+        feather: f32,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0) as f64;
+        let cmd = if mode == "irisBlur" { "filter.blurGallery.irisBlur" } else { "filter.blurGallery.tiltShift" };
+        let params = json!({
+            "x": f64::from(cx) * scale,
+            "y": f64::from(cy) * scale,
+            "radiusX": (f64::from(radius_x) * scale).max(8.0),
+            "radiusY": (f64::from(radius_y) * scale).max(8.0),
+            "angle": f64::from(angle_deg),
+            "blur": (f64::from(blur_px) * scale).clamp(1.0, 100.0),
+            "feather": f64::from(feather.clamp(0.05, 1.0))
+        });
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            let base = Arc::clone(&proxy.base_doc);
+            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
+            let mut fresh = Session::new();
+            fresh.add_document((*base).clone(), None);
+            fresh.set_active(0);
+            if active_id.is_some() { fresh.set_active_layer(active_id); }
+            let _ = fresh.execute(cmd, params);
+            proxy.session = fresh;
+        }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_tilt_iris_pro(
+        &self,
+        mode: String,
+        cx: f32,
+        cy: f32,
+        radius_x: f32,
+        radius_y: f32,
+        angle_deg: f32,
+        blur_px: f32,
+        feather: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let cmd = if mode == "irisBlur" { "filter.blurGallery.irisBlur" } else { "filter.blurGallery.tiltShift" };
+        let params = json!({
+            "x": f64::from(cx),
+            "y": f64::from(cy),
+            "radiusX": f64::from(radius_x).max(8.0),
+            "radiusY": f64::from(radius_y).max(8.0),
+            "angle": f64::from(angle_deg),
+            "blur": f64::from(blur_px).clamp(1.0, 100.0),
+            "feather": f64::from(feather.clamp(0.05, 1.0))
+        });
+        guard
+            .session
+            .execute(cmd, params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
     }
 
     pub fn set_history_limit(&self, max_states: u32) {
@@ -15424,6 +15929,73 @@ LUT_3D_SIZE 2
         );
         let info = eng.apply_vanishing_point_pro(vp_json).expect("vanishing point paste");
         assert!(info.layer_count >= 3, "newLayer=true must create a new layer for VP paste");
+    }
+
+    #[test]
+    fn test_v2910_mesh_warp_and_free_distort_pro() {
+        let eng = test_engine();
+        eng.new_document("warp_distort.png".into(), 120, 120).unwrap();
+        let layers = eng.add_layer("Box".into()).unwrap();
+        let lid = layers.iter().find(|l| l.name == "Box").unwrap().id;
+        eng.select_layer(lid).unwrap();
+        let _ = eng.select_rect(20, 20, 80, 80, false, "replace".into()).unwrap();
+        let _ = eng.fill_selection_pixels("#2563EB".into()).unwrap();
+        let _ = eng.select_deselect().unwrap();
+
+        let quad_json = json!({
+            "rect": [20.0, 20.0, 100.0, 100.0],
+            "quad": [[25.0, 18.0], [98.0, 26.0], [104.0, 96.0], [16.0, 102.0]],
+            "interpolation": "bicubic"
+        }).to_string();
+        eng.update_proxy_free_distort_pro(quad_json.clone()).unwrap();
+        let info = eng.apply_free_distort_pro(quad_json).unwrap();
+        assert!(info.can_undo);
+
+        let mut pts = Vec::new();
+        for r in 0..4 {
+            for c in 0..4 {
+                let x = 20.0 + (c as f64) * 80.0 / 3.0;
+                let y = 20.0 + (r as f64) * 80.0 / 3.0 + if r == 1 && c == 1 { 8.0 } else { 0.0 };
+                pts.push(json!([x, y]));
+            }
+        }
+        let warp_json = json!({
+            "style": "custom",
+            "rect": [20.0, 20.0, 100.0, 100.0],
+            "mesh": { "us": [0.0, 1.0], "vs": [0.0, 1.0], "points": pts },
+            "interpolation": "bicubic"
+        }).to_string();
+        eng.update_proxy_mesh_warp_pro(warp_json.clone()).unwrap();
+        let info2 = eng.apply_mesh_warp_pro(warp_json).unwrap();
+        assert!(info2.can_undo);
+    }
+
+    #[test]
+    fn test_v2910_color_to_alpha_cast_shadow_light_wrap_and_tilt_iris() {
+        let eng = test_engine();
+        eng.new_document("manip.png".into(), 96, 96).unwrap();
+        let layers = eng.add_layer("Subject".into()).unwrap();
+        let lid = layers.iter().find(|l| l.name == "Subject").unwrap().id;
+        eng.select_layer(lid).unwrap();
+        let _ = eng.select_rect(24, 24, 48, 48, false, "replace".into()).unwrap();
+        let _ = eng.fill_selection_pixels("#E11D48".into()).unwrap();
+        let _ = eng.select_deselect().unwrap();
+
+        eng.update_proxy_color_to_alpha_pro("#FFFFFF".into(), 0.0, 1.0).unwrap();
+        let i1 = eng.apply_color_to_alpha_pro("#FFFFFF".into(), 0.0, 1.0).unwrap();
+        assert!(i1.can_undo);
+
+        eng.update_proxy_cast_shadow_pro(25.0, 55.0, 8.0, 0.55, 0.0).unwrap();
+        let i2 = eng.apply_cast_shadow_pro(25.0, 55.0, 8.0, 0.55, 0.0).unwrap();
+        assert!(i2.layer_count >= 3 && i2.can_undo);
+
+        eng.update_proxy_light_wrap_pro(10.0, 0.45).unwrap();
+        let i3 = eng.apply_light_wrap_pro(10.0, 0.45).unwrap();
+        assert!(i3.can_undo);
+
+        eng.update_proxy_tilt_iris_pro("tiltShift".into(), 48.0, 48.0, 24.0, 24.0, 0.0, 12.0, 0.4).unwrap();
+        let i4 = eng.apply_tilt_iris_pro("irisBlur".into(), 48.0, 48.0, 24.0, 24.0, 0.0, 12.0, 0.4).unwrap();
+        assert!(i4.can_undo);
     }
 
     #[test]

@@ -1484,6 +1484,73 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.PERSPECTIVE_CROP_EDIT
         },
         StudioToolSpec(
+            id = "mesh_warp_pro",
+            title = "Kafes Bükme (Mesh)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Dönüşüm & Bük",
+            icon = Icons.Default.GridOn,
+            keywords = listOf("kafes", "mesh", "warp", "bükme", "ızgara", "nokta", "kukla"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            val w = (state.docInfo?.width ?: 2048u).toFloat()
+            val h = (state.docInfo?.height ?: 2048u).toFloat()
+            s.resetMeshWarpGrid(w, h, 4, 4)
+            s.activePanel = BottomPanel.MESH_WARP_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "free_distort_pro",
+            title = "4 Köşe Çarpıtma",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Dönüşüm & Bük",
+            icon = Icons.Default.Transform,
+            keywords = listOf("çarpıtma", "distort", "4 köşe", "perspektif", "serbest", "ekran", "tabela"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            val w = (state.docInfo?.width ?: 2048u).toFloat()
+            val h = (state.docInfo?.height ?: 2048u).toFloat()
+            s.resetFreeDistortQuad(w, h)
+            s.activePanel = BottomPanel.FREE_DISTORT_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "color_to_alpha_pro",
+            title = "Renkten Şeffaflığa",
+            workspace = StudioWorkspace.SELECT,
+            group = "Arka Plan & Maske",
+            icon = Icons.Default.Opacity,
+            keywords = listOf("renkten şeffaflığa", "color to alpha", "arka plan", "beyaz sil", "imza", "logo"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.c2aPickingColor = false
+            s.activePanel = BottomPanel.COLOR_TO_ALPHA_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "cast_shadow_wrap_pro",
+            title = "Zemin Gölgesi & Işık",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Manipülasyon & Işık",
+            icon = Icons.Default.WbSunny,
+            keywords = listOf("zemin gölgesi", "cast shadow", "ışık sarma", "light wrap", "manipülasyon", "gölge"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.CAST_SHADOW_WRAP_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "tilt_iris_pro",
+            title = "Alan Derinliği (Odak)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Manipülasyon & Işık",
+            icon = Icons.Default.BlurCircular,
+            keywords = listOf("tilt shift", "iris", "bokeh", "alan derinliği", "odak", "bulanıklık"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.TILT_IRIS_PRO_EDIT
+        },
+        StudioToolSpec(
             id = "photomerge_pro",
             title = "Panorama Birleştirme",
             workspace = StudioWorkspace.STUDIO,

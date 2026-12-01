@@ -2631,6 +2631,286 @@ class EditorViewModel : ViewModel() {
         return out
     }
 
+    // ==================== v2.9.10 PARÇA 1: MESH WARP, FREE DISTORT, C2A, CAST SHADOW/LIGHT WRAP, TILT/IRIS ====================
+    private fun buildMeshWarpJson(
+        rect: List<Float>,
+        cols: Int,
+        rows: Int,
+        points: List<Pair<Float, Float>>,
+        interpolation: String
+    ): String {
+        // Convert user control grid (4x4 -> 1x1 patch direct; 3x3 -> 2x2 patches; 5x5 -> 4x4 patches)
+        val (patchC, patchR, bezPts) = if (cols == 4 && rows == 4) {
+            Triple(1, 1, points)
+        } else {
+            val pc = (cols - 1).coerceAtLeast(1)
+            val pr = (rows - 1).coerceAtLeast(1)
+            val bw = 3 * pc + 1
+            val bh = 3 * pr + 1
+            val out = MutableList(bw * bh) { 0f to 0f }
+            // Bilinearly subdivide each user cell into 3x3 cubic Bézier control sub-points
+            for (r in 0 until bh) {
+                val cellR = (r / 3).coerceAtMost(pr - 1)
+                val tr = (r - cellR * 3) / 3f
+                for (c in 0 until bw) {
+                    val cellC = (c / 3).coerceAtMost(pc - 1)
+                    val tc = (c - cellC * 3) / 3f
+                    val p00 = points[cellR * cols + cellC]
+                    val p10 = points[cellR * cols + cellC + 1]
+                    val p01 = points[(cellR + 1) * cols + cellC]
+                    val p11 = points[(cellR + 1) * cols + cellC + 1]
+                    val topX = p00.first + (p10.first - p00.first) * tc
+                    val topY = p00.second + (p10.second - p00.second) * tc
+                    val botX = p01.first + (p11.first - p01.first) * tc
+                    val botY = p01.second + (p11.second - p01.second) * tc
+                    out[r * bw + c] = (topX + (botX - topX) * tr) to (topY + (botY - topY) * tr)
+                }
+            }
+            Triple(pc, pr, out)
+        }
+        val us = org.json.JSONArray()
+        for (i in 0..patchC) us.put(i.toDouble() / patchC.toDouble())
+        val vs = org.json.JSONArray()
+        for (i in 0..patchR) vs.put(i.toDouble() / patchR.toDouble())
+        val ptsArr = org.json.JSONArray()
+        bezPts.forEach { (x, y) -> ptsArr.put(org.json.JSONArray().put(x.toDouble()).put(y.toDouble())) }
+        val rectArr = org.json.JSONArray()
+        rect.forEach { rectArr.put(it.toDouble()) }
+        val mesh = org.json.JSONObject().put("us", us).put("vs", vs).put("points", ptsArr)
+        return org.json.JSONObject()
+            .put("style", "custom")
+            .put("rect", rectArr)
+            .put("mesh", mesh)
+            .put("interpolation", interpolation)
+            .toString()
+    }
+
+    fun updateProxyMeshWarpPro(
+        rect: List<Float>,
+        cols: Int,
+        rows: Int,
+        points: List<Pair<Float, Float>>,
+        interpolation: String
+    ) {
+        if (rect.size != 4 || points.size != cols * rows) return
+        val jsonStr = buildMeshWarpJson(rect, cols, rows, points, interpolation)
+        launchLatestProxy(24L) {
+            runCatching {
+                engine.updateProxyMeshWarpPro(jsonStr)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
+        }
+    }
+
+    fun applyMeshWarpPro(
+        rect: List<Float>,
+        cols: Int,
+        rows: Int,
+        points: List<Pair<Float, Float>>,
+        interpolation: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (rect.size != 4 || points.size != cols * rows) return
+        val jsonStr = buildMeshWarpJson(rect, cols, rows, points, interpolation)
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyMeshWarpPro(jsonStr)
+                val layers = engine.getLayers()
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(isBusy = false, docInfo = info, layers = layers) }
+                showActionHud("Kafes bükme uygulandı")
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { e ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Kafes bükme uygulanamadı: ${e.message}", 3000L)
+            }
+        }
+    }
+
+    private fun buildFreeDistortJson(rect: List<Float>, quad: List<Pair<Float, Float>>, interpolation: String): String {
+        val rectArr = org.json.JSONArray().apply { rect.forEach { put(it.toDouble()) } }
+        val quadArr = org.json.JSONArray().apply {
+            quad.forEach { (x, y) -> put(org.json.JSONArray().put(x.toDouble()).put(y.toDouble())) }
+        }
+        return org.json.JSONObject()
+            .put("rect", rectArr)
+            .put("quad", quadArr)
+            .put("interpolation", interpolation)
+            .toString()
+    }
+
+    fun updateProxyFreeDistortPro(rect: List<Float>, quad: List<Pair<Float, Float>>, interpolation: String) {
+        if (rect.size != 4 || quad.size != 4) return
+        val jsonStr = buildFreeDistortJson(rect, quad, interpolation)
+        launchLatestProxy(24L) {
+            runCatching {
+                engine.updateProxyFreeDistortPro(jsonStr)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
+        }
+    }
+
+    fun applyFreeDistortPro(
+        rect: List<Float>,
+        quad: List<Pair<Float, Float>>,
+        interpolation: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (rect.size != 4 || quad.size != 4) return
+        val jsonStr = buildFreeDistortJson(rect, quad, interpolation)
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyFreeDistortPro(jsonStr)
+                val layers = engine.getLayers()
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(isBusy = false, docInfo = info, layers = layers) }
+                showActionHud("Serbest çarpıtma uygulandı")
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { e ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Serbest çarpıtma uygulanamadı (kilitli arka planı önce katmana çevirin): ${e.message}", 3200L)
+            }
+        }
+    }
+
+    fun updateProxyColorToAlphaPro(colorHex: String, transThresh: Float, opacThresh: Float) {
+        launchLatestProxy(24L) {
+            runCatching {
+                engine.updateProxyColorToAlphaPro(colorHex, transThresh, opacThresh)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
+        }
+    }
+
+    fun applyColorToAlphaPro(colorHex: String, transThresh: Float, opacThresh: Float, onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyColorToAlphaPro(colorHex, transThresh, opacThresh)
+                val layers = engine.getLayers()
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(isBusy = false, docInfo = info, layers = layers) }
+                showActionHud("Renk şeffaflığa çevrildi")
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { e ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Renkten şeffaflığa uygulanamadı: ${e.message}", 3000L)
+            }
+        }
+    }
+
+    fun updateProxyCastShadowPro(angleDeg: Float, lengthPct: Float, blurPx: Float, opacity: Float, offsetYPx: Float) {
+        launchLatestProxy(26L) {
+            runCatching {
+                engine.updateProxyCastShadowPro(angleDeg, lengthPct, blurPx, opacity, offsetYPx)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
+        }
+    }
+
+    fun applyCastShadowPro(
+        angleDeg: Float,
+        lengthPct: Float,
+        blurPx: Float,
+        opacity: Float,
+        offsetYPx: Float,
+        onSuccess: () -> Unit = {}
+    ) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyCastShadowPro(angleDeg, lengthPct, blurPx, opacity, offsetYPx)
+                val layers = engine.getLayers()
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(isBusy = false, docInfo = info, layers = layers) }
+                showActionHud("Zemin gölgesi katmanı eklendi")
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { e ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Zemin gölgesi eklenemedi (önce arka planı kaldırılmış bir katman seçin): ${e.message}", 3200L)
+            }
+        }
+    }
+
+    fun updateProxyLightWrapPro(radiusPx: Float, strength: Float) {
+        launchLatestProxy(26L) {
+            runCatching {
+                engine.updateProxyLightWrapPro(radiusPx, strength)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
+        }
+    }
+
+    fun applyLightWrapPro(radiusPx: Float, strength: Float, onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyLightWrapPro(radiusPx, strength)
+                val layers = engine.getLayers()
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(isBusy = false, docInfo = info, layers = layers) }
+                showActionHud("Işık sarma uygulandı")
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { e ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Işık sarma uygulanamadı: ${e.message}", 3000L)
+            }
+        }
+    }
+
+    fun updateProxyTiltIrisPro(
+        mode: String,
+        cx: Float,
+        cy: Float,
+        radiusX: Float,
+        radiusY: Float,
+        angleDeg: Float,
+        blurPx: Float,
+        feather: Float
+    ) {
+        launchLatestProxy(28L) {
+            runCatching {
+                engine.updateProxyTiltIrisPro(mode, cx, cy, radiusX, radiusY, angleDeg, blurPx, feather)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
+        }
+    }
+
+    fun applyTiltIrisPro(
+        mode: String,
+        cx: Float,
+        cy: Float,
+        radiusX: Float,
+        radiusY: Float,
+        angleDeg: Float,
+        blurPx: Float,
+        feather: Float,
+        onSuccess: () -> Unit = {}
+    ) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyTiltIrisPro(mode, cx, cy, radiusX, radiusY, angleDeg, blurPx, feather)
+                val layers = engine.getLayers()
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(isBusy = false, docInfo = info, layers = layers) }
+                showActionHud("Optik alan derinliği uygulandı")
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { e ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Alan derinliği uygulanamadı: ${e.message}", 3000L)
+            }
+        }
+    }
+
     fun runPhotomergePro(
         context: android.content.Context,
         uris: List<android.net.Uri>,

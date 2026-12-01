@@ -168,6 +168,11 @@ internal enum class BottomPanel {
     HDR_PRO_EDIT,
     CROP_STRAIGHTEN_PRO_EDIT,
     SYMMETRY_PRO_EDIT,
+    MESH_WARP_PRO_EDIT,
+    FREE_DISTORT_PRO_EDIT,
+    COLOR_TO_ALPHA_PRO_EDIT,
+    CAST_SHADOW_WRAP_PRO_EDIT,
+    TILT_IRIS_PRO_EDIT,
 }
 
 internal data class BlendModeOption(
