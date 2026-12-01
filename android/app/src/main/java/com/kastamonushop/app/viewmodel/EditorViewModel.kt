@@ -2482,6 +2482,96 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    private fun buildVanishingPointJson(
+        corners: List<Pair<Float, Float>>,
+        tearOffEnabled: Boolean,
+        tearOffEdge: String,
+        tearOffAngle: Float,
+        tearOffDepth: Float,
+        mode: String,
+        pasteLayerId: ULong?,
+        pastePlane: Int,
+        pasteU: Float,
+        pasteV: Float,
+        pasteWidth: Float,
+        cloneSource: Pair<Float, Float>?,
+        clonePoints: List<Pair<Float, Float>>,
+        cloneSize: Float,
+        cloneHardness: Float,
+        cloneOpacity: Float,
+        newLayer: Boolean
+    ): String {
+        val planesArr = org.json.JSONArray()
+        val cornersArr = org.json.JSONArray()
+        corners.forEach { (x, y) ->
+            cornersArr.put(org.json.JSONArray().put(x.toDouble()).put(y.toDouble()))
+        }
+        planesArr.put(org.json.JSONObject().put("corners", cornersArr))
+        if (tearOffEnabled) {
+            planesArr.put(
+                org.json.JSONObject()
+                    .put("from", 0)
+                    .put("edge", tearOffEdge)
+                    .put("angle", tearOffAngle.toDouble())
+                    .put("depth", tearOffDepth.toDouble())
+            )
+        }
+        val body = org.json.JSONObject()
+            .put("planes", planesArr)
+            .put("newLayer", newLayer)
+        if (mode == "paste" && pasteLayerId != null) {
+            val pasteItem = org.json.JSONObject()
+                .put("plane", pastePlane)
+                .put("layer", pasteLayerId.toLong())
+                .put("at", org.json.JSONArray().put(pasteU.toDouble()).put(pasteV.toDouble()))
+                .put("width", pasteWidth.toDouble())
+            body.put("paste", org.json.JSONArray().put(pasteItem))
+        } else if (mode == "clone" && cloneSource != null && clonePoints.isNotEmpty()) {
+            val ptsArr = org.json.JSONArray()
+            clonePoints.forEach { (x, y) ->
+                ptsArr.put(org.json.JSONArray().put(x.toDouble()).put(y.toDouble()))
+            }
+            val cloneItem = org.json.JSONObject()
+                .put("source", org.json.JSONArray().put(cloneSource.first.toDouble()).put(cloneSource.second.toDouble()))
+                .put("points", ptsArr)
+                .put("size", cloneSize.toDouble())
+                .put("hardness", cloneHardness.toDouble())
+                .put("opacity", cloneOpacity.toDouble())
+            body.put("clone", org.json.JSONArray().put(cloneItem))
+        }
+        return body.toString()
+    }
+
+    fun updateProxyVanishingPointPro(
+        corners: List<Pair<Float, Float>>,
+        tearOffEnabled: Boolean,
+        tearOffEdge: String,
+        tearOffAngle: Float,
+        tearOffDepth: Float,
+        mode: String,
+        pasteLayerId: ULong?,
+        pastePlane: Int,
+        pasteU: Float,
+        pasteV: Float,
+        pasteWidth: Float,
+        cloneSource: Pair<Float, Float>?,
+        clonePoints: List<Pair<Float, Float>>,
+        cloneSize: Float,
+        cloneHardness: Float,
+        cloneOpacity: Float,
+        newLayer: Boolean
+    ) {
+        if (corners.size != 4) return
+        val paramsJson = buildVanishingPointJson(
+            corners, tearOffEnabled, tearOffEdge, tearOffAngle, tearOffDepth,
+            mode, pasteLayerId, pastePlane, pasteU, pasteV, pasteWidth,
+            cloneSource, clonePoints, cloneSize, cloneHardness, cloneOpacity, newLayer
+        )
+        launchLatestProxy(30L) {
+            runCatching { engine.updateProxyVanishingPoint(paramsJson) }
+        }
+    }
+
     fun applyVanishingPointPro(
         corners: List<Pair<Float, Float>>,
         tearOffEnabled: Boolean,

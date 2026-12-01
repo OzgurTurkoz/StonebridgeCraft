@@ -974,14 +974,13 @@ fun StonebridgeStudioScreen(
                         s.perspCorners = mut
                     }
                 },
-                onVpTap = { dx, dy ->
-                    if (s.vpPickingCloneSource) {
-                        s.vpCloneSource = dx to dy
-                        s.vpPickingCloneSource = false
-                        vm.showActionHud("3D Klon kaynağı seçildi")
-                    } else {
-                        s.vpClonePoints = s.vpClonePoints + (dx to dy)
-                    }
+                onVpSetSource = { dx, dy ->
+                    s.vpCloneSource = dx to dy
+                    s.vpPickingCloneSource = false
+                    vm.showActionHud("3D Klon kaynağı düzlem içine ayarlandı")
+                },
+                onVpClonePointAdd = { dx, dy ->
+                    s.vpClonePoints = s.vpClonePoints + (dx to dy)
                 }
             )
         }
@@ -3641,7 +3640,11 @@ fun StonebridgeStudioScreen(
                 onFitToSafeArea = { turns, panel -> fitToSafeArea(turns, panel) },
                 onClearGpuPreview = { clearGpuPreview() },
                 onClearAdjustGpuPreviewOnly = { clearAdjustGpuPreviewOnly() },
-                onPushGpuTransformPreview = { turns, fh, fv -> pushGpuTransformPreview(turns, fh, fv) }
+                onPushGpuTransformPreview = { turns, fh, fv -> pushGpuTransformPreview(turns, fh, fv) },
+                onPickVpPasteImage = {
+                    s.openAsLayer = true
+                    imageChooserLauncher.launch(buildDirectGalleryPickIntent(context))
+                }
             )
         }
         }

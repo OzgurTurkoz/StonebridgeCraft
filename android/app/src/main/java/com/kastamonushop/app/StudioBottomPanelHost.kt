@@ -114,7 +114,8 @@ internal fun StudioBottomPanelHost(
     onFitToSafeArea: (Int, BottomPanel) -> Unit,
     onClearGpuPreview: () -> Unit,
     onClearAdjustGpuPreviewOnly: () -> Unit,
-    onPushGpuTransformPreview: (Int, Boolean, Boolean) -> Unit
+    onPushGpuTransformPreview: (Int, Boolean, Boolean) -> Unit,
+    onPickVpPasteImage: () -> Unit = {}
 ) {
             val activeColor = remember(state.colorHex) {
                 runCatching { Color(AndroidColor.parseColor(state.colorHex)) }
@@ -1908,7 +1909,8 @@ internal fun StudioBottomPanelHost(
                     panel = panel,
                     vm = vm,
                     state = state,
-                    s = s
+                    s = s,
+                    onPickVpPasteImage = onPickVpPasteImage
                 )
                 BottomPanel.PALETTE_STUDIO_PRO_EDIT,
                 BottomPanel.BRUSH_DYNAMICS_PRO_EDIT,

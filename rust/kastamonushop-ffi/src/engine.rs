@@ -5467,6 +5467,77 @@ impl KastamonuEngine {
     }
 
     /// 3D Vanishing Point (`filter.vanishingPoint`) supporting perspective planes, tear-off planes, layer paste & 3D clone.
+    /// Live proxy preview for 3D Vanishing Point (`filter.vanishingPoint`), scaling corners & clone coords into proxy space.
+    pub fn update_proxy_vanishing_point(&self, params_json: String) -> Result<(), EngineError> {
+        let mut params: Value = serde_json::from_str(&params_json)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0) as f64;
+
+        // Scale plane corners into proxy pixel space
+        if let Some(planes) = params.get_mut("planes").and_then(Value::as_array_mut) {
+            for pl in planes.iter_mut() {
+                if let Some(corners) = pl.get_mut("corners").and_then(Value::as_array_mut) {
+                    for c in corners.iter_mut() {
+                        if let Some(xy) = c.as_array_mut() {
+                            if xy.len() == 2 {
+                                if let (Some(x), Some(y)) = (xy[0].as_f64(), xy[1].as_f64()) {
+                                    xy[0] = json!(x * scale);
+                                    xy[1] = json!(y * scale);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Scale 3D clone source, points, and brush size into proxy pixel space
+        if let Some(clones) = params.get_mut("clone").and_then(Value::as_array_mut) {
+            for cl in clones.iter_mut() {
+                if let Some(src) = cl.get_mut("source").and_then(Value::as_array_mut) {
+                    if src.len() == 2 {
+                        if let (Some(x), Some(y)) = (src[0].as_f64(), src[1].as_f64()) {
+                            src[0] = json!(x * scale);
+                            src[1] = json!(y * scale);
+                        }
+                    }
+                }
+                if let Some(pts) = cl.get_mut("points").and_then(Value::as_array_mut) {
+                    for pt in pts.iter_mut() {
+                        if let Some(xy) = pt.as_array_mut() {
+                            if xy.len() == 2 {
+                                if let (Some(x), Some(y)) = (xy[0].as_f64(), xy[1].as_f64()) {
+                                    xy[0] = json!(x * scale);
+                                    xy[1] = json!(y * scale);
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(sz) = cl.get("size").and_then(Value::as_f64) {
+                    cl["size"] = json!((sz * scale).max(1.0));
+                }
+            }
+        }
+
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            let base = Arc::clone(&proxy.base_doc);
+            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
+            let mut fresh = Session::new();
+            fresh.add_document((*base).clone(), None);
+            fresh.set_active(0);
+            if active_id.is_some() {
+                fresh.set_active_layer(active_id);
+            }
+            let _ = fresh.execute("filter.vanishingPoint", params);
+            proxy.session = fresh;
+        }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
     pub fn apply_vanishing_point_pro(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
         let params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
@@ -15092,5 +15163,27 @@ LUT_3D_SIZE 2
         );
         let info = eng.apply_vanishing_point_pro(vp_json).expect("vanishing point paste");
         assert!(info.layer_count >= 3, "newLayer=true must create a new layer for VP paste");
+    }
+
+    #[test]
+    fn test_v295_proxy_vanishing_point_live_preview_modifies_proxy_pixels() {
+        let eng = test_engine();
+        eng.new_document("vp_proxy".into(), 200, 200).expect("new_document");
+        let layers = eng.add_layer("Logo".into()).expect("add logo");
+        let logo_id = layers.iter().find(|l| l.name == "Logo").expect("logo_id").id;
+        eng.select_layer(logo_id).expect("sel logo");
+        let _ = eng.select_rect(10, 10, 80, 80, false, "replace".into()).expect("rect");
+        let _ = eng.fill_selection_pixels("#E11D48".into()).expect("fill");
+        let _ = eng.select_deselect().expect("desel");
+
+        let vp_json = format!(
+            r#"{{"planes":[{{"corners":[[30,40],[170,25],[175,165],[35,175]]}}],"paste":[{{"plane":0,"layer":{},"at":[0.2,0.2],"width":0.6}}],"newLayer":true}}"#,
+            logo_id
+        );
+        eng.update_proxy_vanishing_point(vp_json).expect("proxy vp");
+        let guard = eng.core.lock();
+        let proxy = guard.proxy_preview.as_ref().expect("proxy active");
+        let pdoc = proxy.session.active().expect("proxy doc").doc();
+        assert!(pdoc.layers.len() >= 3, "proxy VP with newLayer=true must show live pasted layer");
     }
 }

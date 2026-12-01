@@ -2,10 +2,12 @@ package com.kastamonushop.app
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -42,7 +44,8 @@ internal fun Parca9ExtendedPanelHost(
     panel: BottomPanel,
     vm: EditorViewModel,
     state: EditorUiState,
-    s: StudioSessionState
+    s: StudioSessionState,
+    onPickVpPasteImage: () -> Unit = {}
 ) {
     val closeToDock: () -> Unit = {
         vm.endProxyPreview()
@@ -51,6 +54,7 @@ internal fun Parca9ExtendedPanelHost(
         s.activeWorkspaceV2 = s.lastWorkspaceV2
     }
     val commitToDock: () -> Unit = {
+        vm.endProxyPreview()
         s.singleFingerPanMode = false
         s.activePanel = BottomPanel.DOCK
         s.activeWorkspaceV2 = null
@@ -58,7 +62,7 @@ internal fun Parca9ExtendedPanelHost(
     when (panel) {
         BottomPanel.REMOVE_BG_PRO_EDIT -> RemoveBackgroundProPanel(vm, state, s, closeToDock, commitToDock)
         BottomPanel.PERSPECTIVE_CROP_PRO_EDIT -> PerspectiveCropProPanel(vm, state, s, closeToDock, commitToDock)
-        BottomPanel.VANISHING_POINT_EDIT -> VanishingPointProPanel(vm, state, s, closeToDock, commitToDock)
+        BottomPanel.VANISHING_POINT_EDIT -> VanishingPointProPanel(vm, state, s, onPickVpPasteImage, closeToDock, commitToDock)
         else -> Unit
     }
 }
@@ -152,7 +156,7 @@ private fun PerspectiveCropProPanel(
     ) {
         BottomEditorHeader(
             title = "Perspektif Kırpma Pro",
-            subtitle = "4 köşeyi (1–4) sürükle · Eğik belge/afiş düzelt",
+            subtitle = "4 köşeyi sürükle · 2 parmakla yakınlaştır",
             applyLabel = "Düzelt",
             onClose = onClose,
             onApply = {
@@ -218,30 +222,80 @@ private fun PerspectiveCropProPanel(
 }
 
 // =========================================================================
-// 3. 3D VANISHING POINT PRO (filter.vanishingPoint — Planes + Paste + 3D Clone)
+// 3. 3D VANISHING POINT PRO — LIVE PROXY PREVIEW + GALLERY IMPORT + DRAG CLONE
 // =========================================================================
 @Composable
 private fun VanishingPointProPanel(
     vm: EditorViewModel,
     state: EditorUiState,
     s: StudioSessionState,
+    onPickVpPasteImage: () -> Unit,
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
     val docW = (state.docInfo?.width ?: 2048u).toFloat()
     val docH = (state.docInfo?.height ?: 2048u).toFloat()
+    val rasterLayers = remember(state.layers) { state.layers.filter { !it.isGroup } }
 
-    LaunchedEffect(Unit) {
+    // Smart non-empty default layer selection (skip empty "Vanishing Point ..." layers!)
+    LaunchedEffect(state.layers) {
         if (s.perspCorners.size != 4) {
             s.resetPerspCorners(docW, docH)
         }
-        if (s.vpPasteLayerId == null) {
-            s.vpPasteLayerId = state.layers.firstOrNull { !it.isActive && !it.isGroup }?.id
-                ?: state.layers.firstOrNull { !it.isGroup }?.id
+        val curValid = rasterLayers.any { it.id == s.vpPasteLayerId && !it.name.startsWith("Vanishing Point", ignoreCase = true) }
+        if (!curValid) {
+            s.vpPasteLayerId = rasterLayers.firstOrNull { !it.name.startsWith("Vanishing Point", ignoreCase = true) && !it.isBackground }?.id
+                ?: rasterLayers.firstOrNull { !it.name.startsWith("Vanishing Point", ignoreCase = true) }?.id
+                ?: rasterLayers.firstOrNull()?.id
         }
     }
 
-    val rasterLayers = remember(state.layers) { state.layers.filter { !it.isGroup } }
+    // Live 3D Proxy Preview whenever ANY Vanishing Point parameter changes!
+    LaunchedEffect(
+        s.perspCorners,
+        s.vpTearOffEnabled,
+        s.vpTearOffEdge,
+        s.vpTearOffAngle,
+        s.vpTearOffDepth,
+        s.vpMode,
+        s.vpPasteLayerId,
+        s.vpPasteOnSecondPlane,
+        s.vpPasteU,
+        s.vpPasteV,
+        s.vpPasteWidth,
+        s.vpCloneSource,
+        s.vpClonePoints,
+        s.vpCloneSize,
+        s.vpCloneHardness,
+        s.vpCloneOpacity,
+        s.vpNewLayer
+    ) {
+        if (s.perspCorners.size == 4) {
+            val readyPaste = s.vpMode == "paste" && s.vpPasteLayerId != null
+            val readyClone = s.vpMode == "clone" && s.vpCloneSource != null && s.vpClonePoints.isNotEmpty()
+            if (readyPaste || readyClone) {
+                vm.updateProxyVanishingPointPro(
+                    corners = s.perspCorners,
+                    tearOffEnabled = s.vpTearOffEnabled,
+                    tearOffEdge = s.vpTearOffEdge,
+                    tearOffAngle = s.vpTearOffAngle,
+                    tearOffDepth = s.vpTearOffDepth,
+                    mode = s.vpMode,
+                    pasteLayerId = s.vpPasteLayerId,
+                    pastePlane = if (s.vpTearOffEnabled && s.vpPasteOnSecondPlane) 1 else 0,
+                    pasteU = s.vpPasteU,
+                    pasteV = s.vpPasteV,
+                    pasteWidth = s.vpPasteWidth,
+                    cloneSource = s.vpCloneSource,
+                    clonePoints = s.vpClonePoints,
+                    cloneSize = s.vpCloneSize,
+                    cloneHardness = s.vpCloneHardness,
+                    cloneOpacity = s.vpCloneOpacity,
+                    newLayer = s.vpNewLayer
+                )
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -252,7 +306,7 @@ private fun VanishingPointProPanel(
     ) {
         BottomEditorHeader(
             title = "3D Perspektif (Vanishing Point)",
-            subtitle = "4 köşeli 3D düzlem · Yapıştırma & 3D Klonlama",
+            subtitle = "Canlı 3D önizleme · 4 köşe + 2 parmak zoom",
             applyLabel = "Uygula",
             onClose = onClose,
             onApply = {
@@ -294,7 +348,15 @@ private fun VanishingPointProPanel(
             )
             ProPill(
                 selected = s.vpMode == "clone",
-                onClick = { s.vpMode = "clone" },
+                onClick = {
+                    s.vpMode = "clone"
+                    if (s.vpCloneSource == null && s.perspCorners.size == 4) {
+                        val cx = s.perspCorners.map { it.first }.average().toFloat()
+                        val cy = s.perspCorners.map { it.second }.average().toFloat()
+                        s.vpCloneSource = cx to cy
+                        s.vpPickingCloneSource = false
+                    }
+                },
                 label = { Text("3D Klonla (${s.vpClonePoints.size})", fontSize = 10.5.sp) }
             )
             ProPill(
@@ -333,7 +395,30 @@ private fun VanishingPointProPanel(
         }
 
         if (s.vpMode == "paste") {
-            Text("3D Düzleme Yapıştırılacak Katman", color = StudioDesignTokens.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Yapıştırılacak Görsel / Katman", color = StudioDesignTokens.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(StudioDesignTokens.RadiusPill))
+                        .clickable(onClick = onPickVpPasteImage),
+                    shape = RoundedCornerShape(StudioDesignTokens.RadiusPill),
+                    color = StudioDesignTokens.AccentSoft,
+                    border = BorderStroke(1.dp, StudioDesignTokens.AccentBorder)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, tint = StudioDesignTokens.Accent, modifier = Modifier.size(14.dp))
+                        Text("Galeriden Seç", color = StudioDesignTokens.Accent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -357,24 +442,40 @@ private fun VanishingPointProPanel(
                 ProPill(
                     selected = s.vpPickingCloneSource,
                     onClick = { s.vpPickingCloneSource = !s.vpPickingCloneSource },
-                    label = { Text(if (s.vpPickingCloneSource) "Kaynak Seçiliyor (Dokun)" else "Kaynak Noktası Seç", fontSize = 10.5.sp) }
+                    label = { Text(if (s.vpPickingCloneSource) "Kaynak Seç (Düzleme Dokun)" else "Kaynak Değiştir", fontSize = 10.5.sp) }
                 )
                 ProPill(
                     selected = false,
-                    onClick = { s.vpClonePoints = emptyList() },
-                    label = { Text("Klon Noktalarını Temizle", fontSize = 10.5.sp, color = StudioDesignTokens.Danger) }
+                    onClick = {
+                        s.vpClonePoints = emptyList()
+                        vm.resetProxyPreview()
+                    },
+                    label = { Text("Temizle", fontSize = 10.5.sp, color = StudioDesignTokens.Danger) }
                 )
             }
             CompactSliderRow("Boyut", "${s.vpCloneSize.roundToInt()}px", s.vpCloneSize, range = 6f..220f, defaultValue = 44f, onChange = { s.vpCloneSize = it })
             CompactSliderRow("Sertlik", "${s.vpCloneHardness.roundToInt()}%", s.vpCloneHardness, range = 0f..100f, defaultValue = 50f, onChange = { s.vpCloneHardness = it })
             CompactSliderRow("Opaklık", "${s.vpCloneOpacity.roundToInt()}%", s.vpCloneOpacity, range = 5f..100f, defaultValue = 100f, onChange = { s.vpCloneOpacity = it })
-            Text("Önce kaynak noktası seç, sonra düzlemde kopyalamak istediğin yerlere dokun ve Uygula'ya bas.", color = StudioDesignTokens.TextMuted, fontSize = 10.5.sp)
+            Text("Düzlem içine parmağını sürükleyerek 3D perspektifle boya. Yeşil halka kaynak noktasıdır.", color = StudioDesignTokens.TextMuted, fontSize = 10.5.sp)
         }
     }
 }
 
+private fun isPointInQuad(px: Float, py: Float, quad: List<Pair<Float, Float>>): Boolean {
+    if (quad.size != 4) return false
+    var pos = 0
+    var neg = 0
+    for (i in 0..3) {
+        val (x1, y1) = quad[i]
+        val (x2, y2) = quad[(i + 1) % 4]
+        val cross = (x2 - x1) * (py - y1) - (y2 - y1) * (px - x1)
+        if (cross > 0f) pos++ else if (cross < 0f) neg++
+    }
+    return pos == 0 || neg == 0
+}
+
 // =========================================================================
-// 4. INTERACTIVE 4-CORNER PERSPECTIVE QUAD OVERLAY (48dp touch targets)
+// 4. UNIFIED 4-CORNER PERSPECTIVE OVERLAY (2-FINGER ZOOM + DRAG-TO-CLONE + 48dp HANDLES)
 // =========================================================================
 @Composable
 internal fun QuadPerspectiveOverlay(
@@ -387,47 +488,93 @@ internal fun QuadPerspectiveOverlay(
     vpCloneSource: Pair<Float, Float>?,
     vpClonePoints: List<Pair<Float, Float>>,
     onCornerMove: (Int, Float, Float) -> Unit,
-    onVpTap: (Float, Float) -> Unit
+    onVpSetSource: (Float, Float) -> Unit,
+    onVpClonePointAdd: (Float, Float) -> Unit
 ) {
     if (canvasView == null || corners.size != 4) return
     val currentCorners by rememberUpdatedState(corners)
     val currentCloneMode by rememberUpdatedState(isVpCloneMode)
+    val currentPickingSource by rememberUpdatedState(vpPickingSource)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(canvasView) {
-                var activeHandle = -1
-                detectDragGestures(
-                    onDragStart = { down ->
-                        activeHandle = -1
-                        val hitRadiusPx = 48.dp.toPx()
-                        var bestDist = hitRadiusPx
-                        currentCorners.forEachIndexed { idx, (dx, dy) ->
-                            val (sx, sy) = canvasView.docToScreen(dx, dy)
-                            val d = hypot((down.x - sx).toDouble(), (down.y - sy).toDouble()).toFloat()
-                            if (d < bestDist) {
-                                bestDist = d
-                                activeHandle = idx
+                awaitEachGesture {
+                    val firstDown = awaitFirstDown(requireUnconsumed = false)
+                    val hitRadiusPx = 44.dp.toPx()
+                    var activeHandle = -1
+                    var bestDist = hitRadiusPx
+                    currentCorners.forEachIndexed { idx, (dx, dy) ->
+                        val (sx, sy) = canvasView.docToScreen(dx, dy)
+                        val d = hypot((firstDown.position.x - sx).toDouble(), (firstDown.position.y - sy).toDouble()).toFloat()
+                        if (d < bestDist) {
+                            bestDist = d
+                            activeHandle = idx
+                        }
+                    }
+
+                    var isMultiTouch = false
+                    var lastCloneScreenX = firstDown.position.x
+                    var lastCloneScreenY = firstDown.position.y
+                    val minCloneStepPx = 10.dp.toPx()
+
+                    // Single-finger immediate action in 3D Clone mode if not grabbing a corner
+                    if (activeHandle == -1 && currentCloneMode) {
+                        val (docX, docY) = canvasView.screenToDoc(firstDown.position.x, firstDown.position.y)
+                        if (currentPickingSource) {
+                            if (isPointInQuad(docX, docY, currentCorners)) {
+                                onVpSetSource(docX, docY)
+                            } else {
+                                // Clamp source cleanly to center of quad if tapped outside
+                                val cx = currentCorners.map { it.first }.average().toFloat()
+                                val cy = currentCorners.map { it.second }.average().toFloat()
+                                onVpSetSource(cx, cy)
+                            }
+                        } else if (isPointInQuad(docX, docY, currentCorners)) {
+                            onVpClonePointAdd(docX, docY)
+                        }
+                    }
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) break
+
+                        // 2-finger pinch zoom & pan passthrough to VulkanCanvasView!
+                        if (pressed.size >= 2) {
+                            isMultiTouch = true
+                            activeHandle = -1
+                            val zoom = event.calculateZoom()
+                            val pan = event.calculatePan()
+                            val centroid = event.calculateCentroid(useCurrent = true)
+                            if (centroid != Offset.Unspecified) {
+                                canvasView.applyExternalPinchPan(zoom, 0f, 0f, 0f, 0f)
+                            }
+                            event.changes.forEach { it.consume() }
+                            continue
+                        }
+
+                        if (isMultiTouch) continue
+                        val ch = pressed.first()
+                        val pos = ch.position
+
+                        if (activeHandle in 0..3) {
+                            ch.consume()
+                            val (docX, docY) = canvasView.screenToDoc(pos.x, pos.y)
+                            onCornerMove(activeHandle, docX, docY)
+                        } else if (currentCloneMode && !currentPickingSource) {
+                            val dist = hypot((pos.x - lastCloneScreenX).toDouble(), (pos.y - lastCloneScreenY).toDouble()).toFloat()
+                            if (dist >= minCloneStepPx) {
+                                ch.consume()
+                                lastCloneScreenX = pos.x
+                                lastCloneScreenY = pos.y
+                                val (docX, docY) = canvasView.screenToDoc(pos.x, pos.y)
+                                if (isPointInQuad(docX, docY, currentCorners)) {
+                                    onVpClonePointAdd(docX, docY)
+                                }
                             }
                         }
-                    },
-                    onDrag = { change, _ ->
-                        if (activeHandle in 0..3) {
-                            change.consume()
-                            val (docX, docY) = canvasView.screenToDoc(change.position.x, change.position.y)
-                            onCornerMove(activeHandle, docX, docY)
-                        }
-                    },
-                    onDragEnd = { activeHandle = -1 },
-                    onDragCancel = { activeHandle = -1 }
-                )
-            }
-            .pointerInput(canvasView, isVpCloneMode) {
-                if (isVpCloneMode) {
-                    detectTapGestures { pos ->
-                        val (docX, docY) = canvasView.screenToDoc(pos.x, pos.y)
-                        onVpTap(docX, docY)
                     }
                 }
             }
@@ -471,15 +618,27 @@ internal fun QuadPerspectiveOverlay(
                 drawCircle(accentColor, radius = 7f, center = c)
             }
 
-            // VP 3D clone source & target markers
+            // VP 3D clone source crosshair & live stroke trail
             if (isVpCloneMode) {
                 vpCloneSource?.let { (sxDoc, syDoc) ->
                     val (sx, sy) = canvasView.docToScreen(sxDoc, syDoc)
-                    drawCircle(Color(0xFF22C55E), radius = 12f, center = Offset(sx, sy), style = Stroke(width = 3f))
+                    val c = Offset(sx, sy)
+                    drawCircle(Color(0xFF22C55E), radius = 14f, center = c, style = Stroke(width = 3f))
+                    drawLine(Color(0xFF22C55E), Offset(sx - 18f, sy), Offset(sx + 18f, sy), strokeWidth = 2f)
+                    drawLine(Color(0xFF22C55E), Offset(sx, sy - 18f), Offset(sx, sy + 18f), strokeWidth = 2f)
                 }
-                vpClonePoints.forEach { (pxDoc, pyDoc) ->
-                    val (px, py) = canvasView.docToScreen(pxDoc, pyDoc)
-                    drawCircle(StudioDesignTokens.Accent, radius = 7f, center = Offset(px, py))
+                if (vpClonePoints.size >= 2) {
+                    val p = Path()
+                    vpClonePoints.forEachIndexed { i, (pxDoc, pyDoc) ->
+                        val (px, py) = canvasView.docToScreen(pxDoc, pyDoc)
+                        if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)
+                    }
+                    drawPath(p, StudioDesignTokens.Accent.copy(alpha = 0.8f), style = Stroke(width = 3f))
+                } else {
+                    vpClonePoints.forEach { (pxDoc, pyDoc) ->
+                        val (px, py) = canvasView.docToScreen(pxDoc, pyDoc)
+                        drawCircle(StudioDesignTokens.Accent, radius = 7f, center = Offset(px, py))
+                    }
                 }
             }
         }
