@@ -453,6 +453,50 @@ fn parse_liquify_tool(name: &str) -> LiquifyTool {
     }
 }
 
+#[derive(Clone, Debug)]
+struct RadialSymmetryConfig {
+    is_mandala: bool,
+    center_x: f64,
+    center_y: f64,
+    rotation_deg: f64,
+    segments: u32,
+}
+
+fn transform_stroke_points_json(
+    points_json: &[Value],
+    cx: f64,
+    cy: f64,
+    angle_rad: f64,
+    mirror_axis_rad: Option<f64>,
+) -> Vec<Value> {
+    let cos_a = angle_rad.cos();
+    let sin_a = angle_rad.sin();
+    let mirror_dir = mirror_axis_rad.map(|a| (a.cos(), a.sin()));
+    points_json
+        .iter()
+        .map(|v| {
+            let mut arr = match v.as_array() {
+                Some(a) if a.len() >= 2 => a.clone(),
+                _ => return v.clone(),
+            };
+            let x0 = arr[0].as_f64().unwrap_or(0.0);
+            let y0 = arr[1].as_f64().unwrap_or(0.0);
+            let mut dx = x0 - cx;
+            let mut dy = y0 - cy;
+            if let Some((ux, uy)) = mirror_dir {
+                let along = dx * ux + dy * uy;
+                dx = 2.0 * along * ux - dx;
+                dy = 2.0 * along * uy - dy;
+            }
+            let rx = cx + dx * cos_a - dy * sin_a;
+            let ry = cy + dx * sin_a + dy * cos_a;
+            arr[0] = json!(rx);
+            arr[1] = json!(ry);
+            Value::Array(arr)
+        })
+        .collect()
+}
+
 pub(crate) struct EngineCore {
     pub session: Session,
     pub render_generation: u64,
@@ -475,6 +519,7 @@ pub(crate) struct EngineCore {
     compare_original: bool,
     mask_paint_mode: bool,
     mask_view_mode: Option<String>,
+    radial_symmetry: Option<RadialSymmetryConfig>,
 }
 
 impl EngineCore {
@@ -522,6 +567,7 @@ impl EngineCore {
             compare_original: false,
             mask_paint_mode: false,
             mask_view_mode: None,
+            radial_symmetry: None,
         }
     }
 
@@ -5552,6 +5598,149 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
+    // ==================== v2.9.8 PARÇA 10: COMPUTATIONAL PHOTOGRAPHY & SYMMETRY PRO ====================
+
+    /// Panorama Stitching (`file.automate.photomerge`) — creates and activates the stitched panorama document.
+    pub fn photomerge_pro(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
+        let params: Value = serde_json::from_str(&params_json)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let res = guard
+            .session
+            .execute("file.automate.photomerge", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Some(idx) = res.get("document").and_then(Value::as_u64) {
+            guard.session.set_active(idx as usize);
+        } else if !guard.session.documents().is_empty() {
+            let last = guard.session.documents().len() - 1;
+            guard.session.set_active(last);
+        }
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// Merge to HDR Pro (`file.automate.mergeToHdrPro`) — merges bracketed exposures with full tone-mapping controls.
+    pub fn merge_to_hdr_pro(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
+        let params: Value = serde_json::from_str(&params_json)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let res = guard
+            .session
+            .execute("file.automate.mergeToHdrPro", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Some(idx) = res.get("document").and_then(Value::as_u64) {
+            guard.session.set_active(idx as usize);
+        } else if !guard.session.documents().is_empty() {
+            let last = guard.session.documents().len() - 1;
+            guard.session.set_active(last);
+        }
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// Crop & Straighten Photos (`file.automate.cropAndStraightenPhotos`) — auto-detects and straightens scanned photos.
+    pub fn crop_and_straighten_pro(&self) -> Result<u32, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let res = guard
+            .session
+            .execute("file.automate.cropAndStraightenPhotos", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let photos = res
+            .get("photos")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if photos.is_empty() {
+            return Err(EngineError::CommandFailed {
+                detail: "Tekdüze arka plan üzerinde fotoğraf bulunamadı".into(),
+            });
+        }
+        if let Some(first_idx) = photos[0].get("document").and_then(Value::as_u64) {
+            guard.session.set_active(first_idx as usize);
+        }
+        guard.mark_full_dirty();
+        Ok(photos.len() as u32)
+    }
+
+    /// Full Painting Symmetry Pro: vertical, horizontal, dual, diagonal (with movable center & rotation) + radial & mandala (2..16 arms).
+    pub fn set_symmetry_pro(
+        &self,
+        mode: String,
+        center_x: f32,
+        center_y: f32,
+        rotation_deg: f32,
+        segments: u32,
+    ) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let m = mode.trim().to_ascii_lowercase();
+        if m.is_empty() || m == "off" || m == "none" {
+            guard.radial_symmetry = None;
+            let _ = guard.session.execute("paint.symmetryDisable", json!({}));
+            guard.mark_full_dirty();
+            return Ok("off".into());
+        }
+        if m == "radial" || m == "mandala" {
+            let _ = guard.session.execute("paint.symmetryDisable", json!({}));
+            let segs = if m == "mandala" {
+                segments.clamp(2, 12)
+            } else {
+                segments.clamp(2, 16)
+            };
+            guard.radial_symmetry = Some(RadialSymmetryConfig {
+                is_mandala: m == "mandala",
+                center_x: f64::from(center_x),
+                center_y: f64::from(center_y),
+                rotation_deg: f64::from(rotation_deg),
+                segments: segs,
+            });
+            guard.mark_full_dirty();
+            return Ok(m);
+        }
+        guard.radial_symmetry = None;
+        let valid = match m.as_str() {
+            "vertical" | "horizontal" | "dual" | "diagonal" => m.as_str(),
+            _ => "vertical",
+        };
+        guard
+            .session
+            .execute(
+                "paint.setSymmetry",
+                json!({
+                    "mode": valid,
+                    "center": [f64::from(center_x), f64::from(center_y)],
+                    "rotation": f64::from(rotation_deg)
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        Ok(valid.to_string())
+    }
+
+    /// Symmetry from Path (`paint.symmetryFromPath`): mirrors brush/pencil/eraser strokes across a Bezier work or layer path.
+    pub fn set_symmetry_from_path(&self, path_name: String) -> Result<u32, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.radial_symmetry = None;
+        let target = if path_name.trim().is_empty() {
+            "work".to_string()
+        } else {
+            path_name.trim().to_string()
+        };
+        let res = guard
+            .session
+            .execute("paint.symmetryFromPath", json!({ "name": target }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        Ok(res.get("segments").and_then(Value::as_u64).unwrap_or(1) as u32)
+    }
+
     pub fn set_history_limit(&self, max_states: u32) {
         let mut guard = self.core.lock();
         let states = max_states.clamp(20, 250);
@@ -7305,24 +7494,51 @@ impl KastamonuEngine {
         } else if active.is_eraser {
             params["mode"] = json!("clear");
         }
-        if active.is_pencil {
+        let cmd_id = if active.is_pencil {
             params["hardness"] = json!(1.0);
-            guard
-                .session
-                .execute("paint.pencil", params)
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-            guard.mark_full_dirty();
+            "paint.pencil"
         } else {
             let _ = guard.session.offer_live_stroke(active.live);
-            guard
-                .session
-                .execute("paint.stroke", params)
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-            if guard.session.active().is_some_and(|ds| ds.symmetry.is_some()) {
-                guard.mark_full_dirty();
-            } else {
-                guard.mark_region_dirty(bounds);
+            "paint.stroke"
+        };
+        guard
+            .session
+            .execute(cmd_id, params.clone())
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+
+        if let Some(cfg) = guard.radial_symmetry.clone() {
+            let n = cfg.segments.clamp(2, 16);
+            let axis_rad = cfg.rotation_deg.to_radians();
+            for k in 0..n {
+                let rot_rad = (k as f64) * std::f64::consts::TAU / (n as f64);
+                if k > 0 {
+                    let mut p = params.clone();
+                    p["points"] = Value::Array(transform_stroke_points_json(
+                        &active.points_json,
+                        cfg.center_x,
+                        cfg.center_y,
+                        rot_rad,
+                        None,
+                    ));
+                    let _ = guard.session.execute(cmd_id, p);
+                }
+                if cfg.is_mandala {
+                    let mut pm = params.clone();
+                    pm["points"] = Value::Array(transform_stroke_points_json(
+                        &active.points_json,
+                        cfg.center_x,
+                        cfg.center_y,
+                        rot_rad,
+                        Some(axis_rad),
+                    ));
+                    let _ = guard.session.execute(cmd_id, pm);
+                }
             }
+            guard.mark_full_dirty();
+        } else if active.is_pencil || guard.session.active().is_some_and(|ds| ds.symmetry.is_some()) {
+            guard.mark_full_dirty();
+        } else {
+            guard.mark_region_dirty(bounds);
         }
         self.info_from_locked(&guard)
     }
@@ -15163,6 +15379,68 @@ LUT_3D_SIZE 2
         );
         let info = eng.apply_vanishing_point_pro(vp_json).expect("vanishing point paste");
         assert!(info.layer_count >= 3, "newLayer=true must create a new layer for VP paste");
+    }
+
+    #[test]
+    fn test_v298_symmetry_pro_radial_mandala_and_off() {
+        let eng = test_engine();
+        eng.new_document("sym_pro.png".into(), 128, 128).unwrap();
+        assert_eq!(eng.set_symmetry_pro("vertical".into(), 64.0, 64.0, 15.0, 6).unwrap(), "vertical");
+        assert_eq!(eng.set_symmetry_pro("radial".into(), 64.0, 64.0, 0.0, 6).unwrap(), "radial");
+        eng.begin_live_stroke(
+            StrokeSample { x: 84.0, y: 64.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+            "#FF0000".into(), false,
+        ).unwrap();
+        eng.push_live_stroke(vec![StrokeSample { x: 94.0, y: 64.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 }]).unwrap();
+        eng.finish_live_stroke().unwrap();
+
+        assert_eq!(eng.set_symmetry_pro("mandala".into(), 64.0, 64.0, 30.0, 4).unwrap(), "mandala");
+        eng.begin_live_stroke(
+            StrokeSample { x: 80.0, y: 50.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+            "#00FF00".into(), false,
+        ).unwrap();
+        eng.finish_live_stroke().unwrap();
+
+        assert_eq!(eng.set_symmetry_pro("off".into(), 64.0, 64.0, 0.0, 6).unwrap(), "off");
+    }
+
+    #[test]
+    fn test_v298_photomerge_and_hdr_pro() {
+        let eng = test_engine();
+        let dir = std::env::temp_dir().join("sb_parca10_test");
+        let _ = std::fs::create_dir_all(&dir);
+        let p1 = dir.join("img1.png");
+        let p2 = dir.join("img2.png");
+
+        eng.new_document("src1.png".into(), 64, 64).unwrap();
+        let _ = eng.select_rect(10, 10, 40, 40, false, "replace".into()).unwrap();
+        let _ = eng.fill_selection_pixels("#FF3344".into()).unwrap();
+        let _ = eng.select_deselect().unwrap();
+        let b1 = eng.export_document_bytes("png".into()).unwrap();
+        std::fs::write(&p1, &b1).unwrap();
+        std::fs::write(&p2, &b1).unwrap();
+
+        let hdr_json = json!({
+            "paths": [p1.to_string_lossy(), p2.to_string_lossy()],
+            "align": false,
+            "mode": "8",
+            "method": "localAdaptation",
+            "radius": 7.0,
+            "strength": 0.52,
+            "detail": 25.0
+        }).to_string();
+        let hdr_info = eng.merge_to_hdr_pro(hdr_json).unwrap();
+        assert!(hdr_info.width >= 64 && hdr_info.height >= 64);
+
+        let pano_json = json!({
+            "paths": [p1.to_string_lossy(), p2.to_string_lossy()],
+            "layout": "reposition",
+            "blend": true
+        }).to_string();
+        let pano_info = eng.photomerge_pro(pano_json).unwrap();
+        assert!(pano_info.width >= 64 && pano_info.height >= 64);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -204,6 +204,16 @@ fun StonebridgeStudioScreen(
             vm.importAbrFromUri(context.contentResolver, uri)
         }
     }
+    val panoMultiPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNotEmpty()) {
+            s.panoUris = uris
+        }
+    }
+    val hdrMultiPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNotEmpty()) {
+            s.hdrUris = uris
+        }
+    }
 
 
     // 60 FPS GPU Mirror Effect state (zero CPU lag!)
@@ -970,6 +980,35 @@ fun StonebridgeStudioScreen(
         ) {
             val docW = (state.docInfo?.width ?: 2048u).toFloat()
             val docH = (state.docInfo?.height ?: 2048u).toFloat()
+        // Parça 10 Live Symmetry & Mandala Axis Guide Overlay (touch-transparent while painting!)
+        if (s.symMode != "off" && s.symShowGuide) {
+            val symDocW = (state.docInfo?.width ?: 2048u).toFloat()
+            val symDocH = (state.docInfo?.height ?: 2048u).toFloat()
+            SymmetryGuideOverlay(
+                canvasView = s.canvasViewRef,
+                cameraTick = s.cameraTick,
+                docW = symDocW,
+                docH = symDocH,
+                mode = s.symMode,
+                centerXNorm = s.symCenterXNorm,
+                centerYNorm = s.symCenterYNorm,
+                rotationDeg = s.symRotationDeg,
+                segments = s.symSegments,
+                draggable = s.activePanel == BottomPanel.SYMMETRY_PRO_EDIT,
+                onCenterDragged = { nx, ny ->
+                    s.symCenterXNorm = nx
+                    s.symCenterYNorm = ny
+                    vm.applySymmetryPro(
+                        mode = s.symMode,
+                        centerX = nx * symDocW,
+                        centerY = ny * symDocH,
+                        rotationDeg = s.symRotationDeg,
+                        segments = s.symSegments
+                    )
+                }
+            )
+        }
+
             QuadPerspectiveOverlay(
                 canvasView = s.canvasViewRef,
                 cameraTick = s.cameraTick,
@@ -3663,7 +3702,9 @@ fun StonebridgeStudioScreen(
                 onPickVpPasteImage = {
                     s.openAsLayer = true
                     imageChooserLauncher.launch(buildDirectGalleryPickIntent(context))
-                }
+                },
+                onPickPanoPhotos = { panoMultiPickerLauncher.launch("image/*") },
+                onPickHdrPhotos = { hdrMultiPickerLauncher.launch("image/*") }
             )
         }
         }

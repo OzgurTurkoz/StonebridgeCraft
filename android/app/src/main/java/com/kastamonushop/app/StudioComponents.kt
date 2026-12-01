@@ -163,7 +163,10 @@ internal enum class BottomPanel {
     ACTIONS_GRID_PRO_EDIT,
     REMOVE_BG_PRO_EDIT,
     PERSPECTIVE_CROP_PRO_EDIT,
-    VANISHING_POINT_EDIT
+    VANISHING_POINT_EDIT,
+    PHOTOMERGE_PRO_EDIT,
+    HDR_PRO_EDIT,
+    SYMMETRY_PRO_EDIT,
 }
 
 internal data class BlendModeOption(

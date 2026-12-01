@@ -2587,6 +2587,190 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    // ==================== v2.9.8 PARÇA 10: COMPUTATIONAL PHOTOGRAPHY & SYMMETRY PRO ====================
+    private fun copyUrisToTempFiles(context: android.content.Context, uris: List<android.net.Uri>, prefix: String): List<java.io.File> {
+        val dir = java.io.File(context.cacheDir, "parca10_in").apply { mkdirs() }
+        val out = mutableListOf<java.io.File>()
+        uris.forEachIndexed { idx, uri ->
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            val ext = when {
+                mime.contains("png") -> "png"
+                mime.contains("webp") -> "webp"
+                mime.contains("tiff") -> "tif"
+                else -> "jpg"
+            }
+            val f = java.io.File(dir, "${prefix}_${System.currentTimeMillis()}_${idx}.$ext")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                f.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (f.exists() && f.length() > 0L) out.add(f)
+        }
+        return out
+    }
+
+    fun runPhotomergePro(
+        context: android.content.Context,
+        uris: List<android.net.Uri>,
+        layout: String,
+        blend: Boolean,
+        vignetteRemoval: Boolean,
+        geometricCorrection: Boolean,
+        contentAwareFill: Boolean,
+        focalLengthMm: Float,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (uris.size < 2) {
+            showStatus("En az 2 fotoğraf seçin", 2200L)
+            return
+        }
+        _uiState.update { it.copy(isBusy = true, statusMessage = "Panorama birleştiriliyor...") }
+        paintExecutor.execute {
+            val files = runCatching { copyUrisToTempFiles(context, uris, "pano") }.getOrDefault(emptyList())
+            try {
+                if (files.size < 2) {
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Fotoğraflar okunamadı", 2400L)
+                    return@execute
+                }
+                val pathsArr = org.json.JSONArray()
+                files.forEach { pathsArr.put(it.absolutePath) }
+                val body = org.json.JSONObject()
+                    .put("paths", pathsArr)
+                    .put("layout", layout)
+                    .put("blend", blend)
+                    .put("vignetteRemoval", vignetteRemoval)
+                    .put("geometricCorrection", geometricCorrection)
+                    .put("contentAwareFill", contentAwareFill)
+                    .put("focalLength", focalLengthMm.toDouble())
+                val info = engine.photomergePro(body.toString())
+                val layers = engine.getLayers()
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(isBusy = false, docInfo = info, layers = layers) }
+                showStatus("Panorama hazır: ${info.width}×${info.height}", 2600L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Panorama hatası: ${e.message}", 3200L)
+            } finally {
+                files.forEach { runCatching { it.delete() } }
+            }
+        }
+    }
+
+    fun runMergeToHdrPro(
+        context: android.content.Context,
+        uris: List<android.net.Uri>,
+        align: Boolean,
+        removeGhosts: Boolean,
+        mode: String,
+        method: String,
+        radius: Float,
+        strength: Float,
+        gamma: Float,
+        exposure: Float,
+        detail: Float,
+        shadow: Float,
+        highlight: Float,
+        vibrance: Float,
+        saturation: Float,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (uris.size < 2) {
+            showStatus("En az 2 pozlama fotoğrafı seçin", 2200L)
+            return
+        }
+        _uiState.update { it.copy(isBusy = true, statusMessage = "HDR Pro birleştiriliyor...") }
+        paintExecutor.execute {
+            val files = runCatching { copyUrisToTempFiles(context, uris, "hdr") }.getOrDefault(emptyList())
+            try {
+                if (files.size < 2) {
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Fotoğraflar okunamadı", 2400L)
+                    return@execute
+                }
+                val pathsArr = org.json.JSONArray()
+                files.forEach { pathsArr.put(it.absolutePath) }
+                val body = org.json.JSONObject()
+                    .put("paths", pathsArr)
+                    .put("align", align)
+                    .put("removeGhosts", removeGhosts)
+                    .put("mode", mode)
+                    .put("method", method)
+                    .put("radius", radius.toDouble())
+                    .put("strength", strength.toDouble())
+                    .put("gamma", gamma.toDouble())
+                    .put("exposure", exposure.toDouble())
+                    .put("detail", detail.toDouble())
+                    .put("shadow", shadow.toDouble())
+                    .put("highlight", highlight.toDouble())
+                    .put("vibrance", vibrance.toDouble())
+                    .put("saturation", saturation.toDouble())
+                val info = engine.mergeToHdrPro(body.toString())
+                val layers = engine.getLayers()
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(isBusy = false, docInfo = info, layers = layers) }
+                showStatus("HDR Pro hazır: ${info.width}×${info.height}", 2600L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("HDR Pro hatası: ${e.message}", 3200L)
+            } finally {
+                files.forEach { runCatching { it.delete() } }
+            }
+        }
+    }
+
+    fun runCropAndStraightenPro(onSuccess: () -> Unit = {}) {
+        _uiState.update { it.copy(isBusy = true, statusMessage = "Fotoğraflar taranıp düzeltiliyor...") }
+        paintExecutor.execute {
+            runCatching {
+                val count = engine.cropAndStraightenPro()
+                val info = engine.getDocumentInfo()
+                val layers = engine.getLayers()
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(isBusy = false, docInfo = info, layers = layers) }
+                showStatus("$count fotoğraf kırpılıp düzeltildi", 2600L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { e ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Oto Kırp & Düzleştir: ${e.message}", 3000L)
+            }
+        }
+    }
+
+    fun applySymmetryPro(
+        mode: String,
+        centerX: Float,
+        centerY: Float,
+        rotationDeg: Float,
+        segments: Int
+    ) {
+        paintExecutor.execute {
+            runCatching {
+                val active = engine.setSymmetryPro(mode, centerX, centerY, rotationDeg, segments.toUInt())
+                _uiState.update { it.copy(symmetryMode = active) }
+                NativeSurfaceBridge.nativeRenderFrame()
+            }.onFailure { e ->
+                showStatus("Simetri hatası: ${e.message}", 2200L)
+            }
+        }
+    }
+
+    fun applySymmetryFromPath(pathName: String, onDone: (Boolean) -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                val segs = engine.setSymmetryFromPath(pathName)
+                _uiState.update { it.copy(symmetryMode = "path") }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Yol simetrisi aktif ($segs segment)", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onDone(true) }
+            }.onFailure { e ->
+                showStatus("Yol simetrisi: önce Kalem veya Şekil yolu oluşturun (${e.message})", 2800L)
+                viewModelScope.launch(Dispatchers.Main) { onDone(false) }
+            }
+        }
+    }
+
     fun applyVanishingPointPro(
         corners: List<Pair<Float, Float>>,
         tearOffEnabled: Boolean,

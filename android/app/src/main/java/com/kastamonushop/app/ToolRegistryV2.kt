@@ -1484,6 +1484,53 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.PERSPECTIVE_CROP_EDIT
         },
         StudioToolSpec(
+            id = "photomerge_pro",
+            title = "Panorama Birleştirme",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Hesaplamalı Fotoğraf",
+            icon = Icons.Default.Panorama,
+            keywords = listOf("panorama", "photomerge", "birleştir", "geniş", "silindirik", "küresel"),
+            pipeline = EnginePipeline.BATCH_COMMAND
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.PHOTOMERGE_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "hdr_pro",
+            title = "HDR Pro Birleştirme",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Hesaplamalı Fotoğraf",
+            icon = Icons.Default.HdrOn,
+            keywords = listOf("hdr", "pozlama", "tone mapping", "dinamik aralık", "birleştir"),
+            pipeline = EnginePipeline.BATCH_COMMAND
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.HDR_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "crop_straighten_pro",
+            title = "Oto Kırp & Düzleştir",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Hesaplamalı Fotoğraf",
+            icon = Icons.Default.CropRotate,
+            keywords = listOf("oto kırp", "düzleştir", "tarama", "scan", "straighten"),
+            pipeline = EnginePipeline.BATCH_COMMAND
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            vm.runCropAndStraightenPro()
+        },
+        StudioToolSpec(
+            id = "symmetry_pro",
+            title = "Simetri & Mandala Pro",
+            workspace = StudioWorkspace.DRAW,
+            group = "Çizim & Simetri",
+            icon = Icons.Default.AutoAwesomeMosaic,
+            keywords = listOf("simetri", "mandala", "radyal", "ayna", "eksen", "yol", "symmetry"),
+            pipeline = EnginePipeline.REALTIME_GPU
+        ) {
+            s.activePanel = BottomPanel.SYMMETRY_PRO_EDIT
+        },
+        StudioToolSpec(
             id = "vanishing_point_pro",
             title = "3D Perspektif (VP)",
             workspace = StudioWorkspace.STUDIO,
