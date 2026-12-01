@@ -1004,20 +1004,21 @@ fun StonebridgeStudioScreen(
                 canvasView = s.canvasViewRef,
                 cameraTick = s.cameraTick,
                 corners = s.freeDistortQuad,
-                isVanishingPoint = false,
-                vpCloneMode = false,
+                accentColor = Color(0xFFF59E0B),
+                isVpCloneMode = false,
                 vpPickingSource = false,
                 vpCloneSource = null,
                 vpCloneStrokes = emptyList(),
-                onCornerDragged = { idx, nx, ny ->
+                onCornerMove = { idx, nx, ny ->
                     if (idx in s.freeDistortQuad.indices) {
                         val copy = s.freeDistortQuad.toMutableList()
                         copy[idx] = nx to ny
                         s.freeDistortQuad = copy
                     }
                 },
-                onVpPickSource = { _, _ -> },
-                onVpAddClonePoint = { _, _, _ -> }
+                onVpSetSource = { _, _ -> },
+                onVpCloneStrokeStart = { _, _ -> },
+                onVpCloneStrokeAppend = { _, _ -> }
             )
         }
 
@@ -1037,7 +1038,7 @@ fun StonebridgeStudioScreen(
                                     down.consume()
                                     val (dx, dy) = view.screenToDoc(down.position.x, down.position.y)
                                     vm.sampleColorAtNorm((dx / cDocW).coerceIn(0f, 1f), (dy / cDocH).coerceIn(0f, 1f)) { info ->
-                                        s.c2aColorHex = info.hex
+                                        s.c2aColorHex = String.format("#%02X%02X%02X", info.r.toInt(), info.g.toInt(), info.b.toInt())
                                         s.c2aPickingColor = false
                                     }
                                 }
