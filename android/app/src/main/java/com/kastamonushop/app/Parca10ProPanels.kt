@@ -188,6 +188,7 @@ private fun PhotomergeProPanel(
             valueText = if (s.panoFocalMm <= 1f) "Oto (EXIF)" else "${s.panoFocalMm.roundToInt()} mm",
             value = s.panoFocalMm,
             range = 0f..200f,
+            defaultValue = 0f,
             onChange = { s.panoFocalMm = it },
             onReset = { s.panoFocalMm = 0f }
         )
@@ -319,6 +320,7 @@ private fun MergeToHdrProPanel(
             valueText = "${s.hdrDetail.roundToInt()}%",
             value = s.hdrDetail,
             range = -100f..300f,
+            defaultValue = 30f,
             onChange = { s.hdrDetail = it },
             onReset = { s.hdrDetail = 30f }
         )
@@ -327,6 +329,7 @@ private fun MergeToHdrProPanel(
             valueText = "%.2f".format(s.hdrStrength),
             value = s.hdrStrength,
             range = 0.1f..4.0f,
+            defaultValue = 0.52f,
             onChange = { s.hdrStrength = it },
             onReset = { s.hdrStrength = 0.52f }
         )
@@ -335,6 +338,7 @@ private fun MergeToHdrProPanel(
             valueText = "${s.hdrRadius.roundToInt()} px",
             value = s.hdrRadius,
             range = 1f..150f,
+            defaultValue = 7f,
             onChange = { s.hdrRadius = it },
             onReset = { s.hdrRadius = 7f }
         )
@@ -343,6 +347,7 @@ private fun MergeToHdrProPanel(
             valueText = "%+.2f EV".format(s.hdrExposure),
             value = s.hdrExposure,
             range = -5f..5f,
+            defaultValue = 0f,
             onChange = { s.hdrExposure = it },
             onReset = { s.hdrExposure = 0f }
         )
@@ -351,6 +356,7 @@ private fun MergeToHdrProPanel(
             valueText = "%.2f".format(s.hdrGamma),
             value = s.hdrGamma,
             range = 0.1f..2.0f,
+            defaultValue = 1.0f,
             onChange = { s.hdrGamma = it },
             onReset = { s.hdrGamma = 1.0f }
         )
@@ -359,6 +365,7 @@ private fun MergeToHdrProPanel(
             valueText = "${s.hdrShadow.roundToInt()}",
             value = s.hdrShadow,
             range = -100f..100f,
+            defaultValue = 0f,
             onChange = { s.hdrShadow = it },
             onReset = { s.hdrShadow = 0f }
         )
@@ -367,6 +374,7 @@ private fun MergeToHdrProPanel(
             valueText = "${s.hdrHighlight.roundToInt()}",
             value = s.hdrHighlight,
             range = -100f..100f,
+            defaultValue = 0f,
             onChange = { s.hdrHighlight = it },
             onReset = { s.hdrHighlight = 0f }
         )
@@ -375,6 +383,7 @@ private fun MergeToHdrProPanel(
             valueText = "${s.hdrVibrance.roundToInt()}",
             value = s.hdrVibrance,
             range = -100f..100f,
+            defaultValue = 0f,
             onChange = { s.hdrVibrance = it },
             onReset = { s.hdrVibrance = 0f }
         )
@@ -383,6 +392,7 @@ private fun MergeToHdrProPanel(
             valueText = "${s.hdrSaturation.roundToInt()}",
             value = s.hdrSaturation,
             range = -100f..100f,
+            defaultValue = 20f,
             onChange = { s.hdrSaturation = it },
             onReset = { s.hdrSaturation = 20f }
         )
@@ -511,6 +521,7 @@ private fun SymmetryProPanel(
                 valueText = "${s.symSegments}",
                 value = s.symSegments.toFloat(),
                 range = 2f..maxSeg,
+                defaultValue = 6f,
                 onChange = {
                     s.symSegments = it.roundToInt().coerceIn(2, maxSeg.toInt())
                     syncSymmetry()
@@ -528,6 +539,7 @@ private fun SymmetryProPanel(
                 valueText = "${s.symRotationDeg.roundToInt()}°",
                 value = s.symRotationDeg,
                 range = 0f..360f,
+                defaultValue = 0f,
                 onChange = {
                     s.symRotationDeg = it
                     syncSymmetry()
@@ -542,6 +554,7 @@ private fun SymmetryProPanel(
                 valueText = "${(s.symCenterXNorm * 100f).roundToInt()}%",
                 value = s.symCenterXNorm,
                 range = 0.05f..0.95f,
+                defaultValue = 0.5f,
                 onChange = {
                     s.symCenterXNorm = it
                     syncSymmetry()
@@ -556,6 +569,7 @@ private fun SymmetryProPanel(
                 valueText = "${(s.symCenterYNorm * 100f).roundToInt()}%",
                 value = s.symCenterYNorm,
                 range = 0.05f..0.95f,
+                defaultValue = 0.5f,
                 onChange = {
                     s.symCenterYNorm = it
                     syncSymmetry()

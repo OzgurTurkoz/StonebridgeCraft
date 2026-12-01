@@ -1490,7 +1490,7 @@ internal object ToolRegistryV2 {
             group = "Hesaplamalı Fotoğraf",
             icon = Icons.Default.Panorama,
             keywords = listOf("panorama", "photomerge", "birleştir", "geniş", "silindirik", "küresel"),
-            pipeline = EnginePipeline.BATCH_COMMAND
+            pipeline = EnginePipeline.INSTANT_OP
         ) {
             vm.setTool(ActiveTool.NONE)
             s.activePanel = BottomPanel.PHOTOMERGE_PRO_EDIT
@@ -1502,7 +1502,7 @@ internal object ToolRegistryV2 {
             group = "Hesaplamalı Fotoğraf",
             icon = Icons.Default.HdrOn,
             keywords = listOf("hdr", "pozlama", "tone mapping", "dinamik aralık", "birleştir"),
-            pipeline = EnginePipeline.BATCH_COMMAND
+            pipeline = EnginePipeline.INSTANT_OP
         ) {
             vm.setTool(ActiveTool.NONE)
             s.activePanel = BottomPanel.HDR_PRO_EDIT
@@ -1514,7 +1514,7 @@ internal object ToolRegistryV2 {
             group = "Hesaplamalı Fotoğraf",
             icon = Icons.Default.CropRotate,
             keywords = listOf("oto kırp", "düzleştir", "tarama", "scan", "straighten"),
-            pipeline = EnginePipeline.BATCH_COMMAND
+            pipeline = EnginePipeline.INSTANT_OP
         ) {
             vm.setTool(ActiveTool.NONE)
             vm.runCropAndStraightenPro()
@@ -1526,7 +1526,7 @@ internal object ToolRegistryV2 {
             group = "Çizim & Simetri",
             icon = Icons.Default.AutoAwesomeMosaic,
             keywords = listOf("simetri", "mandala", "radyal", "ayna", "eksen", "yol", "symmetry"),
-            pipeline = EnginePipeline.REALTIME_GPU
+            pipeline = EnginePipeline.LIVE_60FPS
         ) {
             s.activePanel = BottomPanel.SYMMETRY_PRO_EDIT
         },
