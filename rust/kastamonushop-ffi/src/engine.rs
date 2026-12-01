@@ -16147,31 +16147,33 @@ LUT_3D_SIZE 2
 
     #[test]
     fn test_v2911_mesh_warp_and_free_distort_auto_unlock_background() {
-        let eng = Engine::new();
-        eng.new_document(128, 128, "bg_test".into(), "#FFFFFFFF".into()).expect("new doc");
-        // Make bottom layer an explicit locked Background layer
+        let eng = test_engine();
+        eng.new_document("bg_test.png".into(), 128, 128).unwrap();
         let _ = eng.execute_command("layer.new.backgroundFromLayer".into(), "{}".into());
 
-        // Mesh warp should auto-unlock Background and succeed
+        let mut pts = Vec::new();
+        for r in 0..4 {
+            for c in 0..4 {
+                let x = 10.0 + (c as f64) * 108.0 / 3.0;
+                let y = 10.0 + (r as f64) * 108.0 / 3.0 + if r == 1 && c == 1 { 6.0 } else { 0.0 };
+                pts.push(json!([x, y]));
+            }
+        }
         let warp_params = json!({
+            "style": "custom",
             "rect": [10.0, 10.0, 118.0, 118.0],
-            "mesh": {
-                "cols": 2,
-                "rows": 2,
-                "points": [[10.0, 10.0], [118.0, 15.0], [15.0, 118.0], [115.0, 112.0]]
-            },
-            "interpolation": "bilinear"
+            "mesh": { "cols": 4, "rows": 4, "points": pts },
+            "interpolation": "bicubic"
         }).to_string();
         eng.update_proxy_mesh_warp_pro(warp_params.clone()).expect("proxy mesh warp on bg");
         let info = eng.apply_mesh_warp_pro(warp_params).expect("apply mesh warp on bg");
         assert!(info.can_undo);
 
-        // Re-lock background and verify Free Distort also auto-unlocks
         let _ = eng.execute_command("layer.new.backgroundFromLayer".into(), "{}".into());
         let fd_params = json!({
             "rect": [10.0, 10.0, 118.0, 118.0],
             "quad": [[12.0, 14.0], [116.0, 10.0], [114.0, 118.0], [10.0, 114.0]],
-            "interpolation": "bilinear"
+            "interpolation": "bicubic"
         }).to_string();
         eng.update_proxy_free_distort_pro(fd_params.clone()).expect("proxy free distort on bg");
         let info2 = eng.apply_free_distort_pro(fd_params).expect("apply free distort on bg");
@@ -16180,12 +16182,13 @@ LUT_3D_SIZE 2
 
     #[test]
     fn test_v2911_active_layer_has_transparency() {
-        let eng = Engine::new();
-        eng.new_document(64, 64, "opaque_doc".into(), "#FF3366FF".into()).expect("new opaque");
+        let eng = test_engine();
+        eng.new_document("opaque_doc.png".into(), 64, 64).unwrap();
         assert!(!eng.active_layer_has_transparency(), "solid opaque layer must return false");
 
-        eng.new_document(64, 64, "trans_doc".into(), "#00000000".into()).expect("new transparent");
+        let layers = eng.add_layer("Trans".into()).unwrap();
+        let lid = layers.iter().find(|l| l.name == "Trans").unwrap().id;
+        eng.select_layer(lid).unwrap();
         assert!(eng.active_layer_has_transparency(), "transparent layer must return true");
     }
-
 }
