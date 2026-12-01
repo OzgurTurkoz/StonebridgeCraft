@@ -15412,9 +15412,18 @@ LUT_3D_SIZE 2
         let p1 = dir.join("img1.png");
         let p2 = dir.join("img2.png");
 
-        eng.new_document("src1.png".into(), 64, 64).unwrap();
-        let _ = eng.select_rect(10, 10, 40, 40, false, "replace".into()).unwrap();
-        let _ = eng.fill_selection_pixels("#FF3344".into()).unwrap();
+        eng.new_document("src1.png".into(), 180, 180).unwrap();
+        // Create rich high-contrast corner features for Photomerge keypoint registration
+        let colors = ["#E11D48", "#2563EB", "#16A34A", "#F59E0B", "#7C3AED", "#0EA5E9"];
+        for gy in 0..5 {
+            for gx in 0..5 {
+                let x = 10 + gx * 32 + ((gy * 7) % 9);
+                let y = 10 + gy * 32 + ((gx * 5) % 9);
+                let c = colors[(gx + gy * 3) % colors.len()];
+                let _ = eng.select_rect(x, y, 18, 18, false, "replace".into()).unwrap();
+                let _ = eng.fill_selection_pixels(c.into()).unwrap();
+            }
+        }
         let _ = eng.select_deselect().unwrap();
         let b1 = eng.export_document_bytes("png".into()).unwrap();
         std::fs::write(&p1, &b1).unwrap();
