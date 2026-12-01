@@ -16162,7 +16162,7 @@ LUT_3D_SIZE 2
         let warp_params = json!({
             "style": "custom",
             "rect": [10.0, 10.0, 118.0, 118.0],
-            "mesh": { "cols": 4, "rows": 4, "points": pts },
+            "mesh": { "us": [0.0, 1.0], "vs": [0.0, 1.0], "points": pts },
             "interpolation": "bicubic"
         }).to_string();
         eng.update_proxy_mesh_warp_pro(warp_params.clone()).expect("proxy mesh warp on bg");
