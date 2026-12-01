@@ -522,8 +522,15 @@ fun StonebridgeStudioScreen(
     ) { res ->
         val uri = if (res.resultCode == Activity.RESULT_OK) res.data?.data else null
         if (uri != null) {
-            dismissLivePanelIfActive()
-            vm.openDocumentFromUri(context.contentResolver, uri, asLayer = s.openAsLayer)
+            if (s.activePanel == BottomPanel.VANISHING_POINT_EDIT) {
+                vm.endProxyPreview()
+                vm.openDocumentFromUri(context.contentResolver, uri, asLayer = true)
+                s.openAsLayer = false
+            } else {
+                dismissLivePanelIfActive()
+                vm.openDocumentFromUri(context.contentResolver, uri, asLayer = s.openAsLayer)
+                s.openAsLayer = false
+            }
         }
     }
 
@@ -931,7 +938,7 @@ fun StonebridgeStudioScreen(
                     } else {
                         s.resetTransformPro()
                         vm.beginProxyPreview()
-                        vm.loadActiveLayerPreview()
+                        vm.loadActiveLayerPreview(hideOriginal = false)
                         s.activePanel = BottomPanel.LAYER_TRANSFORM
                     }
                 },
@@ -1750,7 +1757,7 @@ fun StonebridgeStudioScreen(
         LaunchedEffect(s.activePanel, curActiveLayerId) {
             if (s.activePanel == BottomPanel.LAYER_TRANSFORM && curActiveLayerId != null) {
                 s.resetTransformPro()
-                vm.loadActiveLayerPreview()
+                vm.loadActiveLayerPreview(hideOriginal = false)
             }
         }
 

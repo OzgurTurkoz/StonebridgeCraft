@@ -445,6 +445,8 @@ class EditorViewModel : ViewModel() {
 
     private fun invalidateProxyQueue(): Long {
         val g = proxyGeneration.incrementAndGet()
+        latestProxyJob?.cancel()
+        latestProxyJob = null
         pendingProxyJob.set(null)
         lastEnqueuedProxyJob = null
         return g
@@ -2271,11 +2273,16 @@ class EditorViewModel : ViewModel() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean = size > 48
     }
 
-    private fun launchLatestProxy(conflateMs: Long = 26L, block: suspend () -> Unit) {
+    private fun launchLatestProxy(conflateMs: Long = 26L, block: () -> Unit) {
+        val gen = proxyGeneration.get()
         latestProxyJob?.cancel()
-        latestProxyJob = viewModelScope.launch(Dispatchers.IO) {
+        latestProxyJob = viewModelScope.launch(Dispatchers.Default) {
             if (conflateMs > 0L) kotlinx.coroutines.delay(conflateMs)
-            block()
+            if (gen != proxyGeneration.get()) return@launch
+            paintExecutor.execute {
+                if (gen != proxyGeneration.get()) return@execute
+                block()
+            }
         }
     }
 
@@ -2749,7 +2756,7 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun loadActiveLayerPreview() {
+    fun loadActiveLayerPreview(hideOriginal: Boolean = true) {
         paintExecutor.execute {
             runCatching {
                 val bounds = engine.getActiveLayerBounds()
@@ -2766,9 +2773,11 @@ class EditorViewModel : ViewModel() {
                             bmpImg = bmp.asImageBitmap()
                         }
                     }
-                    // Hide stationary original layer while dragging its crisp floating copy (zero ghost duplicate!)
-                    engine.setTransformHiddenLayer(active.id)
-                    NativeSurfaceBridge.nativeRenderFrame()
+                    if (hideOriginal) {
+                        // Hide stationary original layer while dragging its crisp floating copy (zero ghost duplicate!)
+                        engine.setTransformHiddenLayer(active.id)
+                        NativeSurfaceBridge.nativeRenderFrame()
+                    }
                 }
                 if (bounds != null) {
                     _activeLayerPreview.value = bounds to bmpImg

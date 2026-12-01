@@ -237,16 +237,32 @@ private fun VanishingPointProPanel(
     val docH = (state.docInfo?.height ?: 2048u).toFloat()
     val rasterLayers = remember(state.layers) { state.layers.filter { !it.isGroup } }
 
-    // Smart non-empty default layer selection (skip empty "Vanishing Point ..." layers!)
+    // Ironclad safety net: ALWAYS end proxy preview whenever VanishingPointProPanel leaves composition
+    DisposableEffect(Unit) {
+        onDispose {
+            vm.endProxyPreview()
+        }
+    }
+
+    // Smart non-empty default layer selection + auto-select newly imported gallery layer!
+    var prevRasterIds by remember { mutableStateOf(rasterLayers.map { it.id }.toSet()) }
     LaunchedEffect(state.layers) {
         if (s.perspCorners.size != 4) {
             s.resetPerspCorners(docW, docH)
         }
-        val curValid = rasterLayers.any { it.id == s.vpPasteLayerId && !it.name.startsWith("Vanishing Point", ignoreCase = true) }
-        if (!curValid) {
-            s.vpPasteLayerId = rasterLayers.firstOrNull { !it.name.startsWith("Vanishing Point", ignoreCase = true) && !it.isBackground }?.id
-                ?: rasterLayers.firstOrNull { !it.name.startsWith("Vanishing Point", ignoreCase = true) }?.id
-                ?: rasterLayers.firstOrNull()?.id
+        val curIds = rasterLayers.map { it.id }.toSet()
+        val newlyAdded = rasterLayers.firstOrNull { it.id !in prevRasterIds && !it.name.startsWith("Vanishing Point", ignoreCase = true) }
+        prevRasterIds = curIds
+        if (newlyAdded != null) {
+            s.vpPasteLayerId = newlyAdded.id
+            s.vpMode = "paste"
+        } else {
+            val curValid = rasterLayers.any { it.id == s.vpPasteLayerId && !it.name.startsWith("Vanishing Point", ignoreCase = true) }
+            if (!curValid) {
+                s.vpPasteLayerId = rasterLayers.firstOrNull { !it.name.startsWith("Vanishing Point", ignoreCase = true) && !it.isBackground }?.id
+                    ?: rasterLayers.firstOrNull { !it.name.startsWith("Vanishing Point", ignoreCase = true) }?.id
+                    ?: rasterLayers.firstOrNull()?.id
+            }
         }
     }
 
