@@ -5600,53 +5600,97 @@ impl KastamonuEngine {
 
     // ==================== v2.9.8 PARÇA 10: COMPUTATIONAL PHOTOGRAPHY & SYMMETRY PRO ====================
 
-    /// Panorama Stitching (`file.automate.photomerge`) — creates and activates the stitched panorama document.
+    /// Helper: commits a newly generated PhotoCraft document into the CURRENT active document as a single
+    /// Undoable history step (preserving the user's full Geri/İleri history!) and closes temp documents.
+    fn commit_generated_doc_into_active(
+        guard: &mut EngineCore,
+        orig_doc_count: usize,
+        generated_idx: usize,
+        history_label: &str,
+    ) -> Result<(), EngineError> {
+        let new_doc = guard
+            .session
+            .documents()
+            .get(generated_idx)
+            .map(|ds| (*ds.doc()).clone())
+            .ok_or_else(|| EngineError::CommandFailed {
+                detail: "Oluşturulan belge okunamadı".into(),
+            })?;
+        while guard.session.documents().len() > orig_doc_count {
+            let _ = guard.session.close(orig_doc_count);
+        }
+        if orig_doc_count > 0 {
+            let _ = guard.session.set_active(orig_doc_count - 1);
+            guard
+                .session
+                .edit(history_label, |doc, active| {
+                    *doc = new_doc.clone();
+                    *active = doc.layers.last().map(|l| l.id);
+                    Ok(())
+                })
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            let top_id = guard
+                .session
+                .active()
+                .and_then(|ds| ds.doc().layers.last().map(|l| l.id));
+            guard.session.set_active_layer(top_id);
+        } else {
+            let idx = guard.session.add_document(new_doc, None);
+            guard.session.set_active(idx);
+        }
+        Ok(())
+    }
+
+    /// Panorama Stitching (`file.automate.photomerge`) — commits stitched panorama as an Undoable step.
     pub fn photomerge_pro(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
         let params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
+        let orig_count = guard.session.documents().len();
         let res = guard
             .session
             .execute("file.automate.photomerge", params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        if let Some(idx) = res.get("document").and_then(Value::as_u64) {
-            guard.session.set_active(idx as usize);
-        } else if !guard.session.documents().is_empty() {
-            let last = guard.session.documents().len() - 1;
-            guard.session.set_active(last);
-        }
+        let gen_idx = res
+            .get("document")
+            .and_then(Value::as_u64)
+            .map(|v| v as usize)
+            .unwrap_or_else(|| guard.session.documents().len().saturating_sub(1));
+        Self::commit_generated_doc_into_active(&mut guard, orig_count, gen_idx, "Panorama Birleştirme")?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
 
-    /// Merge to HDR Pro (`file.automate.mergeToHdrPro`) — merges bracketed exposures with full tone-mapping controls.
+    /// Merge to HDR Pro (`file.automate.mergeToHdrPro`) — commits merged HDR as an Undoable step.
     pub fn merge_to_hdr_pro(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
         let params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
+        let orig_count = guard.session.documents().len();
         let res = guard
             .session
             .execute("file.automate.mergeToHdrPro", params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        if let Some(idx) = res.get("document").and_then(Value::as_u64) {
-            guard.session.set_active(idx as usize);
-        } else if !guard.session.documents().is_empty() {
-            let last = guard.session.documents().len() - 1;
-            guard.session.set_active(last);
-        }
+        let gen_idx = res
+            .get("document")
+            .and_then(Value::as_u64)
+            .map(|v| v as usize)
+            .unwrap_or_else(|| guard.session.documents().len().saturating_sub(1));
+        Self::commit_generated_doc_into_active(&mut guard, orig_count, gen_idx, "HDR Pro Birleştirme")?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
 
-    /// Crop & Straighten Photos (`file.automate.cropAndStraightenPhotos`) — auto-detects and straightens scanned photos.
+    /// Crop & Straighten Photos (`file.automate.cropAndStraightenPhotos`) — commits result as an Undoable step.
     pub fn crop_and_straighten_pro(&self) -> Result<u32, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
+        let orig_count = guard.session.documents().len();
         let res = guard
             .session
             .execute("file.automate.cropAndStraightenPhotos", json!({}))
@@ -5661,9 +5705,12 @@ impl KastamonuEngine {
                 detail: "Tekdüze arka plan üzerinde fotoğraf bulunamadı".into(),
             });
         }
-        if let Some(first_idx) = photos[0].get("document").and_then(Value::as_u64) {
-            guard.session.set_active(first_idx as usize);
-        }
+        let first_idx = photos[0]
+            .get("document")
+            .and_then(Value::as_u64)
+            .map(|v| v as usize)
+            .unwrap_or(orig_count);
+        Self::commit_generated_doc_into_active(&mut guard, orig_count, first_idx, "Oto Kırp & Düzleştir")?;
         guard.mark_full_dirty();
         Ok(photos.len() as u32)
     }
@@ -15440,6 +15487,7 @@ LUT_3D_SIZE 2
         }).to_string();
         let hdr_info = eng.merge_to_hdr_pro(hdr_json).unwrap();
         assert!(hdr_info.width >= 64 && hdr_info.height >= 64);
+        assert!(hdr_info.can_undo, "HDR Pro must preserve Undo history!");
 
         let pano_json = json!({
             "paths": [p1.to_string_lossy(), p2.to_string_lossy()],
@@ -15448,6 +15496,7 @@ LUT_3D_SIZE 2
         }).to_string();
         let pano_info = eng.photomerge_pro(pano_json).unwrap();
         assert!(pano_info.width >= 64 && pano_info.height >= 64);
+        assert!(pano_info.can_undo, "Photomerge must preserve Undo history!");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

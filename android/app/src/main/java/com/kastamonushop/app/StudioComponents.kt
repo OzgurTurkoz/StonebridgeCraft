@@ -166,6 +166,7 @@ internal enum class BottomPanel {
     VANISHING_POINT_EDIT,
     PHOTOMERGE_PRO_EDIT,
     HDR_PRO_EDIT,
+    CROP_STRAIGHTEN_PRO_EDIT,
     SYMMETRY_PRO_EDIT,
 }
 

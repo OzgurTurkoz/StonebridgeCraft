@@ -1,6 +1,5 @@
 package com.kastamonushop.app
 
-import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,7 +35,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Isolated host for Parça 10 panels (Photomerge Panorama, Merge to HDR Pro, Symmetry & Mandala Pro).
+ * Isolated host for Parça 10 panels (Photomerge Panorama, Merge to HDR Pro, Auto Crop & Straighten, Symmetry & Mandala Pro).
  */
 @Composable
 internal fun Parca10ExtendedPanelHost(
@@ -60,6 +59,7 @@ internal fun Parca10ExtendedPanelHost(
     when (panel) {
         BottomPanel.PHOTOMERGE_PRO_EDIT -> PhotomergeProPanel(vm, s, onPickPanoPhotos, closeToDock, commitToDock)
         BottomPanel.HDR_PRO_EDIT -> MergeToHdrProPanel(vm, s, onPickHdrPhotos, closeToDock, commitToDock)
+        BottomPanel.CROP_STRAIGHTEN_PRO_EDIT -> CropStraightenProPanel(vm, closeToDock, commitToDock)
         BottomPanel.SYMMETRY_PRO_EDIT -> SymmetryProPanel(vm, state, s, closeToDock, commitToDock)
         else -> Unit
     }
@@ -80,18 +80,19 @@ private fun PhotomergeProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         BottomEditorHeader(
-            title = "Panorama Birleştirme (Photomerge)",
-            subtitle = "Çoklu fotoğraf hizalama ve otomatik harmanlama",
+            title = "Panorama Birleştirme",
+            subtitle = "Yan yana örtüşen en az 2 fotoğraf seçin",
             applyLabel = "Birleştir",
             onClose = onClose,
             onApply = {
                 if (s.panoUris.size < 2) {
-                    vm.showActionHud("En az 2 fotoğraf seçin", 2200L)
+                    vm.showActionHud("En az 2 örtüşen fotoğraf seçmelisiniz", 2600L)
                 } else {
                     vm.runPhotomergePro(
                         context = context,
@@ -124,7 +125,7 @@ private fun PhotomergeProPanel(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = StudioDesignTokens.Accent, modifier = Modifier.size(16.dp))
-                Text("Galeriden Fotoğraf Seç (${s.panoUris.size})", color = StudioDesignTokens.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                Text("Fotoğraf Seç (${s.panoUris.size})", color = StudioDesignTokens.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
             }
             if (s.panoUris.isNotEmpty()) {
                 ProPill(
@@ -135,7 +136,6 @@ private fun PhotomergeProPanel(
             }
         }
 
-        // Layout mode pills
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -156,7 +156,6 @@ private fun PhotomergeProPanel(
             }
         }
 
-        // Options toggles
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -184,8 +183,8 @@ private fun PhotomergeProPanel(
         }
 
         CompactSliderRow(
-            label = "Odak Uzaklığı (35mm)",
-            valueText = if (s.panoFocalMm <= 1f) "Oto (EXIF)" else "${s.panoFocalMm.roundToInt()} mm",
+            label = "Odak (35mm)",
+            valueText = if (s.panoFocalMm <= 1f) "Oto" else "${s.panoFocalMm.roundToInt()} mm",
             value = s.panoFocalMm,
             range = 0f..200f,
             defaultValue = 0f,
@@ -196,7 +195,7 @@ private fun PhotomergeProPanel(
 }
 
 // =========================================================================
-// 2. MERGE TO HDR PRO (file.automate.mergeToHdrPro)
+// 2. MERGE TO HDR PRO — COMPACT 3-TAB STUDIO LAYOUT (Temel | Ton | Renk)
 // =========================================================================
 @Composable
 private fun MergeToHdrProPanel(
@@ -207,21 +206,24 @@ private fun MergeToHdrProPanel(
     onCommitted: () -> Unit
 ) {
     val context = LocalContext.current
+    var hdrTab by remember { mutableIntStateOf(0) } // 0=Temel, 1=Ton, 2=Renk
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         BottomEditorHeader(
             title = "HDR Pro Birleştirme",
-            subtitle = "Çoklu pozlama + ton haritalama (Tone Mapping)",
+            subtitle = "Farklı pozlamada 2+ fotoğraf seçin (boyut otomatik eşitlenir)",
             applyLabel = "Birleştir",
             onClose = onClose,
             onApply = {
                 if (s.hdrUris.size < 2) {
-                    vm.showActionHud("En az 2 farklı pozlama fotoğrafı seçin", 2200L)
+                    vm.showActionHud("Önce 'Pozlama Seç' ile en az 2 fotoğraf seçin", 2600L)
                 } else {
                     vm.runMergeToHdrPro(
                         context = context,
@@ -245,162 +247,208 @@ private fun MergeToHdrProPanel(
             }
         )
 
+        // Compact picker + 3-tab switcher in a single sleek row
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(9.dp))
                     .background(StudioDesignTokens.Accent.copy(alpha = 0.22f))
-                    .border(1.dp, StudioDesignTokens.Accent.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                    .border(1.dp, StudioDesignTokens.Accent.copy(alpha = 0.65f), RoundedCornerShape(9.dp))
                     .clickable(onClick = onPickHdrPhotos)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Icon(Icons.Default.HdrOn, contentDescription = null, tint = StudioDesignTokens.Accent, modifier = Modifier.size(16.dp))
-                Text("Pozlamaları Seç (${s.hdrUris.size})", color = StudioDesignTokens.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Default.HdrOn, contentDescription = null, tint = StudioDesignTokens.Accent, modifier = Modifier.size(15.dp))
+                Text("Pozlama Seç (${s.hdrUris.size})", color = StudioDesignTokens.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
             if (s.hdrUris.isNotEmpty()) {
-                ProPill(
-                    selected = false,
-                    onClick = { s.hdrUris = emptyList() },
-                    label = { Text("Temizle", fontSize = 10.5.sp) }
-                )
+                ProPill(selected = false, onClick = { s.hdrUris = emptyList() }, label = { Text("Temizle", fontSize = 10.sp) })
             }
-        }
-
-        // Alignment, Ghost removal & Bit depth
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            ProPill(
-                selected = s.hdrAlign,
-                onClick = { s.hdrAlign = !s.hdrAlign },
-                label = { Text(if (s.hdrAlign) "Hizala: AÇIK" else "Hizala", fontSize = 10.5.sp) }
-            )
-            ProPill(
-                selected = s.hdrRemoveGhosts,
-                onClick = { s.hdrRemoveGhosts = !s.hdrRemoveGhosts },
-                label = { Text(if (s.hdrRemoveGhosts) "Hayalet Kaldır: AÇIK" else "Hayalet Kaldır", fontSize = 10.5.sp) }
-            )
-            listOf("8" to "8-bit", "16" to "16-bit", "32" to "32-bit HDR").forEach { (m, lbl) ->
+            listOf(0 to "Temel", 1 to "Ton", 2 to "Renk").forEach { (idx, lbl) ->
                 ProPill(
-                    selected = s.hdrMode == m,
-                    onClick = { s.hdrMode = m },
+                    selected = hdrTab == idx,
+                    onClick = { hdrTab = idx },
                     label = { Text(lbl, fontSize = 10.5.sp) }
                 )
             }
         }
 
-        // Tone Mapping Method
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            listOf(
-                "localAdaptation" to "Yerel Uyum",
-                "exposureGamma" to "Pozlama/Gama",
-                "highlightCompression" to "Parlaklık Sıkıştır",
-                "equalizeHistogram" to "Histogram Dengele"
-            ).forEach { (id, lbl) ->
-                ProPill(
-                    selected = s.hdrMethod == id,
-                    onClick = { s.hdrMethod = id },
-                    label = { Text(lbl, fontSize = 10.5.sp) }
+        when (hdrTab) {
+            0 -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ProPill(
+                        selected = s.hdrAlign,
+                        onClick = { s.hdrAlign = !s.hdrAlign },
+                        label = { Text(if (s.hdrAlign) "Hizala: AÇIK" else "Hizala", fontSize = 10.5.sp) }
+                    )
+                    ProPill(
+                        selected = s.hdrRemoveGhosts,
+                        onClick = { s.hdrRemoveGhosts = !s.hdrRemoveGhosts },
+                        label = { Text(if (s.hdrRemoveGhosts) "Hayalet Kaldır: AÇIK" else "Hayalet Kaldır", fontSize = 10.5.sp) }
+                    )
+                    listOf("8" to "8-bit", "16" to "16-bit", "32" to "32-bit").forEach { (m, lbl) ->
+                        ProPill(
+                            selected = s.hdrMode == m,
+                            onClick = { s.hdrMode = m },
+                            label = { Text(lbl, fontSize = 10.5.sp) }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "localAdaptation" to "Yerel Uyum",
+                        "exposureGamma" to "Pozlama/Gama",
+                        "highlightCompression" to "Parlaklık Sıkıştır",
+                        "equalizeHistogram" to "Histogram"
+                    ).forEach { (id, lbl) ->
+                        ProPill(
+                            selected = s.hdrMethod == id,
+                            onClick = { s.hdrMethod = id },
+                            label = { Text(lbl, fontSize = 10.5.sp) }
+                        )
+                    }
+                }
+                Text(
+                    text = "Ayarları seçip 'Birleştir'e dokunun. Sonuç tek adımda Geri tuşuyla geri alınabilir.",
+                    color = StudioDesignTokens.TextMuted,
+                    fontSize = 10.5.sp
+                )
+            }
+            1 -> {
+                CompactSliderRow(
+                    label = "Detay",
+                    valueText = "${s.hdrDetail.roundToInt()}%",
+                    value = s.hdrDetail,
+                    range = -100f..300f,
+                    defaultValue = 30f,
+                    onChange = { s.hdrDetail = it },
+                    onReset = { s.hdrDetail = 30f }
+                )
+                CompactSliderRow(
+                    label = "Güç",
+                    valueText = "%.2f".format(s.hdrStrength),
+                    value = s.hdrStrength,
+                    range = 0.1f..4.0f,
+                    defaultValue = 0.52f,
+                    onChange = { s.hdrStrength = it },
+                    onReset = { s.hdrStrength = 0.52f }
+                )
+                CompactSliderRow(
+                    label = "Pozlama",
+                    valueText = "%+.2f".format(s.hdrExposure),
+                    value = s.hdrExposure,
+                    range = -5f..5f,
+                    defaultValue = 0f,
+                    onChange = { s.hdrExposure = it },
+                    onReset = { s.hdrExposure = 0f }
+                )
+                CompactSliderRow(
+                    label = "Gama",
+                    valueText = "%.2f".format(s.hdrGamma),
+                    value = s.hdrGamma,
+                    range = 0.1f..2.0f,
+                    defaultValue = 1.0f,
+                    onChange = { s.hdrGamma = it },
+                    onReset = { s.hdrGamma = 1.0f }
+                )
+                CompactSliderRow(
+                    label = "Yarıçap",
+                    valueText = "${s.hdrRadius.roundToInt()} px",
+                    value = s.hdrRadius,
+                    range = 1f..150f,
+                    defaultValue = 7f,
+                    onChange = { s.hdrRadius = it },
+                    onReset = { s.hdrRadius = 7f }
+                )
+            }
+            else -> {
+                CompactSliderRow(
+                    label = "Gölge",
+                    valueText = "${s.hdrShadow.roundToInt()}",
+                    value = s.hdrShadow,
+                    range = -100f..100f,
+                    defaultValue = 0f,
+                    onChange = { s.hdrShadow = it },
+                    onReset = { s.hdrShadow = 0f }
+                )
+                CompactSliderRow(
+                    label = "Parlaklık",
+                    valueText = "${s.hdrHighlight.roundToInt()}",
+                    value = s.hdrHighlight,
+                    range = -100f..100f,
+                    defaultValue = 0f,
+                    onChange = { s.hdrHighlight = it },
+                    onReset = { s.hdrHighlight = 0f }
+                )
+                CompactSliderRow(
+                    label = "Canlılık",
+                    valueText = "${s.hdrVibrance.roundToInt()}",
+                    value = s.hdrVibrance,
+                    range = -100f..100f,
+                    defaultValue = 0f,
+                    onChange = { s.hdrVibrance = it },
+                    onReset = { s.hdrVibrance = 0f }
+                )
+                CompactSliderRow(
+                    label = "Doygunluk",
+                    valueText = "${s.hdrSaturation.roundToInt()}",
+                    value = s.hdrSaturation,
+                    range = -100f..100f,
+                    defaultValue = 20f,
+                    onChange = { s.hdrSaturation = it },
+                    onReset = { s.hdrSaturation = 20f }
                 )
             }
         }
+    }
+}
 
-        CompactSliderRow(
-            label = "Detay",
-            valueText = "${s.hdrDetail.roundToInt()}%",
-            value = s.hdrDetail,
-            range = -100f..300f,
-            defaultValue = 30f,
-            onChange = { s.hdrDetail = it },
-            onReset = { s.hdrDetail = 30f }
+// =========================================================================
+// 3. AUTO CROP & STRAIGHTEN PRO — CLEAR GUIDANCE BEFORE RUNNING
+// =========================================================================
+@Composable
+private fun CropStraightenProPanel(
+    vm: EditorViewModel,
+    onClose: () -> Unit,
+    onCommitted: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 220.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        BottomEditorHeader(
+            title = "Oto Kırp & Düzleştir (Tarama)",
+            subtitle = "Düz zemin üzerindeki taranmış fotoğraflar için",
+            applyLabel = "Tara ve Düzelt",
+            onClose = onClose,
+            onApply = { vm.runCropAndStraightenPro(onSuccess = onCommitted) }
         )
-        CompactSliderRow(
-            label = "Güç (Strength)",
-            valueText = "%.2f".format(s.hdrStrength),
-            value = s.hdrStrength,
-            range = 0.1f..4.0f,
-            defaultValue = 0.52f,
-            onChange = { s.hdrStrength = it },
-            onReset = { s.hdrStrength = 0.52f }
-        )
-        CompactSliderRow(
-            label = "Yarıçap (Radius)",
-            valueText = "${s.hdrRadius.roundToInt()} px",
-            value = s.hdrRadius,
-            range = 1f..150f,
-            defaultValue = 7f,
-            onChange = { s.hdrRadius = it },
-            onReset = { s.hdrRadius = 7f }
-        )
-        CompactSliderRow(
-            label = "Pozlama",
-            valueText = "%+.2f EV".format(s.hdrExposure),
-            value = s.hdrExposure,
-            range = -5f..5f,
-            defaultValue = 0f,
-            onChange = { s.hdrExposure = it },
-            onReset = { s.hdrExposure = 0f }
-        )
-        CompactSliderRow(
-            label = "Gama",
-            valueText = "%.2f".format(s.hdrGamma),
-            value = s.hdrGamma,
-            range = 0.1f..2.0f,
-            defaultValue = 1.0f,
-            onChange = { s.hdrGamma = it },
-            onReset = { s.hdrGamma = 1.0f }
-        )
-        CompactSliderRow(
-            label = "Gölge",
-            valueText = "${s.hdrShadow.roundToInt()}",
-            value = s.hdrShadow,
-            range = -100f..100f,
-            defaultValue = 0f,
-            onChange = { s.hdrShadow = it },
-            onReset = { s.hdrShadow = 0f }
-        )
-        CompactSliderRow(
-            label = "Parlaklık",
-            valueText = "${s.hdrHighlight.roundToInt()}",
-            value = s.hdrHighlight,
-            range = -100f..100f,
-            defaultValue = 0f,
-            onChange = { s.hdrHighlight = it },
-            onReset = { s.hdrHighlight = 0f }
-        )
-        CompactSliderRow(
-            label = "Canlılık (Vibrance)",
-            valueText = "${s.hdrVibrance.roundToInt()}",
-            value = s.hdrVibrance,
-            range = -100f..100f,
-            defaultValue = 0f,
-            onChange = { s.hdrVibrance = it },
-            onReset = { s.hdrVibrance = 0f }
-        )
-        CompactSliderRow(
-            label = "Doygunluk",
-            valueText = "${s.hdrSaturation.roundToInt()}",
-            value = s.hdrSaturation,
-            range = -100f..100f,
-            defaultValue = 20f,
-            onChange = { s.hdrSaturation = it },
-            onReset = { s.hdrSaturation = 20f }
+        Text(
+            text = "Beyaz veya tekdüze arka plan üzerine taranmış/dizilmiş eğik fotoğrafı otomatik algılayıp düzeltir. Normal portre veya manzara fotoğraflarında arka planı zemin sanıp kesebilir. Beğenmezsen üstteki Geri tuşuyla anında geri alabilirsin.",
+            color = StudioDesignTokens.TextMuted,
+            fontSize = 11.sp,
+            lineHeight = 15.sp
         )
     }
 }
 
 // =========================================================================
-// 3. LIVE SYMMETRY & MANDALA PRO (paint.setSymmetry + Radial/Mandala + Path)
+// 4. LIVE SYMMETRY & MANDALA PRO (paint.setSymmetry + Radial/Mandala + Path)
 // =========================================================================
 @Composable
 private fun SymmetryProPanel(
@@ -426,6 +474,7 @@ private fun SymmetryProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -442,7 +491,6 @@ private fun SymmetryProPanel(
             }
         )
 
-        // Symmetry mode pills
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -468,7 +516,6 @@ private fun SymmetryProPanel(
             }
         }
 
-        // Path symmetry + Guide visibility + Center reset
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -517,7 +564,7 @@ private fun SymmetryProPanel(
         if (s.symMode == "radial" || s.symMode == "mandala") {
             val maxSeg = if (s.symMode == "mandala") 12f else 16f
             CompactSliderRow(
-                label = if (s.symMode == "mandala") "Mandala Kol Sayısı" else "Radyal Kol Sayısı",
+                label = if (s.symMode == "mandala") "Mandala Kol" else "Radyal Kol",
                 valueText = "${s.symSegments}",
                 value = s.symSegments.toFloat(),
                 range = 2f..maxSeg,
@@ -584,7 +631,7 @@ private fun SymmetryProPanel(
 }
 
 // =========================================================================
-// 4. ON-CANVAS SYMMETRY GUIDE OVERLAY (touch-transparent while painting!)
+// 5. ON-CANVAS SYMMETRY GUIDE OVERLAY (touch-transparent while painting!)
 // =========================================================================
 @Composable
 internal fun SymmetryGuideOverlay(
@@ -674,7 +721,6 @@ internal fun SymmetryGuideOverlay(
             }
         }
 
-        // Center hub marker
         drawCircle(color = Color.Black.copy(alpha = 0.55f), radius = if (draggable) 13f else 8f, center = Offset(cx, cy))
         drawCircle(color = lineColor, radius = if (draggable) 9f else 5f, center = Offset(cx, cy))
     }

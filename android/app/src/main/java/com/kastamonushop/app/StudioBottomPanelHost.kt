@@ -1916,6 +1916,7 @@ internal fun StudioBottomPanelHost(
                 )
                 BottomPanel.PHOTOMERGE_PRO_EDIT,
                 BottomPanel.HDR_PRO_EDIT,
+                BottomPanel.CROP_STRAIGHTEN_PRO_EDIT,
                 BottomPanel.SYMMETRY_PRO_EDIT -> Parca10ExtendedPanelHost(
                     panel = panel,
                     vm = vm,

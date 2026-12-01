@@ -1517,7 +1517,7 @@ internal object ToolRegistryV2 {
             pipeline = EnginePipeline.INSTANT_OP
         ) {
             vm.setTool(ActiveTool.NONE)
-            vm.runCropAndStraightenPro()
+            s.activePanel = BottomPanel.CROP_STRAIGHTEN_PRO_EDIT
         },
         StudioToolSpec(
             id = "symmetry_pro",

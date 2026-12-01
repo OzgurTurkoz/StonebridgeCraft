@@ -2588,21 +2588,44 @@ class EditorViewModel : ViewModel() {
     }
 
     // ==================== v2.9.8 PARÇA 10: COMPUTATIONAL PHOTOGRAPHY & SYMMETRY PRO ====================
-    private fun copyUrisToTempFiles(context: android.content.Context, uris: List<android.net.Uri>, prefix: String): List<java.io.File> {
+    private fun copyUrisToTempFiles(
+        context: android.content.Context,
+        uris: List<android.net.Uri>,
+        prefix: String,
+        normalizeToFirstSize: Boolean = false,
+        maxDim: Int = 2048
+    ): List<java.io.File> {
         val dir = java.io.File(context.cacheDir, "parca10_in").apply { mkdirs() }
         val out = mutableListOf<java.io.File>()
+        var targetW = 0
+        var targetH = 0
         uris.forEachIndexed { idx, uri ->
-            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-            val ext = when {
-                mime.contains("png") -> "png"
-                mime.contains("webp") -> "webp"
-                mime.contains("tiff") -> "tif"
-                else -> "jpg"
+            val rawBmp = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+            }.getOrNull() ?: return@forEachIndexed
+            val w = rawBmp.width.coerceAtLeast(1)
+            val h = rawBmp.height.coerceAtLeast(1)
+            val scaled: android.graphics.Bitmap = if (normalizeToFirstSize && targetW > 0 && targetH > 0) {
+                if (w != targetW || h != targetH) {
+                    android.graphics.Bitmap.createScaledBitmap(rawBmp, targetW, targetH, true)
+                } else rawBmp
+            } else {
+                val maxSide = maxOf(w, h)
+                if (maxSide > maxDim) {
+                    val ratio = maxDim.toFloat() / maxSide.toFloat()
+                    val nw = (w * ratio).toInt().coerceAtLeast(1)
+                    val nh = (h * ratio).toInt().coerceAtLeast(1)
+                    android.graphics.Bitmap.createScaledBitmap(rawBmp, nw, nh, true)
+                } else rawBmp
             }
-            val f = java.io.File(dir, "${prefix}_${System.currentTimeMillis()}_${idx}.$ext")
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                f.outputStream().use { output -> input.copyTo(output) }
+            if (targetW == 0) {
+                targetW = scaled.width
+                targetH = scaled.height
             }
+            val f = java.io.File(dir, "${prefix}_${System.currentTimeMillis()}_${idx}.jpg")
+            f.outputStream().use { os -> scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 94, os) }
+            if (scaled !== rawBmp) scaled.recycle()
+            rawBmp.recycle()
             if (f.exists() && f.length() > 0L) out.add(f)
         }
         return out
@@ -2625,7 +2648,7 @@ class EditorViewModel : ViewModel() {
         }
         _uiState.update { it.copy(isBusy = true, statusMessage = "Panorama birleştiriliyor...") }
         paintExecutor.execute {
-            val files = runCatching { copyUrisToTempFiles(context, uris, "pano") }.getOrDefault(emptyList())
+            val files = runCatching { copyUrisToTempFiles(context, uris, "pano", normalizeToFirstSize = false, maxDim = 2048) }.getOrDefault(emptyList())
             try {
                 if (files.size < 2) {
                     _uiState.update { it.copy(isBusy = false) }
@@ -2650,7 +2673,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Panorama hatası: ${e.message}", 3200L)
+                showStatus("Eşleşen ortak alan bulunamadı. Birbiriyle yan yana örtüşen en az 2 fotoğraf seçip tekrar deneyin.", 4000L)
             } finally {
                 files.forEach { runCatching { it.delete() } }
             }
@@ -2681,7 +2704,7 @@ class EditorViewModel : ViewModel() {
         }
         _uiState.update { it.copy(isBusy = true, statusMessage = "HDR Pro birleştiriliyor...") }
         paintExecutor.execute {
-            val files = runCatching { copyUrisToTempFiles(context, uris, "hdr") }.getOrDefault(emptyList())
+            val files = runCatching { copyUrisToTempFiles(context, uris, "hdr", normalizeToFirstSize = true, maxDim = 2048) }.getOrDefault(emptyList())
             try {
                 if (files.size < 2) {
                     _uiState.update { it.copy(isBusy = false) }
@@ -2713,7 +2736,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("HDR Pro hatası: ${e.message}", 3200L)
+                showStatus("HDR birleştirme tamamlanamadı. Aynı sahnenin farklı parlaklıktaki (koyu/normal/açık) 2+ fotoğrafını seçin.", 4000L)
             } finally {
                 files.forEach { runCatching { it.delete() } }
             }
@@ -2733,7 +2756,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { e ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Oto Kırp & Düzleştir: ${e.message}", 3000L)
+                showStatus("Ayrılacak fotoğraf bulunamadı. Beyaz veya tekdüze arka planlı taranmış bir görsel kullanın.", 3800L)
             }
         }
     }
