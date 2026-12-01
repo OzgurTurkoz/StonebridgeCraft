@@ -693,13 +693,13 @@ fn apply_light_wrap_on_session(
         surf.read_rgba_into(area, &mut fg);
 
         // Build background-only document from layers strictly below active layer
-        let mut bg_doc = doc.clone();
+        let mut bg_doc = (**doc).clone();
         bg_doc.layers.truncate(idx);
         let bg = if bg_doc.layers.is_empty() {
             vec![[1.0f32, 0.96, 0.88, 1.0]; w * h]
         } else {
             let flat = photocraft_compose::flatten(&bg_doc);
-            flat.px
+            flat.px.clone()
         };
         (w, h, doc.pixel_format(), aid, fg, bg)
     };
