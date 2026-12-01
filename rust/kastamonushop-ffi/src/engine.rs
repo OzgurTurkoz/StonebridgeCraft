@@ -618,18 +618,8 @@ fn apply_local_light_mask_on_session(
     };
 
     let n = doc_w * doc_h;
-    let mut work = vec![[0.0f32; 4]; n];
-    for i in 0..n {
-        let b = i * 4;
-        if b + 3 < flat_rgba.len() {
-            work[i] = [
-                flat_rgba[b] as f32 / 255.0,
-                flat_rgba[b + 1] as f32 / 255.0,
-                flat_rgba[b + 2] as f32 / 255.0,
-                flat_rgba[b + 3] as f32 / 255.0,
-            ];
-        }
-    }
+    let mut work = flat_rgba;
+    work.resize(n, [0.0f32; 4]);
 
     // Optional clarity (local midtone contrast via blurred unsharp difference)
     let clarity_amt = clarity.clamp(-1.0, 1.0);
@@ -769,18 +759,8 @@ fn apply_frequency_separation_on_session(
     };
 
     let n = doc_w * doc_h;
-    let mut orig = vec![[0.0f32; 4]; n];
-    for i in 0..n {
-        let b = i * 4;
-        if b + 3 < flat_rgba.len() {
-            orig[i] = [
-                flat_rgba[b] as f32 / 255.0,
-                flat_rgba[b + 1] as f32 / 255.0,
-                flat_rgba[b + 2] as f32 / 255.0,
-                flat_rgba[b + 3] as f32 / 255.0,
-            ];
-        }
-    }
+    let mut orig = flat_rgba;
+    orig.resize(n, [0.0f32; 4]);
 
     let mut low = orig.clone();
     let rad = radius_px.round().clamp(1.0, 40.0) as usize;
@@ -954,11 +934,9 @@ fn lzw_encode_gif(indices: &[u8], min_code_size: u8) -> Vec<u8> {
     bytes
 }
 
-fn downscale_rgba_bilinear(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u8> {
-    if sw == dw && sh == dh {
-        return src.to_vec();
-    }
+fn downscale_rgba_bilinear(src: &[[f32; 4]], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u8> {
     let mut dst = vec![0u8; dw * dh * 4];
+    if src.is_empty() { return dst; }
     for y in 0..dh {
         let sy = ((y as f32 + 0.5) * (sh as f32 / dh as f32) - 0.5).clamp(0.0, (sh - 1) as f32);
         let y0 = sy.floor() as usize;
@@ -969,15 +947,15 @@ fn downscale_rgba_bilinear(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usiz
             let x0 = sx.floor() as usize;
             let x1 = (x0 + 1).min(sw - 1);
             let fx = sx - x0 as f32;
-            let i00 = (y0 * sw + x0) * 4;
-            let i10 = (y0 * sw + x1) * 4;
-            let i01 = (y1 * sw + x0) * 4;
-            let i11 = (y1 * sw + x1) * 4;
+            let p00 = src[(y0 * sw + x0).min(src.len() - 1)];
+            let p10 = src[(y0 * sw + x1).min(src.len() - 1)];
+            let p01 = src[(y1 * sw + x0).min(src.len() - 1)];
+            let p11 = src[(y1 * sw + x1).min(src.len() - 1)];
             let di = (y * dw + x) * 4;
             for c in 0..4 {
-                let top = src[i00 + c] as f32 * (1.0 - fx) + src[i10 + c] as f32 * fx;
-                let bot = src[i01 + c] as f32 * (1.0 - fx) + src[i11 + c] as f32 * fx;
-                dst[di + c] = (top * (1.0 - fy) + bot * fy).round().clamp(0.0, 255.0) as u8;
+                let top = p00[c] * (1.0 - fx) + p10[c] * fx;
+                let bot = p01[c] * (1.0 - fx) + p11[c] * fx;
+                dst[di + c] = ((top * (1.0 - fy) + bot * fy).clamp(0.0, 1.0) * 255.0).round() as u8;
             }
         }
     }
