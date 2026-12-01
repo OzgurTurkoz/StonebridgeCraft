@@ -953,7 +953,11 @@ fun StonebridgeStudioScreen(
         }
 
         // Parça 9: Interactive 4-Corner Perspective Crop & 3D Vanishing Point Overlay
-        if (s.activePanel == BottomPanel.PERSPECTIVE_CROP_PRO_EDIT || s.activePanel == BottomPanel.VANISHING_POINT_EDIT) {
+        AnimatedVisibility(
+            visible = s.activePanel == BottomPanel.PERSPECTIVE_CROP_PRO_EDIT || s.activePanel == BottomPanel.VANISHING_POINT_EDIT,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(140))
+        ) {
             val docW = (state.docInfo?.width ?: 2048u).toFloat()
             val docH = (state.docInfo?.height ?: 2048u).toFloat()
             QuadPerspectiveOverlay(
@@ -964,7 +968,7 @@ fun StonebridgeStudioScreen(
                 isVpCloneMode = s.activePanel == BottomPanel.VANISHING_POINT_EDIT && s.vpMode == "clone",
                 vpPickingSource = s.vpPickingCloneSource,
                 vpCloneSource = s.vpCloneSource,
-                vpClonePoints = s.vpClonePoints,
+                vpCloneStrokes = s.vpCloneStrokes,
                 onCornerMove = { idx, nx, ny ->
                     if (idx in 0..3 && s.perspCorners.size == 4) {
                         val clampedX = nx.coerceIn(-docW * 0.25f, docW * 1.25f)
@@ -977,10 +981,18 @@ fun StonebridgeStudioScreen(
                 onVpSetSource = { dx, dy ->
                     s.vpCloneSource = dx to dy
                     s.vpPickingCloneSource = false
-                    vm.showActionHud("3D Klon kaynağı düzlem içine ayarlandı")
+                    vm.showActionHud("3D Klon kaynağı ayarlandı")
                 },
-                onVpClonePointAdd = { dx, dy ->
-                    s.vpClonePoints = s.vpClonePoints + (dx to dy)
+                onVpCloneStrokeStart = { dx, dy ->
+                    s.vpCloneStrokes = s.vpCloneStrokes + listOf(listOf(dx to dy))
+                },
+                onVpCloneStrokeAppend = { dx, dy ->
+                    val list = s.vpCloneStrokes
+                    if (list.isEmpty()) {
+                        s.vpCloneStrokes = listOf(listOf(dx to dy))
+                    } else {
+                        s.vpCloneStrokes = list.dropLast(1) + listOf(list.last() + (dx to dy))
+                    }
                 }
             )
         }
@@ -3576,9 +3588,9 @@ fun StonebridgeStudioScreen(
         ActionHudToast(
             message = state.actionHudMessage,
             modifier = Modifier
-                .align(Alignment.TopCenter)
+                .align(Alignment.TopStart)
                 .statusBarsPadding()
-                .padding(top = 74.dp)
+                .padding(top = 70.dp, start = 12.dp)
         )
 
         // Parça A2: Focus Mode Exit Pill

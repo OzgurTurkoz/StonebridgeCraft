@@ -647,7 +647,7 @@ internal fun BottomEditorHeader(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White, modifier = Modifier.size(18.dp))
             }
             Column(modifier = Modifier.padding(start = 4.dp)) {
-                Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, color = Color(0xFF9EA4B8), fontSize = 10.sp, maxLines = 1)
             }
         }

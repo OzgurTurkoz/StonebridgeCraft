@@ -264,7 +264,7 @@ private fun VanishingPointProPanel(
         s.vpPasteV,
         s.vpPasteWidth,
         s.vpCloneSource,
-        s.vpClonePoints,
+        s.vpCloneStrokes,
         s.vpCloneSize,
         s.vpCloneHardness,
         s.vpCloneOpacity,
@@ -272,7 +272,7 @@ private fun VanishingPointProPanel(
     ) {
         if (s.perspCorners.size == 4) {
             val readyPaste = s.vpMode == "paste" && s.vpPasteLayerId != null
-            val readyClone = s.vpMode == "clone" && s.vpCloneSource != null && s.vpClonePoints.isNotEmpty()
+            val readyClone = s.vpMode == "clone" && s.vpCloneSource != null && s.vpCloneStrokes.isNotEmpty()
             if (readyPaste || readyClone) {
                 vm.updateProxyVanishingPointPro(
                     corners = s.perspCorners,
@@ -287,7 +287,7 @@ private fun VanishingPointProPanel(
                     pasteV = s.vpPasteV,
                     pasteWidth = s.vpPasteWidth,
                     cloneSource = s.vpCloneSource,
-                    clonePoints = s.vpClonePoints,
+                    cloneStrokes = s.vpCloneStrokes,
                     cloneSize = s.vpCloneSize,
                     cloneHardness = s.vpCloneHardness,
                     cloneOpacity = s.vpCloneOpacity,
@@ -323,13 +323,13 @@ private fun VanishingPointProPanel(
                     pasteV = s.vpPasteV,
                     pasteWidth = s.vpPasteWidth,
                     cloneSource = s.vpCloneSource,
-                    clonePoints = s.vpClonePoints,
+                    cloneStrokes = s.vpCloneStrokes,
                     cloneSize = s.vpCloneSize,
                     cloneHardness = s.vpCloneHardness,
                     cloneOpacity = s.vpCloneOpacity,
                     newLayer = s.vpNewLayer,
                     onSuccess = {
-                        s.vpClonePoints = emptyList()
+                        s.vpCloneStrokes = emptyList()
                         onCommitted()
                     }
                 )
@@ -357,7 +357,7 @@ private fun VanishingPointProPanel(
                         s.vpPickingCloneSource = false
                     }
                 },
-                label = { Text("3D Klonla (${s.vpClonePoints.size})", fontSize = 10.5.sp) }
+                label = { Text("3D Klonla (${s.vpCloneStrokes.size})", fontSize = 10.5.sp) }
             )
             ProPill(
                 selected = s.vpNewLayer,
@@ -447,7 +447,7 @@ private fun VanishingPointProPanel(
                 ProPill(
                     selected = false,
                     onClick = {
-                        s.vpClonePoints = emptyList()
+                        s.vpCloneStrokes = emptyList()
                         vm.resetProxyPreview()
                     },
                     label = { Text("Temizle", fontSize = 10.5.sp, color = StudioDesignTokens.Danger) }
@@ -486,10 +486,11 @@ internal fun QuadPerspectiveOverlay(
     isVpCloneMode: Boolean,
     vpPickingSource: Boolean,
     vpCloneSource: Pair<Float, Float>?,
-    vpClonePoints: List<Pair<Float, Float>>,
+    vpCloneStrokes: List<List<Pair<Float, Float>>>,
     onCornerMove: (Int, Float, Float) -> Unit,
     onVpSetSource: (Float, Float) -> Unit,
-    onVpClonePointAdd: (Float, Float) -> Unit
+    onVpCloneStrokeStart: (Float, Float) -> Unit,
+    onVpCloneStrokeAppend: (Float, Float) -> Unit
 ) {
     if (canvasView == null || corners.size != 4) return
     val currentCorners by rememberUpdatedState(corners)
@@ -532,7 +533,7 @@ internal fun QuadPerspectiveOverlay(
                                 onVpSetSource(cx, cy)
                             }
                         } else if (isPointInQuad(docX, docY, currentCorners)) {
-                            onVpClonePointAdd(docX, docY)
+                            onVpCloneStrokeStart(docX, docY)
                         }
                     }
 
@@ -549,7 +550,7 @@ internal fun QuadPerspectiveOverlay(
                             val pan = event.calculatePan()
                             val centroid = event.calculateCentroid(useCurrent = true)
                             if (centroid != Offset.Unspecified) {
-                                canvasView.applyExternalPinchPan(zoom, 0f, 0f, 0f, 0f)
+                                canvasView.applyExternalPinchPan(zoom, pan.x, pan.y, centroid.x, centroid.y)
                             }
                             event.changes.forEach { it.consume() }
                             continue
@@ -571,7 +572,7 @@ internal fun QuadPerspectiveOverlay(
                                 lastCloneScreenY = pos.y
                                 val (docX, docY) = canvasView.screenToDoc(pos.x, pos.y)
                                 if (isPointInQuad(docX, docY, currentCorners)) {
-                                    onVpClonePointAdd(docX, docY)
+                                    onVpCloneStrokeAppend(docX, docY)
                                 }
                             }
                         }
@@ -627,16 +628,16 @@ internal fun QuadPerspectiveOverlay(
                     drawLine(Color(0xFF22C55E), Offset(sx - 18f, sy), Offset(sx + 18f, sy), strokeWidth = 2f)
                     drawLine(Color(0xFF22C55E), Offset(sx, sy - 18f), Offset(sx, sy + 18f), strokeWidth = 2f)
                 }
-                if (vpClonePoints.size >= 2) {
-                    val p = Path()
-                    vpClonePoints.forEachIndexed { i, (pxDoc, pyDoc) ->
-                        val (px, py) = canvasView.docToScreen(pxDoc, pyDoc)
-                        if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)
-                    }
-                    drawPath(p, StudioDesignTokens.Accent.copy(alpha = 0.8f), style = Stroke(width = 3f))
-                } else {
-                    vpClonePoints.forEach { (pxDoc, pyDoc) ->
-                        val (px, py) = canvasView.docToScreen(pxDoc, pyDoc)
+                vpCloneStrokes.forEach { stroke ->
+                    if (stroke.size >= 2) {
+                        val p = Path()
+                        stroke.forEachIndexed { i, (pxDoc, pyDoc) ->
+                            val (px, py) = canvasView.docToScreen(pxDoc, pyDoc)
+                            if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)
+                        }
+                        drawPath(p, StudioDesignTokens.Accent.copy(alpha = 0.85f), style = Stroke(width = 3f))
+                    } else if (stroke.size == 1) {
+                        val (px, py) = canvasView.docToScreen(stroke[0].first, stroke[0].second)
                         drawCircle(StudioDesignTokens.Accent, radius = 7f, center = Offset(px, py))
                     }
                 }

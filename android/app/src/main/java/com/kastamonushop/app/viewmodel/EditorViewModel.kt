@@ -2495,7 +2495,7 @@ class EditorViewModel : ViewModel() {
         pasteV: Float,
         pasteWidth: Float,
         cloneSource: Pair<Float, Float>?,
-        clonePoints: List<Pair<Float, Float>>,
+        cloneStrokes: List<List<Pair<Float, Float>>>,
         cloneSize: Float,
         cloneHardness: Float,
         cloneOpacity: Float,
@@ -2526,18 +2526,23 @@ class EditorViewModel : ViewModel() {
                 .put("at", org.json.JSONArray().put(pasteU.toDouble()).put(pasteV.toDouble()))
                 .put("width", pasteWidth.toDouble())
             body.put("paste", org.json.JSONArray().put(pasteItem))
-        } else if (mode == "clone" && cloneSource != null && clonePoints.isNotEmpty()) {
-            val ptsArr = org.json.JSONArray()
-            clonePoints.forEach { (x, y) ->
-                ptsArr.put(org.json.JSONArray().put(x.toDouble()).put(y.toDouble()))
+        } else if (mode == "clone" && cloneSource != null && cloneStrokes.isNotEmpty()) {
+            val clonesArr = org.json.JSONArray()
+            cloneStrokes.filter { it.isNotEmpty() }.forEach { stroke ->
+                val ptsArr = org.json.JSONArray()
+                stroke.forEach { (x, y) ->
+                    ptsArr.put(org.json.JSONArray().put(x.toDouble()).put(y.toDouble()))
+                }
+                clonesArr.put(
+                    org.json.JSONObject()
+                        .put("source", org.json.JSONArray().put(cloneSource.first.toDouble()).put(cloneSource.second.toDouble()))
+                        .put("points", ptsArr)
+                        .put("size", cloneSize.toDouble())
+                        .put("hardness", cloneHardness.toDouble())
+                        .put("opacity", cloneOpacity.toDouble())
+                )
             }
-            val cloneItem = org.json.JSONObject()
-                .put("source", org.json.JSONArray().put(cloneSource.first.toDouble()).put(cloneSource.second.toDouble()))
-                .put("points", ptsArr)
-                .put("size", cloneSize.toDouble())
-                .put("hardness", cloneHardness.toDouble())
-                .put("opacity", cloneOpacity.toDouble())
-            body.put("clone", org.json.JSONArray().put(cloneItem))
+            if (clonesArr.length() > 0) body.put("clone", clonesArr)
         }
         return body.toString()
     }
@@ -2555,7 +2560,7 @@ class EditorViewModel : ViewModel() {
         pasteV: Float,
         pasteWidth: Float,
         cloneSource: Pair<Float, Float>?,
-        clonePoints: List<Pair<Float, Float>>,
+        cloneStrokes: List<List<Pair<Float, Float>>>,
         cloneSize: Float,
         cloneHardness: Float,
         cloneOpacity: Float,
@@ -2565,10 +2570,13 @@ class EditorViewModel : ViewModel() {
         val paramsJson = buildVanishingPointJson(
             corners, tearOffEnabled, tearOffEdge, tearOffAngle, tearOffDepth,
             mode, pasteLayerId, pastePlane, pasteU, pasteV, pasteWidth,
-            cloneSource, clonePoints, cloneSize, cloneHardness, cloneOpacity, newLayer
+            cloneSource, cloneStrokes, cloneSize, cloneHardness, cloneOpacity, newLayer
         )
-        launchLatestProxy(30L) {
-            runCatching { engine.updateProxyVanishingPoint(paramsJson) }
+        launchLatestProxy(24L) {
+            runCatching {
+                engine.updateProxyVanishingPoint(paramsJson)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
         }
     }
 
@@ -2585,7 +2593,7 @@ class EditorViewModel : ViewModel() {
         pasteV: Float,
         pasteWidth: Float,
         cloneSource: Pair<Float, Float>?,
-        clonePoints: List<Pair<Float, Float>>,
+        cloneStrokes: List<List<Pair<Float, Float>>>,
         cloneSize: Float,
         cloneHardness: Float,
         cloneOpacity: Float,
@@ -2618,18 +2626,23 @@ class EditorViewModel : ViewModel() {
                 .put("at", org.json.JSONArray().put(pasteU.toDouble()).put(pasteV.toDouble()))
                 .put("width", pasteWidth.toDouble())
             body.put("paste", org.json.JSONArray().put(pasteItem))
-        } else if (mode == "clone" && cloneSource != null && clonePoints.isNotEmpty()) {
-            val ptsArr = org.json.JSONArray()
-            clonePoints.forEach { (x, y) ->
-                ptsArr.put(org.json.JSONArray().put(x.toDouble()).put(y.toDouble()))
+        } else if (mode == "clone" && cloneSource != null && cloneStrokes.isNotEmpty()) {
+            val clonesArr = org.json.JSONArray()
+            cloneStrokes.filter { it.isNotEmpty() }.forEach { stroke ->
+                val ptsArr = org.json.JSONArray()
+                stroke.forEach { (x, y) ->
+                    ptsArr.put(org.json.JSONArray().put(x.toDouble()).put(y.toDouble()))
+                }
+                clonesArr.put(
+                    org.json.JSONObject()
+                        .put("source", org.json.JSONArray().put(cloneSource.first.toDouble()).put(cloneSource.second.toDouble()))
+                        .put("points", ptsArr)
+                        .put("size", cloneSize.toDouble())
+                        .put("hardness", cloneHardness.toDouble())
+                        .put("opacity", cloneOpacity.toDouble())
+                )
             }
-            val cloneItem = org.json.JSONObject()
-                .put("source", org.json.JSONArray().put(cloneSource.first.toDouble()).put(cloneSource.second.toDouble()))
-                .put("points", ptsArr)
-                .put("size", cloneSize.toDouble())
-                .put("hardness", cloneHardness.toDouble())
-                .put("opacity", cloneOpacity.toDouble())
-            body.put("clone", org.json.JSONArray().put(cloneItem))
+            if (clonesArr.length() > 0) body.put("clone", clonesArr)
         }
         val paramsJson = body.toString()
 

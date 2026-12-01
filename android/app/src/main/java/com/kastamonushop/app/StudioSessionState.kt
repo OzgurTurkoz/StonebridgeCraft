@@ -792,7 +792,7 @@ internal class StudioSessionState {
     var vpPasteV by mutableFloatStateOf(0.25f)
     var vpPasteWidth by mutableFloatStateOf(0.55f)
     var vpCloneSource by mutableStateOf<Pair<Float, Float>?>(null)
-    var vpClonePoints by mutableStateOf<List<Pair<Float, Float>>>(emptyList())
+    var vpCloneStrokes by mutableStateOf<List<List<Pair<Float, Float>>>>(emptyList())
     var vpPickingCloneSource by mutableStateOf(true)
     var vpCloneSize by mutableFloatStateOf(44f)
     var vpCloneHardness by mutableFloatStateOf(50f)
