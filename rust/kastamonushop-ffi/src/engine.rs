@@ -5612,7 +5612,7 @@ impl KastamonuEngine {
             .session
             .documents()
             .get(generated_idx)
-            .map(|ds| (*ds.doc()).clone())
+            .map(|ds| (**ds.doc()).clone())
             .ok_or_else(|| EngineError::CommandFailed {
                 detail: "Oluşturulan belge okunamadı".into(),
             })?;
