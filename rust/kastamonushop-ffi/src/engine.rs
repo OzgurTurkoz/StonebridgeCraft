@@ -582,6 +582,20 @@ fn box_blur_rgba_f32(buf: &mut [[f32; 4]], w: usize, h: usize, radius: usize) {
     }
 }
 
+fn auto_unlock_background_if_active(session: &mut Session) {
+    let is_bg = session
+        .active()
+        .and_then(|ds| {
+            let aid = ds.active_layer()?;
+            let bg_id = ds.doc().background().map(|l| l.id)?;
+            Some(aid == bg_id)
+        })
+        .unwrap_or(false);
+    if is_bg {
+        let _ = session.execute("layer.new.layerFromBackground", json!({}));
+    }
+}
+
 fn apply_cast_shadow_on_session(
     session: &mut Session,
     angle_deg: f32,
@@ -6027,6 +6041,7 @@ impl KastamonuEngine {
             fresh.add_document((*base).clone(), None);
             fresh.set_active(0);
             if active_id.is_some() { fresh.set_active_layer(active_id); }
+            auto_unlock_background_if_active(&mut fresh);
             let _ = fresh.execute("edit.transform.warp", params);
             proxy.session = fresh;
         }
@@ -6040,6 +6055,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
+        auto_unlock_background_if_active(&mut guard.session);
         guard
             .session
             .execute("edit.transform.warp", params)
@@ -6079,6 +6095,7 @@ impl KastamonuEngine {
             fresh.add_document((*base).clone(), None);
             fresh.set_active(0);
             if active_id.is_some() { fresh.set_active_layer(active_id); }
+            auto_unlock_background_if_active(&mut fresh);
             let _ = fresh.execute("edit.transform", params);
             proxy.session = fresh;
         }
@@ -6092,12 +6109,47 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
+        auto_unlock_background_if_active(&mut guard.session);
         guard
             .session
             .execute("edit.transform", params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
+    }
+
+    pub fn active_layer_has_transparency(&self) -> bool {
+        let guard = self.core.lock();
+        let Some(ds) = guard.session.active() else { return true; };
+        let doc = ds.doc();
+        let Some(aid) = ds.active_layer().or_else(|| doc.layers.last().map(|l| l.id)) else {
+            return true;
+        };
+        let Some(layer) = doc.layers.iter().find(|l| l.id == aid) else {
+            return true;
+        };
+        if layer.mask.is_some() {
+            return true;
+        }
+        let Some(surf) = layer.surface() else {
+            return true;
+        };
+        let w = doc.size.width.max(1) as usize;
+        let h = doc.size.height.max(1) as usize;
+        let area = Rect::new(0, 0, w as i32, h as i32);
+        let mut rgba = vec![[0.0f32; 4]; w * h];
+        surf.read_rgba_into(area, &mut rgba);
+        let step_x = (w / 128).max(1);
+        let step_y = (h / 128).max(1);
+        for y in (0..h).step_by(step_y) {
+            let row = y * w;
+            for x in (0..w).step_by(step_x) {
+                if rgba[row + x][3] < 0.98 {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     pub fn update_proxy_color_to_alpha_pro(
@@ -16092,4 +16144,48 @@ LUT_3D_SIZE 2
         let pdoc = proxy.session.active().expect("proxy doc").doc();
         assert!(pdoc.layers.len() >= 3, "proxy VP with newLayer=true must show live pasted layer");
     }
+
+    #[test]
+    fn test_v2911_mesh_warp_and_free_distort_auto_unlock_background() {
+        let eng = Engine::new();
+        eng.new_document(128, 128, "bg_test".into(), "#FFFFFFFF".into()).expect("new doc");
+        // Make bottom layer an explicit locked Background layer
+        let _ = eng.execute_command("layer.new.backgroundFromLayer".into(), "{}".into());
+
+        // Mesh warp should auto-unlock Background and succeed
+        let warp_params = json!({
+            "rect": [10.0, 10.0, 118.0, 118.0],
+            "mesh": {
+                "cols": 2,
+                "rows": 2,
+                "points": [[10.0, 10.0], [118.0, 15.0], [15.0, 118.0], [115.0, 112.0]]
+            },
+            "interpolation": "bilinear"
+        }).to_string();
+        eng.update_proxy_mesh_warp_pro(warp_params.clone()).expect("proxy mesh warp on bg");
+        let info = eng.apply_mesh_warp_pro(warp_params).expect("apply mesh warp on bg");
+        assert!(info.can_undo);
+
+        // Re-lock background and verify Free Distort also auto-unlocks
+        let _ = eng.execute_command("layer.new.backgroundFromLayer".into(), "{}".into());
+        let fd_params = json!({
+            "rect": [10.0, 10.0, 118.0, 118.0],
+            "quad": [[12.0, 14.0], [116.0, 10.0], [114.0, 118.0], [10.0, 114.0]],
+            "interpolation": "bilinear"
+        }).to_string();
+        eng.update_proxy_free_distort_pro(fd_params.clone()).expect("proxy free distort on bg");
+        let info2 = eng.apply_free_distort_pro(fd_params).expect("apply free distort on bg");
+        assert!(info2.can_undo);
+    }
+
+    #[test]
+    fn test_v2911_active_layer_has_transparency() {
+        let eng = Engine::new();
+        eng.new_document(64, 64, "opaque_doc".into(), "#FF3366FF".into()).expect("new opaque");
+        assert!(!eng.active_layer_has_transparency(), "solid opaque layer must return false");
+
+        eng.new_document(64, 64, "trans_doc".into(), "#00000000".into()).expect("new transparent");
+        assert!(eng.active_layer_has_transparency(), "transparent layer must return true");
+    }
+
 }

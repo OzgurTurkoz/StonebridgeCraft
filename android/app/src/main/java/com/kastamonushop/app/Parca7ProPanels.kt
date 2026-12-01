@@ -129,6 +129,8 @@ internal fun RenderLightingProPanel(
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
+    DisposableEffect(Unit) { onDispose { vm.endProxyPreview() } }
+
     val curSpec = RENDER_PRO_SPECS.find { it.cmdId == s.renderProCmd } ?: RENDER_PRO_SPECS.first()
     val triggerPreview: () -> Unit = {
         vm.updateProxyFilterPro(s.renderProCmd, buildRenderProJson(s))
@@ -139,6 +141,7 @@ internal fun RenderLightingProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -282,6 +285,8 @@ internal fun ArtFilterGalleryProPanel(
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
+    DisposableEffect(Unit) { onDispose { vm.endProxyPreview() } }
+
     val curItem = ART_GALLERY_ITEMS.find { it.cmdId == s.artGalleryCmd } ?: ART_GALLERY_ITEMS.first()
     val tabItems = remember(s.artGalleryTab) { ART_GALLERY_ITEMS.filter { it.tab == s.artGalleryTab } }
 
@@ -292,6 +297,7 @@ internal fun ArtFilterGalleryProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)

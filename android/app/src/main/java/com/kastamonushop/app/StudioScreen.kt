@@ -502,7 +502,32 @@ fun StonebridgeStudioScreen(
             s.activePanel == BottomPanel.FILTER_GALLERY_EDIT ||
             s.activePanel == BottomPanel.LIGHT_DISTORT_EDIT ||
             s.activePanel == BottomPanel.TEXT_EDIT ||
-            s.activePanel == BottomPanel.PUPPET_WARP_EDIT || s.activePanel == BottomPanel.BLEND_IF_EDIT || s.activePanel == BottomPanel.LENS_CORRECTION_EDIT || s.activePanel == BottomPanel.LUT_IMPORT_EDIT || s.activePanel == BottomPanel.CONTENT_AWARE_FILL_EDIT || s.activePanel == BottomPanel.CONTENT_AWARE_SCALE_EDIT || s.activePanel == BottomPanel.SELECT_COLOR_RANGE_EDIT || s.activePanel == BottomPanel.SELECT_SKY_EDIT || s.activePanel == BottomPanel.SELECT_FOCUS_AREA_EDIT
+            s.activePanel == BottomPanel.PUPPET_WARP_EDIT || s.activePanel == BottomPanel.BLEND_IF_EDIT || s.activePanel == BottomPanel.LENS_CORRECTION_EDIT || s.activePanel == BottomPanel.LUT_IMPORT_EDIT || s.activePanel == BottomPanel.CONTENT_AWARE_FILL_EDIT || s.activePanel == BottomPanel.CONTENT_AWARE_SCALE_EDIT || s.activePanel == BottomPanel.SELECT_COLOR_RANGE_EDIT || s.activePanel == BottomPanel.SELECT_SKY_EDIT || s.activePanel == BottomPanel.SELECT_FOCUS_AREA_EDIT ||
+            s.activePanel == BottomPanel.LAYER_TRANSFORM ||
+            s.activePanel == BottomPanel.LAYER_MASK_EDIT ||
+            s.activePanel == BottomPanel.BW_PRO_EDIT ||
+            s.activePanel == BottomPanel.PHOTO_FILTER_EDIT ||
+            s.activePanel == BottomPanel.SELECTIVE_COLOR_EDIT ||
+            s.activePanel == BottomPanel.CHANNEL_MIXER_EDIT ||
+            s.activePanel == BottomPanel.GRADIENT_MAP_EDIT ||
+            s.activePanel == BottomPanel.WARP_PRO_EDIT ||
+            s.activePanel == BottomPanel.REFINE_EDGE_EDIT ||
+            s.activePanel == BottomPanel.TRANSFORM_SELECTION_EDIT ||
+            s.activePanel == BottomPanel.CANVAS_SIZE_EDIT ||
+            s.activePanel == BottomPanel.STROKE_PRO_EDIT ||
+            s.activePanel == BottomPanel.FADE_PRO_EDIT ||
+            s.activePanel == BottomPanel.FILTER_STUDIO_PRO_EDIT ||
+            s.activePanel == BottomPanel.ADJ_LAYER_PRO_EDIT ||
+            s.activePanel == BottomPanel.FRAME_PRO_EDIT ||
+            s.activePanel == BottomPanel.VECTOR_MASK_PRO_EDIT ||
+            s.activePanel == BottomPanel.RENDER_STUDIO_PRO_EDIT ||
+            s.activePanel == BottomPanel.ART_GALLERY_PRO_EDIT ||
+            s.activePanel == BottomPanel.HDR_PRO_EDIT ||
+            s.activePanel == BottomPanel.MESH_WARP_PRO_EDIT ||
+            s.activePanel == BottomPanel.FREE_DISTORT_PRO_EDIT ||
+            s.activePanel == BottomPanel.COLOR_TO_ALPHA_PRO_EDIT ||
+            s.activePanel == BottomPanel.CAST_SHADOW_WRAP_PRO_EDIT ||
+            s.activePanel == BottomPanel.TILT_IRIS_PRO_EDIT
         if (!isProxyPanel) {
             vm.endProxyPreview()
         }

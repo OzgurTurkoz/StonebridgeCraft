@@ -627,7 +627,7 @@ class EditorViewModel : ViewModel() {
                 android.os.Handler(android.os.Looper.getMainLooper()).post { onImported(family) }
                 showStatus("Font eklendi: $family", 2000L)
             }.onFailure { err ->
-                showStatus("Font eklenemedi: ${err.message}", 2600L)
+                showStatus("Font eklenemedi: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -682,7 +682,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Metin hatası: ${err.message}")
+                showStatus("Metin hatası: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -744,7 +744,7 @@ class EditorViewModel : ViewModel() {
                 refreshLayerThumbnails()
                 showStatus(if (editLayerId != null) "Metin güncellendi" else "Metin katmanı eklendi", 1800L)
             }.onFailure { err ->
-                showStatus("Metin hatası: ${err.message}", 2600L)
+                showStatus("Metin hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -868,7 +868,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Metin seçim maskesi oluşturuldu", 2000L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
-                showStatus("Maske hatası: ${err.message}", 2600L)
+                showStatus("Maske hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -918,7 +918,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Kukla bükme uygulandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Kukla bükme hatası: ${err.message}", 2600L)
+                showStatus("Kukla bükme hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -945,7 +945,7 @@ class EditorViewModel : ViewModel() {
                             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Boyutlandırma hatası: ${err.message}", 2600L)
+                showStatus("Boyutlandırma hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -962,7 +962,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Metin piksel katmanına çevrildi", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
-                showStatus("Rasterleştirme hatası: ${err.message}", 2400L)
+                showStatus("Rasterleştirme hatası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -1012,7 +1012,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Rasterleştirme hatası: ${err.message}", 2800L)
+                showStatus("Rasterleştirme hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -1069,7 +1069,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("$label uygulandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Efekt hatası: ${err.message}", 2600L)
+                showStatus("Efekt hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -1111,7 +1111,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("$label uygulandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Filtre hatası: ${err.message}", 2600L)
+                showStatus("Filtre hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -1379,7 +1379,7 @@ class EditorViewModel : ViewModel() {
                 showStatus(if (b != null) "Ana konu otomatik seçildi" else "Konu bulunamadı — Akıllı Fırça veya Elle Ekle kullanabilirsin", 2400L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Konu seçim hatası: ${err.message}", 3000L)
+                showStatus("Konu seçim hatası: ${translateEngineErrorTr(err)}", 3000L)
             }
         }
     }
@@ -1406,7 +1406,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Seçim fırçası hatası: ${err.message}", 3000L)
+                showStatus("Seçim fırçası hatası: ${translateEngineErrorTr(err)}", 3000L)
             }
         }
     }
@@ -1422,7 +1422,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus(if (s.selectEllipse) "Elips alan seçildi" else "Dikdörtgen alan seçildi", 1600L)
             }.onFailure { err ->
-                showStatus("Seçim hatası: ${err.message}", 3000L)
+                showStatus("Seçim hatası: ${translateEngineErrorTr(err)}", 3000L)
             }
         }
     }
@@ -1450,7 +1450,7 @@ class EditorViewModel : ViewModel() {
                 )
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Değnek hatası: ${err.message}", 3000L)
+                showStatus("Değnek hatası: ${translateEngineErrorTr(err)}", 3000L)
             }
         }
     }
@@ -1464,7 +1464,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Seçim tersine çevrildi", 1800L)
             }.onFailure { err ->
-                showStatus("Ters seçim hatası: ${err.message}", 3000L)
+                showStatus("Ters seçim hatası: ${translateEngineErrorTr(err)}", 3000L)
             }
         }
     }
@@ -1491,7 +1491,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Seçili alan silindi", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Silme hatası: ${err.message}", 3000L)
+                showStatus("Silme hatası: ${translateEngineErrorTr(err)}", 3000L)
             }
         }
     }
@@ -1508,7 +1508,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Seçili alan dolduruldu", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Doldurma hatası: ${err.message}", 3000L)
+                showStatus("Doldurma hatası: ${translateEngineErrorTr(err)}", 3000L)
             }
         }
     }
@@ -1525,7 +1525,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Seçim katman maskesine dönüştürüldü", 2200L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Maske hatası: ${err.message}", 3000L)
+                showStatus("Maske hatası: ${translateEngineErrorTr(err)}", 3000L)
             }
         }
     }
@@ -1541,7 +1541,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Nesne içeriğe duyarlı olarak silindi", 2200L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Nesne silme hatası: ${err.message}", 3800L)
+                showStatus("Nesne silme hatası: ${translateEngineErrorTr(err)}", 3800L)
             }
         }
     }
@@ -1569,7 +1569,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Perspektif düzeltildi (${info.width}×${info.height})", 2200L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Perspektif hatası: ${err.message}", 4200L)
+                showStatus("Perspektif hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
         }
     }
@@ -1811,7 +1811,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Kamera Işık uygulandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Kamera Işık hatası: ${err.message}", 2800L)
+                showStatus("Kamera Işık hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -1853,7 +1853,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Degrade katmanı eklendi", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Degrade hatası: ${err.message}", 2800L)
+                showStatus("Degrade hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -1902,7 +1902,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Şekil katmanı eklendi", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Şekil hatası: ${err.message}", 2800L)
+                showStatus("Şekil hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -1922,7 +1922,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(liquifyCanUndo = false, liquifyCanRedo = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { err ->
-                showStatus("Sıvılaştırma başlatılamadı: ${err.message}", 2600L)
+                showStatus("Sıvılaştırma başlatılamadı: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -1992,7 +1992,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Sıvılaştırma uygulandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Sıvılaştırma hatası: ${err.message}", 2800L)
+                showStatus("Sıvılaştırma hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -2045,7 +2045,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("$label uygulandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Oto İyileştirme hatası: ${err.message}", 2600L)
+                showStatus("Oto İyileştirme hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -2068,7 +2068,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Sinema stili uygulandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Sinema stili hatası: ${err.message}", 2600L)
+                showStatus("Sinema stili hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -2091,7 +2091,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Hareket bulanıklığı uygulandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Hareket bulanıklığı hatası: ${err.message}", 2600L)
+                showStatus("Hareket bulanıklığı hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -2114,7 +2114,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Radyal bulanıklık uygulandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Radyal bulanıklık hatası: ${err.message}", 2600L)
+                showStatus("Radyal bulanıklık hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -2176,7 +2176,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("HSL Renk Mikseri uygulandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("HSL hatası: ${err.message}", 2600L)
+                showStatus("HSL hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -2195,7 +2195,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Boya kovası uygulandı", 1400L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Boya kovası hatası: ${err.message}", 2400L)
+                showStatus("Boya kovası hatası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -2389,7 +2389,7 @@ class EditorViewModel : ViewModel() {
                 }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Proje açılamadı: ${err.message}", 3200L)
+                showStatus("Proje açılamadı: ${translateEngineErrorTr(err)}", 3200L)
             }
         }
     }
@@ -2438,7 +2438,7 @@ class EditorViewModel : ViewModel() {
                 }
                 .onFailure { err ->
                     _uiState.update { it.copy(isBusy = false) }
-                    showStatus("Arka plan kaldırılamadı: ${err.message}", 3200L)
+                    showStatus("Arka plan kaldırılamadı: ${translateEngineErrorTr(err)}", 3200L)
                 }
         }
     }
@@ -2685,6 +2685,54 @@ class EditorViewModel : ViewModel() {
             .toString()
     }
 
+    fun getActiveLayerBoundsArray(): FloatArray? = runCatching {
+        val b = engine.getActiveLayerBounds() ?: return@runCatching null
+        floatArrayOf(b.x0.toFloat(), b.y0.toFloat(), b.x1.toFloat(), b.y1.toFloat())
+    }.getOrNull()
+
+    fun activeLayerHasTransparency(): Boolean = runCatching {
+        engine.activeLayerHasTransparency()
+    }.getOrDefault(true)
+
+    private fun translateEngineErrorTr(err: Throwable?): String {
+        val raw = err?.message?.trim().orEmpty()
+        if (raw.isEmpty()) return "İşlem tamamlanamadı. Lütfen katmanı kontrol edip tekrar deneyin."
+        val lo = raw.lowercase()
+        return when {
+            "background" in lo && ("lock" in lo || "normal layer" in lo || "bottom" in lo || "transform" in lo) ->
+                "Arka plan katmanı kilitli; önce katman kilidini açın veya normal katmana çevirin."
+            "locked" in lo || "lock" in lo ->
+                "Aktif katman kilitli; işlem için katman kilidini açın."
+            "no active selection" in lo || ("selection" in lo && ("empty" in lo || "none" in lo || "required" in lo)) ->
+                "Aktif seçim bulunamadı; önce Seç bölümünden bir alan seçin."
+            "same pixel dimensions" in lo || "dimension" in lo || "size mismatch" in lo ->
+                "Seçilen fotoğrafların piksel boyutları uyuşmuyor; aynı çözünürlükte görseller seçin."
+            "indexed" in lo || "bitmap" in lo || "color mode" in lo || "cmyk" in lo ->
+                "Bu araç mevcut renk modunda çalışmıyor; belgeyi RGB 8-bit moduna çevirin."
+            "raster" in lo || "pixel layer" in lo || "not a raster" in lo ->
+                "Bu araç yalnızca piksel katmanlarında çalışır; önce katmanı rasterleştirin."
+            "smart object" in lo ->
+                "Bu işlem Akıllı Nesne katmanında doğrudan çalışmaz; katmanı rasterleştirin veya yeni katman seçin."
+            "empty" in lo && "layer" in lo ->
+                "Aktif katman boş; işlem yapmak için içeriği olan bir katman seçin."
+            "no active document" in lo ->
+                "Açık bir proje bulunamadı."
+            "no active layer" in lo ->
+                "Aktif katman bulunamadı; Katmanlar panelinden bir katman seçin."
+            "transparent" in lo || "alpha" in lo || "opaque" in lo ->
+                "Bu araç şeffaf (arka planı kaldırılmış) katman gerektirir."
+            "memory" in lo || "budget" in lo || "too large" in lo ->
+                "Görsel bu işlem için fazla büyük; Kalite Profilini düşürüp tekrar deneyin."
+            "font" in lo ->
+                "Yazı tipi yüklenemedi; geçerli bir .ttf veya .otf dosyası seçin."
+            "path" in lo && ("none" in lo || "empty" in lo || "no " in lo) ->
+                "Aktif vektör yolu bulunamadı; önce Kalem aracıyla bir yol çizin."
+            "mask" in lo && ("none" in lo || "no " in lo) ->
+                "Aktif katmanda maske yok; önce bir katman maskesi ekleyin."
+            else -> raw
+        }
+    }
+
     fun updateProxyMeshWarpPro(
         rect: List<Float>,
         cols: Int,
@@ -2724,7 +2772,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { e ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Kafes bükme uygulanamadı: ${e.message}", 3000L)
+                showStatus("Kafes bükme uygulanamadı: ${translateEngineErrorTr(e)}", 3000L)
             }
         }
     }
@@ -2772,7 +2820,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { e ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Serbest çarpıtma uygulanamadı (kilitli arka planı önce katmana çevirin): ${e.message}", 3200L)
+                showStatus("Serbest çarpıtma uygulanamadı (kilitli arka planı önce katmana çevirin): ${translateEngineErrorTr(e)}", 3200L)
             }
         }
     }
@@ -2799,7 +2847,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { e ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Renkten şeffaflığa uygulanamadı: ${e.message}", 3000L)
+                showStatus("Renkten şeffaflığa uygulanamadı: ${translateEngineErrorTr(e)}", 3000L)
             }
         }
     }
@@ -2833,7 +2881,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { e ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Zemin gölgesi eklenemedi (önce arka planı kaldırılmış bir katman seçin): ${e.message}", 3200L)
+                showStatus("Zemin gölgesi eklenemedi (önce arka planı kaldırılmış bir katman seçin): ${translateEngineErrorTr(e)}", 3200L)
             }
         }
     }
@@ -2860,7 +2908,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { e ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Işık sarma uygulanamadı: ${e.message}", 3000L)
+                showStatus("Işık sarma uygulanamadı: ${translateEngineErrorTr(e)}", 3000L)
             }
         }
     }
@@ -2906,7 +2954,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { e ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Alan derinliği uygulanamadı: ${e.message}", 3000L)
+                showStatus("Alan derinliği uygulanamadı: ${translateEngineErrorTr(e)}", 3000L)
             }
         }
     }
@@ -3054,7 +3102,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(symmetryMode = active) }
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { e ->
-                showStatus("Simetri hatası: ${e.message}", 2200L)
+                showStatus("Simetri hatası: ${translateEngineErrorTr(e)}", 2200L)
             }
         }
     }
@@ -3068,7 +3116,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Yol simetrisi aktif ($segs segment)", 2000L)
                 viewModelScope.launch(Dispatchers.Main) { onDone(true) }
             }.onFailure { e ->
-                showStatus("Yol simetrisi: önce Kalem veya Şekil yolu oluşturun (${e.message})", 2800L)
+                showStatus("Yol simetrisi: önce Kalem veya Şekil yolu oluşturun (${translateEngineErrorTr(e)})", 2800L)
                 viewModelScope.launch(Dispatchers.Main) { onDone(false) }
             }
         }
@@ -3151,7 +3199,7 @@ class EditorViewModel : ViewModel() {
                 }
                 .onFailure { err ->
                     _uiState.update { it.copy(isBusy = false) }
-                    showStatus("3D Perspektif hatası: ${err.message}", 3400L)
+                    showStatus("3D Perspektif hatası: ${translateEngineErrorTr(err)}", 3400L)
                 }
         }
     }
@@ -3190,7 +3238,7 @@ class EditorViewModel : ViewModel() {
                 withContext(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Yol uygulanamadı: ${err.message}", 2800L)
+                showStatus("Yol uygulanamadı: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -3302,7 +3350,7 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _activeLayerPreview.value = null
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Katman dönüştürme hatası: ${err.message}", 3800L)
+                showStatus("Katman dönüştürme hatası: ${translateEngineErrorTr(err)}", 3800L)
             }
         }
     }
@@ -3337,7 +3385,7 @@ class EditorViewModel : ViewModel() {
                 }
                 showStatus(label, 2000L)
             }.onFailure { err ->
-                showStatus("Simetri hatası: ${err.message}", 3000L)
+                showStatus("Simetri hatası: ${translateEngineErrorTr(err)}", 3000L)
             }
         }
     }
@@ -3472,7 +3520,7 @@ class EditorViewModel : ViewModel() {
                 }
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { err ->
-                showStatus("Araç hatası: ${err.message}")
+                showStatus("Araç hatası: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -3576,7 +3624,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { err ->
-                showStatus("Kayıt hatası: ${err.message}")
+                showStatus("Kayıt hatası: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -3604,7 +3652,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info) }
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { err ->
-                showStatus("Cetvel çizim hatası: ${err.message}")
+                showStatus("Cetvel çizim hatası: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -3641,7 +3689,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Metin katmanı eklendi", 2000L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Metin hatası: ${err.message}", 4000L)
+                showStatus("Metin hatası: ${translateEngineErrorTr(err)}", 4000L)
             }
         }
     }
@@ -3675,7 +3723,7 @@ class EditorViewModel : ViewModel() {
                     _uiState.update { it.copy(docInfo = info, layers = layers) }
                     NativeSurfaceBridge.nativeRenderFrame()
                 }.onFailure { err ->
-                    showStatus("Rötuş hatası: ${err.message}", 3500L)
+                    showStatus("Rötuş hatası: ${translateEngineErrorTr(err)}", 3500L)
                 }
             } finally {
                 if (toolKey == "spot_heal") {
@@ -3710,7 +3758,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false, savedPhotos = updated) }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Kaydetme hatası: ${err.message}", 3500L)
+                showStatus("Kaydetme hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
             kotlinx.coroutines.withContext(Dispatchers.Main) {
                 onSaved()
@@ -3731,7 +3779,7 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 NativeSurfaceBridge.nativeSetPreview(0, 0.5f, false, false)
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Ayna hatası: ${err.message}", 3500L)
+                showStatus("Ayna hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
         }
     }
@@ -3763,7 +3811,7 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 NativeSurfaceBridge.nativeSetPreview(0, 0.5f, false, false)
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Döndürme hatası: ${err.message}", 3500L)
+                showStatus("Döndürme hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
         }
     }
@@ -3785,7 +3833,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Kırpıldı (${info.width}×${info.height})", 2200L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Kırpma hatası: ${err.message}", 3500L)
+                showStatus("Kırpma hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
         }
     }
@@ -3808,7 +3856,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeSetTonePreview(0f, 1f, 1f, 0f, 0f, 0f)
                 NativeSurfaceBridge.nativeSetCurvePreview(0.0f, 0.25f, 0.50f, 0.75f, 1.0f, false)
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("$labelTr hatası: ${err.message}", 3500L)
+                showStatus("$labelTr hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
         }
     }
@@ -3832,7 +3880,7 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 NativeSurfaceBridge.nativeSetAdjustPreview(0f, 0f, 0f, 0f, 0f, 0f)
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Bulanıklaştırma hatası: ${err.message}", 3500L)
+                showStatus("Bulanıklaştırma hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
         }
     }
@@ -3856,7 +3904,7 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 NativeSurfaceBridge.nativeSetAdjustPreview(0f, 0f, 0f, 0f, 0f, 0f)
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Keskinleştirme hatası: ${err.message}", 3500L)
+                showStatus("Keskinleştirme hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
         }
     }
@@ -3870,7 +3918,7 @@ class EditorViewModel : ViewModel() {
                 liveAdjustmentLayerId = id
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { err ->
-                showStatus("Önizleme hatası: ${err.message}")
+                showStatus("Önizleme hatası: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -3935,7 +3983,7 @@ class EditorViewModel : ViewModel() {
             runCatching {
                 engine.beginLiveFilter()
             }.onFailure { err ->
-                showStatus("Filtre başlatılamadı: ${err.message}", 3500L)
+                showStatus("Filtre başlatılamadı: ${translateEngineErrorTr(err)}", 3500L)
             }
         }
     }
@@ -3960,7 +4008,7 @@ class EditorViewModel : ViewModel() {
                 engine.updateLiveFilter(next.first, next.second)
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { err ->
-                showStatus("Filtre önizleme hatası: ${err.message}", 3000L)
+                showStatus("Filtre önizleme hatası: ${translateEngineErrorTr(err)}", 3000L)
             }
         }
     }
@@ -3976,7 +4024,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("$labelTr uygulandı", 2000L)
             }.onFailure { err ->
-                showStatus("$labelTr hatası: ${err.message}", 3500L)
+                showStatus("$labelTr hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
         }
     }
@@ -4014,7 +4062,7 @@ class EditorViewModel : ViewModel() {
                     showStatus("Siyah-Beyaz açıldı", 1800L)
                 }
             }.onFailure { err ->
-                showStatus("Siyah-Beyaz hatası: ${err.message}")
+                showStatus("Siyah-Beyaz hatası: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -4039,7 +4087,7 @@ class EditorViewModel : ViewModel() {
                     showStatus("Negatif açıldı", 1800L)
                 }
             }.onFailure { err ->
-                showStatus("Negatif hatası: ${err.message}")
+                showStatus("Negatif hatası: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -4125,7 +4173,7 @@ class EditorViewModel : ViewModel() {
                 }
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { err ->
-                showStatus("Katman silinemedi: ${err.message}")
+                showStatus("Katman silinemedi: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -4150,7 +4198,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Katman yukarı taşındı", 1400L)
-            }.onFailure { err -> showStatus("Yukarı taşınamadı: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Yukarı taşınamadı: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -4162,7 +4210,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Katman aşağı taşındı", 1400L)
-            }.onFailure { err -> showStatus("Aşağı taşınamadı: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Aşağı taşınamadı: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -4174,7 +4222,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Katman çoğaltıldı", 1600L)
-            }.onFailure { err -> showStatus("Çoğaltılamadı: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Çoğaltılamadı: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -4186,7 +4234,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Alt katmanla birleştirildi", 1600L)
-            }.onFailure { err -> showStatus("Birleştirilemedi: ${err.message}", 2600L) }
+            }.onFailure { err -> showStatus("Birleştirilemedi: ${translateEngineErrorTr(err)}", 2600L) }
         }
     }
 
@@ -4201,7 +4249,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Seçim yeni katmana kopyalandı — artık bağımsız taşıyabilirsin", 2600L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Katmana kopyalanamadı: ${err.message}", 3000L)
+                showStatus("Katmana kopyalanamadı: ${translateEngineErrorTr(err)}", 3000L)
             }
         }
     }
@@ -4215,7 +4263,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Seçim kenarı yumuşatıldı (${radius.toInt()}px)", 1600L)
             }.onFailure { err ->
-                showStatus("Yumuşatma hatası: ${err.message}", 2600L)
+                showStatus("Yumuşatma hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -4231,7 +4279,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Katman efekti uygulandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Efekt hatası: ${err.message}", 3200L)
+                showStatus("Efekt hatası: ${translateEngineErrorTr(err)}", 3200L)
             }
         }
     }
@@ -4245,7 +4293,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Katman efektleri temizlendi", 1800L)
             }.onFailure { err ->
-                showStatus("Efekt temizlenemedi: ${err.message}", 2600L)
+                showStatus("Efekt temizlenemedi: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -4276,7 +4324,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Cihaz galerisine kaydedildi (Pictures/StonebridgeCraft)", 3000L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Galeri kayıt hatası: ${err.message}", 4500L)
+                showStatus("Galeri kayıt hatası: ${translateEngineErrorTr(err)}", 4500L)
             }
         }
     }
@@ -4337,7 +4385,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { err ->
-                showStatus("Karışım modu hatası: ${err.message}")
+                showStatus("Karışım modu hatası: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -4408,7 +4456,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Açıldı: ${item.displayName}", 2000L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Açma hatası: ${err.message}", 4500L)
+                showStatus("Açma hatası: ${translateEngineErrorTr(err)}", 4500L)
             }
         }
     }
@@ -4555,7 +4603,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Açıldı: ${info.name} (${info.width}×${info.height}$suffix)", 2400L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Açma hatası: ${err.message}", 5000L)
+                showStatus("Açma hatası: ${translateEngineErrorTr(err)}", 5000L)
             }
         }
     }
@@ -4589,7 +4637,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Kaydedildi (${bytes.size / 1024} KB)")
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Kayıt hatası: ${err.message}", 5000L)
+                showStatus("Kayıt hatası: ${translateEngineErrorTr(err)}", 5000L)
             }
         }
     }
@@ -4620,7 +4668,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus("Katman maskesi eklendi", 1600L)
-            }.onFailure { err -> showStatus("Maske eklenemedi: ${err.message}", 2600L) }
+            }.onFailure { err -> showStatus("Maske eklenemedi: ${translateEngineErrorTr(err)}", 2600L) }
         }
     }
 
@@ -4632,7 +4680,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus(if (enabled) "Maske açıldı" else "Maske geçici kapatıldı", 1400L)
-            }.onFailure { err -> showStatus("Maske değiştirilemedi: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Maske değiştirilemedi: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -4645,7 +4693,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus("Maske ters çevrildi", 1500L)
-            }.onFailure { err -> showStatus("Ters çevrilemedi: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Ters çevrilemedi: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -4658,7 +4706,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus("Katman maskesi silindi", 1600L)
-            }.onFailure { err -> showStatus("Maske silinemedi: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Maske silinemedi: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -4671,7 +4719,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus("Maske katmana uygulandı", 1600L)
-            }.onFailure { err -> showStatus("Maske uygulanamadı: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Maske uygulanamadı: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -4698,7 +4746,7 @@ class EditorViewModel : ViewModel() {
                 syncBrushToEngine()
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus(if (hideWithBlack) "Maske Modu: Siyah ile gizle" else "Maske Modu: Beyaz ile göster", 2000L)
-            }.onFailure { err -> showStatus("Maske modu açılamadı: ${err.message}", 2600L) }
+            }.onFailure { err -> showStatus("Maske modu açılamadı: ${translateEngineErrorTr(err)}", 2600L) }
         }
     }
 
@@ -4720,7 +4768,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus(if (nowClipped) "Kırpma maskesi bağlandı (↳)" else "Kırpma maskesi bırakıldı", 1600L)
-            }.onFailure { err -> showStatus("Kırpma maskesi: ${err.message}", 2600L) }
+            }.onFailure { err -> showStatus("Kırpma maskesi: ${translateEngineErrorTr(err)}", 2600L) }
         }
     }
 
@@ -4734,7 +4782,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus("Katman gruba alındı", 1500L)
-            }.onFailure { err -> showStatus("Gruplanamadı: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Gruplanamadı: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -4747,7 +4795,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus("Grup dağıtıldı", 1500L)
-            }.onFailure { err -> showStatus("Grup dağıtılamadı: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Grup dağıtılamadı: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -4769,7 +4817,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Ton Karışımı (Blend If) uygulandı", 1800L)
-            }.onFailure { err -> showStatus("Blend If hatası: ${err.message}", 2600L) }
+            }.onFailure { err -> showStatus("Blend If hatası: ${translateEngineErrorTr(err)}", 2600L) }
         }
     }
 
@@ -4804,7 +4852,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Kamera RAW Pro uygulandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Kamera RAW hatası: ${err.message}", 2800L)
+                showStatus("Kamera RAW hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -4820,7 +4868,7 @@ class EditorViewModel : ViewModel() {
                 }
                 showStatus("Lightroom .xmp önayarı yüklendi", 2000L)
             }.onFailure { err ->
-                showStatus("XMP yüklenemedi: ${err.message}", 3000L)
+                showStatus("XMP yüklenemedi: ${translateEngineErrorTr(err)}", 3000L)
             }
         }
     }
@@ -4867,7 +4915,7 @@ class EditorViewModel : ViewModel() {
                             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Lens düzeltme hatası: ${err.message}", 2800L)
+                showStatus("Lens düzeltme hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -4883,7 +4931,7 @@ class EditorViewModel : ViewModel() {
                 }
                 showStatus("3D LUT yüklendi: $name", 2000L)
             }.onFailure { err ->
-                showStatus("LUT okunamadı: ${err.message}", 3000L)
+                showStatus("LUT okunamadı: ${translateEngineErrorTr(err)}", 3000L)
             }
         }
     }
@@ -4906,7 +4954,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("3D LUT uygulandı: $fileName", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("3D LUT hatası: ${err.message}", 3000L)
+                showStatus("3D LUT hatası: ${translateEngineErrorTr(err)}", 3000L)
             }
         }
     }
@@ -4956,7 +5004,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("${list.size} fırça yüklendi ($name)")
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("ABR içe aktarma hatası: ${err.message}")
+                showStatus("ABR içe aktarma hatası: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -4973,7 +5021,7 @@ class EditorViewModel : ViewModel() {
                 }
                 showStatus("Fırça seçildi: ${summary.name}")
             }.onFailure { err ->
-                showStatus("Fırça seçilemedi: ${err.message}")
+                showStatus("Fırça seçilemedi: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -5059,7 +5107,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Yama uygulandı")
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Yama hatası: ${err.message}")
+                showStatus("Yama hatası: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -5073,7 +5121,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Kırmızı göz giderildi")
             }.onFailure { err ->
-                showStatus("Kırmızı göz: ${err.message}")
+                showStatus("Kırmızı göz: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -5097,7 +5145,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Katman stilleri uygulandı")
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Stil hatası: ${err.message}")
+                showStatus("Stil hatası: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -5159,7 +5207,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Nesne kaldırıldı", 1600L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Kaldırma hatası: ${err.message}", 2600L)
+                showStatus("Kaldırma hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -5201,7 +5249,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("İçerik duyarlı dolgu uygulandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("İçerik dolgu: ${err.message}", 2800L)
+                showStatus("İçerik dolgu: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -5235,7 +5283,7 @@ class EditorViewModel : ViewModel() {
                             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Akıllı taşıma: ${err.message}", 2800L)
+                showStatus("Akıllı taşıma: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -5264,7 +5312,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("İçerik duyarlı ölçekleme uygulandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Akıllı ölçekleme: ${err.message}", 2800L)
+                showStatus("Akıllı ölçekleme: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -5290,7 +5338,7 @@ class EditorViewModel : ViewModel() {
                 showStatus(if (magnetic) "Manyetik kement seçildi" else "Kement seçildi", 1500L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Kement hatası: ${err.message}", 2400L)
+                showStatus("Kement hatası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -5345,7 +5393,7 @@ class EditorViewModel : ViewModel() {
                             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Gökyüzü seç: ${err.message}", 2400L)
+                showStatus("Gökyüzü seç: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -5368,7 +5416,7 @@ class EditorViewModel : ViewModel() {
                             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Renk aralığı: ${err.message}", 2400L)
+                showStatus("Renk aralığı: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -5391,7 +5439,7 @@ class EditorViewModel : ViewModel() {
                             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Odak alanı: ${err.message}", 2400L)
+                showStatus("Odak alanı: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -5417,7 +5465,7 @@ class EditorViewModel : ViewModel() {
                             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Seçim değiştir: ${err.message}", 2400L)
+                showStatus("Seçim değiştir: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -5434,7 +5482,7 @@ class EditorViewModel : ViewModel() {
                             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Seçim hatası: ${err.message}", 2400L)
+                showStatus("Seçim hatası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -5455,7 +5503,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus(if (active) "Hızlı Maske AÇIK — Siyah/Beyaz fırçayla maskeyi boya" else "Hızlı Maske seçime dönüştürüldü", 2200L)
             }.onFailure { err ->
-                showStatus("Hızlı Maske: ${err.message}", 2400L)
+                showStatus("Hızlı Maske: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -5477,7 +5525,7 @@ class EditorViewModel : ViewModel() {
                 }
                 showStatus(lbl, 1500L)
             }.onFailure { err ->
-                showStatus("Simetri hatası: ${err.message}", 2200L)
+                showStatus("Simetri hatası: ${translateEngineErrorTr(err)}", 2200L)
             }
         }
     }
@@ -5524,7 +5572,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
             }.onFailure { err ->
-                showStatus("Kalem hatası: ${err.message}", 2200L)
+                showStatus("Kalem hatası: ${translateEngineErrorTr(err)}", 2200L)
             }
         }
     }
@@ -5542,7 +5590,7 @@ class EditorViewModel : ViewModel() {
                 refreshLayerThumbnails()
                 showStatus("Sihirli silgi uygulandı", 1400L)
             }.onFailure { err ->
-                showStatus("Sihirli silgi: ${err.message}", 2400L)
+                showStatus("Sihirli silgi: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -5560,7 +5608,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
             }.onFailure { err ->
-                showStatus("Arka plan silgisi: ${err.message}", 2400L)
+                showStatus("Arka plan silgisi: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -5579,7 +5627,7 @@ class EditorViewModel : ViewModel() {
                 refreshLayerThumbnails()
                 showStatus(if (s.adjBrushSubtract) "Ayar maskesinden silindi" else "Ayar fırçası uygulandı", 1400L)
             }.onFailure { err ->
-                showStatus("Ayar fırçası: ${err.message}", 2400L)
+                showStatus("Ayar fırçası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -5594,7 +5642,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
             }.onFailure { err ->
-                showStatus("Geçmiş fırçası: ${err.message}", 2400L)
+                showStatus("Geçmiş fırçası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -5612,7 +5660,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
             }.onFailure { err ->
-                showStatus("Sanat geçmişi: ${err.message}", 2400L)
+                showStatus("Sanat geçmişi: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -5638,7 +5686,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
             }.onFailure { err ->
-                showStatus("Düzeltme fırçası: ${err.message}", 2400L)
+                showStatus("Düzeltme fırçası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -5789,7 +5837,7 @@ class EditorViewModel : ViewModel() {
                             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Dolgu hatası: ${err.message}", 3200L)
+                showStatus("Dolgu hatası: ${translateEngineErrorTr(err)}", 3200L)
             }
         }
     }
@@ -5816,7 +5864,7 @@ class EditorViewModel : ViewModel() {
                             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Ölçekleme hatası: ${err.message}", 3200L)
+                showStatus("Ölçekleme hatası: ${translateEngineErrorTr(err)}", 3200L)
             }
         }
     }
@@ -5848,7 +5896,7 @@ class EditorViewModel : ViewModel() {
                     else -> if (locked) "Katman kilitlendi" else "Kilit kaldırıldı"
                 }
                 showStatus(label, 1600L)
-            }.onFailure { err -> showStatus("Kilit hatası: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Kilit hatası: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -5870,7 +5918,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus(if (toFront) "En üste taşındı" else "En alta taşındı", 1500L)
-            }.onFailure { err -> showStatus("Sıralama hatası: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Sıralama hatası: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -5882,7 +5930,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Katman hizalandı", 1400L)
-            }.onFailure { err -> showStatus("Hizalama hatası: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Hizalama hatası: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -5894,7 +5942,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Grup birleştirildi", 1800L)
-            }.onFailure { err -> showStatus("Grup birleştirilemedi: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Grup birleştirilemedi: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -5906,7 +5954,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers, maskViewMode = "off") }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Tüm katmanlar düzleştirildi", 1800L)
-            }.onFailure { err -> showStatus("Düzleştirme hatası: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Düzleştirme hatası: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -5918,7 +5966,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Renk dolgu katmanı eklendi", 1600L)
-            }.onFailure { err -> showStatus("Dolgu katmanı hatası: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Dolgu katmanı hatası: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -5929,7 +5977,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(layersIsolated = iso) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus(if (iso) "Katman izole edildi" else "İzolasyon kapatıldı", 1600L)
-            }.onFailure { err -> showStatus("İzolasyon hatası: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("İzolasyon hatası: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -5949,7 +5997,7 @@ class EditorViewModel : ViewModel() {
                     else -> "Tamamlandı"
                 }
                 showStatus(msg, 1800L)
-            }.onFailure { err -> showStatus("Akıllı Nesne: ${err.message}", 2600L) }
+            }.onFailure { err -> showStatus("Akıllı Nesne: ${translateEngineErrorTr(err)}", 2600L) }
         }
     }
 
@@ -5972,7 +6020,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Matting hatası: ${err.message}", 2600L)
+                showStatus("Matting hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -5985,7 +6033,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Katman stili güncellendi", 1600L)
-            }.onFailure { err -> showStatus("Stil aksiyonu: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Stil aksiyonu: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -6003,7 +6051,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Maske ayarları uygulandı", 1600L)
-            }.onFailure { err -> showStatus("Maske hatası: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Maske hatası: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -6019,7 +6067,7 @@ class EditorViewModel : ViewModel() {
                     else -> "Normal görünüm"
                 }
                 showStatus(msg, 1500L)
-            }.onFailure { err -> showStatus("Maske görünümü: ${err.message}", 2200L) }
+            }.onFailure { err -> showStatus("Maske görünümü: ${translateEngineErrorTr(err)}", 2200L) }
         }
     }
 
@@ -6034,7 +6082,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Tüm nesneler maskelendi", 2000L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Nesne maskeleme: ${err.message}", 2600L)
+                showStatus("Nesne maskeleme: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6047,7 +6095,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Şeffaflıktan maske oluşturuldu", 1600L)
-            }.onFailure { err -> showStatus("Maske hatası: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Maske hatası: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -6059,7 +6107,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Seçim maskeyle gizlendi", 1600L)
-            }.onFailure { err -> showStatus("Maske hatası: ${err.message}", 2400L) }
+            }.onFailure { err -> showStatus("Maske hatası: ${translateEngineErrorTr(err)}", 2400L) }
         }
     }
 
@@ -6096,7 +6144,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Dönüştürme hatası: ${err.message}", 2600L)
+                showStatus("Dönüştürme hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6117,7 +6165,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Bükme hatası: ${err.message}", 2600L)
+                showStatus("Bükme hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6153,7 +6201,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Kenar İnceltme hatası: ${err.message}", 2600L)
+                showStatus("Kenar İnceltme hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6171,7 +6219,7 @@ class EditorViewModel : ViewModel() {
                 showStatus(if (bounds != null) "Nesne seçildi" else "Nesne bulunamadı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Nesne seçimi: ${err.message}", 2400L)
+                showStatus("Nesne seçimi: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -6189,7 +6237,7 @@ class EditorViewModel : ViewModel() {
                 showStatus(if (bounds != null) "Nesne seçildi" else "Nesne bulunamadı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Nesne seçimi: ${err.message}", 2400L)
+                showStatus("Nesne seçimi: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -6202,7 +6250,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, selectionBounds = bounds) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Tüm tuval seçildi", 1400L)
-            }.onFailure { err -> showStatus("Seçim hatası: ${err.message}", 2200L) }
+            }.onFailure { err -> showStatus("Seçim hatası: ${translateEngineErrorTr(err)}", 2200L) }
         }
     }
 
@@ -6237,7 +6285,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Seçim dönüştürme hatası: ${err.message}", 2400L)
+                showStatus("Seçim dönüştürme hatası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -6266,7 +6314,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Kırpma hatası: ${err.message}", 2600L)
+                showStatus("Kırpma hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6291,7 +6339,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Tuval boyutu hatası: ${err.message}", 2600L)
+                showStatus("Tuval boyutu hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6309,7 +6357,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Kırpma (Trim) hatası: ${err.message}", 2600L)
+                showStatus("Kırpma (Trim) hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6327,7 +6375,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Tümünü göster hatası: ${err.message}", 2600L)
+                showStatus("Tümünü göster hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6345,7 +6393,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Döndürme hatası: ${err.message}", 2600L)
+                showStatus("Döndürme hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6377,7 +6425,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Degrade hatası: ${err.message}", 2600L)
+                showStatus("Degrade hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6399,7 +6447,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Kontur hatası: ${err.message}", 2600L)
+                showStatus("Kontur hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6417,7 +6465,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Fade uygulanamadı: ${err.message}", 2800L)
+                showStatus("Fade uygulanamadı: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -6445,7 +6493,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("$labelTr hatası: ${err.message}", 2800L)
+                showStatus("$labelTr hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -6472,7 +6520,7 @@ class EditorViewModel : ViewModel() {
                 refreshLayerThumbnails(force = false)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Geçmiş adımı hatası: ${err.message}", 2400L)
+                showStatus("Geçmiş adımı hatası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -6484,7 +6532,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(historyData = hData) }
                 showStatus("Anlık görüntü kaydedildi", 1600L)
             }.onFailure { err ->
-                showStatus("Anlık görüntü hatası: ${err.message}", 2400L)
+                showStatus("Anlık görüntü hatası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -6503,7 +6551,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Anlık görüntüye dönüldü", 1600L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Anlık görüntü hatası: ${err.message}", 2400L)
+                showStatus("Anlık görüntü hatası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -6515,7 +6563,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(historyData = hData) }
                 showStatus("Anlık görüntü silindi", 1400L)
             }.onFailure { err ->
-                showStatus("Silme hatası: ${err.message}", 2400L)
+                showStatus("Silme hatası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -6574,7 +6622,7 @@ class EditorViewModel : ViewModel() {
                 withContext(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Dışa aktarma hatası: ${err.message}", 5000L)
+                showStatus("Dışa aktarma hatası: ${translateEngineErrorTr(err)}", 5000L)
             }
         }
     }
@@ -6612,7 +6660,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Şekil birleştirme hatası: ${err.message}", 2800L)
+                showStatus("Şekil birleştirme hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -6635,7 +6683,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Ayar katmanı hatası: ${err.message}", 2800L)
+                showStatus("Ayar katmanı hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -6658,7 +6706,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Çerçeve hatası: ${err.message}", 2800L)
+                showStatus("Çerçeve hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -6677,7 +6725,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Çerçeveye dönüştürme hatası: ${err.message}", 2800L)
+                showStatus("Çerçeveye dönüştürme hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -6696,7 +6744,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Çerçeve sığdırma hatası: ${err.message}", 2600L)
+                showStatus("Çerçeve sığdırma hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6719,7 +6767,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Vektör maske hatası: ${err.message}", 2800L)
+                showStatus("Vektör maske hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
@@ -6738,7 +6786,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Vektör maske silinemedi: ${err.message}", 2600L)
+                showStatus("Vektör maske silinemedi: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6757,7 +6805,7 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Rasterize hatası: ${err.message}", 2600L)
+                showStatus("Rasterize hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6774,7 +6822,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Katmanlar eşit dağıtıldı", 1600L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Dağıtma hatası: ${err.message}", 2600L)
+                showStatus("Dağıtma hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6803,7 +6851,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Bağımsız Akıllı Nesne kopyalandı", 1800L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Kopyalama hatası: ${err.message}", 2600L)
+                showStatus("Kopyalama hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6831,12 +6879,12 @@ class EditorViewModel : ViewModel() {
                         showStatus("Akıllı Nesne içeriği değiştirildi", 1800L)
                     }.onFailure { err ->
                         _uiState.update { it.copy(isBusy = false) }
-                        showStatus("İçerik değiştirme hatası: ${err.message}", 2800L)
+                        showStatus("İçerik değiştirme hatası: ${translateEngineErrorTr(err)}", 2800L)
                     }
                 }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Görsel okunamadı: ${err.message}", 2600L)
+                showStatus("Görsel okunamadı: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }
@@ -6851,7 +6899,7 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails(force = false)
             }.onFailure { err ->
-                showStatus("Akıllı filtre hatası: ${err.message}", 2400L)
+                showStatus("Akıllı filtre hatası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -6867,7 +6915,7 @@ class EditorViewModel : ViewModel() {
                 refreshLayerThumbnails(force = false)
                 showStatus("Akıllı filtre silindi", 1400L)
             }.onFailure { err ->
-                showStatus("Silme hatası: ${err.message}", 2400L)
+                showStatus("Silme hatası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -6880,7 +6928,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, activeSmartFilters = sfs) }
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { err ->
-                showStatus("Sıralama hatası: ${err.message}", 2400L)
+                showStatus("Sıralama hatası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }
@@ -6895,7 +6943,7 @@ class EditorViewModel : ViewModel() {
                 refreshLayerThumbnails(force = false)
                 showStatus("Tüm akıllı filtreler temizlendi", 1600L)
             }.onFailure { err ->
-                showStatus("Temizleme hatası: ${err.message}", 2400L)
+                showStatus("Temizleme hatası: ${translateEngineErrorTr(err)}", 2400L)
             }
         }
     }

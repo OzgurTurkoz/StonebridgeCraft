@@ -120,6 +120,8 @@ internal fun CanvasSizeProPanel(
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
+    DisposableEffect(Unit) { onDispose { vm.endProxyPreview() } }
+
     val docW = state.docInfo?.width?.toInt() ?: 2048
     val docH = state.docInfo?.height?.toInt() ?: 2048
     var subTab by remember { mutableIntStateOf(0) } // 0: Tuval Boyutu, 1: Hızlı Tuval & Döndür
@@ -141,6 +143,7 @@ internal fun CanvasSizeProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -317,6 +320,8 @@ internal fun GradientProPanel(
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
+    DisposableEffect(Unit) { onDispose { vm.endProxyPreview() } }
+
     val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
     val docH = (state.docInfo?.height?.toInt() ?: 2048).toFloat()
 
@@ -367,6 +372,7 @@ internal fun GradientProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -525,6 +531,8 @@ internal fun StrokeProPanel(
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
+    DisposableEffect(Unit) { onDispose { vm.endProxyPreview() } }
+
     val locs = listOf("inside" to "İç", "center" to "Orta", "outside" to "Dış")
     val quickColors = listOf("#FFFFFF", "#000000", "#EF4444", "#F59E0B", "#10B981", "#3B82F6", "#A855F7")
     val modes = listOf("normal" to "Normal", "multiply" to "Çarp", "screen" to "Ekran", "overlay" to "Kaplama")
@@ -536,6 +544,7 @@ internal fun StrokeProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -629,6 +638,8 @@ internal fun FadeLastEditPanel(
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
+    DisposableEffect(Unit) { onDispose { vm.endProxyPreview() } }
+
     val modes = listOf(
         "normal" to "Normal",
         "multiply" to "Çarp",
@@ -646,6 +657,7 @@ internal fun FadeLastEditPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -771,6 +783,8 @@ internal fun FilterStudioProPanel(
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
+    DisposableEffect(Unit) { onDispose { vm.endProxyPreview() } }
+
     val tabLabels = listOf("Bulanıklık", "Keskinleştir", "Kumlama", "Stilize & Özel", "Distorsiyon")
     val currentSpec = FILTER_PRO_SPECS.find { it.cmdId == s.filterProCmd } ?: FILTER_PRO_SPECS.first()
     val tabItems = remember(s.filterProTab) { FILTER_PRO_SPECS.filter { it.tab == s.filterProTab } }
@@ -786,6 +800,7 @@ internal fun FilterStudioProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)

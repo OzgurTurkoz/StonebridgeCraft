@@ -128,6 +128,7 @@ internal fun ShapeBooleanProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -242,6 +243,8 @@ internal fun AdjustmentLayerProPanel(
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
+    DisposableEffect(Unit) { onDispose { vm.endProxyPreview() } }
+
     val curSpec = ADJ_LAYER_SPECS.find { it.kind == s.adjLayerKind } ?: ADJ_LAYER_SPECS.first()
     val triggerPreview: () -> Unit = {
         vm.updateProxyAdjustmentLayerPro(s.adjLayerKind, buildAdjLayerProJson(s))
@@ -252,6 +255,7 @@ internal fun AdjustmentLayerProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -355,6 +359,8 @@ internal fun FrameToolProPanel(
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
+    DisposableEffect(Unit) { onDispose { vm.endProxyPreview() } }
+
     val docW = (state.docInfo?.width?.toInt() ?: 2048).coerceAtLeast(16)
     val docH = (state.docInfo?.height?.toInt() ?: 2048).coerceAtLeast(16)
 
@@ -375,6 +381,7 @@ internal fun FrameToolProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -421,6 +428,8 @@ internal fun VectorMaskProPanel(
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
+    DisposableEffect(Unit) { onDispose { vm.endProxyPreview() } }
+
     val shapes = listOf(
         "ellipse" to "Elips",
         "roundedRect" to "Yuvarlak Kutu",
@@ -439,6 +448,7 @@ internal fun VectorMaskProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)

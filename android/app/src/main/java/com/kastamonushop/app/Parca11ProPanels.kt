@@ -64,7 +64,7 @@ internal fun Parca11ExtendedPanelHost(
         BottomPanel.MESH_WARP_PRO_EDIT -> MeshWarpProPanel(vm, state, s, closeToDock, commitToDock)
         BottomPanel.FREE_DISTORT_PRO_EDIT -> FreeDistortProPanel(vm, state, s, closeToDock, commitToDock)
         BottomPanel.COLOR_TO_ALPHA_PRO_EDIT -> ColorToAlphaProPanel(vm, s, closeToDock, commitToDock)
-        BottomPanel.CAST_SHADOW_WRAP_PRO_EDIT -> CastShadowWrapProPanel(vm, s, closeToDock, commitToDock)
+        BottomPanel.CAST_SHADOW_WRAP_PRO_EDIT -> CastShadowWrapProPanel(vm, state, s, closeToDock, commitToDock)
         BottomPanel.TILT_IRIS_PRO_EDIT -> TiltIrisProPanel(vm, state, s, closeToDock, commitToDock)
         else -> Unit
     }
@@ -90,7 +90,7 @@ private fun MeshWarpProPanel(
 
     LaunchedEffect(Unit) {
         if (s.meshWarpPoints.size != s.meshWarpCols * s.meshWarpRows) {
-            s.resetMeshWarpGrid(docW, docH, s.meshWarpCols, s.meshWarpRows)
+            s.resetMeshWarpGrid(docW, docH, s.meshWarpCols, s.meshWarpRows, vm.getActiveLayerBoundsArray())
         }
     }
 
@@ -148,7 +148,7 @@ private fun MeshWarpProPanel(
             }
             ProPill(
                 selected = false,
-                onClick = { s.resetMeshWarpGrid(docW, docH, s.meshWarpCols, s.meshWarpRows) },
+                onClick = { s.resetMeshWarpGrid(docW, docH, s.meshWarpCols, s.meshWarpRows, vm.getActiveLayerBoundsArray()) },
                 label = { Text("Ağı Sıfırla", fontSize = 10.5.sp) }
             )
         }
@@ -188,7 +188,7 @@ private fun FreeDistortProPanel(
 
     LaunchedEffect(Unit) {
         if (s.freeDistortQuad.size != 4) {
-            s.resetFreeDistortQuad(docW, docH)
+            s.resetFreeDistortQuad(docW, docH, vm.getActiveLayerBoundsArray())
         }
     }
 
@@ -238,7 +238,7 @@ private fun FreeDistortProPanel(
             }
             ProPill(
                 selected = false,
-                onClick = { s.resetFreeDistortQuad(docW, docH) },
+                onClick = { s.resetFreeDistortQuad(docW, docH, vm.getActiveLayerBoundsArray()) },
                 label = { Text("Köşeleri Sıfırla", fontSize = 10.5.sp) }
             )
         }
@@ -256,7 +256,10 @@ private fun ColorToAlphaProPanel(
     onCommitted: () -> Unit
 ) {
     DisposableEffect(Unit) {
-        onDispose { vm.endProxyPreview() }
+        onDispose {
+            s.c2aPickingColor = false
+            vm.endProxyPreview()
+        }
     }
 
     LaunchedEffect(s.c2aColorHex, s.c2aTransThresh, s.c2aOpacThresh) {
@@ -352,10 +355,15 @@ private fun ColorToAlphaProPanel(
 @Composable
 private fun CastShadowWrapProPanel(
     vm: EditorViewModel,
+    state: EditorUiState,
     s: StudioSessionState,
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
+    val activeLayerHasAlpha = remember(state.layers, state.docInfo) {
+        vm.activeLayerHasTransparency()
+    }
+
     DisposableEffect(Unit) {
         onDispose { vm.endProxyPreview() }
     }
@@ -413,6 +421,25 @@ private fun CastShadowWrapProPanel(
                 }
             }
         )
+
+        if (!activeLayerHasAlpha) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0x33F59E0B))
+                    .border(1.dp, Color(0x88F59E0B), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Bu araç arka planı kaldırılmış şeffaf katmanlarda çalışır; önce 'Arka Planı Kaldır' kullanın.",
+                    color = Color(0xFFFDE68A),
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp
+                )
+            }
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
