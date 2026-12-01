@@ -162,7 +162,7 @@ private fun LocalLightMaskProPanel(
                 value = s.llmExposure,
                 range = -2.5f..2.5f,
                 defaultValue = 0f,
-                valueLabel = String.format("%+.2f", s.llmExposure),
+                valueText = String.format("%+.2f", s.llmExposure),
                 onChange = { s.llmExposure = it }
             )
             CompactSliderRow(
@@ -170,7 +170,7 @@ private fun LocalLightMaskProPanel(
                 value = s.llmContrast,
                 range = -1f..1f,
                 defaultValue = 0f,
-                valueLabel = "${(s.llmContrast * 100).roundToInt()}%",
+                valueText = "${(s.llmContrast * 100).roundToInt()}%",
                 onChange = { s.llmContrast = it }
             )
             CompactSliderRow(
@@ -178,7 +178,7 @@ private fun LocalLightMaskProPanel(
                 value = s.llmWarmth,
                 range = -1f..1f,
                 defaultValue = 0f,
-                valueLabel = "${(s.llmWarmth * 100).roundToInt()}",
+                valueText = "${(s.llmWarmth * 100).roundToInt()}",
                 onChange = { s.llmWarmth = it }
             )
         } else {
@@ -187,7 +187,7 @@ private fun LocalLightMaskProPanel(
                 value = s.llmSaturation,
                 range = -1f..1f,
                 defaultValue = 0f,
-                valueLabel = "${(s.llmSaturation * 100).roundToInt()}%",
+                valueText = "${(s.llmSaturation * 100).roundToInt()}%",
                 onChange = { s.llmSaturation = it }
             )
             CompactSliderRow(
@@ -195,7 +195,7 @@ private fun LocalLightMaskProPanel(
                 value = s.llmClarity,
                 range = -1f..1f,
                 defaultValue = 0f,
-                valueLabel = "${(s.llmClarity * 100).roundToInt()}%",
+                valueText = "${(s.llmClarity * 100).roundToInt()}%",
                 onChange = { s.llmClarity = it }
             )
             CompactSliderRow(
@@ -203,7 +203,7 @@ private fun LocalLightMaskProPanel(
                 value = s.llmFeather,
                 range = 0.05f..1f,
                 defaultValue = 0.45f,
-                valueLabel = "${(s.llmFeather * 100).roundToInt()}%",
+                valueText = "${(s.llmFeather * 100).roundToInt()}%",
                 onChange = { s.llmFeather = it }
             )
         }
@@ -264,7 +264,7 @@ private fun FrequencySeparationProPanel(
             value = s.fsRadiusPx,
             range = 1f..24f,
             defaultValue = 4f,
-            valueLabel = "${s.fsRadiusPx.roundToInt()} px",
+            valueText = "${s.fsRadiusPx.roundToInt()} px",
             onChange = { s.fsRadiusPx = it }
         )
     }
@@ -395,7 +395,7 @@ private fun PatternFillProPanel(
             value = s.patScalePct,
             range = 10f..400f,
             defaultValue = 100f,
-            valueLabel = "${s.patScalePct.roundToInt()}%",
+            valueText = "${s.patScalePct.roundToInt()}%",
             onChange = { s.patScalePct = it }
         )
         CompactSliderRow(
@@ -403,7 +403,7 @@ private fun PatternFillProPanel(
             value = s.patAngleDeg,
             range = -180f..180f,
             defaultValue = 0f,
-            valueLabel = "${s.patAngleDeg.roundToInt()}°",
+            valueText = "${s.patAngleDeg.roundToInt()}°",
             onChange = { s.patAngleDeg = it }
         )
         CompactSliderRow(
@@ -411,7 +411,7 @@ private fun PatternFillProPanel(
             value = s.patOpacity,
             range = 0.05f..1f,
             defaultValue = 0.85f,
-            valueLabel = "${(s.patOpacity * 100).roundToInt()}%",
+            valueText = "${(s.patOpacity * 100).roundToInt()}%",
             onChange = { s.patOpacity = it }
         )
     }
@@ -563,7 +563,7 @@ private fun TimelineAnimProPanel(
             value = s.tlFps,
             range = 1f..24f,
             defaultValue = 6f,
-            valueLabel = "${s.tlFps.roundToInt()} FPS",
+            valueText = "${s.tlFps.roundToInt()} FPS",
             onChange = {
                 s.tlFps = it
                 vm.timelineCreateOrUpdatePro(totalFrames, it, exists = s.tlActive)
@@ -602,8 +602,8 @@ internal fun LocalLightMaskOverlay(
                     val cv = canvasView ?: return@awaitEachGesture
                     val p0 = cv.docToScreen(curX0 * docW, curY0 * docH)
                     val p1 = cv.docToScreen(curX1 * docW, curY1 * docH)
-                    val d0 = hypot(down.position.x - p0.x, down.position.y - p0.y)
-                    val d1 = hypot(down.position.x - p1.x, down.position.y - p1.y)
+                    val d0 = hypot(down.position.x - p0.first, down.position.y - p0.second)
+                    val d1 = hypot(down.position.x - p1.first, down.position.y - p1.second)
                     val hitRadius = 64f
                     val dragIdx = when {
                         d0 <= hitRadius && d0 <= d1 -> 0
@@ -623,8 +623,8 @@ internal fun LocalLightMaskOverlay(
                         } else if (dragIdx >= 0) {
                             val ch = pressed.first()
                             val docPt = cv.screenToDoc(ch.position.x, ch.position.y)
-                            val nx = (docPt.x / docW.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                            val ny = (docPt.y / docH.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            val nx = (docPt.first / docW.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            val ny = (docPt.second / docH.coerceAtLeast(1f)).coerceIn(0f, 1f)
                             if (dragIdx == 0) {
                                 onHandlesChanged(nx, ny, curX1, curY1)
                             } else {
@@ -641,8 +641,8 @@ internal fun LocalLightMaskOverlay(
         val cv = canvasView ?: return@Canvas
         val p0 = cv.docToScreen(x0Norm * docW, y0Norm * docH)
         val p1 = cv.docToScreen(x1Norm * docW, y1Norm * docH)
-        val s0 = Offset(p0.x, p0.y)
-        val s1 = Offset(p1.x, p1.y)
+        val s0 = Offset(p0.first, p0.second)
+        val s1 = Offset(p1.first, p1.second)
 
         if (mode == "radial") {
             val r = hypot(s1.x - s0.x, s1.y - s0.y).coerceAtLeast(12f)

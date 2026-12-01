@@ -1549,9 +1549,9 @@ internal object ToolRegistryV2 {
         ) {
             vm.setTool(ActiveTool.NONE)
             s.activePanel = BottomPanel.TILT_IRIS_PRO_EDIT
-        }
+        },
         // v2.9.12 — Parça 2: Bölgesel Işık, Frekans Ayrıştırma, Desen Dolgu, Kare Animasyon
-        add(
+        StudioToolSpec(
             id = "local_light_mask_pro",
             title = "Bölgesel Işık Maskesi",
             workspace = StudioWorkspace.LIGHT,
@@ -1563,8 +1563,8 @@ internal object ToolRegistryV2 {
             vm.setTool(ActiveTool.NONE)
             s.resetLocalLightMask()
             s.activePanel = BottomPanel.LOCAL_LIGHT_MASK_PRO_EDIT
-        }
-        add(
+        },
+        StudioToolSpec(
             id = "freq_sep_pro",
             title = "Frekans Ayrıştırma",
             workspace = StudioWorkspace.STUDIO,
@@ -1577,8 +1577,8 @@ internal object ToolRegistryV2 {
             s.fsRadiusPx = 4f
             s.fsPreviewMode = "combined"
             s.activePanel = BottomPanel.FREQ_SEP_PRO_EDIT
-        }
-        add(
+        },
+        StudioToolSpec(
             id = "pattern_fill_pro",
             title = "Desen Dolgu & Tanımla",
             workspace = StudioWorkspace.DRAW,
@@ -1589,8 +1589,8 @@ internal object ToolRegistryV2 {
         ) {
             vm.setTool(ActiveTool.NONE)
             s.activePanel = BottomPanel.PATTERN_FILL_PRO_EDIT
-        }
-        add(
+        },
+        StudioToolSpec(
             id = "timeline_anim_pro",
             title = "Kare Animasyon & GIF",
             workspace = StudioWorkspace.STUDIO,
