@@ -927,4 +927,57 @@ internal class StudioSessionState {
     var tiAngleDeg by mutableFloatStateOf(0f)
     var tiBlurPx by mutableFloatStateOf(18f)
     var tiFeather by mutableFloatStateOf(0.4f)
+
+    // v2.9.12 — Parça 2: Bölgesel Işık Maskesi, Frekans Ayrıştırma, Desen Dolgu, Zaman Çizelgesi
+    var llmMode by mutableStateOf("linear")
+    var llmX0 by mutableFloatStateOf(0.25f)
+    var llmY0 by mutableFloatStateOf(0.30f)
+    var llmX1 by mutableFloatStateOf(0.75f)
+    var llmY1 by mutableFloatStateOf(0.70f)
+    var llmFeather by mutableFloatStateOf(0.45f)
+    var llmInvert by mutableStateOf(false)
+    var llmExposure by mutableFloatStateOf(0.65f)
+    var llmContrast by mutableFloatStateOf(0.10f)
+    var llmWarmth by mutableFloatStateOf(0.0f)
+    var llmSaturation by mutableFloatStateOf(0.0f)
+    var llmClarity by mutableFloatStateOf(0.15f)
+    var llmTab by mutableIntStateOf(0)
+
+    fun resetLocalLightMask() {
+        llmMode = "linear"
+        llmX0 = 0.25f
+        llmY0 = 0.30f
+        llmX1 = 0.75f
+        llmY1 = 0.70f
+        llmFeather = 0.45f
+        llmInvert = false
+        llmExposure = 0.65f
+        llmContrast = 0.10f
+        llmWarmth = 0.0f
+        llmSaturation = 0.0f
+        llmClarity = 0.15f
+        llmTab = 0
+    }
+
+    var fsRadiusPx by mutableFloatStateOf(4f)
+    var fsPreviewMode by mutableStateOf("combined")
+
+    var patSelectedId by mutableStateOf("Checkerboard")
+    var patList by mutableStateOf<List<Pair<String, String>>>(emptyList())
+    var patScalePct by mutableFloatStateOf(100f)
+    var patAngleDeg by mutableFloatStateOf(0f)
+    var patPhaseX by mutableFloatStateOf(0f)
+    var patPhaseY by mutableFloatStateOf(0f)
+    var patOpacity by mutableFloatStateOf(0.85f)
+    var patNewName by mutableStateOf("Özel Desen")
+
+    var tlActive by mutableStateOf(false)
+    var tlFps by mutableFloatStateOf(6f)
+    var tlCurrentFrame by mutableIntStateOf(0)
+    var tlDuration by mutableIntStateOf(1)
+    var tlPlaying by mutableStateOf(false)
+    var tlLoop by mutableStateOf(true)
+    var tlUseLayersAsFrames by mutableStateOf(true)
+    var tlExportMaxDim by mutableIntStateOf(640)
+
 }

@@ -90,7 +90,7 @@ private fun MeshWarpProPanel(
 
     LaunchedEffect(Unit) {
         if (s.meshWarpPoints.size != s.meshWarpCols * s.meshWarpRows) {
-            s.resetMeshWarpGrid(docW, docH, s.meshWarpCols, s.meshWarpRows, vm.getActiveLayerBoundsArray())
+            vm.loadActiveLayerBoundsAsync { bounds -> s.resetMeshWarpGrid(docW, docH, s.meshWarpCols, s.meshWarpRows, bounds) }
         }
     }
 
@@ -148,7 +148,7 @@ private fun MeshWarpProPanel(
             }
             ProPill(
                 selected = false,
-                onClick = { s.resetMeshWarpGrid(docW, docH, s.meshWarpCols, s.meshWarpRows, vm.getActiveLayerBoundsArray()) },
+                onClick = { vm.loadActiveLayerBoundsAsync { bounds -> s.resetMeshWarpGrid(docW, docH, s.meshWarpCols, s.meshWarpRows, bounds) } },
                 label = { Text("Ağı Sıfırla", fontSize = 10.5.sp) }
             )
         }
@@ -188,7 +188,7 @@ private fun FreeDistortProPanel(
 
     LaunchedEffect(Unit) {
         if (s.freeDistortQuad.size != 4) {
-            s.resetFreeDistortQuad(docW, docH, vm.getActiveLayerBoundsArray())
+            vm.loadActiveLayerBoundsAsync { bounds -> s.resetFreeDistortQuad(docW, docH, bounds) }
         }
     }
 
@@ -238,7 +238,7 @@ private fun FreeDistortProPanel(
             }
             ProPill(
                 selected = false,
-                onClick = { s.resetFreeDistortQuad(docW, docH, vm.getActiveLayerBoundsArray()) },
+                onClick = { vm.loadActiveLayerBoundsAsync { bounds -> s.resetFreeDistortQuad(docW, docH, bounds) } },
                 label = { Text("Köşeleri Sıfırla", fontSize = 10.5.sp) }
             )
         }
@@ -360,9 +360,10 @@ private fun CastShadowWrapProPanel(
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
-    val activeLayerHasAlpha = remember(state.layers, state.docInfo) {
-        vm.activeLayerHasTransparency()
+    LaunchedEffect(state.layers, state.docInfo) {
+        vm.refreshActiveLayerTransparencyAsync()
     }
+    val activeLayerHasAlpha = state.activeLayerHasTransparency
 
     DisposableEffect(Unit) {
         onDispose { vm.endProxyPreview() }

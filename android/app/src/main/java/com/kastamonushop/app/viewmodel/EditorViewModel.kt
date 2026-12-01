@@ -194,7 +194,9 @@ data class EditorUiState(
     // v2.6.0 Parça 5: Visual History & Snapshots
     val historyData: uniffi.kastamonushop_ffi.HistoryPanelData? = null,
     // v2.8.0 Parça 7: Smart Filters
-    val activeSmartFilters: List<uniffi.kastamonushop_ffi.SmartFilterItem> = emptyList()
+    val activeSmartFilters: List<uniffi.kastamonushop_ffi.SmartFilterItem> = emptyList(),
+    // v2.9.12: Async active layer transparency flag (computed on paintExecutor)
+    val activeLayerHasTransparency: Boolean = true
 )
 
 class EditorViewModel : ViewModel() {
@@ -2685,14 +2687,288 @@ class EditorViewModel : ViewModel() {
             .toString()
     }
 
-    fun getActiveLayerBoundsArray(): FloatArray? = runCatching {
-        val b = engine.getActiveLayerBounds() ?: return@runCatching null
-        floatArrayOf(b.x0.toFloat(), b.y0.toFloat(), b.x1.toFloat(), b.y1.toFloat())
-    }.getOrNull()
+    fun loadActiveLayerBoundsAsync(onResult: (FloatArray?) -> Unit) {
+        paintExecutor.execute {
+            val arr = runCatching {
+                val b = engine.getActiveLayerBounds() ?: return@runCatching null
+                floatArrayOf(b.x0.toFloat(), b.y0.toFloat(), b.x1.toFloat(), b.y1.toFloat())
+            }.getOrNull()
+            viewModelScope.launch(Dispatchers.Main) {
+                onResult(arr)
+            }
+        }
+    }
 
-    fun activeLayerHasTransparency(): Boolean = runCatching {
-        engine.activeLayerHasTransparency()
-    }.getOrDefault(true)
+    fun refreshActiveLayerTransparencyAsync() {
+        paintExecutor.execute {
+            val hasAlpha = runCatching { engine.activeLayerHasTransparency() }.getOrDefault(true)
+            _uiState.update { it.copy(activeLayerHasTransparency = hasAlpha) }
+        }
+    }
+
+    // =========================================================================
+    // v2.9.12 — Parça 2: Bölgesel Işık, Frekans Ayrıştırma, Desen Dolgu,
+    // Kare Animasyon Zaman Çizelgesi & Offline GIF Dışa Aktarma
+    // =========================================================================
+
+    fun updateProxyLocalLightMaskPro(
+        mode: String, x0: Float, y0: Float, x1: Float, y1: Float,
+        feather: Float, invert: Boolean,
+        exposure: Float, contrast: Float, warmth: Float, saturation: Float, clarity: Float
+    ) {
+        launchLatestProxy(24L) {
+            runCatching {
+                engine.updateProxyLocalLightMaskPro(
+                    mode, x0, y0, x1, y1, feather, invert,
+                    exposure, contrast, warmth, saturation, clarity
+                )
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
+        }
+    }
+
+    fun applyLocalLightMaskPro(
+        mode: String, x0: Float, y0: Float, x1: Float, y1: Float,
+        feather: Float, invert: Boolean,
+        exposure: Float, contrast: Float, warmth: Float, saturation: Float, clarity: Float,
+        onSuccess: () -> Unit = {}
+    ) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyLocalLightMaskPro(
+                    mode, x0, y0, x1, y1, feather, invert,
+                    exposure, contrast, warmth, saturation, clarity
+                )
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Bölgesel ışık maskesi katmanı eklendi", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Bölgesel ışık hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+        }
+    }
+
+    fun updateProxyFrequencySeparationPro(radiusPx: Float, previewMode: String) {
+        launchLatestProxy(28L) {
+            runCatching {
+                engine.updateProxyFrequencySeparationPro(radiusPx, previewMode)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
+        }
+    }
+
+    fun applyFrequencySeparationPro(radiusPx: Float, onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyFrequencySeparationPro(radiusPx)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Frekans Ayrıştırma (Düşük + Yüksek Frekans) katmanları oluşturuldu", 2400L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Frekans ayrıştırma hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+        }
+    }
+
+    fun listPatternsAsync(onResult: (List<Pair<String, String>>) -> Unit) {
+        paintExecutor.execute {
+            val list = runCatching {
+                val raw = engine.listPatternsJson()
+                val root = org.json.JSONObject(raw)
+                val arr = root.optJSONArray("patterns") ?: org.json.JSONArray()
+                val items = mutableListOf<Pair<String, String>>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").ifBlank { obj.optString("name") }
+                    val name = obj.optString("name").ifBlank { id }
+                    if (id.isNotBlank()) items.add(id to name)
+                }
+                items
+            }.getOrDefault(emptyList())
+            viewModelScope.launch(Dispatchers.Main) { onResult(list) }
+        }
+    }
+
+    fun definePatternPro(name: String, onDone: (String?) -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                val raw = engine.definePatternPro(name)
+                val obj = runCatching { org.json.JSONObject(raw) }.getOrNull()
+                val newId = obj?.optString("id")?.takeIf { it.isNotBlank() } ?: name
+                showStatus("'$name' deseni kütüphaneye kaydedildi", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onDone(newId) }
+            }.onFailure { err ->
+                showStatus("Desen tanımlama hatası: ${translateEngineErrorTr(err)}", 2800L)
+                viewModelScope.launch(Dispatchers.Main) { onDone(null) }
+            }
+        }
+    }
+
+    fun deletePatternPro(patternId: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.deletePatternPro(patternId)
+                showStatus("Desen silindi", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Desen silinemedi: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        }
+    }
+
+    fun updateProxyPatternFillPro(
+        patternId: String, scalePct: Float, angleDeg: Float,
+        phaseX: Float, phaseY: Float, opacity: Float
+    ) {
+        launchLatestProxy(24L) {
+            runCatching {
+                engine.updateProxyPatternFillPro(patternId, scalePct, angleDeg, phaseX, phaseY, opacity)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
+        }
+    }
+
+    fun applyPatternFillPro(
+        patternId: String, scalePct: Float, angleDeg: Float,
+        phaseX: Float, phaseY: Float, opacity: Float,
+        onSuccess: () -> Unit = {}
+    ) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyPatternFillPro(patternId, scalePct, angleDeg, phaseX, phaseY, opacity)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Desen dolgu katmanı eklendi", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Desen dolgu hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+        }
+    }
+
+    fun timelineInfoAsync(onResult: (Boolean, Float, Int, Int) -> Unit) {
+        paintExecutor.execute {
+            val res = runCatching {
+                val raw = engine.timelineInfoJson()
+                val tl = org.json.JSONObject(raw).optJSONObject("timeline")
+                if (tl == null) {
+                    val count = engine.getLayers().size.coerceAtLeast(1)
+                    Quadruple(false, 6f, 0, count)
+                } else {
+                    Quadruple(
+                        true,
+                        tl.optDouble("fps", 6.0).toFloat(),
+                        tl.optInt("current", 0),
+                        tl.optInt("duration", 1).coerceAtLeast(1)
+                    )
+                }
+            }.getOrNull()
+            viewModelScope.launch(Dispatchers.Main) {
+                if (res != null) onResult(res.a, res.b, res.c, res.d)
+            }
+        }
+    }
+
+    private data class Quadruple(val a: Boolean, val b: Float, val c: Int, val d: Int)
+
+    fun timelineCreateOrUpdatePro(duration: Int, fps: Float, exists: Boolean, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                if (exists) {
+                    engine.timelineSetPropsPro(duration.coerceAtLeast(1).toUInt(), fps)
+                } else {
+                    engine.timelineCreatePro(duration.coerceAtLeast(1).toUInt(), fps)
+                }
+                NativeSurfaceBridge.nativeRenderFrame()
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Zaman çizelgesi hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        }
+    }
+
+    fun timelineSetFramePro(frame: Int, syncLayerVisibility: Boolean) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.timelineSetFramePro(frame.coerceAtLeast(0).toUInt(), syncLayerVisibility)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
+        }
+    }
+
+    fun timelineAddFrameLayerPro(duplicateCurrent: Boolean, onDone: (Int) -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.timelineAddFrameLayerPro(duplicateCurrent)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus(if (duplicateCurrent) "Kare çoğaltıldı" else "Yeni boş kare eklendi", 1600L)
+                viewModelScope.launch(Dispatchers.Main) { onDone(layers.size) }
+            }.onFailure { err ->
+                showStatus("Kare eklenemedi: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        }
+    }
+
+    fun timelineDeletePro(onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.timelineDeletePro()
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Zaman çizelgesi kapatıldı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Zaman çizelgesi silinemedi: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        }
+    }
+
+    fun exportAnimatedGifToUri(
+        context: Context,
+        uri: Uri,
+        fps: Float,
+        maxDim: Int,
+        loopForever: Boolean,
+        useLayersAsFrames: Boolean
+    ) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val bytes = engine.exportAnimatedGifBytes(
+                    fps = fps,
+                    maxDim = maxDim.coerceIn(64, 1080).toUInt(),
+                    loopForever = loopForever,
+                    useLayersAsFrames = useLayersAsFrames
+                )
+                context.contentResolver.openOutputStream(uri)?.use { os ->
+                    os.write(bytes)
+                    os.flush()
+                } ?: throw IllegalStateException("Dosya yazma akışı açılamadı")
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Animasyonlu GIF kaydedildi (${bytes.size / 1024} KB)", 2800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("GIF dışa aktarma hatası: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        }
+    }
 
     private fun translateEngineErrorTr(err: Throwable?): String {
         val raw = err?.message?.trim().orEmpty()

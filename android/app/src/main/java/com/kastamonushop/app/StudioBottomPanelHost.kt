@@ -117,7 +117,8 @@ internal fun StudioBottomPanelHost(
     onPushGpuTransformPreview: (Int, Boolean, Boolean) -> Unit,
     onPickVpPasteImage: () -> Unit = {},
     onPickPanoPhotos: () -> Unit = {},
-    onPickHdrPhotos: () -> Unit = {}
+    onPickHdrPhotos: () -> Unit = {},
+    onExportGifRequest: () -> Unit = {}
 ) {
             val activeColor = remember(state.colorHex) {
                 runCatching { Color(AndroidColor.parseColor(state.colorHex)) }
@@ -1934,6 +1935,16 @@ internal fun StudioBottomPanelHost(
                     vm = vm,
                     state = state,
                     s = s
+                )
+                BottomPanel.LOCAL_LIGHT_MASK_PRO_EDIT,
+                BottomPanel.FREQ_SEP_PRO_EDIT,
+                BottomPanel.PATTERN_FILL_PRO_EDIT,
+                BottomPanel.TIMELINE_ANIM_PRO_EDIT -> Parca12ExtendedPanelHost(
+                    panel = panel,
+                    vm = vm,
+                    state = state,
+                    s = s,
+                    onExportGifRequest = onExportGifRequest
                 )
                 BottomPanel.PALETTE_STUDIO_PRO_EDIT,
                 BottomPanel.BRUSH_DYNAMICS_PRO_EDIT,

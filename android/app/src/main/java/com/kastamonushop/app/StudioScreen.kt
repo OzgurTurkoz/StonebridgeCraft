@@ -527,7 +527,10 @@ fun StonebridgeStudioScreen(
             s.activePanel == BottomPanel.FREE_DISTORT_PRO_EDIT ||
             s.activePanel == BottomPanel.COLOR_TO_ALPHA_PRO_EDIT ||
             s.activePanel == BottomPanel.CAST_SHADOW_WRAP_PRO_EDIT ||
-            s.activePanel == BottomPanel.TILT_IRIS_PRO_EDIT
+            s.activePanel == BottomPanel.TILT_IRIS_PRO_EDIT ||
+            s.activePanel == BottomPanel.LOCAL_LIGHT_MASK_PRO_EDIT ||
+            s.activePanel == BottomPanel.FREQ_SEP_PRO_EDIT ||
+            s.activePanel == BottomPanel.PATTERN_FILL_PRO_EDIT
         if (!isProxyPanel) {
             vm.endProxyPreview()
         }
@@ -543,7 +546,22 @@ fun StonebridgeStudioScreen(
         }
     }
 
-    val openDocLauncher = rememberLauncherForActivityResult(
+        val gifExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("image/gif")
+    ) { uri ->
+        if (uri != null) {
+            vm.exportAnimatedGifToUri(
+                context = context,
+                uri = uri,
+                fps = s.tlFps,
+                maxDim = s.tlExportMaxDim,
+                loopForever = s.tlLoop,
+                useLayersAsFrames = s.tlUseLayersAsFrames
+            )
+        }
+    }
+
+val openDocLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
@@ -1005,6 +1023,25 @@ fun StonebridgeStudioScreen(
         ) {
             val docW = (state.docInfo?.width ?: 2048u).toFloat()
             val docH = (state.docInfo?.height ?: 2048u).toFloat()
+        // v2.9.12 Interactive Local Light Mask Overlay (Linear / Radial)
+        if (s.activePanel == BottomPanel.LOCAL_LIGHT_MASK_PRO_EDIT) {
+            val lDocW = (state.docInfo?.width ?: 2048u).toFloat()
+            val lDocH = (state.docInfo?.height ?: 2048u).toFloat()
+            LocalLightMaskOverlay(
+                canvasView = s.canvasViewRef,
+                cameraTick = s.cameraTick,
+                docW = lDocW,
+                docH = lDocH,
+                mode = s.llmMode,
+                x0Norm = s.llmX0,
+                y0Norm = s.llmY0,
+                x1Norm = s.llmX1,
+                y1Norm = s.llmY1,
+                onHandlesChanged = { nx0, ny0, nx1, ny1 ->
+                    s.llmX0 = nx0; s.llmY0 = ny0; s.llmX1 = nx1; s.llmY1 = ny1
+                }
+            )
+        }
         // v2.9.10 Interactive Mesh Warp Grid Overlay
         if (s.activePanel == BottomPanel.MESH_WARP_PRO_EDIT) {
             MeshWarpGridOverlay(
@@ -3820,7 +3857,8 @@ fun StonebridgeStudioScreen(
                     imageChooserLauncher.launch(buildDirectGalleryPickIntent(context))
                 },
                 onPickPanoPhotos = { panoMultiPickerLauncher.launch("image/*") },
-                onPickHdrPhotos = { hdrMultiPickerLauncher.launch("image/*") }
+                onPickHdrPhotos = { hdrMultiPickerLauncher.launch("image/*") },
+                onExportGifRequest = { gifExportLauncher.launch("StonebridgeCraft_anim.gif") }
             )
         }
         }

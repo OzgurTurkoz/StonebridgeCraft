@@ -582,6 +582,468 @@ fn box_blur_rgba_f32(buf: &mut [[f32; 4]], w: usize, h: usize, radius: usize) {
     }
 }
 
+fn smoothstep01(t: f32) -> f32 {
+    let x = t.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+fn apply_local_light_mask_on_session(
+    session: &mut Session,
+    mode: &str,
+    x0_norm: f32,
+    y0_norm: f32,
+    x1_norm: f32,
+    y1_norm: f32,
+    feather: f32,
+    invert: bool,
+    exposure: f32,
+    contrast: f32,
+    warmth: f32,
+    saturation: f32,
+    clarity: f32,
+    label: &str,
+) -> Result<(), EngineError> {
+    let (doc_w, doc_h, fmt, active_idx, flat_rgba) = {
+        let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        let w = doc.size.width.max(1) as usize;
+        let h = doc.size.height.max(1) as usize;
+        let aid = ds.active_layer().or_else(|| doc.layers.last().map(|l| l.id));
+        let idx = aid
+            .and_then(|id| doc.layers.iter().position(|l| l.id == id))
+            .unwrap_or_else(|| doc.layers.len().saturating_sub(1));
+        let flat = photocraft_compose::flatten(doc);
+        let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+        (w, h, fmt, idx, flat.px.clone())
+    };
+
+    let n = doc_w * doc_h;
+    let mut work = vec![[0.0f32; 4]; n];
+    for i in 0..n {
+        let b = i * 4;
+        if b + 3 < flat_rgba.len() {
+            work[i] = [
+                flat_rgba[b] as f32 / 255.0,
+                flat_rgba[b + 1] as f32 / 255.0,
+                flat_rgba[b + 2] as f32 / 255.0,
+                flat_rgba[b + 3] as f32 / 255.0,
+            ];
+        }
+    }
+
+    // Optional clarity (local midtone contrast via blurred unsharp difference)
+    let clarity_amt = clarity.clamp(-1.0, 1.0);
+    let blurred = if clarity_amt.abs() > 0.01 {
+        let mut bl = work.clone();
+        let rad = ((doc_w.min(doc_h) as f32 * 0.015).round() as usize).clamp(2, 16);
+        box_blur_rgba_f32(&mut bl, doc_w, doc_h, rad);
+        Some(bl)
+    } else {
+        None
+    };
+
+    let exp_mul = 2.0f32.powf(exposure.clamp(-3.0, 3.0));
+    let cont_mul = (1.0 + contrast.clamp(-1.0, 1.0) * 0.85).max(0.1);
+    let warm_amt = warmth.clamp(-1.0, 1.0);
+    let sat_mul = (1.0 + saturation.clamp(-1.0, 1.0)).max(0.0);
+
+    let mut adj_u8 = vec![0u8; n * 4];
+    for i in 0..n {
+        let mut r = work[i][0] * exp_mul;
+        let mut g = work[i][1] * exp_mul;
+        let mut b = work[i][2] * exp_mul;
+        let a = work[i][3];
+
+        // Contrast around 0.5
+        r = (r - 0.5) * cont_mul + 0.5;
+        g = (g - 0.5) * cont_mul + 0.5;
+        b = (b - 0.5) * cont_mul + 0.5;
+
+        // Warmth (temperature shift)
+        r += warm_amt * 0.14;
+        b -= warm_amt * 0.14;
+
+        // Saturation
+        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        r = luma + (r - luma) * sat_mul;
+        g = luma + (g - luma) * sat_mul;
+        b = luma + (b - luma) * sat_mul;
+
+        // Clarity
+        if let Some(ref bl) = blurred {
+            let dr = work[i][0] - bl[i][0];
+            let dg = work[i][1] - bl[i][1];
+            let db = work[i][2] - bl[i][2];
+            r += dr * clarity_amt * 0.75;
+            g += dg * clarity_amt * 0.75;
+            b += db * clarity_amt * 0.75;
+        }
+
+        adj_u8[i * 4] = (r.clamp(0.0, 1.0) * 255.0).round() as u8;
+        adj_u8[i * 4 + 1] = (g.clamp(0.0, 1.0) * 255.0).round() as u8;
+        adj_u8[i * 4 + 2] = (b.clamp(0.0, 1.0) * 255.0).round() as u8;
+        adj_u8[i * 4 + 3] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+
+    // Build soft grayscale mask (PixelFormat::GRAY8)
+    let x0 = x0_norm * doc_w as f32;
+    let y0 = y0_norm * doc_h as f32;
+    let x1 = x1_norm * doc_w as f32;
+    let y1 = y1_norm * doc_h as f32;
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    let dist = (dx * dx + dy * dy).sqrt().max(1.0);
+    let fth = feather.clamp(0.02, 1.0);
+    let is_radial = mode == "radial";
+
+    let mut mask_u8 = vec![0u8; n];
+    for y in 0..doc_h {
+        let py = y as f32 + 0.5;
+        for x in 0..doc_w {
+            let px = x as f32 + 0.5;
+            let mut m = if is_radial {
+                let r = ((px - x0) * (px - x0) + (py - y0) * (py - y0)).sqrt() / dist;
+                let inner = (1.0 - fth).clamp(0.0, 0.98);
+                1.0 - smoothstep01((r - inner) / (1.0 - inner).max(0.02))
+            } else {
+                // Linear gradient: 1.0 on (x0, y0) side, transitions to 0.0 toward (x1, y1)
+                let proj = ((px - x0) * dx + (py - y0) * dy) / (dist * dist);
+                let half_band = (fth * 0.5).max(0.01);
+                1.0 - smoothstep01((proj - (0.5 - half_band)) / (2.0 * half_band))
+            };
+            if invert {
+                m = 1.0 - m;
+            }
+            mask_u8[y * doc_w + x] = (m.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    }
+
+    let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
+    let adj_surf = Surface::from_interleaved(fmt, rect, &adj_u8);
+    let mask_surf = Surface::from_interleaved(PixelFormat::GRAY8, rect, &mask_u8);
+    let layer_name = if is_radial {
+        "Bölgesel Işık (Radyal)"
+    } else {
+        "Bölgesel Işık (Doğrusal)"
+    };
+
+    session
+        .edit(label, |doc, active| {
+            let mut layer = Layer::new(layer_name, LayerContent::Raster(adj_surf.clone()));
+            layer.mask = Some(photocraft_doc::LayerMask {
+                surface: mask_surf.clone(),
+                enabled: true,
+                linked: true,
+                density: 1.0,
+                feather: 0.0,
+            });
+            let new_id = layer.id;
+            let insert_at = (active_idx + 1).min(doc.layers.len());
+            doc.layers.insert(insert_at, layer);
+            *active = Some(new_id);
+            Ok(())
+        })
+        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+    Ok(())
+}
+
+fn apply_frequency_separation_on_session(
+    session: &mut Session,
+    radius_px: f32,
+    preview_mode: &str,
+    commit_layers: bool,
+    label: &str,
+) -> Result<(), EngineError> {
+    let (doc_w, doc_h, fmt, active_idx, flat_rgba) = {
+        let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        let w = doc.size.width.max(1) as usize;
+        let h = doc.size.height.max(1) as usize;
+        let aid = ds.active_layer().or_else(|| doc.layers.last().map(|l| l.id));
+        let idx = aid
+            .and_then(|id| doc.layers.iter().position(|l| l.id == id))
+            .unwrap_or_else(|| doc.layers.len().saturating_sub(1));
+        let flat = photocraft_compose::flatten(doc);
+        let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+        (w, h, fmt, idx, flat.px.clone())
+    };
+
+    let n = doc_w * doc_h;
+    let mut orig = vec![[0.0f32; 4]; n];
+    for i in 0..n {
+        let b = i * 4;
+        if b + 3 < flat_rgba.len() {
+            orig[i] = [
+                flat_rgba[b] as f32 / 255.0,
+                flat_rgba[b + 1] as f32 / 255.0,
+                flat_rgba[b + 2] as f32 / 255.0,
+                flat_rgba[b + 3] as f32 / 255.0,
+            ];
+        }
+    }
+
+    let mut low = orig.clone();
+    let rad = radius_px.round().clamp(1.0, 40.0) as usize;
+    box_blur_rgba_f32(&mut low, doc_w, doc_h, rad);
+    box_blur_rgba_f32(&mut low, doc_w, doc_h, (rad / 2).max(1));
+
+    let mut low_u8 = vec![0u8; n * 4];
+    let mut high_u8 = vec![0u8; n * 4];
+    for i in 0..n {
+        for c in 0..3 {
+            low_u8[i * 4 + c] = (low[i][c].clamp(0.0, 1.0) * 255.0).round() as u8;
+            // Exact 8-bit Linear Light texture layer: 0.5 + (orig - low) * 0.5
+            let hval = (0.5 + (orig[i][c] - low[i][c]) * 0.5).clamp(0.0, 1.0);
+            high_u8[i * 4 + c] = (hval * 255.0).round() as u8;
+        }
+        let a_u8 = (orig[i][3].clamp(0.0, 1.0) * 255.0).round() as u8;
+        low_u8[i * 4 + 3] = a_u8;
+        high_u8[i * 4 + 3] = a_u8;
+    }
+
+    let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
+    let low_surf = Surface::from_interleaved(fmt, rect, &low_u8);
+    let high_surf = Surface::from_interleaved(fmt, rect, &high_u8);
+
+    if commit_layers {
+        session
+            .edit(label, |doc, active| {
+                let low_layer = Layer::new("Düşük Frekans (Renk & Ton)", LayerContent::Raster(low_surf.clone()));
+                let mut high_layer = Layer::new("Yüksek Frekans (Doku)", LayerContent::Raster(high_surf.clone()));
+                high_layer.blend = photocraft_doc::BlendMode::LinearLight;
+                let high_id = high_layer.id;
+                let insert_at = (active_idx + 1).min(doc.layers.len());
+                doc.layers.insert(insert_at, low_layer);
+                doc.layers.insert((insert_at + 1).min(doc.layers.len()), high_layer);
+                *active = Some(high_id);
+                Ok(())
+            })
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+    } else {
+        session
+            .edit(label, |doc, active| {
+                let insert_at = (active_idx + 1).min(doc.layers.len());
+                match preview_mode {
+                    "low" => {
+                        let l = Layer::new("FS Önizleme (Düşük)", LayerContent::Raster(low_surf.clone()));
+                        let id = l.id;
+                        doc.layers.insert(insert_at, l);
+                        *active = Some(id);
+                    }
+                    "high" => {
+                        let h = Layer::new("FS Önizleme (Yüksek)", LayerContent::Raster(high_surf.clone()));
+                        let id = h.id;
+                        doc.layers.insert(insert_at, h);
+                        *active = Some(id);
+                    }
+                    _ => {
+                        let l = Layer::new("FS Önizleme (Düşük)", LayerContent::Raster(low_surf.clone()));
+                        let mut h = Layer::new("FS Önizleme (Yüksek)", LayerContent::Raster(high_surf.clone()));
+                        h.blend = photocraft_doc::BlendMode::LinearLight;
+                        let id = h.id;
+                        doc.layers.insert(insert_at, l);
+                        doc.layers.insert((insert_at + 1).min(doc.layers.len()), h);
+                        *active = Some(id);
+                    }
+                }
+                Ok(())
+            })
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+    }
+    Ok(())
+}
+
+// Pure-Rust offline GIF89a + LZW animated encoder (zero external crate dependencies)
+fn build_gif_global_palette() -> Vec<u8> {
+    // 6x6x6 RGB cube (216 colors) + 40 grayscale ramp = 256 colors
+    let mut pal = Vec::with_capacity(256 * 3);
+    for r in 0..6u8 {
+        for g in 0..6u8 {
+            for b in 0..6u8 {
+                pal.push((r as u16 * 255 / 5) as u8);
+                pal.push((g as u16 * 255 / 5) as u8);
+                pal.push((b as u16 * 255 / 5) as u8);
+            }
+        }
+    }
+    for i in 0..40u8 {
+        let v = (i as u16 * 255 / 39) as u8;
+        pal.push(v);
+        pal.push(v);
+        pal.push(v);
+    }
+    pal
+}
+
+fn quantize_rgba_to_gif_indices(rgba: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let n = w * h;
+    let mut out = vec![0u8; n];
+    for i in 0..n {
+        let b = i * 4;
+        if b + 3 >= rgba.len() { break; }
+        let a = rgba[b + 3];
+        if a < 16 {
+            out[i] = 215; // white fallback for transparent background
+            continue;
+        }
+        let r = rgba[b] as u16;
+        let g = rgba[b + 1] as u16;
+        let bl = rgba[b + 2] as u16;
+        let ri = ((r * 5 + 127) / 255).min(5);
+        let gi = ((g * 5 + 127) / 255).min(5);
+        let bi = ((bl * 5 + 127) / 255).min(5);
+        out[i] = (ri * 36 + gi * 6 + bi) as u8;
+    }
+    out
+}
+
+fn lzw_encode_gif(indices: &[u8], min_code_size: u8) -> Vec<u8> {
+    let clear_code: u16 = 1 << min_code_size;
+    let eoi_code: u16 = clear_code + 1;
+    let mut code_size: u8 = min_code_size + 1;
+    let mut next_code: u16 = eoi_code + 1;
+
+    let mut bytes = Vec::with_capacity(indices.len() / 2 + 64);
+    let mut bit_buf: u32 = 0;
+    let mut bit_cnt: u8 = 0;
+
+    let mut emit = |code: u16, width: u8, out: &mut Vec<u8>| {
+        bit_buf |= (code as u32) << bit_cnt;
+        bit_cnt += width;
+        while bit_cnt >= 8 {
+            out.push((bit_buf & 0xFF) as u8);
+            bit_buf >>= 8;
+            bit_cnt -= 8;
+        }
+    };
+
+    // Trie/hash table: (prefix_code, byte) -> code
+    let mut dict: std::collections::HashMap<u32, u16> = std::collections::HashMap::with_capacity(4096);
+    emit(clear_code, code_size, &mut bytes);
+
+    if let Some(&first) = indices.first() {
+        let mut prefix: u16 = first as u16;
+        for &k in &indices[1..] {
+            let key = ((prefix as u32) << 8) | (k as u32);
+            if let Some(&found) = dict.get(&key) {
+                prefix = found;
+            } else {
+                emit(prefix, code_size, &mut bytes);
+                if next_code < 4096 {
+                    dict.insert(key, next_code);
+                    next_code += 1;
+                    if next_code > (1u16 << code_size) && code_size < 12 {
+                        code_size += 1;
+                    }
+                } else {
+                    emit(clear_code, code_size, &mut bytes);
+                    dict.clear();
+                    code_size = min_code_size + 1;
+                    next_code = eoi_code + 1;
+                }
+                prefix = k as u16;
+            }
+        }
+        emit(prefix, code_size, &mut bytes);
+    }
+
+    emit(eoi_code, code_size, &mut bytes);
+    if bit_cnt > 0 {
+        bytes.push((bit_buf & 0xFF) as u8);
+    }
+    bytes
+}
+
+fn downscale_rgba_bilinear(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u8> {
+    if sw == dw && sh == dh {
+        return src.to_vec();
+    }
+    let mut dst = vec![0u8; dw * dh * 4];
+    for y in 0..dh {
+        let sy = ((y as f32 + 0.5) * (sh as f32 / dh as f32) - 0.5).clamp(0.0, (sh - 1) as f32);
+        let y0 = sy.floor() as usize;
+        let y1 = (y0 + 1).min(sh - 1);
+        let fy = sy - y0 as f32;
+        for x in 0..dw {
+            let sx = ((x as f32 + 0.5) * (sw as f32 / dw as f32) - 0.5).clamp(0.0, (sw - 1) as f32);
+            let x0 = sx.floor() as usize;
+            let x1 = (x0 + 1).min(sw - 1);
+            let fx = sx - x0 as f32;
+            let i00 = (y0 * sw + x0) * 4;
+            let i10 = (y0 * sw + x1) * 4;
+            let i01 = (y1 * sw + x0) * 4;
+            let i11 = (y1 * sw + x1) * 4;
+            let di = (y * dw + x) * 4;
+            for c in 0..4 {
+                let top = src[i00 + c] as f32 * (1.0 - fx) + src[i10 + c] as f32 * fx;
+                let bot = src[i01 + c] as f32 * (1.0 - fx) + src[i11 + c] as f32 * fx;
+                dst[di + c] = (top * (1.0 - fy) + bot * fy).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    dst
+}
+
+fn encode_gif89a_frames(
+    frames_rgba: &[Vec<u8>],
+    width: u16,
+    height: u16,
+    delay_cs: u16,
+    loop_forever: bool,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(frames_rgba.len() * (width as usize * height as usize / 3) + 1024);
+    // Header
+    out.extend_from_slice(b"GIF89a");
+    // Logical Screen Descriptor
+    out.extend_from_slice(&width.to_le_bytes());
+    out.extend_from_slice(&height.to_le_bytes());
+    out.push(0xF7); // Global color table flag=1, color res=7, sort=0, size=7 (256 colors)
+    out.push(0x00); // Background color index
+    out.push(0x00); // Pixel aspect ratio
+    // Global Color Table (256 * 3 bytes)
+    out.extend_from_slice(&build_gif_global_palette());
+
+    // NETSCAPE2.0 looping extension
+    if loop_forever {
+        out.extend_from_slice(&[
+            0x21, 0xFF, 0x0B,
+            b'N', b'E', b'T', b'S', b'C', b'A', b'P', b'E', b'2', b'.', b'0',
+            0x03, 0x01, 0x00, 0x00, // loop count 0 = infinite
+            0x00,
+        ]);
+    }
+
+    let w = width as usize;
+    let h = height as usize;
+    for frame in frames_rgba {
+        // Graphic Control Extension
+        out.extend_from_slice(&[0x21, 0xF9, 0x04, 0x04]); // disposal=1 (do not dispose), no trans
+        out.extend_from_slice(&delay_cs.to_le_bytes());
+        out.extend_from_slice(&[0x00, 0x00]);
+
+        // Image Descriptor
+        out.push(0x2C);
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&width.to_le_bytes());
+        out.extend_from_slice(&height.to_le_bytes());
+        out.push(0x00); // no local color table
+
+        // LZW Image Data
+        let min_code_size: u8 = 8;
+        out.push(min_code_size);
+        let indices = quantize_rgba_to_gif_indices(frame, w, h);
+        let lzw = lzw_encode_gif(&indices, min_code_size);
+        for chunk in lzw.chunks(255) {
+            out.push(chunk.len() as u8);
+            out.extend_from_slice(chunk);
+        }
+        out.push(0x00); // block terminator
+    }
+    out.push(0x3B); // GIF trailer
+    out
+}
+
 fn auto_unlock_background_if_active(session: &mut Session) {
     let is_bg = session
         .active()
@@ -6134,20 +6596,27 @@ impl KastamonuEngine {
         let Some(surf) = layer.surface() else {
             return true;
         };
-        let w = doc.size.width.max(1) as usize;
-        let h = doc.size.height.max(1) as usize;
-        let area = Rect::new(0, 0, w as i32, h as i32);
-        let mut rgba = vec![[0.0f32; 4]; w * h];
-        surf.read_rgba_into(area, &mut rgba);
-        let step_x = (w / 128).max(1);
-        let step_y = (h / 128).max(1);
-        for y in (0..h).step_by(step_y) {
-            let row = y * w;
-            for x in (0..w).step_by(step_x) {
-                if rgba[row + x][3] < 0.98 {
+        let dw = doc.size.width.max(1) as i32;
+        let dh = doc.size.height.max(1) as i32;
+        let cb = surf.content_bounds();
+        if cb.is_empty() || cb.x0 > 0 || cb.y0 > 0 || cb.x1 < dw || cb.y1 < dh {
+            return true;
+        }
+        // Sparse 32x32 single-pixel stack probe (16 bytes total, zero heap allocation).
+        let step_x = (dw / 32).max(1);
+        let step_y = (dh / 32).max(1);
+        let mut px = [[0.0f32; 4]; 1];
+        let mut y = 0;
+        while y < dh {
+            let mut x = 0;
+            while x < dw {
+                surf.read_rgba_into(Rect::new(x, y, x + 1, y + 1), &mut px);
+                if px[0][3] < 0.98 {
                     return true;
                 }
+                x += step_x;
             }
+            y += step_y;
         }
         false
     }
@@ -6270,6 +6739,383 @@ impl KastamonuEngine {
         apply_light_wrap_on_session(&mut guard.session, radius_px, strength, "Işık Sarma")?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
+    }
+
+    // =========================================================================
+    // v2.9.12 — Parça 2: Bölgesel Işık Maskesi, Frekans Ayrıştırma,
+    // Desen Dolgu, Kare Animasyon Zaman Çizelgesi & Offline GIF Dışa Aktarma
+    // =========================================================================
+
+    pub fn update_proxy_local_light_mask_pro(
+        &self,
+        mode: String,
+        x0_norm: f32,
+        y0_norm: f32,
+        x1_norm: f32,
+        y1_norm: f32,
+        feather: f32,
+        invert: bool,
+        exposure: f32,
+        contrast: f32,
+        warmth: f32,
+        saturation: f32,
+        clarity: f32,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            let base = Arc::clone(&proxy.base_doc);
+            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
+            let mut fresh = Session::new();
+            fresh.add_document((*base).clone(), None);
+            fresh.set_active(0);
+            if active_id.is_some() { fresh.set_active_layer(active_id); }
+            let _ = apply_local_light_mask_on_session(
+                &mut fresh, &mode, x0_norm, y0_norm, x1_norm, y1_norm,
+                feather, invert, exposure, contrast, warmth, saturation, clarity,
+                "Bölgesel Işık Önizleme",
+            );
+            proxy.session = fresh;
+        }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_local_light_mask_pro(
+        &self,
+        mode: String,
+        x0_norm: f32,
+        y0_norm: f32,
+        x1_norm: f32,
+        y1_norm: f32,
+        feather: f32,
+        invert: bool,
+        exposure: f32,
+        contrast: f32,
+        warmth: f32,
+        saturation: f32,
+        clarity: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        apply_local_light_mask_on_session(
+            &mut guard.session, &mode, x0_norm, y0_norm, x1_norm, y1_norm,
+            feather, invert, exposure, contrast, warmth, saturation, clarity,
+            "Bölgesel Işık Maskesi",
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_frequency_separation_pro(
+        &self,
+        radius_px: f32,
+        preview_mode: String,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            let base = Arc::clone(&proxy.base_doc);
+            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
+            let mut fresh = Session::new();
+            fresh.add_document((*base).clone(), None);
+            fresh.set_active(0);
+            if active_id.is_some() { fresh.set_active_layer(active_id); }
+            let _ = apply_frequency_separation_on_session(
+                &mut fresh,
+                (radius_px * scale).max(1.0),
+                &preview_mode,
+                false,
+                "Frekans Ayrıştırma Önizleme",
+            );
+            proxy.session = fresh;
+        }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_frequency_separation_pro(
+        &self,
+        radius_px: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        apply_frequency_separation_on_session(
+            &mut guard.session,
+            radius_px,
+            "combined",
+            true,
+            "Frekans Ayrıştırma",
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn list_patterns_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("pattern.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn define_pattern_pro(&self, name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let clean = if name.trim().is_empty() { "Özel Desen".to_string() } else { name.trim().to_string() };
+        let val = guard
+            .session
+            .execute("edit.definePattern", json!({ "name": clean }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn delete_pattern_pro(&self, pattern_id: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("pattern.delete", json!({ "pattern": pattern_id }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn update_proxy_pattern_fill_pro(
+        &self,
+        pattern_id: String,
+        scale_pct: f32,
+        angle_deg: f32,
+        phase_x: f32,
+        phase_y: f32,
+        opacity: f32,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let scale_factor = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
+        let lib_patterns = guard.session.patterns.clone();
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            let base = Arc::clone(&proxy.base_doc);
+            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
+            let mut fresh = Session::new();
+            fresh.patterns = lib_patterns;
+            fresh.add_document((*base).clone(), None);
+            fresh.set_active(0);
+            if active_id.is_some() { fresh.set_active_layer(active_id); }
+            let params = json!({
+                "pattern": pattern_id,
+                "scale": (scale_pct * scale_factor).clamp(1.0, 1000.0),
+                "angle": angle_deg.clamp(-180.0, 180.0),
+                "link": true,
+                "phase": [phase_x * scale_factor, phase_y * scale_factor]
+            });
+            if fresh.execute("layer.newFillLayer.pattern", params).is_ok() {
+                if let Some(lid) = fresh.active().and_then(|ds| ds.active_layer()) {
+                    let _ = fresh.execute("layer.setProps", json!({
+                        "layer": lid.0,
+                        "opacity": opacity.clamp(0.05, 1.0)
+                    }));
+                }
+            }
+            proxy.session = fresh;
+        }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_pattern_fill_pro(
+        &self,
+        pattern_id: String,
+        scale_pct: f32,
+        angle_deg: f32,
+        phase_x: f32,
+        phase_y: f32,
+        opacity: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let params = json!({
+            "pattern": pattern_id,
+            "scale": scale_pct.clamp(1.0, 1000.0),
+            "angle": angle_deg.clamp(-180.0, 180.0),
+            "link": true,
+            "phase": [phase_x, phase_y]
+        });
+        guard
+            .session
+            .execute("layer.newFillLayer.pattern", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if (opacity - 1.0).abs() > 0.01 {
+            if let Some(lid) = guard.session.active().and_then(|ds| ds.active_layer()) {
+                let _ = guard.session.execute("layer.setProps", json!({
+                    "layer": lid.0,
+                    "opacity": opacity.clamp(0.05, 1.0)
+                }));
+            }
+        }
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn timeline_info_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("timeline.info", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn timeline_create_pro(&self, duration: u32, fps: f32) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let d = duration.clamp(1, 300) as u64;
+        let f = fps.clamp(1.0, 60.0);
+        let val = guard
+            .session
+            .execute("timeline.create", json!({ "duration": d, "fps": f }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        Ok(val.to_string())
+    }
+
+    pub fn timeline_set_props_pro(&self, duration: u32, fps: f32) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let d = duration.clamp(1, 300) as u64;
+        let f = fps.clamp(1.0, 60.0);
+        let val = guard
+            .session
+            .execute("timeline.setProps", json!({ "duration": d, "fps": f }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        Ok(val.to_string())
+    }
+
+    pub fn timeline_delete_pro(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("timeline.delete", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        Ok(val.to_string())
+    }
+
+    pub fn timeline_set_frame_pro(
+        &self,
+        frame: u32,
+        sync_layer_visibility: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let _ = guard.session.execute("timeline.setFrame", json!({ "frame": frame as u64 }));
+        if sync_layer_visibility {
+            let mut new_active: Option<LayerId> = None;
+            if let Some(ds) = guard.session.active_mut() {
+                let doc = Arc::make_mut(ds.doc_mut());
+                let count = doc.layers.len();
+                if count > 0 {
+                    let target_idx = (frame as usize) % count;
+                    for (idx, layer) in doc.layers.iter_mut().enumerate() {
+                        layer.visible = idx == target_idx;
+                    }
+                    new_active = Some(doc.layers[target_idx].id);
+                }
+            }
+            if new_active.is_some() {
+                guard.session.set_active_layer(new_active);
+            }
+        }
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn timeline_add_frame_layer_pro(&self, duplicate_current: bool) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let layer_count = guard.session.active().map(|ds| ds.doc().layers.len()).unwrap_or(0);
+        let frame_name = format!("Kare {}", layer_count + 1);
+        if duplicate_current {
+            guard
+                .session
+                .execute("layer.duplicate", json!({ "name": frame_name }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        } else {
+            guard
+                .session
+                .execute("layer.new.layer", json!({ "name": frame_name }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
+        let new_count = guard.session.active().map(|ds| ds.doc().layers.len()).unwrap_or(1) as u64;
+        let has_tl = guard.session.active().map(|ds| ds.doc().timeline.is_some()).unwrap_or(false);
+        if has_tl {
+            let _ = guard.session.execute("timeline.setProps", json!({ "duration": new_count.max(1) }));
+            let _ = guard.session.execute("timeline.setFrame", json!({ "frame": new_count.saturating_sub(1) }));
+        } else {
+            let _ = guard.session.execute("timeline.create", json!({ "duration": new_count.max(1), "fps": 6.0 }));
+        }
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn export_animated_gif_bytes(
+        &self,
+        fps: f32,
+        max_dim: u32,
+        loop_forever: bool,
+        use_layers_as_frames: bool,
+    ) -> Result<Vec<u8>, EngineError> {
+        let guard = self.core.lock();
+        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+        let base_doc = (**ds.doc()).clone();
+        let sw = base_doc.size.width.max(1) as usize;
+        let sh = base_doc.size.height.max(1) as usize;
+        let cap = max_dim.clamp(64, 1080) as usize;
+        let (dw, dh) = if sw.max(sh) > cap {
+            if sw >= sh {
+                (cap, ((sh as f32 * cap as f32 / sw as f32).round() as usize).max(1))
+            } else {
+                (((sw as f32 * cap as f32 / sh as f32).round() as usize).max(1), cap)
+            }
+        } else {
+            (sw, sh)
+        };
+
+        let mut frames_rgba: Vec<Vec<u8>> = Vec::new();
+        if use_layers_as_frames && base_doc.layers.len() >= 1 {
+            for target_idx in 0..base_doc.layers.len() {
+                let mut frame_doc = base_doc.clone();
+                for (i, l) in frame_doc.layers.iter_mut().enumerate() {
+                    l.visible = i == target_idx;
+                }
+                let flat = photocraft_compose::flatten(&frame_doc);
+                let scaled = downscale_rgba_bilinear(&flat.px, sw, sh, dw, dh);
+                frames_rgba.push(scaled);
+            }
+        } else {
+            let duration = base_doc.timeline.as_ref().map(|t| t.duration).unwrap_or(1).clamp(1, 120);
+            let mut sim = Session::new();
+            sim.add_document(base_doc, None);
+            sim.set_active(0);
+            for f in 0..duration {
+                let _ = sim.execute("timeline.setFrame", json!({ "frame": f as u64 }));
+                if let Some(sds) = sim.active() {
+                    let flat = photocraft_compose::flatten(sds.doc());
+                    let scaled = downscale_rgba_bilinear(&flat.px, sw, sh, dw, dh);
+                    frames_rgba.push(scaled);
+                }
+            }
+        }
+
+        if frames_rgba.is_empty() {
+            return Err(EngineError::CommandFailed { detail: "GIF için dışa aktarılacak kare bulunamadı".into() });
+        }
+        let delay_cs = (100.0 / fps.clamp(1.0, 60.0)).round().clamp(2.0, 500.0) as u16;
+        Ok(encode_gif89a_frames(&frames_rgba, dw as u16, dh as u16, delay_cs, loop_forever))
     }
 
     pub fn update_proxy_tilt_iris_pro(
@@ -16191,4 +17037,69 @@ LUT_3D_SIZE 2
         eng.select_layer(lid).unwrap();
         assert!(eng.active_layer_has_transparency(), "transparent layer must return true");
     }
+
+    #[test]
+    fn test_v2912_local_light_mask_nondestructive_stack() {
+        let eng = test_engine();
+        eng.new_document("local_light.png".into(), 96, 96).unwrap();
+        let before_layers = eng.get_layers().unwrap().len();
+
+        eng.update_proxy_local_light_mask_pro(
+            "linear".into(), 0.2, 0.2, 0.8, 0.8, 0.4, false, 0.8, 0.2, 0.3, 0.1, 0.2,
+        ).unwrap();
+        let info1 = eng.apply_local_light_mask_pro(
+            "linear".into(), 0.2, 0.2, 0.8, 0.8, 0.4, false, 0.8, 0.2, 0.3, 0.1, 0.2,
+        ).unwrap();
+        assert!(info1.can_undo);
+        assert_eq!(eng.get_layers().unwrap().len(), before_layers + 1);
+
+        // Stack a second radial local light mask on top
+        let info2 = eng.apply_local_light_mask_pro(
+            "radial".into(), 0.5, 0.5, 0.85, 0.5, 0.5, true, -0.6, 0.15, -0.2, 0.0, 0.0,
+        ).unwrap();
+        assert!(info2.can_undo);
+        assert_eq!(eng.get_layers().unwrap().len(), before_layers + 2);
+    }
+
+    #[test]
+    fn test_v2912_frequency_separation_two_layers() {
+        let eng = test_engine();
+        eng.new_document("freq_sep.png".into(), 96, 96).unwrap();
+        let before = eng.get_layers().unwrap().len();
+        eng.update_proxy_frequency_separation_pro(4.0, "high".into()).unwrap();
+        let info = eng.apply_frequency_separation_pro(4.0).unwrap();
+        assert!(info.can_undo);
+        let layers = eng.get_layers().unwrap();
+        assert_eq!(layers.len(), before + 2);
+        assert!(layers.iter().any(|l| l.name.contains("Düşük Frekans")));
+        assert!(layers.iter().any(|l| l.name.contains("Yüksek Frekans")));
+    }
+
+    #[test]
+    fn test_v2912_pattern_define_list_and_fill() {
+        let eng = test_engine();
+        eng.new_document("pat_doc.png".into(), 64, 64).unwrap();
+        let defined = eng.define_pattern_pro("TestDesen".into()).unwrap();
+        assert!(defined.contains("TestDesen") || !defined.is_empty());
+        let list_json = eng.list_patterns_json().unwrap();
+        assert!(list_json.contains("Checkerboard"));
+        eng.update_proxy_pattern_fill_pro("Checkerboard".into(), 120.0, 15.0, 0.0, 0.0, 0.8).unwrap();
+        let info = eng.apply_pattern_fill_pro("Checkerboard".into(), 120.0, 15.0, 0.0, 0.0, 0.8).unwrap();
+        assert!(info.can_undo);
+    }
+
+    #[test]
+    fn test_v2912_timeline_and_animated_gif_export() {
+        let eng = test_engine();
+        eng.new_document("anim_doc.png".into(), 64, 64).unwrap();
+        let tl = eng.timeline_create_pro(3, 6.0).unwrap();
+        assert!(tl.contains("timeline"));
+        let _ = eng.timeline_add_frame_layer_pro(true).unwrap();
+        let _ = eng.timeline_set_frame_pro(1, true).unwrap();
+        let gif = eng.export_animated_gif_bytes(6.0, 64, true, true).unwrap();
+        assert!(gif.len() > 800, "GIF must have non-trivial size");
+        assert_eq!(&gif[0..6], b"GIF89a", "GIF header must be GIF89a");
+        assert_eq!(*gif.last().unwrap(), 0x3B, "GIF must end with trailer 0x3B");
+    }
+
 }

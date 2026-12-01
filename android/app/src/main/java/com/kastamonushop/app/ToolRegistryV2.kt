@@ -1495,7 +1495,7 @@ internal object ToolRegistryV2 {
             vm.setTool(ActiveTool.NONE)
             val w = (state.docInfo?.width ?: 2048u).toFloat()
             val h = (state.docInfo?.height ?: 2048u).toFloat()
-            s.resetMeshWarpGrid(w, h, 4, 4)
+            vm.loadActiveLayerBoundsAsync { bounds -> s.resetMeshWarpGrid(w, h, 4, 4, bounds) }
             s.activePanel = BottomPanel.MESH_WARP_PRO_EDIT
         },
         StudioToolSpec(
@@ -1510,7 +1510,7 @@ internal object ToolRegistryV2 {
             vm.setTool(ActiveTool.NONE)
             val w = (state.docInfo?.width ?: 2048u).toFloat()
             val h = (state.docInfo?.height ?: 2048u).toFloat()
-            s.resetFreeDistortQuad(w, h)
+            vm.loadActiveLayerBoundsAsync { bounds -> s.resetFreeDistortQuad(w, h, bounds) }
             s.activePanel = BottomPanel.FREE_DISTORT_PRO_EDIT
         },
         StudioToolSpec(
@@ -1549,6 +1549,59 @@ internal object ToolRegistryV2 {
         ) {
             vm.setTool(ActiveTool.NONE)
             s.activePanel = BottomPanel.TILT_IRIS_PRO_EDIT
+        }
+        // v2.9.12 — Parça 2: Bölgesel Işık, Frekans Ayrıştırma, Desen Dolgu, Kare Animasyon
+        add(
+            id = "local_light_mask_pro",
+            title = "Bölgesel Işık Maskesi",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Bölgesel Işık",
+            icon = Icons.Default.Flare,
+            keywords = listOf("bölgesel", "ışık", "maske", "radyal", "doğrusal", "pozlama", "gradyan", "local"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetLocalLightMask()
+            s.activePanel = BottomPanel.LOCAL_LIGHT_MASK_PRO_EDIT
+        }
+        add(
+            id = "freq_sep_pro",
+            title = "Frekans Ayrıştırma",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Rötuş & Doku",
+            icon = Icons.Default.Grain,
+            keywords = listOf("frekans", "ayrıştırma", "frequency", "separation", "portre", "cilt", "doku", "rötuş"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.fsRadiusPx = 4f
+            s.fsPreviewMode = "combined"
+            s.activePanel = BottomPanel.FREQ_SEP_PRO_EDIT
+        }
+        add(
+            id = "pattern_fill_pro",
+            title = "Desen Dolgu & Tanımla",
+            workspace = StudioWorkspace.DRAW,
+            group = "Dolgu & Doku",
+            icon = Icons.Default.GridView,
+            keywords = listOf("desen", "pattern", "dolgu", "doku", "tekrar", "motif", "tanımla"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.PATTERN_FILL_PRO_EDIT
+        }
+        add(
+            id = "timeline_anim_pro",
+            title = "Kare Animasyon & GIF",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Animasyon",
+            icon = Icons.Default.Movie,
+            keywords = listOf("animasyon", "kare", "zaman", "çizelge", "timeline", "gif", "fps", "oynat"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.tlPlaying = false
+            s.activePanel = BottomPanel.TIMELINE_ANIM_PRO_EDIT
         },
         StudioToolSpec(
             id = "photomerge_pro",

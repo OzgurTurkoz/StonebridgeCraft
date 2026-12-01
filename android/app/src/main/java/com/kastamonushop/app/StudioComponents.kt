@@ -173,6 +173,10 @@ internal enum class BottomPanel {
     COLOR_TO_ALPHA_PRO_EDIT,
     CAST_SHADOW_WRAP_PRO_EDIT,
     TILT_IRIS_PRO_EDIT,
+    LOCAL_LIGHT_MASK_PRO_EDIT,
+    FREQ_SEP_PRO_EDIT,
+    PATTERN_FILL_PRO_EDIT,
+    TIMELINE_ANIM_PRO_EDIT,
 }
 
 internal data class BlendModeOption(
