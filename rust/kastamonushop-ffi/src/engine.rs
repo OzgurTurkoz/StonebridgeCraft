@@ -7857,7 +7857,7 @@ impl KastamonuEngine {
             if !d.is_empty() {
                 let _ = writeln!(
                     svg,
-                    r#"  <path d="{d}" fill="none" stroke="#111827" stroke-width="2" />"#
+                    r##"  <path d="{d}" fill="none" stroke="#111827" stroke-width="2" />"##
                 );
                 exported_count += 1;
             }
@@ -7867,7 +7867,7 @@ impl KastamonuEngine {
             if !d.is_empty() {
                 let _ = writeln!(
                     svg,
-                    r#"  <path d="{d}" fill="none" stroke="#111827" stroke-width="2" />"#
+                    r##"  <path d="{d}" fill="none" stroke="#111827" stroke-width="2" />"##
                 );
                 exported_count += 1;
             }
