@@ -435,7 +435,7 @@ internal fun StudioBottomPanelHost(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        IconButton(onClick = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }, modifier = Modifier.size(44.dp)) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                         Row(
@@ -1539,7 +1539,7 @@ internal fun StudioBottomPanelHost(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        IconButton(onClick = { s.activePanel = BottomPanel.DOCK }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { s.activePanel = BottomPanel.DOCK }, modifier = Modifier.size(44.dp)) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                         Row(

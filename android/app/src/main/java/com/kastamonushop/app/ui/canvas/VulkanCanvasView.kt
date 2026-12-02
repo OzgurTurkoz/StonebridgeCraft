@@ -161,6 +161,8 @@ class VulkanCanvasView(
     }
 
     fun getCurrentZoom(): Float = zoom
+    fun getRotationRad(): Float = rotationRad
+
     fun getCurrentRotationDeg(): Int {
         val deg = Math.toDegrees(rotationRad.toDouble()).roundToInt() % 360
         return when {

@@ -130,7 +130,7 @@ internal fun PuppetWarpCanvasOverlay(
 
     Box(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().imePadding()
             .then(
                 if (handPanEnabled) Modifier else Modifier.pointerInput(docW, docH) {
                 awaitPointerEventScope {

@@ -187,7 +187,7 @@ private fun StonebridgeHomeScreen(
             .fillMaxSize()
             .background(StudioDesignTokens.Surface0)
             .statusBarsPadding()
-            .navigationBarsPadding()
+            .navigationBarsPadding().imePadding()
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
         // Header: Title + Real Version Badge + Compact Settings Button

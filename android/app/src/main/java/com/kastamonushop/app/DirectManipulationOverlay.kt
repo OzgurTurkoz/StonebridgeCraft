@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.kastamonushop.app.ui.canvas.VulkanCanvasView
 import uniffi.kastamonushop_ffi.LayerBoundsEntry
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -195,20 +197,28 @@ internal fun DirectManipulationOverlay(
         val viewW = with(density) { maxWidth.toPx() }
         val viewH = with(density) { maxHeight.toPx() }
 
-        // 1. Live dragged layer bitmap preview (60 FPS smooth direct move)
+        // 1. Live dragged layer bitmap preview (60 FPS smooth direct move, rotation-aware)
         if (isDragging && dragPreviewBitmap != null) {
-            val boxW = (maxX - minX).coerceAtLeast(4f)
-            val boxH = (maxY - minY).coerceAtLeast(4f)
+            val screenW = hypot((s1x - s0x).toDouble(), (s1y - s0y).toDouble()).toFloat().coerceAtLeast(4f)
+            val screenH = hypot((s3x - s0x).toDouble(), (s3y - s0y).toDouble()).toFloat().coerceAtLeast(4f)
+            val (scx, scy) = canvasView.docToScreen((bx0 + bx1) * 0.5f, (by0 + by1) * 0.5f)
+            val rotDeg = Math.toDegrees(canvasView.getRotationRad().toDouble()).toFloat()
             Image(
                 bitmap = dragPreviewBitmap,
                 contentDescription = null,
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier
-                    .offset { IntOffset(minX.roundToInt(), minY.roundToInt()) }
+                    .offset {
+                        IntOffset(
+                            (scx - screenW * 0.5f).roundToInt(),
+                            (scy - screenH * 0.5f).roundToInt()
+                        )
+                    }
                     .size(
-                        width = with(density) { boxW.toDp() },
-                        height = with(density) { boxH.toDp() }
+                        width = with(density) { screenW.toDp() },
+                        height = with(density) { screenH.toDp() }
                     )
+                    .graphicsLayer { rotationZ = rotDeg }
             )
         }
 

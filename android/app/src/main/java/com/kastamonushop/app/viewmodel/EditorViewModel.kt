@@ -955,17 +955,19 @@ class EditorViewModel : ViewModel() {
 
     fun rasterizeActiveTextLayer(onSuccess: () -> Unit = {}) {
         dismissCompareOriginal()
+        _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             runCatching {
                 val info = engine.rasterizeActiveTextLayer()
                 val layers = engine.getLayers()
-                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus("Metin piksel katmanına çevrildi", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
-                showStatus("Rasterleştirme hatası: ${translateEngineErrorTr(err)}", 2400L)
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Rasterleştirme hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
         }
     }
@@ -3246,16 +3248,18 @@ class EditorViewModel : ViewModel() {
     }
 
     fun applyOffsetPathPro(offsetPx: Float, onSuccess: () -> Unit = {}) {
+        _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             runCatching {
                 val info = engine.applyOffsetPathPro(offsetPx)
                 val layers = engine.getLayers()
-                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Ofset yol (${offsetPx.toInt()} px) oluşturuldu", 2000L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
-                showStatus("Ofset yol hatası: ${translateEngineErrorTr(err)}", 2800L)
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Ofset yol hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
         }
     }
@@ -3970,8 +3974,9 @@ class EditorViewModel : ViewModel() {
                 val info = engine.transformActiveLayerXy(dx, dy, scaleXPct, scaleYPct, rotateDeg)
                 val layers = engine.getLayers()
                 _activeLayerPreview.value = null
-                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
+                val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
                 showStatus("Katman taşındı / boyutlandırıldı", 1800L)
             }.onFailure { err ->
                 _activeLayerPreview.value = null
@@ -4973,6 +4978,8 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
+            }.onFailure { err ->
+                showStatus("Katman görünürlük hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
         }
     }
@@ -5027,6 +5034,8 @@ class EditorViewModel : ViewModel() {
                     else "Fotoğraf kilidi açıldı — artık düzenleyebilirsin",
                     2500L
                 )
+            }.onFailure { err ->
+                showStatus("Katman kilit hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
         }
     }
@@ -5337,15 +5346,19 @@ class EditorViewModel : ViewModel() {
     }
 
     fun applyActiveLayerMask() {
+        _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             runCatching {
                 val info = engine.applyActiveLayerMask()
                 val layers = engine.getLayers()
-                _uiState.update { it.copy(docInfo = info, layers = layers, maskPaintMode = false) }
+                _uiState.update { it.copy(docInfo = info, layers = layers, maskPaintMode = false, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus("Maske katmana uygulandı", 1600L)
-            }.onFailure { err -> showStatus("Maske uygulanamadı: ${translateEngineErrorTr(err)}", 2400L) }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Maske uygulanamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
         }
     }
 
@@ -6561,26 +6574,34 @@ class EditorViewModel : ViewModel() {
     }
 
     fun mergeGroupLayer() {
+        _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             runCatching {
                 val info = engine.mergeGroupLayer()
                 val layers = engine.getLayers()
-                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Grup birleştirildi", 1800L)
-            }.onFailure { err -> showStatus("Grup birleştirilemedi: ${translateEngineErrorTr(err)}", 2400L) }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Grup birleştirilemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
         }
     }
 
     fun flattenImage() {
+        _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             runCatching {
                 val info = engine.flattenImage()
                 val layers = engine.getLayers()
-                _uiState.update { it.copy(docInfo = info, layers = layers, maskViewMode = "off") }
+                _uiState.update { it.copy(docInfo = info, layers = layers, maskViewMode = "off", isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Tüm katmanlar düzleştirildi", 1800L)
-            }.onFailure { err -> showStatus("Düzleştirme hatası: ${translateEngineErrorTr(err)}", 2400L) }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Düzleştirme hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
         }
     }
 
@@ -6670,14 +6691,18 @@ class EditorViewModel : ViewModel() {
     }
 
     fun applyLayerMaskProps(densityPct: Float, featherPx: Float) {
+        _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             runCatching {
                 val info = engine.applyLayerMaskProps(densityPct, featherPx)
                 val layers = engine.getLayers()
-                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Maske ayarları uygulandı", 1600L)
-            }.onFailure { err -> showStatus("Maske hatası: ${translateEngineErrorTr(err)}", 2400L) }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Maske hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
         }
     }
 

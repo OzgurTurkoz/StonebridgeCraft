@@ -336,7 +336,7 @@ internal fun CompactDrawBottomBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White, modifier = Modifier.size(20.dp))
         }
 
@@ -456,7 +456,7 @@ internal fun CompactRetouchBottomBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White, modifier = Modifier.size(20.dp))
         }
 
@@ -647,7 +647,7 @@ internal fun ToolSettingsPopoverCard(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                IconButton(onClick = onDismiss, modifier = Modifier.size(44.dp)) {
                     Icon(Icons.Default.Close, contentDescription = "Kapat", tint = Color(0xFF9EA4B8), modifier = Modifier.size(16.dp))
                 }
             }

@@ -430,7 +430,7 @@ internal fun StudioCommandPaletteV2(
             .fillMaxSize()
             .background(Color(0xE807080A))
             .statusBarsPadding()
-            .navigationBarsPadding()
+            .navigationBarsPadding().imePadding()
             .clickable(enabled = true, onClick = {}) // absorb background taps
     ) {
         Column(
@@ -485,7 +485,7 @@ internal fun StudioCommandPaletteV2(
                         )
                     }
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }, modifier = Modifier.size(24.dp)) {
+                        IconButton(onClick = { query = "" }, modifier = Modifier.size(44.dp)) {
                             Icon(Icons.Default.Close, contentDescription = "Temizle", tint = StudioV2Colors.TextMuted, modifier = Modifier.size(15.dp))
                         }
                     }

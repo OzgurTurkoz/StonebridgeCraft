@@ -1017,7 +1017,7 @@ internal fun VisualHistoryDrawer(
                         Icon(Icons.Default.History, contentDescription = null, tint = Color(0xFF4F9CFF), modifier = Modifier.size(20.dp))
                         Text("Geçmiş & Anlık", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(44.dp)) {
                         Icon(Icons.Default.Close, contentDescription = "Kapat", tint = Color(0xFFB4BCD0), modifier = Modifier.size(18.dp))
                     }
                 }
@@ -1237,7 +1237,7 @@ internal fun ExportProDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Dışa Aktar Pro", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(44.dp)) {
                         Icon(Icons.Default.Close, contentDescription = "Kapat", tint = Color(0xFFB4BCD0), modifier = Modifier.size(18.dp))
                     }
                 }

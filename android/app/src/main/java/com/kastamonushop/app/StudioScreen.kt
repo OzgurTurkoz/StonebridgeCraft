@@ -987,8 +987,9 @@ val openDocLauncher = rememberLauncherForActivityResult(
                         vm.clearActiveLayerPreview()
                         if (kotlin.math.abs(finalDx) >= 1f || kotlin.math.abs(finalDy) >= 1f) {
                             vm.transformActiveLayer(finalDx, finalDy, 100f, 0f)
+                        } else {
+                            vm.refreshAllLayerBounds()
                         }
-                        vm.refreshAllLayerBounds()
                     }
                 ).also { s.canvasViewRef = it }
             }
@@ -3323,10 +3324,10 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     ) {
                         Text("Katmanlar (${state.layers.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, color = Color.White)
                         Row {
-                            IconButton(onClick = { vm.addLayer() }, modifier = Modifier.size(30.dp)) {
+                            IconButton(onClick = { vm.addLayer() }, modifier = Modifier.size(44.dp)) {
                                 Icon(Icons.Default.Add, contentDescription = "Yeni Katman", tint = Color.White, modifier = Modifier.size(19.dp))
                             }
-                            IconButton(onClick = { vm.deleteActiveLayer() }, modifier = Modifier.size(30.dp)) {
+                            IconButton(onClick = { vm.deleteActiveLayer() }, modifier = Modifier.size(44.dp)) {
                                 Icon(Icons.Default.Delete, contentDescription = "Katmanı Sil", tint = Color(0xFFFF6B6B), modifier = Modifier.size(19.dp))
                             }
                         }
@@ -3384,16 +3385,16 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                 ) {
                                     Icon(Icons.Default.AutoAwesome, contentDescription = "Efekt (fx)", tint = Color(0xFFFFD54F), modifier = Modifier.size(18.dp))
                                 }
-                                IconButton(onClick = { vm.moveLayerUp() }, modifier = Modifier.size(32.dp)) {
+                                IconButton(onClick = { vm.moveLayerUp() }, modifier = Modifier.size(44.dp)) {
                                     Icon(Icons.Default.ArrowUpward, contentDescription = "Yukarı", tint = Color.White, modifier = Modifier.size(18.dp))
                                 }
-                                IconButton(onClick = { vm.moveLayerDown() }, modifier = Modifier.size(32.dp)) {
+                                IconButton(onClick = { vm.moveLayerDown() }, modifier = Modifier.size(44.dp)) {
                                     Icon(Icons.Default.ArrowDownward, contentDescription = "Aşağı", tint = Color.White, modifier = Modifier.size(18.dp))
                                 }
-                                IconButton(onClick = { vm.duplicateActiveLayer() }, modifier = Modifier.size(32.dp)) {
+                                IconButton(onClick = { vm.duplicateActiveLayer() }, modifier = Modifier.size(44.dp)) {
                                     Icon(Icons.Default.ContentCopy, contentDescription = "Çoğalt", tint = Color.White, modifier = Modifier.size(17.dp))
                                 }
-                                IconButton(onClick = { vm.mergeLayerDown() }, modifier = Modifier.size(32.dp)) {
+                                IconButton(onClick = { vm.mergeLayerDown() }, modifier = Modifier.size(44.dp)) {
                                     Icon(Icons.Default.MergeType, contentDescription = "Birleştir", tint = Color.White, modifier = Modifier.size(18.dp))
                                 }
                             }
@@ -3531,13 +3532,13 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         }
                                     }
                                 }
-                                IconButton(onClick = { vm.moveLayerUp() }, modifier = Modifier.size(28.dp)) {
+                                IconButton(onClick = { vm.moveLayerUp() }, modifier = Modifier.size(44.dp)) {
                                     Icon(Icons.Default.ArrowUpward, contentDescription = "Yukarı", tint = Color.White, modifier = Modifier.size(16.dp))
                                 }
-                                IconButton(onClick = { vm.moveLayerDown() }, modifier = Modifier.size(28.dp)) {
+                                IconButton(onClick = { vm.moveLayerDown() }, modifier = Modifier.size(44.dp)) {
                                     Icon(Icons.Default.ArrowDownward, contentDescription = "Aşağı", tint = Color.White, modifier = Modifier.size(16.dp))
                                 }
-                                IconButton(onClick = { vm.duplicateActiveLayer() }, modifier = Modifier.size(28.dp)) {
+                                IconButton(onClick = { vm.duplicateActiveLayer() }, modifier = Modifier.size(44.dp)) {
                                     Icon(Icons.Default.ContentCopy, contentDescription = "Çoğalt", tint = Color.White, modifier = Modifier.size(15.dp))
                                 }
                             }

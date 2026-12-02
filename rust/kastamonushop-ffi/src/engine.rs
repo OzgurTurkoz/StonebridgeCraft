@@ -6353,16 +6353,140 @@ impl KastamonuEngine {
     }
 
     /// Returns the content bounds of the currently active layer (for independent Layer Transform UI).
+
+fn exact_layer_bounds_locked(doc: &Document, layer: &Layer) -> Option<Rect> {
+    if let Some(f) = &layer.frame {
+        let fb = f.bounds();
+        return if fb.is_empty() { None } else { Some(fb) };
+    }
+    match &layer.content {
+        LayerContent::Group(_) => None,
+        LayerContent::Raster(surf) => {
+            let cb = surf.content_bounds();
+            if cb.is_empty() { None } else { Some(cb) }
+        }
+        LayerContent::Text(_) | LayerContent::Shape(_) | LayerContent::Smart(_) => {
+            let canvas = doc.bounds();
+            let b = photocraft_compose::extents::layer_bounds(layer, canvas);
+            if !b.is_empty() {
+                return Some(b);
+            }
+            // Fallback: render layer once into canvas bounds and scan alpha > 0.02 bbox
+            let buf = photocraft_compose::render_layer_in(doc, layer, canvas);
+            if buf.rect.is_empty() || buf.px.is_empty() {
+                return None;
+            }
+            let rw = buf.rect.width().max(1) as usize;
+            let rh = buf.rect.height().max(1) as usize;
+            let mut min_x = i32::MAX;
+            let mut min_y = i32::MAX;
+            let mut max_x = i32::MIN;
+            let mut max_y = i32::MIN;
+            for y in 0..rh {
+                let row = y * rw;
+                for x in 0..rw {
+                    if buf.px[row + x][3] > 0.02 {
+                        let dx = buf.rect.x0 + x as i32;
+                        let dy = buf.rect.y0 + y as i32;
+                        min_x = min_x.min(dx);
+                        min_y = min_y.min(dy);
+                        max_x = max_x.max(dx + 1);
+                        max_y = max_y.max(dy + 1);
+                    }
+                }
+            }
+            if min_x < max_x && min_y < max_y {
+                Some(Rect::new(min_x, min_y, max_x, max_y))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn render_layer_thumbnail_from_region(
+    doc: &Document,
+    layer: &Layer,
+    region: Rect,
+    tw: u32,
+    th: u32,
+    skip_transparent: bool,
+) -> Vec<u8> {
+    let mut rgba = vec![0u8; (tw as usize) * (th as usize) * 4];
+    if region.is_empty() {
+        return rgba;
+    }
+    let bw = region.width().max(1) as f32;
+    let bh = region.height().max(1) as f32;
+    let sx_step = bw / tw.max(1) as f32;
+    let sy_step = bh / th.max(1) as f32;
+    let mask_ref = layer.mask.as_ref().filter(|m| m.enabled);
+
+    if let LayerContent::Raster(surf) = &layer.content {
+        for y in 0..th {
+            let dy = region.y0 + ((y as f32 + 0.5) * sy_step) as i32;
+            for x in 0..tw {
+                let dx = region.x0 + ((x as f32 + 0.5) * sx_step) as i32;
+                let p = surf.rgba(dx, dy);
+                let mut a = p[3].clamp(0.0, 1.0);
+                if let Some(m) = mask_ref {
+                    a *= m.value(dx, dy).clamp(0.0, 1.0);
+                }
+                if skip_transparent && a <= 0.002 {
+                    continue;
+                }
+                let o = ((y as usize) * (tw as usize) + (x as usize)) * 4;
+                rgba[o] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[o + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[o + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[o + 3] = (a * 255.0).round() as u8;
+            }
+        }
+        return rgba;
+    }
+
+    // Text, Shape, Smart: render through PhotoCraft compositor
+    let buf = photocraft_compose::render_layer_in(doc, layer, region);
+    if buf.rect.is_empty() || buf.px.is_empty() {
+        return rgba;
+    }
+    let rw = buf.rect.width().max(1);
+    let rh = buf.rect.height().max(1);
+    for y in 0..th {
+        let dy = region.y0 + ((y as f32 + 0.5) * sy_step) as i32;
+        let ly = dy - buf.rect.y0;
+        if ly < 0 || ly >= rh {
+            continue;
+        }
+        for x in 0..tw {
+            let dx = region.x0 + ((x as f32 + 0.5) * sx_step) as i32;
+            let lx = dx - buf.rect.x0;
+            if lx < 0 || lx >= rw {
+                continue;
+            }
+            let p = buf.px[(ly as usize) * (rw as usize) + (lx as usize)];
+            let a = p[3].clamp(0.0, 1.0);
+            if skip_transparent && a <= 0.002 {
+                continue;
+            }
+            let o = ((y as usize) * (tw as usize) + (x as usize)) * 4;
+            rgba[o] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+            rgba[o + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+            rgba[o + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+            rgba[o + 3] = (a * 255.0).round() as u8;
+        }
+    }
+    rgba
+}
+
     pub fn get_active_layer_bounds(&self) -> Option<SelectionBounds> {
         let guard = self.core.lock();
         let ds = guard.session.active()?;
         let active_id = ds.active_layer()?;
         let doc = ds.doc();
         let layer = doc.layers.iter().find(|l| l.id == active_id)?;
-        let b = match &layer.content {
-            LayerContent::Raster(surf) => surf.content_bounds(),
-            _ => doc.bounds(),
-        };
+        let b = exact_layer_bounds_locked(doc, layer).unwrap_or_else(|| doc.bounds());
         if b.is_empty() {
             Some(SelectionBounds {
                 x0: 0,
@@ -8675,61 +8799,25 @@ impl KastamonuEngine {
             return Vec::new();
         };
         let doc = ds.doc();
-        let dpi = doc.resolution_dpi.max(1.0) as f32;
         let mut out = Vec::with_capacity(doc.layers.len());
         for layer in &doc.layers {
             if !layer.visible {
                 continue;
             }
-            let (kind, rect_opt) = match &layer.content {
+            let kind = match &layer.content {
                 LayerContent::Group(_) => continue,
-                LayerContent::Raster(surf) => {
-                    let cb = surf.content_bounds();
-                    if cb.is_empty() {
-                        ("raster", None)
-                    } else {
-                        ("raster", Some(cb))
-                    }
-                }
-                LayerContent::Text(t) => {
-                    let runs = t.char_runs();
-                    let st = runs.first().map(|r| &r.style);
-                    let size_pt = st.map(|s| s.size_pt).unwrap_or(48.0).max(0.5);
-                    let spx = (size_pt * dpi / 72.0).clamp(8.0, 600.0);
-                    let hs = st
-                        .map(|s| if s.horizontal_scale <= 5.0 { s.horizontal_scale } else { s.horizontal_scale / 100.0 })
-                        .unwrap_or(1.0)
-                        .clamp(0.5, 2.0);
-                    let vs = st
-                        .map(|s| if s.vertical_scale <= 5.0 { s.vertical_scale } else { s.vertical_scale / 100.0 })
-                        .unwrap_or(1.0)
-                        .clamp(0.5, 2.0);
-                    let lines: Vec<&str> = t.text.split('\n').collect();
-                    let max_chars = lines.iter().map(|ln| ln.chars().count()).max().unwrap_or(1).max(1) as f32;
-                    let est_w = (max_chars * spx * 0.62 * hs).max(spx * 1.4);
-                    let est_h = (lines.len() as f32 * spx * 1.25 * vs).max(spx * 1.1);
-                    let cx = t.transform.m[4] as f32;
-                    let cy = t.transform.m[5] as f32;
-                    (
-                        "text",
-                        Some(Rect {
-                            x0: (cx - est_w * 0.5).floor() as i32,
-                            y0: (cy - est_h * 0.5).floor() as i32,
-                            x1: (cx + est_w * 0.5).ceil() as i32,
-                            y1: (cy + est_h * 0.5).ceil() as i32,
-                        }),
-                    )
-                }
-                LayerContent::Shape(_) => ("shape", Some(doc.bounds())),
-                LayerContent::Smart(_) => ("smart", Some(doc.bounds())),
+                LayerContent::Raster(_) => "raster",
+                LayerContent::Text(_) => "text",
+                LayerContent::Shape(_) => "shape",
+                LayerContent::Smart(_) => "smart",
                 _ => continue,
             };
-            if let Some(b) = rect_opt {
+            if let Some(b) = exact_layer_bounds_locked(doc, layer) {
                 out.push(LayerBoundsEntry {
                     layer_id: layer.id.0,
                     name: layer.name.clone(),
                     layer_kind: kind.to_string(),
-                    locked: layer.locks.pixels || layer.locks.all,
+                    locked: layer.locks.pixels || layer.locks.position || layer.locks.all,
                     x0: b.x0,
                     y0: b.y0,
                     x1: b.x1,
@@ -8747,7 +8835,6 @@ impl KastamonuEngine {
         let guard = self.core.lock();
         let ds = guard.session.active()?;
         let doc = ds.doc();
-        let dpi = doc.resolution_dpi.max(1.0) as f32;
         let ix = doc_x.round() as i32;
         let iy = doc_y.round() as i32;
         let offsets: [(i32, i32); 5] = [(0, 0), (-5, 0), (5, 0), (0, -5), (0, 5)];
@@ -8774,37 +8861,12 @@ impl KastamonuEngine {
                         return Some(layer.id.0);
                     }
                 }
-                LayerContent::Text(t) => {
-                    let runs = t.char_runs();
-                    let st = runs.first().map(|r| &r.style);
-                    let size_pt = st.map(|s| s.size_pt).unwrap_or(48.0).max(0.5);
-                    let spx = (size_pt * dpi / 72.0).clamp(8.0, 600.0);
-                    let hs = st
-                        .map(|s| if s.horizontal_scale <= 5.0 { s.horizontal_scale } else { s.horizontal_scale / 100.0 })
-                        .unwrap_or(1.0)
-                        .clamp(0.5, 2.0);
-                    let vs = st
-                        .map(|s| if s.vertical_scale <= 5.0 { s.vertical_scale } else { s.vertical_scale / 100.0 })
-                        .unwrap_or(1.0)
-                        .clamp(0.5, 2.0);
-                    let lines: Vec<&str> = t.text.split('\n').collect();
-                    let max_chars = lines.iter().map(|ln| ln.chars().count()).max().unwrap_or(1).max(1) as f32;
-                    let est_w = (max_chars * spx * 0.62 * hs).max(spx * 1.4);
-                    let est_h = (lines.len() as f32 * spx * 1.25 * vs).max(spx * 1.1);
-                    let cx = t.transform.m[4] as f32;
-                    let cy = t.transform.m[5] as f32;
-                    let pad = 16.0;
-                    if doc_x >= cx - est_w * 0.5 - pad
-                        && doc_x <= cx + est_w * 0.5 + pad
-                        && doc_y >= cy - est_h * 0.5 - pad
-                        && doc_y <= cy + est_h * 0.5 + pad
-                    {
-                        return Some(layer.id.0);
-                    }
-                }
-                LayerContent::Shape(_) | LayerContent::Smart(_) => {
-                    if ix >= 0 && iy >= 0 && ix < doc.size.width as i32 && iy < doc.size.height as i32 {
-                        return Some(layer.id.0);
+                LayerContent::Text(_) | LayerContent::Shape(_) | LayerContent::Smart(_) => {
+                    if let Some(b) = exact_layer_bounds_locked(doc, layer) {
+                        let pad = 12;
+                        if ix >= b.x0 - pad && ix <= b.x1 + pad && iy >= b.y0 - pad && iy <= b.y1 + pad {
+                            return Some(layer.id.0);
+                        }
                     }
                 }
                 _ => continue,
@@ -8871,31 +8933,23 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         guard.transform_hidden_layer = None;
 
-        let (active_id, prev_locks) = {
+        let is_locked = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let id = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
                 detail: "Taşınacak aktif katman seçili değil".into(),
             })?;
-            let locks = ds
-                .doc()
+            ds.doc()
                 .layers
                 .iter()
                 .find(|l| l.id == id)
-                .map(|l| (l.locks.pixels, l.locks.position, l.locks.all))
-                .unwrap_or((false, false, false));
-            (id, locks)
+                .map(|l| l.locks.pixels || l.locks.position || l.locks.all)
+                .unwrap_or(false)
         };
 
-        let was_locked = prev_locks.0 || prev_locks.1 || prev_locks.2;
-        if was_locked {
-            if let Some(ds) = guard.session.active_mut() {
-                let doc = Arc::make_mut(ds.doc_mut());
-                if let Some(l) = doc.layers.iter_mut().find(|l| l.id == active_id) {
-                    l.locks.pixels = false;
-                    l.locks.position = false;
-                    l.locks.all = false;
-                }
-            }
+        if is_locked {
+            return Err(EngineError::CommandFailed {
+                detail: "Katman kilitli — taşımak veya boyutlandırmak için önce Katmanlar panelinden kilidi açın".into(),
+            });
         }
 
         let sx = scale_x_pct.clamp(5.0, 500.0) as f64;
@@ -8911,17 +8965,6 @@ impl KastamonuEngine {
                 "interpolation": "bicubic"
             }),
         );
-
-        if was_locked {
-            if let Some(ds) = guard.session.active_mut() {
-                let doc = Arc::make_mut(ds.doc_mut());
-                if let Some(l) = doc.layers.iter_mut().find(|l| l.id == active_id) {
-                    l.locks.pixels = prev_locks.0;
-                    l.locks.position = prev_locks.1;
-                    l.locks.all = prev_locks.2;
-                }
-            }
-        }
 
         res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
@@ -9260,39 +9303,23 @@ impl KastamonuEngine {
         let Some(layer) = doc.layers.iter().find(|l| l.id.0 == layer_id) else {
             return Ok(None);
         };
-        let LayerContent::Raster(surf) = &layer.content else {
+        if !matches!(
+            &layer.content,
+            LayerContent::Raster(_) | LayerContent::Text(_) | LayerContent::Shape(_) | LayerContent::Smart(_)
+        ) {
             return Ok(None);
-        };
-        let cb = surf.content_bounds();
-        let b = if cb.is_empty() { doc.bounds() } else { cb };
+        }
+        let b = exact_layer_bounds_locked(doc, layer).unwrap_or_else(|| doc.bounds());
+        if b.is_empty() {
+            return Ok(None);
+        }
         let bw = (b.x1 - b.x0).max(1) as u32;
         let bh = (b.y1 - b.y0).max(1) as u32;
         let cap = max_dim.clamp(32, 1024);
         let scale = (cap as f32 / bw.max(bh) as f32).min(1.0);
         let tw = ((bw as f32 * scale).round() as u32).clamp(1, cap);
         let th = ((bh as f32 * scale).round() as u32).clamp(1, cap);
-
-        let mut rgba = vec![0u8; (tw as usize) * (th as usize) * 4];
-        let sx_step = bw as f32 / tw as f32;
-        let sy_step = bh as f32 / th as f32;
-        let mask_ref = layer.mask.as_ref().filter(|m| m.enabled);
-
-        for y in 0..th {
-            let dy = b.y0 + ((y as f32 + 0.5) * sy_step) as i32;
-            for x in 0..tw {
-                let dx = b.x0 + ((x as f32 + 0.5) * sx_step) as i32;
-                let p = surf.rgba(dx, dy);
-                let mut a = p[3].clamp(0.0, 1.0);
-                if let Some(m) = mask_ref {
-                    a *= m.value(dx, dy).clamp(0.0, 1.0);
-                }
-                let o = ((y as usize) * (tw as usize) + (x as usize)) * 4;
-                rgba[o] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[o + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[o + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[o + 3] = (a * 255.0).round() as u8;
-            }
-        }
+        let rgba = render_layer_thumbnail_from_region(doc, layer, b, tw, th, false);
         Ok(Some(LayerThumbnail { width: tw, height: th, rgba }))
     }
 
@@ -9302,52 +9329,27 @@ impl KastamonuEngine {
         let Some(layer) = doc.layers.iter().find(|l| l.id.0 == layer_id) else {
             return Ok(None);
         };
-        let LayerContent::Raster(surf) = &layer.content else {
+        if !matches!(
+            &layer.content,
+            LayerContent::Raster(_) | LayerContent::Text(_) | LayerContent::Shape(_) | LayerContent::Smart(_)
+        ) {
             return Ok(None);
-        };
+        }
         let doc_w = doc.size.width.max(1);
         let doc_h = doc.size.height.max(1);
         let cap = max_dim.clamp(16, 512);
         let scale = (cap as f32 / doc_w.max(doc_h) as f32).min(1.0);
         let tw = ((doc_w as f32 * scale).round() as u32).clamp(1, cap);
         let th = ((doc_h as f32 * scale).round() as u32).clamp(1, cap);
-
-        let mut rgba = vec![0u8; (tw as usize) * (th as usize) * 4];
-        let content_bounds = surf.content_bounds();
-        if content_bounds.is_empty() {
-            return Ok(Some(LayerThumbnail { width: tw, height: th, rgba }));
+        let content_bounds = exact_layer_bounds_locked(doc, layer);
+        if content_bounds.is_none_or(|r| r.is_empty()) {
+            return Ok(Some(LayerThumbnail {
+                width: tw,
+                height: th,
+                rgba: vec![0u8; (tw as usize) * (th as usize) * 4],
+            }));
         }
-
-        let sx_step = doc_w as f32 / tw as f32;
-        let sy_step = doc_h as f32 / th as f32;
-        let mask_ref = layer.mask.as_ref().filter(|m| m.enabled);
-
-        for y in 0..th {
-            let dy = ((y as f32 + 0.5) * sy_step) as i32;
-            if dy < content_bounds.y0 || dy >= content_bounds.y1 {
-                continue;
-            }
-            for x in 0..tw {
-                let dx = ((x as f32 + 0.5) * sx_step) as i32;
-                if dx < content_bounds.x0 || dx >= content_bounds.x1 {
-                    continue;
-                }
-                let p = surf.rgba(dx, dy);
-                let mut a = p[3].clamp(0.0, 1.0);
-                if let Some(m) = mask_ref {
-                    a *= m.value(dx, dy).clamp(0.0, 1.0);
-                }
-                if a <= 0.002 {
-                    continue;
-                }
-                let idx = ((y as usize) * (tw as usize) + (x as usize)) * 4;
-                rgba[idx] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[idx + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[idx + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[idx + 3] = (a * 255.0).round() as u8;
-            }
-        }
-
+        let rgba = render_layer_thumbnail_from_region(doc, layer, doc.bounds(), tw, th, true);
         Ok(Some(LayerThumbnail { width: tw, height: th, rgba }))
     }
 
@@ -18648,6 +18650,43 @@ LUT_3D_SIZE 2
         // Single Undo step must restore the exact initial layer count with zero orphan layers
         eng.undo().unwrap();
         assert_eq!(eng.get_layers().unwrap().len(), before_layers);
+    }
+
+    #[test]
+    fn test_v2921_direct_manipulation_text_bounds_preview_and_lock() {
+        let eng = test_engine();
+        eng.new_document("dm_text_test.png".into(), 400, 300).unwrap();
+        // Add a real text layer at (100, 120)
+        {
+            let mut guard = eng.core.lock();
+            guard
+                .session
+                .execute(
+                    "type.create",
+                    json!({ "text": "STONEBRIDGECRAFT", "x": 80, "y": 140, "size": 36.0, "color": "#ff0000" }),
+                )
+                .unwrap();
+        }
+        let all_bounds = eng.get_all_layer_bounds();
+        let text_entry = all_bounds.iter().find(|e| e.layer_kind == "text").expect("text layer bounds");
+        // Must not blindly return doc.bounds() (0..400, 0..300)
+        assert!(text_entry.x1 - text_entry.x0 < 380 || text_entry.y1 - text_entry.y0 < 250, "text bounds should be tight: {text_entry:?}");
+
+        let active_b = eng.get_active_layer_bounds().unwrap();
+        assert_eq!((active_b.x0, active_b.y0, active_b.x1, active_b.y1), (text_entry.x0, text_entry.y0, text_entry.x1, text_entry.y1));
+
+        // Text layer preview & thumbnail must succeed with non-empty RGBA
+        let prev = eng.get_layer_bounds_preview(text_entry.layer_id, 256).unwrap().expect("text preview");
+        assert!(prev.width > 0 && prev.height > 0);
+        assert!(prev.rgba.chunks_exact(4).any(|px| px[3] > 10), "text preview should contain visible pixels");
+
+        let thumb = eng.get_layer_thumbnail(text_entry.layer_id, 64).unwrap().expect("text thumb");
+        assert!(thumb.width > 0 && thumb.height > 0);
+
+        // Locking the layer must make transform_active_layer_xy fail instead of bypassing
+        eng.set_layer_locked(text_entry.layer_id, true).unwrap();
+        let err = eng.transform_active_layer_xy(20.0, 10.0, 100.0, 100.0, 0.0);
+        assert!(err.is_err(), "locked layer must refuse transform_active_layer_xy");
     }
 
     #[test]
