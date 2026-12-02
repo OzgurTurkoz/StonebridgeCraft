@@ -8161,11 +8161,11 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
 
         // 1) Reuse active Frame layer if selected, otherwise create a new Frame at rect
-        let existing_frame_id = guard.session.active().and_then(|ds| {
-            let aid = ds.active_layer()?;
-            let layer = ds.doc().layers.iter().find(|l| l.id == aid)?;
-            if layer.frame().is_some() { Some(aid.0) } else { None }
-        });
+        let existing_frame_id = if guard.session.execute("layer.frame.info", json!({})).is_ok() {
+            guard.session.active().and_then(|ds| ds.active_layer().map(|l| l.0))
+        } else {
+            None
+        };
         let frame_id = if let Some(fid) = existing_frame_id {
             fid
         } else {
