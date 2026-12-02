@@ -7317,7 +7317,24 @@ class EditorViewModel : ViewModel() {
         enqueueProxyJob(ProxyJob.FrameLayerPro(x, y, width, height, shape))
     }
 
-    fun createFrameLayerPro(x: Int, y: Int, width: Int, height: Int, shape: String, name: String = "", onSuccess: () -> Unit = {}
+    fun createFrameLayerPro(x: Int, y: Int, width: Int, height: Int, shape: String, name: String = "", onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.createFrameLayerPro(x, y, width, height, shape, name)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = false)
+                showStatus("Çerçeve katmanı eklendi", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Çerçeve hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+        }
+    }
 
     fun placeImageUriIntoFramePro(
         context: Context,
@@ -7371,28 +7388,12 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = false)
                 showStatus("Fotoğraf çerçevenin içine maskelenerek yerleştirildi", 2400L)
                 viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Çerçeve yerleştirme hatası: ${translateEngineErrorTr(err)}", 4200L)
-            }
-        }
-    }) {
-        invalidateProxyQueue()
-        _uiState.update { it.copy(isBusy = true) }
-        paintExecutor.execute {
-            runCatching {
-                val info = engine.createFrameLayerPro(x, y, width, height, shape, name)
-                val layers = engine.getLayers()
-                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
-                NativeSurfaceBridge.nativeRenderFrame()
-                refreshLayerThumbnails(force = false)
-                showStatus("Çerçeve katmanı eklendi", 1800L)
-                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
-            }.onFailure { err ->
-                _uiState.update { it.copy(isBusy = false) }
-                showStatus("Çerçeve hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
