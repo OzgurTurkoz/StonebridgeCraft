@@ -530,7 +530,8 @@ fun StonebridgeStudioScreen(
             s.activePanel == BottomPanel.TILT_IRIS_PRO_EDIT ||
             s.activePanel == BottomPanel.LOCAL_LIGHT_MASK_PRO_EDIT ||
             s.activePanel == BottomPanel.FREQ_SEP_PRO_EDIT ||
-            s.activePanel == BottomPanel.PATTERN_FILL_PRO_EDIT
+            s.activePanel == BottomPanel.PATTERN_FILL_PRO_EDIT ||
+            s.activePanel == BottomPanel.LOGO_GEOMETRY_PRO_EDIT
         if (!isProxyPanel) {
             vm.endProxyPreview()
         }
@@ -546,7 +547,23 @@ fun StonebridgeStudioScreen(
         }
     }
 
-        val gifExportLauncher = rememberLauncherForActivityResult(
+        val artboardPdfExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        if (uri != null) {
+            vm.exportArtboardsPdfToUri(context, uri, s.abPdfIncludeBg, s.abPdfIncludeName)
+        }
+    }
+
+    val svgExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("image/svg+xml")
+    ) { uri ->
+        if (uri != null) {
+            vm.exportDocumentSvgToUri(context, uri)
+        }
+    }
+
+    val gifExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("image/gif")
     ) { uri ->
         if (uri != null) {
@@ -1220,6 +1237,49 @@ val openDocLauncher = rememberLauncherForActivityResult(
             )
         }
 
+
+        // v2.9.16 Interactive Vector Node Editor Overlay
+        if (s.activePanel == BottomPanel.VECTOR_NODE_PRO_EDIT && s.vnKnots.isNotEmpty()) {
+            VectorNodeOverlay(
+                canvasView = s.canvasViewRef,
+                cameraTick = s.cameraTick,
+                knots = s.vnKnots,
+                selectedSubpath = s.vnSelectedSubpath,
+                selectedKnot = s.vnSelectedKnot,
+                onSelectKnot = { sp, kn ->
+                    s.vnSelectedSubpath = sp
+                    s.vnSelectedKnot = kn
+                },
+                onMoveKnotCommit = { sp, kn, dx, dy ->
+                    vm.vectorMoveAnchorPro(sp, kn, dx, dy) {
+                        vm.loadActiveVectorPathAsync { src, knots ->
+                            s.vnSource = src
+                            s.vnKnots = knots
+                        }
+                    }
+                }
+            )
+        }
+
+        // v2.9.16 Interactive Live Gradient Start/End Handle Overlay
+        if (s.activePanel == BottomPanel.GRADIENT_EDIT) {
+            val gDocW = (state.docInfo?.width ?: 2048u).toFloat()
+            val gDocH = (state.docInfo?.height ?: 2048u).toFloat()
+            GradientHandleOverlay(
+                canvasView = s.canvasViewRef,
+                cameraTick = s.cameraTick,
+                docW = gDocW,
+                docH = gDocH,
+                fromXNorm = s.gradFromNormX,
+                fromYNorm = s.gradFromNormY,
+                toXNorm = s.gradToNormX,
+                toYNorm = s.gradToNormY,
+                onHandlesChanged = { fx, fy, tx, ty ->
+                    s.gradFromNormX = fx; s.gradFromNormY = fy
+                    s.gradToNormX = tx; s.gradToNormY = ty
+                }
+            )
+        }
 
         // Parça 8: Design Grid, Custom Guides & Live Pen Bezier Path Overlay
         Parca8CanvasOverlays(
@@ -3880,7 +3940,9 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 },
                 onPickPanoPhotos = { panoMultiPickerLauncher.launch("image/*") },
                 onPickHdrPhotos = { hdrMultiPickerLauncher.launch("image/*") },
-                onExportGifRequest = { gifExportLauncher.launch("StonebridgeCraft_anim.gif") }
+                onExportGifRequest = { gifExportLauncher.launch("StonebridgeCraft_anim.gif") },
+                onExportArtboardsPdf = { artboardPdfExportLauncher.launch("StonebridgeCraft_artboards.pdf") },
+                onExportSvg = { svgExportLauncher.launch("StonebridgeCraft_vector.svg") }
             )
         }
         }

@@ -118,7 +118,9 @@ internal fun StudioBottomPanelHost(
     onPickVpPasteImage: () -> Unit = {},
     onPickPanoPhotos: () -> Unit = {},
     onPickHdrPhotos: () -> Unit = {},
-    onExportGifRequest: () -> Unit = {}
+    onExportGifRequest: () -> Unit = {},
+    onExportArtboardsPdf: () -> Unit = {},
+    onExportSvg: () -> Unit = {}
 ) {
             val activeColor = remember(state.colorHex) {
                 runCatching { Color(AndroidColor.parseColor(state.colorHex)) }
@@ -1945,6 +1947,17 @@ internal fun StudioBottomPanelHost(
                     state = state,
                     s = s,
                     onExportGifRequest = onExportGifRequest
+                )
+                BottomPanel.ARTBOARD_SLICE_PRO_EDIT,
+                BottomPanel.OPENTYPE_PRO_EDIT,
+                BottomPanel.VECTOR_NODE_PRO_EDIT,
+                BottomPanel.LOGO_GEOMETRY_PRO_EDIT -> Parca13ExtendedPanelHost(
+                    panel = panel,
+                    vm = vm,
+                    state = state,
+                    s = s,
+                    onExportArtboardsPdf = onExportArtboardsPdf,
+                    onExportSvg = onExportSvg
                 )
                 BottomPanel.PALETTE_STUDIO_PRO_EDIT,
                 BottomPanel.BRUSH_DYNAMICS_PRO_EDIT,

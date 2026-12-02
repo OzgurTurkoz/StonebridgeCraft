@@ -1603,6 +1603,55 @@ internal object ToolRegistryV2 {
             s.tlPlaying = false
             s.activePanel = BottomPanel.TIMELINE_ANIM_PRO_EDIT
         },
+        // v2.9.16 — 3. Parça: Artboard & Dilimleme, OpenType, Düğüm Düzenleyici, Logo Geometrisi
+        StudioToolSpec(
+            id = "artboard_slice_pro",
+            title = "Artboard & Dilimler",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Tasarım & Logo",
+            icon = Icons.Default.Dashboard,
+            keywords = listOf("artboard", "sayfa", "dilim", "slice", "pdf", "çoklu", "tasarım"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.ARTBOARD_SLICE_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "opentype_pro",
+            title = "OpenType & Yol Metni",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Tasarım & Logo",
+            icon = Icons.Default.TextFields,
+            keywords = listOf("opentype", "ligatür", "swash", "tipografi", "metin", "yol", "vektör", "logo"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.OPENTYPE_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "vector_node_pro",
+            title = "Düğüm & SVG",
+            workspace = StudioWorkspace.DRAW,
+            group = "Vektör",
+            icon = Icons.Default.Timeline,
+            keywords = listOf("düğüm", "node", "köşe", "bezier", "vektör", "yol", "svg", "kalem"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.VECTOR_NODE_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "logo_geometry_pro",
+            title = "Ofset Yol & Dairesel",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Tasarım & Logo",
+            icon = Icons.Default.AllInclusive,
+            keywords = listOf("ofset", "offset", "kontur", "dairesel", "radial", "array", "çoğaltma", "amblem", "logo"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.LOGO_GEOMETRY_PRO_EDIT
+        },
         StudioToolSpec(
             id = "photomerge_pro",
             title = "Panorama Birleştirme",

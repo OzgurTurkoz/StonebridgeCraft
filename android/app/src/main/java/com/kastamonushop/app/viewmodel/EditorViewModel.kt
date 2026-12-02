@@ -3002,6 +3002,295 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    // =========================================================================
+    // v2.9.16 — 3. Parça: Artboard & Dilimleme, OpenType, Düğüm Düzenleyici,
+    // Ofset Yol, Dairesel Çoğaltma & SVG Dışa Aktarma
+    // =========================================================================
+
+    fun artboardNewPro(name: String, width: Int, height: Int, bgMode: String) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.artboardNewPro(name, width.coerceIn(64, 4096).toUInt(), height.coerceIn(64, 4096).toUInt(), bgMode)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Yeni Artboard oluşturuldu", 1800L)
+            }.onFailure { err ->
+                showStatus("Artboard hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+        }
+    }
+
+    fun artboardAddBesidePro(side: String, duplicate: Boolean) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.artboardAddBesidePro(side, duplicate)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Yanına yeni Artboard eklendi", 1800L)
+            }.onFailure { err ->
+                showStatus("Artboard ekleme hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+        }
+    }
+
+    fun artboardFromLayersPro(name: String) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.artboardFromLayersPro(name)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Katmanlardan Artboard oluşturuldu", 1800L)
+            }.onFailure { err ->
+                showStatus("Artboard hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+        }
+    }
+
+    fun exportArtboardsPdfToUri(context: Context, uri: Uri, includeBg: Boolean, includeName: Boolean) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val bytes = engine.exportArtboardsPdfBytes(includeBg, includeName)
+                context.contentResolver.openOutputStream(uri)?.use { os ->
+                    os.write(bytes); os.flush()
+                } ?: throw IllegalStateException("PDF yazma akışı açılamadı")
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Çoklu sayfa PDF kaydedildi (${bytes.size / 1024} KB)", 2600L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("PDF dışa aktarma hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+        }
+    }
+
+    fun sliceActionPro(action: String, rows: Int = 2, cols: Int = 2, onCount: (Int) -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.sliceActionPro(action, rows.toUInt(), cols.toUInt())
+                val raw = engine.sliceListJson().trim()
+                val cnt = if (raw.startsWith("[")) org.json.JSONArray(raw).length() else 0
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus(if (action == "clear") "Dilimler temizlendi" else "Dilimleme güncellendi ($cnt dilim)", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onCount(cnt) }
+            }.onFailure { err ->
+                showStatus("Dilimleme hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        }
+    }
+
+    fun refreshSliceCountAsync(onCount: (Int) -> Unit) {
+        paintExecutor.execute {
+            val cnt = runCatching {
+                val raw = engine.sliceListJson().trim()
+                if (raw.startsWith("[")) org.json.JSONArray(raw).length() else 0
+            }.getOrDefault(0)
+            viewModelScope.launch(Dispatchers.Main) { onCount(cnt) }
+        }
+    }
+
+    fun typeOpenTypeTogglePro(feature: String, enabled: Boolean) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.typeOpentypeTogglePro(feature, enabled)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+            }.onFailure { err ->
+                showStatus("OpenType hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        }
+    }
+
+    fun typeOrientationPro(vertical: Boolean) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.typeOrientationPro(vertical)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus(if (vertical) "Dikey metin moduna geçildi" else "Yatay metin moduna geçildi", 1800L)
+            }.onFailure { err ->
+                showStatus("Metin yönü hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        }
+    }
+
+    fun typePathOrConvertPro(action: String, labelTr: String) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.typePathOrConvertPro(action)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("$labelTr tamamlandı", 2000L)
+            }.onFailure { err ->
+                showStatus("$labelTr hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+        }
+    }
+
+    fun loadActiveVectorPathAsync(onResult: (String, List<com.kastamonushop.app.VectorKnotUi>) -> Unit) {
+        paintExecutor.execute {
+            val res = runCatching {
+                val root = org.json.JSONObject(engine.vectorActivePathJson())
+                val src = root.optString("source", "none")
+                val spArr = root.optJSONArray("subpaths") ?: org.json.JSONArray()
+                val list = mutableListOf<com.kastamonushop.app.VectorKnotUi>()
+                for (si in 0 until spArr.length()) {
+                    val sp = spArr.optJSONObject(si) ?: continue
+                    val kArr = sp.optJSONArray("knots") ?: continue
+                    for (ki in 0 until kArr.length()) {
+                        val k = kArr.optJSONObject(ki) ?: continue
+                        list.add(
+                            com.kastamonushop.app.VectorKnotUi(
+                                subpath = si,
+                                knot = ki,
+                                ax = k.optDouble("ax", 0.0).toFloat(),
+                                ay = k.optDouble("ay", 0.0).toFloat(),
+                                ix = k.optDouble("ix", 0.0).toFloat(),
+                                iy = k.optDouble("iy", 0.0).toFloat(),
+                                ox = k.optDouble("ox", 0.0).toFloat(),
+                                oy = k.optDouble("oy", 0.0).toFloat(),
+                                smooth = k.optBoolean("smooth", false)
+                            )
+                        )
+                    }
+                }
+                src to list
+            }.getOrDefault("none" to emptyList())
+            viewModelScope.launch(Dispatchers.Main) { onResult(res.first, res.second) }
+        }
+    }
+
+    fun vectorMoveAnchorPro(subpath: Int, knot: Int, dx: Float, dy: Float, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.vectorMoveAnchorPro(subpath.toUInt(), knot.toUInt(), dx.toDouble(), dy.toDouble())
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }
+        }
+    }
+
+    fun vectorConvertPointPro(subpath: Int, knot: Int, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.vectorConvertPointPro(subpath.toUInt(), knot.toUInt())
+                _uiState.update { it.copy(docInfo = info) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Düğüm köşe/eğri dönüştürüldü", 1500L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Düğüm hatası: ${translateEngineErrorTr(err)}", 2400L)
+            }
+        }
+    }
+
+    fun vectorAddAnchorPro(subpath: Int, knot: Int, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.vectorAddAnchorPro(subpath.toUInt(), knot.toUInt(), 0.5)
+                _uiState.update { it.copy(docInfo = info) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Yeni düğüm eklendi", 1500L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Düğüm ekleme hatası: ${translateEngineErrorTr(err)}", 2400L)
+            }
+        }
+    }
+
+    fun vectorDeleteAnchorPro(subpath: Int, knot: Int, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.vectorDeleteAnchorPro(subpath.toUInt(), knot.toUInt())
+                _uiState.update { it.copy(docInfo = info) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Düğüm silindi", 1500L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Düğüm silme hatası: ${translateEngineErrorTr(err)}", 2400L)
+            }
+        }
+    }
+
+    fun vectorPathSelectionPro(op: String) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.vectorPathSelectionPro(op)
+                _uiState.update { it.copy(docInfo = info) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Vektör yolu seçime uygulandı", 1800L)
+            }.onFailure { err ->
+                showStatus("Yol seçim hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        }
+    }
+
+    fun applyOffsetPathPro(offsetPx: Float, onSuccess: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyOffsetPathPro(offsetPx)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Ofset yol (${offsetPx.toInt()} px) oluşturuldu", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                showStatus("Ofset yol hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+        }
+    }
+
+    fun updateProxyRadialArrayPro(count: Int, radiusPx: Float, startAngleDeg: Float, rotateCopies: Boolean) {
+        launchLatestProxy(0L) {
+            runCatching {
+                engine.updateProxyRadialArrayPro(count.coerceIn(2, 24).toUInt(), radiusPx, startAngleDeg, rotateCopies)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
+        }
+    }
+
+    fun applyRadialArrayPro(count: Int, radiusPx: Float, startAngleDeg: Float, rotateCopies: Boolean, onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.applyRadialArrayPro(count.coerceIn(2, 24).toUInt(), radiusPx, startAngleDeg, rotateCopies)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Dairesel çoğaltma ($count parça) uygulandı", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Dairesel çoğaltma hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+        }
+    }
+
+    fun exportDocumentSvgToUri(context: Context, uri: Uri) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val bytes = engine.exportDocumentSvgBytes()
+                context.contentResolver.openOutputStream(uri)?.use { os ->
+                    os.write(bytes); os.flush()
+                } ?: throw IllegalStateException("SVG yazma akışı açılamadı")
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Vektör SVG kaydedildi (${bytes.size / 1024} KB)", 2600L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("SVG dışa aktarma hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+        }
+    }
+
     private fun translateEngineErrorTr(err: Throwable?): String {
         val raw = err?.message?.trim().orEmpty()
         if (raw.isEmpty()) return "İşlem tamamlanamadı. Lütfen katmanı kontrol edip tekrar deneyin."

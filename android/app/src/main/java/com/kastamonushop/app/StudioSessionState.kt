@@ -974,4 +974,50 @@ internal class StudioSessionState {
     var tlUseLayersAsFrames by mutableStateOf(true)
     var tlExportMaxDim by mutableIntStateOf(512)
 
+
+    // v2.9.16 — 3. Parça: Artboard & Dilimleme, OpenType, Düğüm Düzenleyici, Logo Geometrisi
+    var abTab by mutableIntStateOf(0)
+    var abWidth by mutableFloatStateOf(1080f)
+    var abHeight by mutableFloatStateOf(1080f)
+    var abBgMode by mutableStateOf("white")
+    var abSliceRows by mutableFloatStateOf(2f)
+    var abSliceCols by mutableFloatStateOf(2f)
+    var abSliceCount by mutableIntStateOf(0)
+    var abPdfIncludeBg by mutableStateOf(true)
+    var abPdfIncludeName by mutableStateOf(true)
+
+    var otStdLig by mutableStateOf(true)
+    var otDiscLig by mutableStateOf(false)
+    var otSwash by mutableStateOf(false)
+    var otStylAlt by mutableStateOf(false)
+    var otCtxAlt by mutableStateOf(true)
+    var otTitling by mutableStateOf(false)
+    var otFractions by mutableStateOf(false)
+    var otOldstyle by mutableStateOf(false)
+    var otVertical by mutableStateOf(false)
+
+    var vnSource by mutableStateOf("none")
+    var vnKnots by mutableStateOf<List<VectorKnotUi>>(emptyList())
+    var vnSelectedSubpath by mutableIntStateOf(0)
+    var vnSelectedKnot by mutableIntStateOf(0)
+
+    var lgTab by mutableIntStateOf(0)
+    var lgRadialCount by mutableFloatStateOf(8f)
+    var lgRadialRadius by mutableFloatStateOf(140f)
+    var lgRadialStartAngle by mutableFloatStateOf(0f)
+    var lgRadialRotateCopies by mutableStateOf(true)
+    var lgOffsetPx by mutableFloatStateOf(16f)
+
 }
+
+data class VectorKnotUi(
+    val subpath: Int,
+    val knot: Int,
+    val ax: Float,
+    val ay: Float,
+    val ix: Float,
+    val iy: Float,
+    val ox: Float,
+    val oy: Float,
+    val smooth: Boolean
+)

@@ -1024,6 +1024,238 @@ fn encode_gif89a_frames(
     out
 }
 
+fn path_to_svg_d(path: &photocraft_doc::Path) -> String {
+    use std::fmt::Write;
+    let mut d = String::new();
+    for sp in &path.subpaths {
+        if sp.knots.is_empty() {
+            continue;
+        }
+        let k0 = sp.knots[0];
+        let _ = write!(d, "M {:.2} {:.2}", k0.anchor.x, k0.anchor.y);
+        let n = sp.knots.len();
+        let seg_count = if sp.closed { n } else { n.saturating_sub(1) };
+        for i in 0..seg_count {
+            let a = sp.knots[i];
+            let b = sp.knots[(i + 1) % n];
+            let is_line = (a.out_ctrl.x - a.anchor.x).abs() < 0.01
+                && (a.out_ctrl.y - a.anchor.y).abs() < 0.01
+                && (b.in_ctrl.x - b.anchor.x).abs() < 0.01
+                && (b.in_ctrl.y - b.anchor.y).abs() < 0.01;
+            if is_line {
+                let _ = write!(d, " L {:.2} {:.2}", b.anchor.x, b.anchor.y);
+            } else {
+                let _ = write!(
+                    d,
+                    " C {:.2} {:.2}, {:.2} {:.2}, {:.2} {:.2}",
+                    a.out_ctrl.x, a.out_ctrl.y, b.in_ctrl.x, b.in_ctrl.y, b.anchor.x, b.anchor.y
+                );
+            }
+        }
+        if sp.closed {
+            d.push_str(" Z");
+        }
+        d.push(' ');
+    }
+    d.trim().to_string()
+}
+
+fn offset_path_knots(path: &photocraft_doc::Path, offset_px: f64) -> photocraft_doc::Path {
+    let mut out = path.clone();
+    for sp in &mut out.subpaths {
+        let n = sp.knots.len();
+        if n < 2 {
+            continue;
+        }
+        // Compute signed area for winding sign (so positive offset expands outward)
+        let mut area2 = 0.0f64;
+        for i in 0..n {
+            let p0 = sp.knots[i].anchor;
+            let p1 = sp.knots[(i + 1) % n].anchor;
+            area2 += p0.x * p1.y - p1.x * p0.y;
+        }
+        let wind_sign = if area2 >= 0.0 { 1.0 } else { -1.0 };
+        let orig_knots = sp.knots.clone();
+        for i in 0..n {
+            let prev = if i == 0 {
+                if sp.closed { orig_knots[n - 1].anchor } else { orig_knots[0].anchor }
+            } else {
+                orig_knots[i - 1].anchor
+            };
+            let cur = orig_knots[i].anchor;
+            let next = if i + 1 == n {
+                if sp.closed { orig_knots[0].anchor } else { orig_knots[n - 1].anchor }
+            } else {
+                orig_knots[i + 1].anchor
+            };
+            let (e1x, e1y) = (cur.x - prev.x, cur.y - prev.y);
+            let (e2x, e2y) = (next.x - cur.x, next.y - cur.y);
+            let l1 = (e1x * e1x + e1y * e1y).sqrt();
+            let l2 = (e2x * e2x + e2y * e2y).sqrt();
+            let n1 = if l1 > 1e-4 { (e1y / l1 * wind_sign, -e1x / l1 * wind_sign) } else { (0.0, 0.0) };
+            let n2 = if l2 > 1e-4 { (e2y / l2 * wind_sign, -e2x / l2 * wind_sign) } else { (0.0, 0.0) };
+            let (mut nx, mut ny) = (n1.0 + n2.0, n1.1 + n2.1);
+            let nl = (nx * nx + ny * ny).sqrt();
+            if nl > 1e-4 {
+                nx /= nl;
+                ny /= nl;
+            } else if l1 > 1e-4 {
+                nx = n1.0;
+                ny = n1.1;
+            } else if l2 > 1e-4 {
+                nx = n2.0;
+                ny = n2.1;
+            }
+            let dot = (nx * n1.0 + ny * n1.1).abs().max(0.35);
+            let scale = (offset_px / dot).clamp(-offset_px.abs() * 3.0, offset_px.abs() * 3.0);
+            let dx = nx * scale;
+            let dy = ny * scale;
+            sp.knots[i].anchor.x += dx;
+            sp.knots[i].anchor.y += dy;
+            sp.knots[i].in_ctrl.x += dx;
+            sp.knots[i].in_ctrl.y += dy;
+            sp.knots[i].out_ctrl.x += dx;
+            sp.knots[i].out_ctrl.y += dy;
+        }
+    }
+    out
+}
+
+fn apply_radial_array_on_session(
+    session: &mut Session,
+    count: u32,
+    radius_px: f32,
+    start_angle_deg: f32,
+    rotate_copies: bool,
+    label: &str,
+) -> Result<(), EngineError> {
+    let copies = count.clamp(2, 24) as usize;
+    let (doc_w, doc_h, fmt, active_idx, src_rgba, src_cx, src_cy, b_x0, b_y0, b_w, b_h) = {
+        let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        let w = doc.size.width.max(1) as usize;
+        let h = doc.size.height.max(1) as usize;
+        let aid = ds.active_layer().or_else(|| doc.layers.last().map(|l| l.id))
+            .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
+        let idx = doc.layers.iter().position(|l| l.id == aid)
+            .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
+        let layer = &doc.layers[idx];
+        let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+        if let Some(surf) = layer.surface() {
+            let cb = surf.content_bounds();
+            let area = if cb.is_empty() {
+                Rect::new(0, 0, w as i32, h as i32)
+            } else {
+                cb.intersect(&Rect::new(0, 0, w as i32, h as i32))
+            };
+            let bw = area.width().max(1) as usize;
+            let bh = area.height().max(1) as usize;
+            let mut buf = vec![[0.0f32; 4]; bw * bh];
+            surf.read_rgba_into(area, &mut buf);
+            let cx = area.x0 as f32 + bw as f32 * 0.5;
+            let cy = area.y0 as f32 + bh as f32 * 0.5;
+            (w, h, fmt, idx, buf, cx, cy, area.x0 as f32, area.y0 as f32, bw, bh)
+        } else {
+            let flat = photocraft_compose::flatten(doc);
+            let mut buf = flat.px.clone();
+            buf.resize(w * h, [0.0f32; 4]);
+            (w, h, fmt, idx, buf, w as f32 * 0.5, h as f32 * 0.5, 0.0, 0.0, w, h)
+        }
+    };
+
+    let doc_cx = doc_w as f32 * 0.5;
+    let doc_cy = doc_h as f32 * 0.5;
+    let mut dst = vec![[0.0f32; 4]; doc_w * doc_h];
+
+    for k in 0..copies {
+        let ang_deg = start_angle_deg + (k as f32) * (360.0 / copies as f32);
+        let ang = ang_deg.to_radians();
+        let target_cx = doc_cx + radius_px * ang.cos();
+        let target_cy = doc_cy + radius_px * ang.sin();
+        let rot = if rotate_copies { ang } else { 0.0 };
+        let cos_r = rot.cos();
+        let sin_r = rot.sin();
+
+        // Bounding box of rotated copy in destination space
+        let half_diag = ((b_w * b_w + b_h * b_h) as f32).sqrt() * 0.5 + 2.0;
+        let min_x = (target_cx - half_diag).floor().max(0.0) as usize;
+        let max_x = (target_cx + half_diag).ceil().min((doc_w - 1) as f32) as usize;
+        let min_y = (target_cy - half_diag).floor().max(0.0) as usize;
+        let max_y = (target_cy + half_diag).ceil().min((doc_h - 1) as f32) as usize;
+
+        for y in min_y..=max_y {
+            let dy = y as f32 + 0.5 - target_cy;
+            let row = y * doc_w;
+            for x in min_x..=max_x {
+                let dx = x as f32 + 0.5 - target_cx;
+                // Inverse rotate into source local coords
+                let sx_doc = src_cx + (dx * cos_r + dy * sin_r);
+                let sy_doc = src_cy + (-dx * sin_r + dy * cos_r);
+                let lx = sx_doc - b_x0 - 0.5;
+                let ly = sy_doc - b_y0 - 0.5;
+                if lx < 0.0 || ly < 0.0 || lx > (b_w - 1) as f32 || ly > (b_h - 1) as f32 {
+                    continue;
+                }
+                let x0 = lx.floor() as usize;
+                let y0 = ly.floor() as usize;
+                let x1 = (x0 + 1).min(b_w - 1);
+                let y1 = (y0 + 1).min(b_h - 1);
+                let fx = lx - x0 as f32;
+                let fy = ly - y0 as f32;
+                let p00 = src_rgba[y0 * b_w + x0];
+                let p10 = src_rgba[y0 * b_w + x1];
+                let p01 = src_rgba[y1 * b_w + x0];
+                let p11 = src_rgba[y1 * b_w + x1];
+                let mut sp = [0.0f32; 4];
+                for c in 0..4 {
+                    let top = p00[c] * (1.0 - fx) + p10[c] * fx;
+                    let bot = p01[c] * (1.0 - fx) + p11[c] * fx;
+                    sp[c] = top * (1.0 - fy) + bot * fy;
+                }
+                let sa = sp[3];
+                if sa <= 0.001 {
+                    continue;
+                }
+                let dp = dst[row + x];
+                let da = dp[3];
+                let out_a = sa + da * (1.0 - sa);
+                if out_a > 1e-5 {
+                    let inv_oa = 1.0 / out_a;
+                    dst[row + x] = [
+                        (sp[0] * sa + dp[0] * da * (1.0 - sa)) * inv_oa,
+                        (sp[1] * sa + dp[1] * da * (1.0 - sa)) * inv_oa,
+                        (sp[2] * sa + dp[2] * da * (1.0 - sa)) * inv_oa,
+                        out_a.clamp(0.0, 1.0),
+                    ];
+                }
+            }
+        }
+    }
+
+    let mut out_u8 = vec![0u8; doc_w * doc_h * 4];
+    for (i, p) in dst.iter().enumerate() {
+        out_u8[i * 4] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+        out_u8[i * 4 + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+        out_u8[i * 4 + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+        out_u8[i * 4 + 3] = (p[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
+    let surf = Surface::from_interleaved(fmt, rect, &out_u8);
+    let layer_name = format!("Dairesel Çoğaltma ({copies})");
+
+    session
+        .edit(label, |doc, active| {
+            let l = Layer::new(layer_name.clone(), LayerContent::Raster(surf.clone()));
+            let id = l.id;
+            let insert_at = (active_idx + 1).min(doc.layers.len());
+            doc.layers.insert(insert_at, l);
+            *active = Some(id);
+            Ok(())
+        })
+        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+    Ok(())
+}
+
 fn auto_unlock_background_if_active(session: &mut Session) {
     let is_bg = session
         .active()
@@ -7133,6 +7365,524 @@ impl KastamonuEngine {
         }
         let delay_cs = (100.0 / fps.clamp(1.0, 60.0)).round().clamp(2.0, 500.0) as u16;
         Ok(encode_gif89a_frames(&frames_rgba, dw as u16, dh as u16, delay_cs, loop_forever))
+    }
+
+    // =========================================================================
+    // v2.9.16 — 3. Parça: Artboard & Dilimleme, OpenType Tipografi,
+    // Vektör Düğüm Düzenleyici, Ofset Yol, Dairesel Çoğaltma & SVG Dışa Aktarma
+    // =========================================================================
+
+    pub fn artboard_new_pro(
+        &self,
+        name: String,
+        width: u32,
+        height: u32,
+        bg_mode: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let w = width.clamp(64, 4096) as f64;
+        let h = height.clamp(64, 4096) as f64;
+        let bg = match bg_mode.as_str() {
+            "black" => "black",
+            "transparent" => "transparent",
+            _ => "white",
+        };
+        guard
+            .session
+            .execute(
+                "layer.new.artboard",
+                json!({
+                    "name": if name.trim().is_empty() { "Tasarım Yüzeyi".to_string() } else { name.trim().to_string() },
+                    "rect": [0.0, 0.0, w, h],
+                    "background": bg
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn artboard_add_beside_pro(
+        &self,
+        side: String,
+        duplicate: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let s = match side.as_str() {
+            "left" | "top" | "bottom" => side,
+            _ => "right".to_string(),
+        };
+        guard
+            .session
+            .execute("layer.artboard.addBeside", json!({ "side": s, "duplicate": duplicate }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn artboard_from_layers_pro(&self, name: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard
+            .session
+            .execute(
+                "layer.new.artboardFromLayers",
+                json!({ "name": if name.trim().is_empty() { "Artboard".to_string() } else { name.trim().to_string() } }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn export_artboards_pdf_bytes(
+        &self,
+        include_bg: bool,
+        include_name: bool,
+    ) -> Result<Vec<u8>, EngineError> {
+        let mut guard = self.core.lock();
+        let tmp = std::env::temp_dir().join(format!(
+            "stonebridge_artboards_{}.pdf",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0)
+        ));
+        let path_str = tmp.to_string_lossy().to_string();
+        let res = guard.session.execute(
+            "file.export.artboardsToPdf",
+            json!({
+                "path": path_str,
+                "includeBackground": include_bg,
+                "includeName": include_name
+            }),
+        );
+        match res {
+            Ok(_) => {
+                let bytes = std::fs::read(&tmp)
+                    .map_err(|e| EngineError::IoFailed { detail: e.to_string() })?;
+                let _ = std::fs::remove_file(&tmp);
+                Ok(bytes)
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                Err(EngineError::CommandFailed { detail: e.to_string() })
+            }
+        }
+    }
+
+    pub fn slice_list_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("slice.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn slice_action_pro(
+        &self,
+        action: String,
+        rows: u32,
+        cols: u32,
+    ) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = match action.as_str() {
+            "fromLayer" => guard.session.execute("layer.newLayerBasedSlice", json!({})),
+            "fromGuides" => guard.session.execute("slice.fromGuides", json!({})),
+            "divide" => {
+                let r = rows.clamp(1, 12);
+                let c = cols.clamp(1, 12);
+                // Ensure at least one slice exists before dividing
+                let _ = guard.session.execute("layer.newLayerBasedSlice", json!({}));
+                guard.session.execute("slice.divide", json!({ "horizontal": r, "vertical": c }))
+            }
+            "clear" => guard.session.execute("view.clearSlices", json!({})),
+            _ => guard.session.execute("slice.list", json!({})),
+        }
+        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        Ok(val.to_string())
+    }
+
+    pub fn type_opentype_toggle_pro(
+        &self,
+        feature: String,
+        enabled: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let cmd = match feature.as_str() {
+            "standardLigatures" => "type.openType.standardLigatures",
+            "discretionaryLigatures" => "type.openType.discretionaryLigatures",
+            "swash" => "type.openType.swash",
+            "stylisticAlternates" => "type.openType.stylisticAlternates",
+            "contextualAlternates" => "type.openType.contextualAlternates",
+            "titlingAlternates" => "type.openType.titlingAlternates",
+            "fractions" => "type.openType.fractions",
+            "oldstyle" => "type.openType.oldstyle",
+            _ => return Err(EngineError::InvalidParams { detail: format!("Bilinmeyen OpenType özelliği: {feature}") }),
+        };
+        guard
+            .session
+            .execute(cmd, json!({ "on": enabled }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn type_orientation_pro(&self, vertical: bool) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let cmd = if vertical { "type.orientation.vertical" } else { "type.orientation.horizontal" };
+        guard
+            .session
+            .execute(cmd, json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn type_path_or_convert_pro(&self, action: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let cmd = match action.as_str() {
+            "attachToPath" => "type.attachToPath",
+            "detachFromPath" => "type.detachFromPath",
+            "convertToShape" => "type.convertToShape",
+            "createWorkPath" => "type.createWorkPath",
+            _ => return Err(EngineError::InvalidParams { detail: format!("Bilinmeyen metin eylemi: {action}") }),
+        };
+        guard
+            .session
+            .execute(cmd, json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn vector_active_path_json(&self) -> Result<String, EngineError> {
+        let guard = self.core.lock();
+        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        let active_id = ds.active_layer();
+
+        // Prefer active Shape layer path, then work_path, then first saved path
+        let mut source = "none";
+        let mut found_path: Option<&photocraft_doc::Path> = None;
+        if let Some(aid) = active_id {
+            if let Some(layer) = doc.layers.iter().find(|l| l.id == aid) {
+                if let LayerContent::Shape(ref shape) = layer.content {
+                    source = "layer";
+                    found_path = Some(&shape.path);
+                }
+            }
+        }
+        if found_path.is_none() {
+            if let Some(ref wp) = doc.work_path {
+                source = "work";
+                found_path = Some(wp);
+            } else if let Some(first) = doc.paths.first() {
+                source = "saved";
+                found_path = Some(&first.path);
+            }
+        }
+
+        let mut subpaths_json = Vec::new();
+        if let Some(p) = found_path {
+            for sp in &p.subpaths {
+                let knots: Vec<Value> = sp
+                    .knots
+                    .iter()
+                    .map(|k| {
+                        json!({
+                            "ax": k.anchor.x, "ay": k.anchor.y,
+                            "ix": k.in_ctrl.x, "iy": k.in_ctrl.y,
+                            "ox": k.out_ctrl.x, "oy": k.out_ctrl.y,
+                            "smooth": k.smooth
+                        })
+                    })
+                    .collect();
+                subpaths_json.push(json!({ "closed": sp.closed, "knots": knots }));
+            }
+        }
+        Ok(json!({ "source": source, "subpaths": subpaths_json }).to_string())
+    }
+
+    pub fn vector_move_anchor_pro(
+        &self,
+        subpath: u32,
+        knot: u32,
+        dx: f64,
+        dy: f64,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard
+            .session
+            .execute(
+                "path.moveAnchors",
+                json!({
+                    "anchors": [[subpath, knot]],
+                    "dx": dx,
+                    "dy": dy
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn vector_convert_point_pro(&self, subpath: u32, knot: u32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard
+            .session
+            .execute(
+                "path.convertPoint",
+                json!({ "subpath": subpath, "knot": knot, "curvature": true }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn vector_add_anchor_pro(&self, subpath: u32, knot: u32, t: f64) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard
+            .session
+            .execute(
+                "path.addAnchor",
+                json!({ "subpath": subpath, "knot": knot, "t": t.clamp(0.05, 0.95) }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn vector_delete_anchor_pro(&self, subpath: u32, knot: u32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard
+            .session
+            .execute("path.deleteAnchor", json!({ "subpath": subpath, "knot": knot }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn vector_path_selection_pro(&self, op: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let cmd = match op.as_str() {
+            "add" => "path.addToSelection",
+            "subtract" => "path.subtractFromSelection",
+            "intersect" => "path.intersectWithSelection",
+            _ => "path.toSelection",
+        };
+        guard
+            .session
+            .execute(cmd, json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn apply_offset_path_pro(&self, offset_px: f32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        let active_id = ds.active_layer();
+
+        let src_path = active_id
+            .and_then(|aid| doc.layers.iter().find(|l| l.id == aid))
+            .and_then(|l| match &l.content {
+                LayerContent::Shape(shape) => Some((true, shape.path.clone())),
+                _ => None,
+            })
+            .or_else(|| doc.work_path.as_ref().map(|p| (false, p.clone())))
+            .or_else(|| doc.paths.first().map(|np| (false, np.path.clone())))
+            .ok_or_else(|| EngineError::CommandFailed {
+                detail: "Ofset Yol için aktif bir vektör şekil veya çalışma yolu bulunamadı".into(),
+            })?;
+
+        let new_path = offset_path_knots(&src_path.1, f64::from(offset_px.clamp(-200.0, 200.0)));
+        guard
+            .session
+            .edit("Ofset Yol", |doc, active| {
+                if src_path.0 {
+                    if let Some(aid) = *active {
+                        if let Some(layer) = doc.layers.iter().find(|l| l.id == aid).cloned() {
+                            let mut cloned = layer;
+                            cloned.id = LayerId::next();
+                            cloned.name = format!("{} (Ofset {:+.0}px)", cloned.name, offset_px);
+                            if let LayerContent::Shape(ref mut shape) = cloned.content {
+                                shape.path = new_path.clone();
+                                shape.cache = None;
+                            }
+                            let new_id = cloned.id;
+                            doc.layers.push(cloned);
+                            *active = Some(new_id);
+                        }
+                    }
+                } else {
+                    doc.work_path = Some(new_path.clone());
+                }
+                Ok(())
+            })
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_radial_array_pro(
+        &self,
+        count: u32,
+        radius_px: f32,
+        start_angle_deg: f32,
+        rotate_copies: bool,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
+        let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            let base = Arc::clone(&proxy.base_doc);
+            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
+            let mut fresh = Session::new();
+            fresh.add_document((*base).clone(), None);
+            fresh.set_active(0);
+            if active_id.is_some() { fresh.set_active_layer(active_id); }
+            let _ = apply_radial_array_on_session(
+                &mut fresh,
+                count,
+                radius_px * scale,
+                start_angle_deg,
+                rotate_copies,
+                "Dairesel Çoğaltma Önizleme",
+            );
+            proxy.session = fresh;
+        }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_radial_array_pro(
+        &self,
+        count: u32,
+        radius_px: f32,
+        start_angle_deg: f32,
+        rotate_copies: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        apply_radial_array_on_session(
+            &mut guard.session,
+            count,
+            radius_px,
+            start_angle_deg,
+            rotate_copies,
+            "Dairesel Çoğaltma",
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn export_document_svg_bytes(&self) -> Result<Vec<u8>, EngineError> {
+        use std::fmt::Write;
+        let guard = self.core.lock();
+        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        let w = doc.size.width.max(1);
+        let h = doc.size.height.max(1);
+        let mut svg = String::with_capacity(2048);
+        let _ = writeln!(
+            svg,
+            r#"<?xml version="1.0" encoding="UTF-8"?>"#
+        );
+        let _ = writeln!(
+            svg,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">"#
+        );
+
+        let mut exported_count = 0usize;
+        for layer in doc.layers.iter() {
+            if !layer.visible {
+                continue;
+            }
+            if let LayerContent::Shape(ref shape) = layer.content {
+                let d = path_to_svg_d(&shape.path);
+                if d.is_empty() {
+                    continue;
+                }
+                let fill_attr = match &shape.fill {
+                    Some(photocraft_doc::Fill::Solid(c)) => {
+                        format!(
+                            "#{:02X}{:02X}{:02X}",
+                            (c.r.clamp(0.0, 1.0) * 255.0).round() as u8,
+                            (c.g.clamp(0.0, 1.0) * 255.0).round() as u8,
+                            (c.b.clamp(0.0, 1.0) * 255.0).round() as u8
+                        )
+                    }
+                    Some(_) => "#3B82F6".to_string(),
+                    None => "none".to_string(),
+                };
+                let (stroke_attr, stroke_w) = match &shape.stroke {
+                    Some(st) if st.width > 0.0 => {
+                        let col = match &st.paint {
+                            photocraft_doc::Fill::Solid(c) => format!(
+                                "#{:02X}{:02X}{:02X}",
+                                (c.r.clamp(0.0, 1.0) * 255.0).round() as u8,
+                                (c.g.clamp(0.0, 1.0) * 255.0).round() as u8,
+                                (c.b.clamp(0.0, 1.0) * 255.0).round() as u8
+                            ),
+                            _ => "#111827".to_string(),
+                        };
+                        (col, st.width)
+                    }
+                    _ => ("none".to_string(), 0.0),
+                };
+                let op = layer.opacity.clamp(0.0, 1.0);
+                let _ = writeln!(
+                    svg,
+                    r#"  <path d="{d}" fill="{fill_attr}" stroke="{stroke_attr}" stroke-width="{stroke_w:.2}" opacity="{op:.3}" />"#
+                );
+                exported_count += 1;
+            }
+        }
+
+        if let Some(ref wp) = doc.work_path {
+            let d = path_to_svg_d(wp);
+            if !d.is_empty() {
+                let _ = writeln!(
+                    svg,
+                    r#"  <path d="{d}" fill="none" stroke="#111827" stroke-width="2" />"#
+                );
+                exported_count += 1;
+            }
+        }
+        for np in &doc.paths {
+            let d = path_to_svg_d(&np.path);
+            if !d.is_empty() {
+                let _ = writeln!(
+                    svg,
+                    r#"  <path d="{d}" fill="none" stroke="#111827" stroke-width="2" />"#
+                );
+                exported_count += 1;
+            }
+        }
+        svg.push_str("</svg>\n");
+
+        if exported_count == 0 {
+            return Err(EngineError::CommandFailed {
+                detail: "SVG dışa aktarmak için belgede en az bir vektör şekil veya yol bulunmalıdır".into(),
+            });
+        }
+        Ok(svg.into_bytes())
     }
 
     pub fn update_proxy_tilt_iris_pro(
@@ -17185,6 +17935,72 @@ LUT_3D_SIZE 2
         eng.update_proxy_tilt_iris_pro("tiltShift".into(), 80.0, 95.0, 40.0, 30.0, 15.0, 24.0, 0.6).unwrap();
         eng.update_proxy_tilt_iris_pro("irisBlur".into(), 70.0, 75.0, 35.0, 35.0, 0.0, 32.0, 0.4).unwrap();
         eng.end_proxy_preview();
+    }
+
+
+    #[test]
+    fn test_v2916_artboard_and_slices() {
+        let eng = test_engine();
+        eng.new_document("ab_doc.png".into(), 200, 200).unwrap();
+        let info = eng.artboard_new_pro("Sayfa 1".into(), 200, 200, "white".into()).unwrap();
+        assert!(info.can_undo);
+        let _ = eng.artboard_add_beside_pro("right".into(), false).unwrap();
+        let sl = eng.slice_action_pro("fromLayer".into(), 2, 2).unwrap();
+        assert!(!sl.is_empty());
+        let list = eng.slice_list_json().unwrap();
+        assert!(list.starts_with('[') || list.contains("slice"));
+    }
+
+    #[test]
+    fn test_v2916_opentype_and_text_convert() {
+        let eng = test_engine();
+        eng.new_document("type_doc.png".into(), 200, 200).unwrap();
+        let _ = eng.execute_command("type.create".into(), json!({
+            "text": "LOGO", "x": 40.0, "y": 100.0, "size": 36.0
+        }).to_string());
+        let info = eng.type_opentype_toggle_pro("standardLigatures".into(), true).unwrap();
+        assert!(info.can_undo);
+        let _ = eng.type_orientation_pro(true).unwrap();
+        let _ = eng.type_orientation_pro(false).unwrap();
+        let _ = eng.type_path_or_convert_pro("createWorkPath".into()).unwrap();
+        let path_json = eng.vector_active_path_json().unwrap();
+        assert!(path_json.contains("subpaths"));
+    }
+
+    #[test]
+    fn test_v2916_vector_nodes_offset_path_and_svg_export() {
+        let eng = test_engine();
+        eng.new_document("vec_doc.png".into(), 200, 200).unwrap();
+        let _ = eng.execute_command("shape.rectangle".into(), json!({
+            "x": 40.0, "y": 40.0, "width": 100.0, "height": 80.0, "fill": "#2563EB"
+        }).to_string());
+        let pj = eng.vector_active_path_json().unwrap();
+        assert!(pj.contains("knots"));
+        let _ = eng.vector_move_anchor_pro(0, 0, 5.0, 5.0).unwrap();
+        let _ = eng.vector_convert_point_pro(0, 1).unwrap();
+        let _ = eng.vector_add_anchor_pro(0, 0, 0.5).unwrap();
+        let _ = eng.vector_path_selection_pro("replace".into()).unwrap();
+        let info = eng.apply_offset_path_pro(12.0).unwrap();
+        assert!(info.can_undo);
+        let svg_bytes = eng.export_document_svg_bytes().unwrap();
+        let svg_str = String::from_utf8(svg_bytes).unwrap();
+        assert!(svg_str.contains("<svg") && svg_str.contains("<path"));
+    }
+
+    #[test]
+    fn test_v2916_radial_array_proxy_and_apply() {
+        let eng = test_engine();
+        eng.new_document("rad_doc.png".into(), 128, 128).unwrap();
+        let layers = eng.add_layer("Petal".into()).unwrap();
+        let lid = layers.iter().find(|l| l.name == "Petal").unwrap().id;
+        eng.select_layer(lid).unwrap();
+        let _ = eng.select_rect(54, 20, 20, 30, false, "replace".into()).unwrap();
+        let _ = eng.fill_selection_pixels("#F59E0B".into()).unwrap();
+        let _ = eng.select_deselect().unwrap();
+        eng.update_proxy_radial_array_pro(8, 30.0, 0.0, true).unwrap();
+        let info = eng.apply_radial_array_pro(8, 30.0, 0.0, true).unwrap();
+        assert!(info.can_undo);
+        assert!(eng.get_layers().unwrap().iter().any(|l| l.name.contains("Dairesel")));
     }
 
 }

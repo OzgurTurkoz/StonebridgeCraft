@@ -177,6 +177,10 @@ internal enum class BottomPanel {
     FREQ_SEP_PRO_EDIT,
     PATTERN_FILL_PRO_EDIT,
     TIMELINE_ANIM_PRO_EDIT,
+    ARTBOARD_SLICE_PRO_EDIT,
+    OPENTYPE_PRO_EDIT,
+    VECTOR_NODE_PRO_EDIT,
+    LOGO_GEOMETRY_PRO_EDIT,
 }
 
 internal data class BlendModeOption(
