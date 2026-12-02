@@ -564,6 +564,15 @@ fun StonebridgeStudioScreen(
         }
     }
 
+    val exportSingleLayerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        val lid = s.exportLayerTargetId
+        if (uri != null && lid != null) {
+            vm.exportLayerToUri(context, uri, lid, "png")
+        }
+    }
+
     val frameImagePickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { res ->
@@ -3019,88 +3028,162 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     TopBarButton(
                         icon = Icons.Default.MoreVert,
                         label = "Diğer",
-                        selected = s.singleFingerPanMode,
+                        selected = s.showOpenMenu || !s.singleFingerPanMode,
                         onClick = { s.showOpenMenu = true }
                     )
                     DropdownMenu(
                         expanded = s.showOpenMenu,
-                        onDismissRequest = { s.showOpenMenu = false }
+                        onDismissRequest = { s.showOpenMenu = false },
+                        containerColor = Color(0xF5151822)
                     ) {
-                        DropdownMenuItem(
-                            text = { Text(if (s.singleFingerPanMode) "Tek El Kaydır: AÇIK" else "Tek El Kaydır (Pan)", color = if (s.singleFingerPanMode) StudioDesignTokens.Accent else StudioDesignTokens.TextPrimary) },
-                            onClick = {
-                                s.showOpenMenu = false
-                                s.singleFingerPanMode = !s.singleFingerPanMode
+                        val twoFingerActive = !s.singleFingerPanMode
+                        @Composable
+                        fun MoreTile(
+                            icon: ImageVector,
+                            label: String,
+                            active: Boolean = false,
+                            accent: Boolean = false,
+                            onClick: () -> Unit
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .width(86.dp)
+                                    .heightIn(min = 66.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(onClick = onClick),
+                                shape = RoundedCornerShape(12.dp),
+                                color = when {
+                                    active -> StudioDesignTokens.Accent.copy(alpha = 0.22f)
+                                    accent -> Color(0xFF1F273B)
+                                    else -> Color(0xFF1A1E2B)
+                                },
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (active) StudioDesignTokens.Accent else Color(0x22FFFFFF)
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = label,
+                                        tint = when {
+                                            active -> StudioDesignTokens.Accent
+                                            accent -> Color(0xFF93C5FD)
+                                            else -> Color.White
+                                        },
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                    Text(
+                                        text = label,
+                                        color = if (active) StudioDesignTokens.Accent else Color(0xFFE2E8F0),
+                                        fontSize = 10.sp,
+                                        fontWeight = if (active || accent) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
                             }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Tuvali Ortala (Sığdır)") },
-                            onClick = {
-                                s.showOpenMenu = false
-                                fitToSafeArea(s.pendingQuarterTurns, s.activePanel)
+                        }
+
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MoreTile(
+                                    icon = Icons.Default.Pinch,
+                                    label = if (twoFingerActive) "2 Parmak: AÇIK" else "2 Parmak: KAPALI",
+                                    active = twoFingerActive,
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        s.singleFingerPanMode = !s.singleFingerPanMode
+                                        vm.showStatus(
+                                            if (!s.singleFingerPanMode) "İki parmak hareket modu AÇIK — 2 parmakla kaydır ve yakınlaştır"
+                                            else "İki parmak hareket modu KAPALI — tek parmakla tuvali kaydırabilirsin",
+                                            2400L
+                                        )
+                                    }
+                                )
+                                MoreTile(
+                                    icon = Icons.Default.CenterFocusStrong,
+                                    label = "Ortala",
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        fitToSafeArea(s.pendingQuarterTurns, s.activePanel)
+                                    }
+                                )
+                                MoreTile(
+                                    icon = Icons.Default.Fullscreen,
+                                    label = "Odak",
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        focusMode = true
+                                    }
+                                )
                             }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Tam Ekran Odak Modu") },
-                            onClick = {
-                                s.showOpenMenu = false
-                                focusMode = true
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MoreTile(
+                                    icon = Icons.Default.PhotoLibrary,
+                                    label = "Fotoğraf",
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        s.openAsLayer = false
+                                        imageChooserLauncher.launch(buildDirectGalleryPickIntent(context))
+                                    }
+                                )
+                                MoreTile(
+                                    icon = Icons.Default.AddPhotoAlternate,
+                                    label = "Katman",
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        s.openAsLayer = true
+                                        imageChooserLauncher.launch(buildDirectGalleryPickIntent(context))
+                                    }
+                                )
+                                MoreTile(
+                                    icon = Icons.Default.FolderOpen,
+                                    label = "Proje Aç",
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        s.openAsLayer = false
+                                        openDocLauncher.launch(arrayOf("*/*"))
+                                    }
+                                )
                             }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Katmanlı Taslak Kaydet (.pcraft)", color = StudioDesignTokens.Accent, fontWeight = FontWeight.SemiBold) },
-                            onClick = {
-                                s.showOpenMenu = false
-                                vm.saveProjectDraft(context)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MoreTile(
+                                    icon = Icons.Default.SaveAs,
+                                    label = "Taslak",
+                                    accent = true,
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        vm.saveProjectDraft(context)
+                                    }
+                                )
+                                MoreTile(
+                                    icon = Icons.Default.History,
+                                    label = "Geçmiş",
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        s.showHistoryDrawer = true
+                                    }
+                                )
+                                MoreTile(
+                                    icon = Icons.Default.IosShare,
+                                    label = "Dışa Aktar",
+                                    accent = true,
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        s.showExportProDialog = true
+                                    }
+                                )
                             }
-                        )
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text("Fotoğraf Aç (Galeri)") },
-                            onClick = {
-                                s.showOpenMenu = false
-                                s.openAsLayer = false
-                                imageChooserLauncher.launch(buildDirectGalleryPickIntent(context))
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Fotoğrafı Katman Olarak Ekle") },
-                            onClick = {
-                                s.showOpenMenu = false
-                                s.openAsLayer = true
-                                imageChooserLauncher.launch(buildDirectGalleryPickIntent(context))
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Proje Aç (.psd / .pcraft)") },
-                            onClick = {
-                                s.showOpenMenu = false
-                                s.openAsLayer = false
-                                openDocLauncher.launch(arrayOf("*/*"))
-                            }
-                        )
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text(if (s.singleFingerPanMode) "Tek Parmak Kaydır: AÇIK ✓" else "Tek Parmak Kaydır Modu") },
-                            onClick = {
-                                s.showOpenMenu = false
-                                s.singleFingerPanMode = !s.singleFingerPanMode
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Geçmiş & Anlık Görüntüler") },
-                            onClick = {
-                                s.showOpenMenu = false
-                                s.showHistoryDrawer = true
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Fotoğrafı Ekrana Ortala") },
-                            onClick = {
-                                s.showOpenMenu = false
-                                fitToSafeArea(s.pendingQuarterTurns, s.activePanel)
-                            }
-                        )
+                        }
                     }
                 }
             }
@@ -3348,6 +3431,20 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             onClick = { layersDrawerTab = 1 },
                             label = { Text("Özellikler", fontSize = 10.5.sp) }
                         )
+                        ProPill(
+                            selected = s.layerMultiSelectMode,
+                            onClick = {
+                                s.layerMultiSelectMode = !s.layerMultiSelectMode
+                                if (!s.layerMultiSelectMode) s.selectedLayerIds = emptySet()
+                                else layersDrawerTab = 0
+                            },
+                            label = {
+                                Text(
+                                    if (s.selectedLayerIds.isNotEmpty()) "Çoklu (${s.selectedLayerIds.size})" else "Çoklu Seç",
+                                    fontSize = 10.5.sp
+                                )
+                            }
+                        )
                     }
 
                     if (layersDrawerTab == 1) {
@@ -3356,6 +3453,36 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            // v2.9.22 Quick Layer Actions: Copy/Paste Style + Export Single Layer PNG
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ProPill(
+                                    selected = false,
+                                    onClick = { vm.copyActiveLayerStyle() },
+                                    label = { Text("Stili Kopyala", fontSize = 10.sp) }
+                                )
+                                ProPill(
+                                    selected = !state.copiedLayerStyleJson.isNullOrBlank(),
+                                    onClick = { vm.pasteLayerStyleToActive() },
+                                    label = { Text("Stili Yapıştır", fontSize = 10.sp) }
+                                )
+                                ProPill(
+                                    selected = false,
+                                    onClick = {
+                                        val active = state.layers.firstOrNull { it.isActive }
+                                        if (active != null) {
+                                            s.exportLayerTargetId = active.id
+                                            val safeName = active.name.replace(Regex("[^a-zA-Z0-9_\-]"), "_").ifBlank { "katman" }
+                                            exportSingleLayerLauncher.launch("${safeName}.png")
+                                        }
+                                    },
+                                    label = { Text("Katmanı PNG Aktar", fontSize = 10.sp) }
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -3551,20 +3678,35 @@ val openDocLauncher = rememberLauncherForActivityResult(
                         modifier = Modifier.weight(1f)
                     ) {
                         items(state.layers, key = { it.id.toLong() }) { layer ->
-                            val bg = if (layer.isActive) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
+                            val isMultiPicked = layer.id in s.selectedLayerIds
+                            val bg = when {
+                                isMultiPicked -> StudioDesignTokens.Accent.copy(alpha = 0.28f)
+                                layer.isActive -> MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                                else -> MaterialTheme.colorScheme.surfaceVariant
                             }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(bg)
-                                    .clickable { vm.selectLayer(layer.id) }
+                                    .clickable {
+                                        if (s.layerMultiSelectMode) {
+                                            s.selectedLayerIds = if (isMultiPicked) s.selectedLayerIds - layer.id else s.selectedLayerIds + layer.id
+                                        } else {
+                                            vm.selectLayer(layer.id)
+                                        }
+                                    }
                                     .padding(horizontal = 6.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                if (s.layerMultiSelectMode) {
+                                    Icon(
+                                        imageVector = if (isMultiPicked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                                        contentDescription = "Çoklu Seç",
+                                        tint = if (isMultiPicked) StudioDesignTokens.Accent else Color(0xFF94A3B8),
+                                        modifier = Modifier.size(18.dp).padding(end = 2.dp)
+                                    )
+                                }
                                 IconButton(
                                     onClick = { vm.toggleLayerVisibility(layer.id, !layer.visible) },
                                     modifier = Modifier.size(28.dp)
@@ -3710,6 +3852,60 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+                    if (s.layerMultiSelectMode && s.selectedLayerIds.size >= 2) {
+                        val idsList = s.selectedLayerIds.toList()
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                listOf(
+                                    "leftEdges" to "Sol",
+                                    "horizontalCenters" to "Y.Orta",
+                                    "rightEdges" to "Sağ",
+                                    "topEdges" to "Üst",
+                                    "verticalCenters" to "D.Orta",
+                                    "bottomEdges" to "Alt"
+                                ).forEach { (edge, lbl) ->
+                                    ProPill(
+                                        selected = false,
+                                        onClick = { vm.alignLayersMultiPro(edge, idsList) },
+                                        label = { Text(lbl, fontSize = 9.5.sp) }
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (idsList.size >= 3) {
+                                    ProPill(
+                                        selected = false,
+                                        onClick = { vm.distributeLayersPro("horizontally", idsList) },
+                                        label = { Text("Yatay Dağıt", fontSize = 9.5.sp) }
+                                    )
+                                    ProPill(
+                                        selected = false,
+                                        onClick = { vm.distributeLayersPro("vertically", idsList) },
+                                        label = { Text("Dikey Dağıt", fontSize = 9.5.sp) }
+                                    )
+                                }
+                                ProPill(
+                                    selected = true,
+                                    onClick = {
+                                        vm.groupLayersMultiPro(idsList, "Grup") {
+                                            s.selectedLayerIds = emptySet()
+                                            s.layerMultiSelectMode = false
+                                        }
+                                    },
+                                    label = { Text("Grupla (${idsList.size})", fontSize = 9.5.sp) }
+                                )
                             }
                         }
                     }

@@ -97,6 +97,8 @@ data class EditorUiState(
     val docInfo: DocumentInfo? = null,
     val layers: List<LayerSummary> = emptyList(),
     val allLayerBounds: List<LayerBoundsEntry> = emptyList(),
+    val copiedLayerStyleJson: String? = null,
+    val copiedLayerStyleSourceName: String? = null,
     val qualityProfile: QualityProfile = QualityProfile.MEDIUM,
     val historyLimit: Int = 100,
     val actionHudMessage: String? = null,
@@ -7541,6 +7543,101 @@ class EditorViewModel : ViewModel() {
     }
 
     // ==================== v2.8.0 PARÇA 7 SMART OBJECT & SMART FILTER METHODS ====================
+
+    // ==================== v2.9.22 PARÇA 1: MULTI-SELECT, COPY/PASTE STYLE, LAYER EXPORT ====================
+
+    fun alignLayersMultiPro(edge: String, layerIds: List<ULong>) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.alignLayersMultiPro(edge, layerIds)
+                val layers = engine.getLayers()
+                NativeSurfaceBridge.nativeRenderFrame()
+                val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                showStatus("Seçili katmanlar hizalandı", 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Hizalama hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun groupLayersMultiPro(layerIds: List<ULong>, name: String = "Grup", onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.groupLayersMultiPro(layerIds, name)
+                val layers = engine.getLayers()
+                NativeSurfaceBridge.nativeRenderFrame()
+                val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                refreshLayerThumbnails(force = false)
+                showStatus("${layerIds.size} katman gruplandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Gruplama hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun copyActiveLayerStyle(layerId: ULong? = null) {
+        paintExecutor.execute {
+            runCatching {
+                val targetId = layerId ?: _uiState.value.layers.firstOrNull { it.isActive }?.id ?: 0uL
+                val srcName = _uiState.value.layers.firstOrNull { it.id == targetId }?.name ?: "Katman"
+                val json = engine.getLayerEffectsJson(targetId)
+                _uiState.update { it.copy(copiedLayerStyleJson = json, copiedLayerStyleSourceName = srcName) }
+                showStatus("'$srcName' stili kopyalandı — başka katmana yapıştırabilirsin", 2400L)
+            }.onFailure { err ->
+                showStatus("Stil kopyalanamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun pasteLayerStyleToActive(layerId: ULong? = null) {
+        val styleJson = _uiState.value.copiedLayerStyleJson
+        if (styleJson.isNullOrBlank()) {
+            showStatus("Önce bir katmandan stil kopyalayın. Çözüm: Kaynak katmanda 'Stili Kopyala'ya dokunun.", 4200L)
+            return
+        }
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val targetId = layerId ?: _uiState.value.layers.firstOrNull { it.isActive }?.id ?: 0uL
+                val info = engine.applyLayerEffectsJsonPro(targetId, styleJson)
+                val layers = engine.getLayers()
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                refreshLayerThumbnails(force = false)
+                showStatus("Katman stili yapıştırıldı", 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Stil yapıştırılamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun exportLayerToUri(context: Context, uri: Uri, layerId: ULong, formatExt: String = "png") {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            showStatus("Katman dışa aktarılıyor ($formatExt)...", 0L)
+            runCatching {
+                val bytes = engine.exportLayerBytes(layerId, formatExt)
+                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: error("Hedef dosyaya yazılamadı")
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Seçili katman kaydedildi (${bytes.size / 1024} KB)", 2600L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Katman dışa aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
 
     fun refreshActiveSmartFilters() {
         paintExecutor.execute {

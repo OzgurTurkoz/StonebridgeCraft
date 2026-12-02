@@ -1673,6 +1673,13 @@ internal fun StudioBottomPanelHost(
                     val fxSlots = remember { createDefaultMultiFxSlots() }
                     MultiFxLayerStyleStudioPanel(
                         slots = fxSlots,
+                        hasCopiedStyle = !state.copiedLayerStyleJson.isNullOrBlank(),
+                        onCopyStyle = { vm.copyActiveLayerStyle() },
+                        onPasteStyle = {
+                            vm.endProxyPreview()
+                            vm.pasteLayerStyleToActive()
+                            vm.beginProxyPreview()
+                        },
                         onPreviewStack = { json -> vm.updateProxyLayerStyleStack(json) },
                         onClearAll = {
                             vm.clearLayerEffects()

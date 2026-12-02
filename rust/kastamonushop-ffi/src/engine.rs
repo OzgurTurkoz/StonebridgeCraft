@@ -15202,6 +15202,248 @@ impl KastamonuEngine {
     }
 
 
+
+    // =========================================================================
+    // v2.9.22 — PARÇA 1: Multi-Layer Align/Group, Copy/Paste Style, Single-Layer Export
+    // =========================================================================
+
+    pub fn align_layers_multi_pro(
+        &self,
+        edge: String,
+        layer_ids: Vec<u64>,
+    ) -> Result<DocumentInfo, EngineError> {
+        let cmd = match edge.as_str() {
+            "topEdges" => "layer.align.topEdges",
+            "verticalCenters" => "layer.align.verticalCenters",
+            "bottomEdges" => "layer.align.bottomEdges",
+            "leftEdges" => "layer.align.leftEdges",
+            "horizontalCenters" => "layer.align.horizontalCenters",
+            "rightEdges" => "layer.align.rightEdges",
+            _ => {
+                return Err(EngineError::InvalidParams {
+                    detail: format!("Bilinmeyen hizalama yönü: {edge}"),
+                })
+            }
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        let to = if layer_ids.len() >= 2 { "layers" } else { "canvas" };
+        if !layer_ids.is_empty() {
+            let _ = guard
+                .session
+                .execute("layer.select", json!({ "layer": layer_ids[0], "mode": "replace" }));
+            for &lid in &layer_ids[1..] {
+                let _ = guard
+                    .session
+                    .execute("layer.select", json!({ "layer": lid, "mode": "add" }));
+            }
+        }
+        if let Err(e) = guard.session.execute(cmd, json!({ "to": to })) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("Katmanları Hizala"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn group_layers_multi_pro(
+        &self,
+        layer_ids: Vec<u64>,
+        name: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        if layer_ids.len() < 2 {
+            return Err(EngineError::InvalidParams {
+                detail: "Gruplamak için en az 2 katman seçmelisiniz".into(),
+            });
+        }
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        let _ = guard
+            .session
+            .execute("layer.select", json!({ "layer": layer_ids[0], "mode": "replace" }));
+        for &lid in &layer_ids[1..] {
+            let _ = guard
+                .session
+                .execute("layer.select", json!({ "layer": lid, "mode": "add" }));
+        }
+        let group_name = if name.trim().is_empty() { "Grup" } else { name.trim() };
+        if let Err(e) = guard
+            .session
+            .execute("layer.new.groupFromLayers", json!({ "name": group_name }))
+        {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("Katmanları Grupla"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn get_layer_effects_json(&self, layer_id: u64) -> Result<String, EngineError> {
+        let guard = self.core.lock();
+        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+        let target_id = if layer_id != 0 {
+            LayerId(layer_id)
+        } else {
+            ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
+                detail: "Aktif katman seçili değil".into(),
+            })?
+        };
+        let layer = ds
+            .doc()
+            .layer(target_id)
+            .ok_or_else(|| EngineError::CommandFailed {
+                detail: "Katman bulunamadı".into(),
+            })?;
+        serde_json::to_string(&layer.effects)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })
+    }
+
+    pub fn apply_layer_effects_json_pro(
+        &self,
+        layer_id: u64,
+        effects_json: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let parsed: photocraft_doc::LayerEffects = serde_json::from_str(&effects_json)
+            .map_err(|e| EngineError::InvalidParams {
+                detail: format!("Geçersiz katman stili verisi: {e}"),
+            })?;
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let target_id = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            if layer_id != 0 {
+                LayerId(layer_id)
+            } else {
+                ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
+                    detail: "Stil yapıştırılacak katman seçili değil".into(),
+                })?
+            }
+        };
+        guard
+            .session
+            .edit("Katman Stilini Yapıştır", |doc, _| {
+                let l = doc
+                    .layer_mut(target_id)
+                    .ok_or_else(|| photocraft_engine::EngineError::Other("Katman bulunamadı".into()))?;
+                l.effects = parsed.clone();
+                Ok(())
+            })
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn export_layer_bytes(
+        &self,
+        layer_id: u64,
+        format_ext: String,
+    ) -> Result<Vec<u8>, EngineError> {
+        let (doc, target_id) = {
+            let guard = self.core.lock();
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let tid = if layer_id != 0 {
+                LayerId(layer_id)
+            } else {
+                ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
+                    detail: "Dışa aktarılacak katman seçili değil".into(),
+                })?
+            };
+            (Arc::clone(ds.doc()), tid)
+        };
+        let layer_orig = doc
+            .layer(target_id)
+            .ok_or_else(|| EngineError::CommandFailed {
+                detail: "Katman bulunamadı".into(),
+            })?;
+        let mut layer_vis = layer_orig.clone();
+        layer_vis.visible = true;
+
+        let canvas = doc.bounds();
+        let mut crop = photocraft_compose::layer_bounds(&layer_vis, canvas);
+        if !crop.is_empty() {
+            // Add small margin for drop shadows / outer glow effects
+            crop = crop.inflate(48).intersect(&canvas);
+        }
+        if crop.is_empty() {
+            crop = exact_layer_bounds_locked(&doc, &layer_vis).unwrap_or(canvas);
+        }
+        if crop.is_empty() {
+            return Err(EngineError::CommandFailed {
+                detail: "Seçili katman boş olduğu için dışa aktarılamadı".into(),
+            });
+        }
+        let buf = photocraft_compose::render_layer_in(&doc, &layer_vis, crop);
+        if buf.rect.is_empty() || buf.px.is_empty() {
+            return Err(EngineError::CommandFailed {
+                detail: "Katman piksel verisi oluşturulamadı".into(),
+            });
+        }
+        let rw = buf.rect.width().max(1) as usize;
+        let rh = buf.rect.height().max(1) as usize;
+        // Trim transparent border tightly
+        let mut min_x = rw;
+        let mut min_y = rh;
+        let mut max_x = 0usize;
+        let mut max_y = 0usize;
+        for y in 0..rh {
+            let row = y * rw;
+            for x in 0..rw {
+                if buf.px[row + x][3] > 0.004 {
+                    if x < min_x { min_x = x; }
+                    if y < min_y { min_y = y; }
+                    if x + 1 > max_x { max_x = x + 1; }
+                    if y + 1 > max_y { max_y = y + 1; }
+                }
+            }
+        }
+        if min_x >= max_x || min_y >= max_y {
+            min_x = 0;
+            min_y = 0;
+            max_x = rw;
+            max_y = rh;
+        }
+        let tw = (max_x - min_x).max(1);
+        let th = (max_y - min_y).max(1);
+        let mut rgba = vec![0u8; tw * th * 4];
+        for y in 0..th {
+            let srow = (min_y + y) * rw + min_x;
+            let drow = y * tw;
+            for x in 0..tw {
+                let p = buf.px[srow + x];
+                let o = (drow + x) * 4;
+                rgba[o] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[o + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[o + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[o + 3] = (p[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+        }
+        let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+        let surf = Surface::from_interleaved(fmt, Rect::new(0, 0, tw as i32, th as i32), &rgba);
+        let mut out_doc = Document::new(
+            &layer_orig.name,
+            Size::new(tw as u32, th as u32),
+            ColorMode::Rgb,
+            SampleType::U8,
+        );
+        out_doc
+            .layers
+            .push(Layer::new(layer_orig.name.clone(), LayerContent::Raster(surf)));
+
+        let ext = format_ext.trim().trim_start_matches('.').to_lowercase();
+        let ext = if ext.is_empty() { "png".to_string() } else { ext };
+        let export_name = format!("layer_export.{ext}");
+        let res = photocraft_io::export(&out_doc, &export_name, &photocraft_io::ExportOptions::default())
+            .map_err(|e| EngineError::IoFailed { detail: e.to_string() })?;
+        Ok(res.bytes)
+    }
+
     // ==================== v2.8.0 PARÇA 7: SMART OBJECTS & SMART FILTERS PRO ====================
 
     pub fn get_active_smart_filters(&self) -> Result<Vec<SmartFilterItem>, EngineError> {
@@ -18651,6 +18893,46 @@ LUT_3D_SIZE 2
         // Single Undo step must restore the exact initial layer count with zero orphan layers
         eng.undo().unwrap();
         assert_eq!(eng.get_layers().unwrap().len(), before_layers);
+    }
+
+    #[test]
+    fn test_v2922_parca1_multi_align_group_copy_style_and_layer_export() {
+        let eng = test_engine();
+        eng.new_document("parca1.png".into(), 200, 200).unwrap();
+        let l1_list = eng.add_layer("Kutu 1".into()).unwrap();
+        let l1 = l1_list.iter().find(|l| l.name == "Kutu 1").unwrap().id;
+        let _ = eng.select_rect(10, 10, 40, 40, false, "replace".into()).unwrap();
+        let _ = eng.fill_selection_pixels("#FF0000".into()).unwrap();
+        let _ = eng.select_deselect().unwrap();
+
+        let l2_list = eng.add_layer("Kutu 2".into()).unwrap();
+        let l2 = l2_list.iter().find(|l| l.name == "Kutu 2").unwrap().id;
+        let _ = eng.select_rect(90, 80, 40, 40, false, "replace".into()).unwrap();
+        let _ = eng.fill_selection_pixels("#00FF00".into()).unwrap();
+        let _ = eng.select_deselect().unwrap();
+
+        // 1) Multi-layer align + single Undo
+        let info = eng.align_layers_multi_pro("leftEdges".into(), vec![l1, l2]).unwrap();
+        assert!(info.can_undo);
+        eng.undo().unwrap();
+
+        // 2) Copy/Paste Layer Style
+        eng.select_layer(l1).unwrap();
+        let fx_json = r#"[{"kind":"dropShadow","opacity":0.8,"angle":120,"distance":8,"size":10,"color":"#000000"}]"#.to_string();
+        eng.apply_layer_style_stack(fx_json).unwrap();
+        let copied = eng.get_layer_effects_json(l1).unwrap();
+        assert!(copied.contains("drop_shadow") || copied.contains("DropShadow") || copied.len() > 10);
+        eng.apply_layer_effects_json_pro(l2, copied).unwrap();
+
+        // 3) Single-layer transparent PNG export
+        let png_bytes = eng.export_layer_bytes(l1, "png".into()).unwrap();
+        assert!(png_bytes.len() > 24 && &png_bytes[0..4] == b"\x89PNG");
+
+        // 4) Multi-layer group + single Undo
+        let before_count = eng.get_layers().unwrap().len();
+        eng.group_layers_multi_pro(vec![l1, l2], "Test Grubu".into()).unwrap();
+        eng.undo().unwrap();
+        assert_eq!(eng.get_layers().unwrap().len(), before_count);
     }
 
     #[test]

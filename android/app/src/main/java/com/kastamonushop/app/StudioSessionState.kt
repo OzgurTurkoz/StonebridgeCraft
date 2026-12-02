@@ -111,6 +111,10 @@ internal class StudioSessionState {
     var loupeScreenPos by mutableStateOf<Offset?>(null)
     var showLayers by mutableStateOf(false)
     var singleFingerPanMode by mutableStateOf(false)
+    // v2.9.22 Parça 1: Multi-layer selection & single-layer export target
+    var layerMultiSelectMode by mutableStateOf(false)
+    var selectedLayerIds by mutableStateOf<Set<ULong>>(emptySet())
+    var exportLayerTargetId by mutableStateOf<ULong?>(null)
     var activePanel by mutableStateOf(BottomPanel.DOCK)
     var showHsvPicker by mutableStateOf(false)
     var showOpenMenu by mutableStateOf(false)
