@@ -18922,7 +18922,7 @@ LUT_3D_SIZE 2
 
         // 2) Copy/Paste Layer Style
         eng.select_layer(l1).unwrap();
-        let fx_json = r#"[{"kind":"dropShadow","opacity":0.8,"angle":120,"distance":8,"size":10,"color":"#000000"}]"#.to_string();
+        let fx_json = json!([{"kind":"dropShadow","opacity":0.8,"angle":120,"distance":8,"size":10,"color":"#000000"}]).to_string();
         eng.apply_layer_style_stack(fx_json).unwrap();
         let copied = eng.get_layer_effects_json(l1).unwrap();
         assert!(copied.contains("copied"));
