@@ -15732,7 +15732,7 @@ mod v08_automated_tests {
     fn test_v082_transform_active_layer_independently() {
         let eng = test_engine();
         eng.new_document("xf".into(), 200, 200).expect("new_document");
-        let _ = eng.add_empty_layer("Layer 1".into()).expect("add layer");
+        let _ = eng.add_layer("Layer 1".into()).expect("add layer");
         let _ = eng.select_rect(40, 40, 60, 60, false, "replace".into()).expect("sel");
         let _ = eng.fill_selection_pixels("#FF0000".into()).expect("fill");
         let _ = eng.select_deselect().expect("desel");
