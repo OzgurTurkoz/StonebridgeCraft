@@ -1081,7 +1081,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
         }
         // v2.9.14 60 FPS GPU Mesh Warp Preview + Interactive Grid Overlay
         if (s.activePanel == BottomPanel.MESH_WARP_PRO_EDIT) {
-            val mwBmp = activeLayerPreview?.second
+            val mwBmp = vm.activeLayerPreview.collectAsState().value?.second
             if (mwBmp != null) {
                 GpuMeshWarpPreviewOverlay(
                     canvasView = s.canvasViewRef,
@@ -1110,7 +1110,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
 
         // v2.9.14 60 FPS GPU Free Distort Preview + Interactive 4-Corner Quad Overlay
         if (s.activePanel == BottomPanel.FREE_DISTORT_PRO_EDIT) {
-            val fdBmp = activeLayerPreview?.second
+            val fdBmp = vm.activeLayerPreview.collectAsState().value?.second
             if (fdBmp != null) {
                 GpuFreeDistortPreviewOverlay(
                     canvasView = s.canvasViewRef,
