@@ -7625,8 +7625,7 @@ impl KastamonuEngine {
                 "path.moveAnchors",
                 json!({
                     "anchors": [[subpath, knot]],
-                    "dx": dx,
-                    "dy": dy
+                    "move": [dx, dy]
                 }),
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
