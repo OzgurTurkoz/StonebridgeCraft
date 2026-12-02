@@ -1461,6 +1461,7 @@ pub(crate) struct EngineCore {
     live_filter: Option<LiveFilterSession>,
     proxy_preview: Option<ProxyPreviewSession>,
     pub proxy_max_dim: u32,
+    pub copied_effects: Option<photocraft_doc::Effects>,
     live_liquify: Option<ActiveLiquifySession>,
     transform_hidden_layer: Option<LayerId>,
     original_snapshot: Option<Arc<Document>>,
@@ -1509,6 +1510,7 @@ impl EngineCore {
             live_filter: None,
             proxy_preview: None,
             proxy_max_dim: 768,
+            copied_effects: None,
             live_liquify: None,
             transform_hidden_layer: None,
             original_snapshot: initial_snapshot,
@@ -15285,37 +15287,39 @@ impl KastamonuEngine {
     }
 
     pub fn get_layer_effects_json(&self, layer_id: u64) -> Result<String, EngineError> {
-        let guard = self.core.lock();
-        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-        let target_id = if layer_id != 0 {
-            LayerId(layer_id)
-        } else {
-            ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
-                detail: "Aktif katman seçili değil".into(),
-            })?
+        let mut guard = self.core.lock();
+        let cloned_effects = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let target_id = if layer_id != 0 {
+                LayerId(layer_id)
+            } else {
+                ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
+                    detail: "Aktif katman seçili değil".into(),
+                })?
+            };
+            let layer = ds
+                .doc()
+                .layer(target_id)
+                .ok_or_else(|| EngineError::CommandFailed {
+                    detail: "Katman bulunamadı".into(),
+                })?;
+            layer.effects.clone()
         };
-        let layer = ds
-            .doc()
-            .layer(target_id)
-            .ok_or_else(|| EngineError::CommandFailed {
-                detail: "Katman bulunamadı".into(),
-            })?;
-        serde_json::to_string(&layer.effects)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })
+        guard.copied_effects = Some(cloned_effects);
+        Ok(json!({ "copied": true, "sourceLayer": layer_id }).to_string())
     }
 
     pub fn apply_layer_effects_json_pro(
         &self,
         layer_id: u64,
-        effects_json: String,
+        _effects_json: String,
     ) -> Result<DocumentInfo, EngineError> {
-        let parsed: photocraft_doc::LayerEffects = serde_json::from_str(&effects_json)
-            .map_err(|e| EngineError::InvalidParams {
-                detail: format!("Geçersiz katman stili verisi: {e}"),
-            })?;
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
+        let copied = guard.copied_effects.clone().ok_or_else(|| EngineError::CommandFailed {
+            detail: "Önce bir katmandan stil kopyalayın".into(),
+        })?;
         let target_id = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             if layer_id != 0 {
@@ -15332,7 +15336,7 @@ impl KastamonuEngine {
                 let l = doc
                     .layer_mut(target_id)
                     .ok_or_else(|| photocraft_engine::EngineError::Other("Katman bulunamadı".into()))?;
-                l.effects = parsed.clone();
+                l.effects = copied.clone();
                 Ok(())
             })
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
@@ -18921,7 +18925,7 @@ LUT_3D_SIZE 2
         let fx_json = r#"[{"kind":"dropShadow","opacity":0.8,"angle":120,"distance":8,"size":10,"color":"#000000"}]"#.to_string();
         eng.apply_layer_style_stack(fx_json).unwrap();
         let copied = eng.get_layer_effects_json(l1).unwrap();
-        assert!(copied.contains("drop_shadow") || copied.contains("DropShadow") || copied.len() > 10);
+        assert!(copied.contains("copied"));
         eng.apply_layer_effects_json_pro(l2, copied).unwrap();
 
         // 3) Single-layer transparent PNG export
