@@ -1024,6 +1024,17 @@ fn encode_gif89a_frames(
     out
 }
 
+fn active_vector_target_is_shape_layer(session: &Session) -> bool {
+    session
+        .active()
+        .and_then(|ds| {
+            let aid = ds.active_layer()?;
+            let layer = ds.doc().layers.iter().find(|l| l.id == aid)?;
+            Some(matches!(layer.content, LayerContent::Shape(_)))
+        })
+        .unwrap_or(false)
+}
+
 fn path_to_svg_d(path: &photocraft_doc::Path) -> String {
     use std::fmt::Write;
     let mut d = String::new();
@@ -7619,15 +7630,13 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
+        let mut p = json!({ "anchors": [[subpath, knot]], "move": [dx, dy] });
+        if active_vector_target_is_shape_layer(&guard.session) {
+            p["name"] = json!("layer");
+        }
         guard
             .session
-            .execute(
-                "path.moveAnchors",
-                json!({
-                    "anchors": [[subpath, knot]],
-                    "move": [dx, dy]
-                }),
-            )
+            .execute("path.moveAnchors", p)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
@@ -7636,12 +7645,13 @@ impl KastamonuEngine {
     pub fn vector_convert_point_pro(&self, subpath: u32, knot: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
+        let mut p = json!({ "subpath": subpath, "knot": knot, "curvature": true });
+        if active_vector_target_is_shape_layer(&guard.session) {
+            p["name"] = json!("layer");
+        }
         guard
             .session
-            .execute(
-                "path.convertPoint",
-                json!({ "subpath": subpath, "knot": knot, "curvature": true }),
-            )
+            .execute("path.convertPoint", p)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
@@ -7650,12 +7660,13 @@ impl KastamonuEngine {
     pub fn vector_add_anchor_pro(&self, subpath: u32, knot: u32, t: f64) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
+        let mut p = json!({ "subpath": subpath, "knot": knot, "t": t.clamp(0.05, 0.95) });
+        if active_vector_target_is_shape_layer(&guard.session) {
+            p["name"] = json!("layer");
+        }
         guard
             .session
-            .execute(
-                "path.addAnchor",
-                json!({ "subpath": subpath, "knot": knot, "t": t.clamp(0.05, 0.95) }),
-            )
+            .execute("path.addAnchor", p)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
@@ -7664,9 +7675,13 @@ impl KastamonuEngine {
     pub fn vector_delete_anchor_pro(&self, subpath: u32, knot: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
+        let mut p = json!({ "subpath": subpath, "knot": knot });
+        if active_vector_target_is_shape_layer(&guard.session) {
+            p["name"] = json!("layer");
+        }
         guard
             .session
-            .execute("path.deleteAnchor", json!({ "subpath": subpath, "knot": knot }))
+            .execute("path.deleteAnchor", p)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
@@ -7681,9 +7696,13 @@ impl KastamonuEngine {
             "intersect" => "path.intersectWithSelection",
             _ => "path.toSelection",
         };
+        let mut p = json!({});
+        if active_vector_target_is_shape_layer(&guard.session) {
+            p["name"] = json!("layer");
+        }
         guard
             .session
-            .execute(cmd, json!({}))
+            .execute(cmd, p)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
