@@ -6367,7 +6367,7 @@ fn exact_layer_bounds_locked(doc: &Document, layer: &Layer) -> Option<Rect> {
         }
         LayerContent::Text(_) | LayerContent::Shape(_) | LayerContent::Smart(_) => {
             let canvas = doc.bounds();
-            let b = photocraft_compose::extents::layer_bounds(layer, canvas);
+            let b = photocraft_compose::layer_bounds(layer, canvas);
             if !b.is_empty() {
                 return Some(b);
             }
@@ -6451,8 +6451,8 @@ fn render_layer_thumbnail_from_region(
     if buf.rect.is_empty() || buf.px.is_empty() {
         return rgba;
     }
-    let rw = buf.rect.width().max(1);
-    let rh = buf.rect.height().max(1);
+    let rw = buf.rect.width().max(1) as i32;
+    let rh = buf.rect.height().max(1) as i32;
     for y in 0..th {
         let dy = region.y0 + ((y as f32 + 0.5) * sy_step) as i32;
         let ly = dy - buf.rect.y0;
