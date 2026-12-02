@@ -7399,16 +7399,22 @@ impl KastamonuEngine {
             "transparent" => "transparent",
             _ => "white",
         };
+        let has_artboard = guard
+            .session
+            .active()
+            .map(|ds| ds.doc().layers.iter().any(|l| l.artboard().is_some()))
+            .unwrap_or(false);
+        let mut ab_params = json!({
+            "name": if name.trim().is_empty() { "Tasarım Yüzeyi".to_string() } else { name.trim().to_string() },
+            "rect": [0.0, 0.0, w, h],
+            "background": bg
+        });
+        if !has_artboard {
+            ab_params["takeBackground"] = json!(true);
+        }
         guard
             .session
-            .execute(
-                "layer.new.artboard",
-                json!({
-                    "name": if name.trim().is_empty() { "Tasarım Yüzeyi".to_string() } else { name.trim().to_string() },
-                    "rect": [0.0, 0.0, w, h],
-                    "background": bg
-                }),
-            )
+            .execute("layer.new.artboard", ab_params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
@@ -7505,9 +7511,11 @@ impl KastamonuEngine {
             "divide" => {
                 let r = rows.clamp(1, 12);
                 let c = cols.clamp(1, 12);
-                // Ensure at least one slice exists before dividing
                 let _ = guard.session.execute("layer.newLayerBasedSlice", json!({}));
-                guard.session.execute("slice.divide", json!({ "horizontal": r, "vertical": c }))
+                guard.session.execute(
+                    "slice.divide",
+                    json!({ "number": 1, "horizontal": r, "vertical": c })
+                )
             }
             "clear" => guard.session.execute("view.clearSlices", json!({})),
             _ => guard.session.execute("slice.list", json!({})),
@@ -7565,9 +7573,26 @@ impl KastamonuEngine {
             "createWorkPath" => "type.createWorkPath",
             _ => return Err(EngineError::InvalidParams { detail: format!("Bilinmeyen metin eylemi: {action}") }),
         };
+        let mut params = json!({});
+        if action == "attachToPath" {
+            let shape_id_opt = guard.session.active().and_then(|ds| {
+                let doc = ds.doc();
+                if doc.work_path.is_some() {
+                    return None;
+                }
+                doc.layers
+                    .iter()
+                    .rev()
+                    .find(|l| matches!(l.content, LayerContent::Shape(_)))
+                    .map(|l| l.id.0)
+            });
+            if let Some(sid) = shape_id_opt {
+                params["shape"] = json!(sid);
+            }
+        }
         guard
             .session
-            .execute(cmd, json!({}))
+            .execute(cmd, params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
@@ -7637,6 +7662,36 @@ impl KastamonuEngine {
         guard
             .session
             .execute("path.moveAnchors", p)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn vector_move_handle_pro(
+        &self,
+        subpath: u32,
+        knot: u32,
+        handle: String,
+        to_x: f64,
+        to_y: f64,
+        independent: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let h = if handle == "in" { "in" } else { "out" };
+        let mut p = json!({
+            "subpath": subpath,
+            "knot": knot,
+            "handle": h,
+            "to": [to_x, to_y],
+            "independent": independent
+        });
+        if active_vector_target_is_shape_layer(&guard.session) {
+            p["name"] = json!("layer");
+        }
+        guard
+            .session
+            .execute("path.moveHandle", p)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
@@ -7820,16 +7875,9 @@ impl KastamonuEngine {
         let doc = ds.doc();
         let w = doc.size.width.max(1);
         let h = doc.size.height.max(1);
-        let mut svg = String::with_capacity(2048);
-        let _ = writeln!(
-            svg,
-            r#"<?xml version="1.0" encoding="UTF-8"?>"#
-        );
-        let _ = writeln!(
-            svg,
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">"#
-        );
-
+        let mut defs = String::new();
+        let mut body = String::with_capacity(2048);
+        let mut grad_idx = 0usize;
         let mut exported_count = 0usize;
         for layer in doc.layers.iter() {
             if !layer.visible {
@@ -7844,6 +7892,33 @@ impl KastamonuEngine {
                     Some(photocraft_doc::Fill::Solid(c)) => {
                         let [r, g, b, _] = c.to_rgba8();
                         format!("#{r:02X}{g:02X}{b:02X}")
+                    }
+                    Some(photocraft_doc::Fill::Gradient { stops, angle, reverse, .. }) => {
+                        grad_idx += 1;
+                        let gid = format!("grad_{grad_idx}");
+                        let rad = angle.to_radians();
+                        let dx = rad.cos() * 0.5;
+                        let dy = -rad.sin() * 0.5;
+                        let (x1, y1, x2, y2) = if *reverse {
+                            ((0.5 + dx) * 100.0, (0.5 + dy) * 100.0, (0.5 - dx) * 100.0, (0.5 - dy) * 100.0)
+                        } else {
+                            ((0.5 - dx) * 100.0, (0.5 - dy) * 100.0, (0.5 + dx) * 100.0, (0.5 + dy) * 100.0)
+                        };
+                        let _ = writeln!(
+                            defs,
+                            r#"    <linearGradient id="{gid}" x1="{x1:.1}%" y1="{y1:.1}%" x2="{x2:.1}%" y2="{y2:.1}%">"#
+                        );
+                        for (pos, col) in stops {
+                            let [r, g, b, a] = col.to_rgba8();
+                            let pct = (pos.clamp(0.0, 1.0) * 100.0);
+                            let op = (a as f32) / 255.0;
+                            let _ = writeln!(
+                                defs,
+                                r##"      <stop offset="{pct:.1}%" stop-color="#{r:02X}{g:02X}{b:02X}" stop-opacity="{op:.3}" />"##
+                            );
+                        }
+                        let _ = writeln!(defs, "    </linearGradient>");
+                        format!("url(#{gid})")
                     }
                     Some(_) => "#3B82F6".to_string(),
                     None => "none".to_string(),
@@ -7863,7 +7938,7 @@ impl KastamonuEngine {
                 };
                 let op = layer.opacity.clamp(0.0, 1.0);
                 let _ = writeln!(
-                    svg,
+                    body,
                     r#"  <path d="{d}" fill="{fill_attr}" stroke="{stroke_attr}" stroke-width="{stroke_w:.2}" opacity="{op:.3}" />"#
                 );
                 exported_count += 1;
@@ -7874,7 +7949,7 @@ impl KastamonuEngine {
             let d = path_to_svg_d(wp);
             if !d.is_empty() {
                 let _ = writeln!(
-                    svg,
+                    body,
                     r##"  <path d="{d}" fill="none" stroke="#111827" stroke-width="2" />"##
                 );
                 exported_count += 1;
@@ -7884,12 +7959,26 @@ impl KastamonuEngine {
             let d = path_to_svg_d(&np.path);
             if !d.is_empty() {
                 let _ = writeln!(
-                    svg,
+                    body,
                     r##"  <path d="{d}" fill="none" stroke="#111827" stroke-width="2" />"##
                 );
                 exported_count += 1;
             }
         }
+        let mut svg = String::with_capacity(body.len() + defs.len() + 256);
+        let _ = writeln!(svg, r#"<?xml version="1.0" encoding="UTF-8"?>"#);
+        let _ = writeln!(
+            svg,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">"#
+        );
+        if !defs.is_empty() {
+            svg.push_str("  <defs>
+");
+            svg.push_str(&defs);
+            svg.push_str("  </defs>
+");
+        }
+        svg.push_str(&body);
         svg.push_str("</svg>\n");
 
         if exported_count == 0 {
@@ -17962,8 +18051,10 @@ LUT_3D_SIZE 2
         let _ = eng.artboard_add_beside_pro("right".into(), false).unwrap();
         let sl = eng.slice_action_pro("fromLayer".into(), 2, 2).unwrap();
         assert!(!sl.is_empty());
+        let div = eng.slice_action_pro("divide".into(), 2, 2).unwrap();
+        assert!(!div.is_empty());
         let list = eng.slice_list_json().unwrap();
-        assert!(list.starts_with('[') || list.contains("slice"));
+        assert!(list.contains("slices"));
     }
 
     #[test]
@@ -17991,6 +18082,7 @@ LUT_3D_SIZE 2
         assert!(pj.contains("knots"));
         let _ = eng.vector_move_anchor_pro(0, 0, 5.0, 5.0).unwrap();
         let _ = eng.vector_convert_point_pro(0, 1).unwrap();
+        let _ = eng.vector_move_handle_pro(0, 1, "out".into(), 145.0, 55.0, false).unwrap();
         let _ = eng.vector_add_anchor_pro(0, 0, 0.5).unwrap();
         let _ = eng.vector_path_selection_pro("replace".into()).unwrap();
         let info = eng.apply_offset_path_pro(12.0).unwrap();

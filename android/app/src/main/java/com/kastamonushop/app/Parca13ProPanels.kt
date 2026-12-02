@@ -471,10 +471,14 @@ internal fun VectorNodeOverlay(
     selectedSubpath: Int,
     selectedKnot: Int,
     onSelectKnot: (Int, Int) -> Unit,
-    onMoveKnotCommit: (Int, Int, Float, Float) -> Unit
+    onMoveKnotCommit: (Int, Int, Float, Float) -> Unit,
+    onMoveHandleCommit: (Int, Int, String, Float, Float) -> Unit = { _, _, _, _, _ -> }
 ) {
     val curKnots by rememberUpdatedState(knots)
+    val curSelSp by rememberUpdatedState(selectedSubpath)
+    val curSelKn by rememberUpdatedState(selectedKnot)
     var draggingIdx by remember { mutableIntStateOf(-1) }
+    var dragMode by remember { mutableIntStateOf(0) }
     var dragOffsetDoc by remember { mutableStateOf(0f to 0f) }
 
     Canvas(
@@ -485,19 +489,39 @@ internal fun VectorNodeOverlay(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val cv = canvasView ?: return@awaitEachGesture
                     var hitIdx = -1
+                    var hitMode = 0
                     var bestD = 56f
-                    curKnots.forEachIndexed { i, k ->
-                        val sp = cv.docToScreen(k.ax, k.ay)
-                        val d = hypot(down.position.x - sp.first, down.position.y - sp.second)
-                        if (d < bestD) {
-                            bestD = d
-                            hitIdx = i
+
+                    val selIdx = curKnots.indexOfFirst { it.subpath == curSelSp && it.knot == curSelKn }
+                    if (selIdx >= 0) {
+                        val sk = curKnots[selIdx]
+                        val ip = cv.docToScreen(sk.ix, sk.iy)
+                        val op = cv.docToScreen(sk.ox, sk.oy)
+                        val di = hypot(down.position.x - ip.first, down.position.y - ip.second)
+                        val dOut = hypot(down.position.x - op.first, down.position.y - op.second)
+                        if (di < 46f && hypot(sk.ix - sk.ax, sk.iy - sk.ay) > 1f) {
+                            bestD = di; hitIdx = selIdx; hitMode = 1
+                        }
+                        if (dOut < bestD && dOut < 46f && hypot(sk.ox - sk.ax, sk.oy - sk.ay) > 1f) {
+                            bestD = dOut; hitIdx = selIdx; hitMode = 2
                         }
                     }
+
+                    if (hitMode == 0) {
+                        curKnots.forEachIndexed { i, k ->
+                            val sp = cv.docToScreen(k.ax, k.ay)
+                            val d = hypot(down.position.x - sp.first, down.position.y - sp.second)
+                            if (d < bestD) {
+                                bestD = d; hitIdx = i; hitMode = 0
+                            }
+                        }
+                    }
+
                     if (hitIdx >= 0) {
                         val k = curKnots[hitIdx]
                         onSelectKnot(k.subpath, k.knot)
                         draggingIdx = hitIdx
+                        dragMode = hitMode
                         dragOffsetDoc = 0f to 0f
                     }
                     val startDoc = cv.screenToDoc(down.position.x, down.position.y)
@@ -523,11 +547,16 @@ internal fun VectorNodeOverlay(
                             ch.consume()
                         }
                     }
-                    if (draggingIdx >= 0 && draggingIdx < curKnots.size && (hypot(lastDx, lastDy) > 0.5f)) {
+                    if (draggingIdx >= 0 && draggingIdx < curKnots.size && hypot(lastDx, lastDy) > 0.5f) {
                         val k = curKnots[draggingIdx]
-                        onMoveKnotCommit(k.subpath, k.knot, lastDx, lastDy)
+                        when (dragMode) {
+                            1 -> onMoveHandleCommit(k.subpath, k.knot, "in", k.ix + lastDx, k.iy + lastDy)
+                            2 -> onMoveHandleCommit(k.subpath, k.knot, "out", k.ox + lastDx, k.oy + lastDy)
+                            else -> onMoveKnotCommit(k.subpath, k.knot, lastDx, lastDy)
+                        }
                     }
                     draggingIdx = -1
+                    dragMode = 0
                     dragOffsetDoc = 0f to 0f
                 }
             }
@@ -536,19 +565,26 @@ internal fun VectorNodeOverlay(
         val tick = cameraTick
         val cv = canvasView ?: return@Canvas
         knots.forEachIndexed { idx, k ->
-            val dx = if (idx == draggingIdx) dragOffsetDoc.first else 0f
-            val dy = if (idx == draggingIdx) dragOffsetDoc.second else 0f
-            val sp = cv.docToScreen(k.ax + dx, k.ay + dy)
+            val adx = if (idx == draggingIdx && dragMode == 0) dragOffsetDoc.first else 0f
+            val ady = if (idx == draggingIdx && dragMode == 0) dragOffsetDoc.second else 0f
+            val idxDx = if (idx == draggingIdx && (dragMode == 0 || dragMode == 1)) dragOffsetDoc.first else 0f
+            val idxDy = if (idx == draggingIdx && (dragMode == 0 || dragMode == 1)) dragOffsetDoc.second else 0f
+            val odx = if (idx == draggingIdx && (dragMode == 0 || dragMode == 2)) dragOffsetDoc.first else 0f
+            val ody = if (idx == draggingIdx && (dragMode == 0 || dragMode == 2)) dragOffsetDoc.second else 0f
+
+            val sp = cv.docToScreen(k.ax + adx, k.ay + ady)
             val center = Offset(sp.first, sp.second)
             val isSel = k.subpath == selectedSubpath && k.knot == selectedKnot
 
             if (isSel) {
-                val ip = cv.docToScreen(k.ix + dx, k.iy + dy)
-                val op = cv.docToScreen(k.ox + dx, k.oy + dy)
+                val ip = cv.docToScreen(k.ix + idxDx, k.iy + idxDy)
+                val op = cv.docToScreen(k.ox + odx, k.oy + ody)
                 drawLine(Color(0xCC38BDF8), center, Offset(ip.first, ip.second), strokeWidth = 2f)
                 drawLine(Color(0xCC38BDF8), center, Offset(op.first, op.second), strokeWidth = 2f)
-                drawCircle(Color(0xFF38BDF8), radius = 7f, center = Offset(ip.first, ip.second))
-                drawCircle(Color(0xFF38BDF8), radius = 7f, center = Offset(op.first, op.second))
+                drawCircle(Color(0xFF38BDF8), radius = 9f, center = Offset(ip.first, ip.second))
+                drawCircle(Color.White, radius = 9f, center = Offset(ip.first, ip.second), style = Stroke(width = 2f))
+                drawCircle(Color(0xFF38BDF8), radius = 9f, center = Offset(op.first, op.second))
+                drawCircle(Color.White, radius = 9f, center = Offset(op.first, op.second), style = Stroke(width = 2f))
             }
             drawCircle(
                 color = if (isSel) Color(0xFFF59E0B) else Color(0xFF2563EB),

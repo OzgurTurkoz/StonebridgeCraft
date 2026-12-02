@@ -1257,26 +1257,14 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             s.vnKnots = knots
                         }
                     }
-                }
-            )
-        }
-
-        // v2.9.16 Interactive Live Gradient Start/End Handle Overlay
-        if (s.activePanel == BottomPanel.GRADIENT_EDIT) {
-            val gDocW = (state.docInfo?.width ?: 2048u).toFloat()
-            val gDocH = (state.docInfo?.height ?: 2048u).toFloat()
-            GradientHandleOverlay(
-                canvasView = s.canvasViewRef,
-                cameraTick = s.cameraTick,
-                docW = gDocW,
-                docH = gDocH,
-                fromXNorm = s.gradFromNormX,
-                fromYNorm = s.gradFromNormY,
-                toXNorm = s.gradToNormX,
-                toYNorm = s.gradToNormY,
-                onHandlesChanged = { fx, fy, tx, ty ->
-                    s.gradFromNormX = fx; s.gradFromNormY = fy
-                    s.gradToNormX = tx; s.gradToNormY = ty
+                },
+                onMoveHandleCommit = { sp, kn, handle, tx, ty ->
+                    vm.vectorMoveHandlePro(sp, kn, handle, tx, ty) {
+                        vm.loadActiveVectorPathAsync { src, knots ->
+                            s.vnSource = src
+                            s.vnKnots = knots
+                        }
+                    }
                 }
             )
         }

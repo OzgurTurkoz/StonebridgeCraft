@@ -3071,7 +3071,7 @@ class EditorViewModel : ViewModel() {
             runCatching {
                 engine.sliceActionPro(action, rows.toUInt(), cols.toUInt())
                 val raw = engine.sliceListJson().trim()
-                val cnt = if (raw.startsWith("[")) org.json.JSONArray(raw).length() else 0
+                val cnt = if (raw.startsWith("[")) org.json.JSONArray(raw).length() else (org.json.JSONObject(raw).optJSONArray("slices")?.length() ?: 0)
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus(if (action == "clear") "Dilimler temizlendi" else "Dilimleme güncellendi ($cnt dilim)", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onCount(cnt) }
@@ -3085,7 +3085,7 @@ class EditorViewModel : ViewModel() {
         paintExecutor.execute {
             val cnt = runCatching {
                 val raw = engine.sliceListJson().trim()
-                if (raw.startsWith("[")) org.json.JSONArray(raw).length() else 0
+                if (raw.startsWith("[")) org.json.JSONArray(raw).length() else (org.json.JSONObject(raw).optJSONArray("slices")?.length() ?: 0)
             }.getOrDefault(0)
             viewModelScope.launch(Dispatchers.Main) { onCount(cnt) }
         }
@@ -3169,6 +3169,18 @@ class EditorViewModel : ViewModel() {
         paintExecutor.execute {
             runCatching {
                 val info = engine.vectorMoveAnchorPro(subpath.toUInt(), knot.toUInt(), dx.toDouble(), dy.toDouble())
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }
+        }
+    }
+
+    fun vectorMoveHandlePro(subpath: Int, knot: Int, handle: String, toX: Float, toY: Float, independent: Boolean = false, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.vectorMoveHandlePro(subpath.toUInt(), knot.toUInt(), handle, toX.toDouble(), toY.toDouble(), independent)
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
