@@ -18260,7 +18260,7 @@ LUT_3D_SIZE 2
         let eng = test_engine();
         eng.new_document("perf_v2918.png".into(), 600, 600).unwrap();
         // Potato quality cap (256px) must cap 384px proxy to 256px
-        eng.set_quality_profile("potato".into());
+        eng.set_proxy_quality(256);
         eng.update_proxy_local_light_mask_pro(
             "radial".into(), 0.5, 0.5, 0.8, 0.5, 0.4, false, 0.5, 0.2, 0.1, 0.1, 0.5
         ).unwrap();
