@@ -8175,7 +8175,10 @@ impl KastamonuEngine {
                 .execute(
                     "layer.new.frame",
                     json!({
-                        "rect": [rect_x, rect_y, rect_w.max(16), rect_h.max(16)],
+                        "x": rect_x,
+                        "y": rect_y,
+                        "width": rect_w.max(16),
+                        "height": rect_h.max(16),
                         "shape": shp
                     }),
                 )
