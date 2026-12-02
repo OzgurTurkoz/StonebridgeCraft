@@ -1727,6 +1727,132 @@ fn rollback_history_to(session: &mut Session, before_past_len: usize) {
     }
 }
 
+fn exact_layer_bounds_locked(doc: &Document, layer: &Layer) -> Option<Rect> {
+    if let Some(f) = &layer.frame {
+        let fb = f.bounds();
+        return if fb.is_empty() { None } else { Some(fb) };
+    }
+    match &layer.content {
+        LayerContent::Group(_) => None,
+        LayerContent::Raster(surf) => {
+            let cb = surf.content_bounds();
+            if cb.is_empty() { None } else { Some(cb) }
+        }
+        LayerContent::Text(_) | LayerContent::Shape(_) | LayerContent::Smart(_) => {
+            let canvas = doc.bounds();
+            let b = photocraft_compose::layer_bounds(layer, canvas);
+            if !b.is_empty() {
+                return Some(b);
+            }
+            // Fallback: render layer once into canvas bounds and scan alpha > 0.02 bbox
+            let buf = photocraft_compose::render_layer_in(doc, layer, canvas);
+            if buf.rect.is_empty() || buf.px.is_empty() {
+                return None;
+            }
+            let rw = buf.rect.width().max(1) as usize;
+            let rh = buf.rect.height().max(1) as usize;
+            let mut min_x = i32::MAX;
+            let mut min_y = i32::MAX;
+            let mut max_x = i32::MIN;
+            let mut max_y = i32::MIN;
+            for y in 0..rh {
+                let row = y * rw;
+                for x in 0..rw {
+                    if buf.px[row + x][3] > 0.02 {
+                        let dx = buf.rect.x0 + x as i32;
+                        let dy = buf.rect.y0 + y as i32;
+                        min_x = min_x.min(dx);
+                        min_y = min_y.min(dy);
+                        max_x = max_x.max(dx + 1);
+                        max_y = max_y.max(dy + 1);
+                    }
+                }
+            }
+            if min_x < max_x && min_y < max_y {
+                Some(Rect::new(min_x, min_y, max_x, max_y))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn render_layer_thumbnail_from_region(
+    doc: &Document,
+    layer: &Layer,
+    region: Rect,
+    tw: u32,
+    th: u32,
+    skip_transparent: bool,
+) -> Vec<u8> {
+    let mut rgba = vec![0u8; (tw as usize) * (th as usize) * 4];
+    if region.is_empty() {
+        return rgba;
+    }
+    let bw = region.width().max(1) as f32;
+    let bh = region.height().max(1) as f32;
+    let sx_step = bw / tw.max(1) as f32;
+    let sy_step = bh / th.max(1) as f32;
+    let mask_ref = layer.mask.as_ref().filter(|m| m.enabled);
+
+    if let LayerContent::Raster(surf) = &layer.content {
+        for y in 0..th {
+            let dy = region.y0 + ((y as f32 + 0.5) * sy_step) as i32;
+            for x in 0..tw {
+                let dx = region.x0 + ((x as f32 + 0.5) * sx_step) as i32;
+                let p = surf.rgba(dx, dy);
+                let mut a = p[3].clamp(0.0, 1.0);
+                if let Some(m) = mask_ref {
+                    a *= m.value(dx, dy).clamp(0.0, 1.0);
+                }
+                if skip_transparent && a <= 0.002 {
+                    continue;
+                }
+                let o = ((y as usize) * (tw as usize) + (x as usize)) * 4;
+                rgba[o] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[o + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[o + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[o + 3] = (a * 255.0).round() as u8;
+            }
+        }
+        return rgba;
+    }
+
+    // Text, Shape, Smart: render through PhotoCraft compositor
+    let buf = photocraft_compose::render_layer_in(doc, layer, region);
+    if buf.rect.is_empty() || buf.px.is_empty() {
+        return rgba;
+    }
+    let rw = buf.rect.width().max(1) as i32;
+    let rh = buf.rect.height().max(1) as i32;
+    for y in 0..th {
+        let dy = region.y0 + ((y as f32 + 0.5) * sy_step) as i32;
+        let ly = dy - buf.rect.y0;
+        if ly < 0 || ly >= rh {
+            continue;
+        }
+        for x in 0..tw {
+            let dx = region.x0 + ((x as f32 + 0.5) * sx_step) as i32;
+            let lx = dx - buf.rect.x0;
+            if lx < 0 || lx >= rw {
+                continue;
+            }
+            let p = buf.px[(ly as usize) * (rw as usize) + (lx as usize)];
+            let a = p[3].clamp(0.0, 1.0);
+            if skip_transparent && a <= 0.002 {
+                continue;
+            }
+            let o = ((y as usize) * (tw as usize) + (x as usize)) * 4;
+            rgba[o] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+            rgba[o + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+            rgba[o + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+            rgba[o + 3] = (a * 255.0).round() as u8;
+        }
+    }
+    rgba
+}
+
 fn find_primary_photo_raster_layer(doc: &Document, active: Option<LayerId>) -> Option<(LayerId, bool)> {
     let active_is_photo = active
         .and_then(|aid| doc.layers.iter().find(|l| l.id == aid))
@@ -6353,132 +6479,6 @@ impl KastamonuEngine {
     }
 
     /// Returns the content bounds of the currently active layer (for independent Layer Transform UI).
-
-fn exact_layer_bounds_locked(doc: &Document, layer: &Layer) -> Option<Rect> {
-    if let Some(f) = &layer.frame {
-        let fb = f.bounds();
-        return if fb.is_empty() { None } else { Some(fb) };
-    }
-    match &layer.content {
-        LayerContent::Group(_) => None,
-        LayerContent::Raster(surf) => {
-            let cb = surf.content_bounds();
-            if cb.is_empty() { None } else { Some(cb) }
-        }
-        LayerContent::Text(_) | LayerContent::Shape(_) | LayerContent::Smart(_) => {
-            let canvas = doc.bounds();
-            let b = photocraft_compose::layer_bounds(layer, canvas);
-            if !b.is_empty() {
-                return Some(b);
-            }
-            // Fallback: render layer once into canvas bounds and scan alpha > 0.02 bbox
-            let buf = photocraft_compose::render_layer_in(doc, layer, canvas);
-            if buf.rect.is_empty() || buf.px.is_empty() {
-                return None;
-            }
-            let rw = buf.rect.width().max(1) as usize;
-            let rh = buf.rect.height().max(1) as usize;
-            let mut min_x = i32::MAX;
-            let mut min_y = i32::MAX;
-            let mut max_x = i32::MIN;
-            let mut max_y = i32::MIN;
-            for y in 0..rh {
-                let row = y * rw;
-                for x in 0..rw {
-                    if buf.px[row + x][3] > 0.02 {
-                        let dx = buf.rect.x0 + x as i32;
-                        let dy = buf.rect.y0 + y as i32;
-                        min_x = min_x.min(dx);
-                        min_y = min_y.min(dy);
-                        max_x = max_x.max(dx + 1);
-                        max_y = max_y.max(dy + 1);
-                    }
-                }
-            }
-            if min_x < max_x && min_y < max_y {
-                Some(Rect::new(min_x, min_y, max_x, max_y))
-            } else {
-                None
-            }
-        }
-        _ => None,
-    }
-}
-
-fn render_layer_thumbnail_from_region(
-    doc: &Document,
-    layer: &Layer,
-    region: Rect,
-    tw: u32,
-    th: u32,
-    skip_transparent: bool,
-) -> Vec<u8> {
-    let mut rgba = vec![0u8; (tw as usize) * (th as usize) * 4];
-    if region.is_empty() {
-        return rgba;
-    }
-    let bw = region.width().max(1) as f32;
-    let bh = region.height().max(1) as f32;
-    let sx_step = bw / tw.max(1) as f32;
-    let sy_step = bh / th.max(1) as f32;
-    let mask_ref = layer.mask.as_ref().filter(|m| m.enabled);
-
-    if let LayerContent::Raster(surf) = &layer.content {
-        for y in 0..th {
-            let dy = region.y0 + ((y as f32 + 0.5) * sy_step) as i32;
-            for x in 0..tw {
-                let dx = region.x0 + ((x as f32 + 0.5) * sx_step) as i32;
-                let p = surf.rgba(dx, dy);
-                let mut a = p[3].clamp(0.0, 1.0);
-                if let Some(m) = mask_ref {
-                    a *= m.value(dx, dy).clamp(0.0, 1.0);
-                }
-                if skip_transparent && a <= 0.002 {
-                    continue;
-                }
-                let o = ((y as usize) * (tw as usize) + (x as usize)) * 4;
-                rgba[o] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[o + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[o + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[o + 3] = (a * 255.0).round() as u8;
-            }
-        }
-        return rgba;
-    }
-
-    // Text, Shape, Smart: render through PhotoCraft compositor
-    let buf = photocraft_compose::render_layer_in(doc, layer, region);
-    if buf.rect.is_empty() || buf.px.is_empty() {
-        return rgba;
-    }
-    let rw = buf.rect.width().max(1) as i32;
-    let rh = buf.rect.height().max(1) as i32;
-    for y in 0..th {
-        let dy = region.y0 + ((y as f32 + 0.5) * sy_step) as i32;
-        let ly = dy - buf.rect.y0;
-        if ly < 0 || ly >= rh {
-            continue;
-        }
-        for x in 0..tw {
-            let dx = region.x0 + ((x as f32 + 0.5) * sx_step) as i32;
-            let lx = dx - buf.rect.x0;
-            if lx < 0 || lx >= rw {
-                continue;
-            }
-            let p = buf.px[(ly as usize) * (rw as usize) + (lx as usize)];
-            let a = p[3].clamp(0.0, 1.0);
-            if skip_transparent && a <= 0.002 {
-                continue;
-            }
-            let o = ((y as usize) * (tw as usize) + (x as usize)) * 4;
-            rgba[o] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
-            rgba[o + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
-            rgba[o + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
-            rgba[o + 3] = (a * 255.0).round() as u8;
-        }
-    }
-    rgba
-}
 
     pub fn get_active_layer_bounds(&self) -> Option<SelectionBounds> {
         let guard = self.core.lock();
