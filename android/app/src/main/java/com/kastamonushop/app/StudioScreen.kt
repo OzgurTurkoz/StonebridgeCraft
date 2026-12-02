@@ -563,6 +563,23 @@ fun StonebridgeStudioScreen(
         }
     }
 
+    val frameImagePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            val dw = (state.docInfo?.width?.toInt() ?: 2048).coerceAtLeast(16)
+            val dh = (state.docInfo?.height?.toInt() ?: 2048).coerceAtLeast(16)
+            val fw = (dw * s.frameNormW).toInt().coerceIn(16, dw)
+            val fh = (dh * s.frameNormH).toInt().coerceIn(16, dh)
+            val fx = ((dw * s.frameNormCx) - fw * 0.5f).toInt().coerceIn(0, (dw - fw).coerceAtLeast(0))
+            val fy = ((dh * s.frameNormCy) - fh * 0.5f).toInt().coerceIn(0, (dh - fh).coerceAtLeast(0))
+            vm.placeImageUriIntoFramePro(context, uri, fx, fy, fw, fh, s.frameShape) {
+                s.activePanel = BottomPanel.DOCK
+                s.activeWorkspaceV2 = null
+            }
+        }
+    }
+
     val gifExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("image/gif")
     ) { uri ->
@@ -1209,7 +1226,11 @@ val openDocLauncher = rememberLauncherForActivityResult(
         }
 
         // Parça 10 Live Symmetry & Mandala Axis Guide Overlay (touch-transparent while painting!)
-        if (s.symMode != "off" && s.symShowGuide) {
+        val symDrawingActive = s.activePanel == BottomPanel.SYMMETRY_PRO_EDIT ||
+            s.activePanel == BottomPanel.DRAW_MENU ||
+            s.activePanel == BottomPanel.RETOUCH_MENU ||
+            state.activeTool != ActiveTool.NONE
+        if (s.symMode != "off" && s.symShowGuide && symDrawingActive) {
             val symDocW = (state.docInfo?.width ?: 2048u).toFloat()
             val symDocH = (state.docInfo?.height ?: 2048u).toFloat()
             SymmetryGuideOverlay(
@@ -3694,24 +3715,70 @@ val openDocLauncher = rememberLauncherForActivityResult(
             }
         }
 
-        // Status pill above bottom dock
+        // v2.9.19 1-Tap Symmetry Quick-Dismiss Badge
+        if (s.symMode != "off" && s.activePanel != BottomPanel.SYMMETRY_PRO_EDIT) {
+            val symLabel = when (s.symMode) {
+                "vertical" -> "Dikey"
+                "horizontal" -> "Yatay"
+                "dual" -> "Çift Eksen"
+                "diagonal" -> "Çapraz"
+                "radial" -> "Radyal (${s.symSegments})"
+                "mandala" -> "Mandala (${s.symSegments})"
+                else -> "Aktif"
+            }
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(start = 12.dp, top = 66.dp)
+                    .clickable {
+                        s.symMode = "off"
+                        vm.applySymmetryPro("off", 0f, 0f, 0f, s.symSegments)
+                    },
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xDD1E3A8A),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xAA60A5FA))
+            ) {
+                Text(
+                    text = "Simetri: $symLabel  ✕",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+        }
+
+        // Status pill above bottom dock (multi-line actionable error support)
         state.statusMessage?.let { msg ->
+            val isErrorMsg = "Çözüm:" in msg || "hatası" in msg.lowercase()
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = if (s.measuredBottomBarPx > 10f) with(density) { s.measuredBottomBarPx.toDp() + 18.dp } else if (s.activePanel == BottomPanel.DOCK) 114.dp else 210.dp)
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        bottom = if (s.measuredBottomBarPx > 10f) with(density) { s.measuredBottomBarPx.toDp() + 18.dp } else if (s.activePanel == BottomPanel.DOCK) 114.dp else 210.dp
+                    )
+                    .widthIn(max = 360.dp)
                     .clickable { vm.clearStatus() },
-                shape = RoundedCornerShape(20.dp),
-                color = Color(0xEE111217),
+                shape = RoundedCornerShape(16.dp),
+                color = if (isErrorMsg) Color(0xF2241612) else Color(0xEE111217),
+                border = if (isErrorMsg) androidx.compose.foundation.BorderStroke(1.dp, Color(0xAAF59E0B)) else null,
                 tonalElevation = 8.dp
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(msg, fontSize = 12.sp, color = Color.White)
+                    Text(
+                        text = msg,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 4,
+                        color = if (isErrorMsg) Color(0xFFFDE68A) else Color.White
+                    )
                 }
             }
         }
@@ -3930,7 +3997,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 onPickHdrPhotos = { hdrMultiPickerLauncher.launch("image/*") },
                 onExportGifRequest = { gifExportLauncher.launch("StonebridgeCraft_anim.gif") },
                 onExportArtboardsPdf = { artboardPdfExportLauncher.launch("StonebridgeCraft_artboards.pdf") },
-                onExportSvg = { svgExportLauncher.launch("StonebridgeCraft_vector.svg") }
+                onExportSvg = { svgExportLauncher.launch("StonebridgeCraft_vector.svg") },
+                onPickFrameImage = { frameImagePickerLauncher.launch("image/*") }
             )
         }
         }

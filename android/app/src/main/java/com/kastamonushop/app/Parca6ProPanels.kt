@@ -33,7 +33,8 @@ internal fun Parca6ExtendedPanelHost(
     panel: BottomPanel,
     vm: EditorViewModel,
     state: EditorUiState,
-    s: StudioSessionState
+    s: StudioSessionState,
+    onPickFrameImage: () -> Unit = {}
 ) {
     when (panel) {
         BottomPanel.SHAPE_BOOLEAN_EDIT -> ShapeBooleanProPanel(
@@ -357,7 +358,8 @@ internal fun FrameToolProPanel(
     state: EditorUiState,
     s: StudioSessionState,
     onClose: () -> Unit,
-    onCommitted: () -> Unit
+    onCommitted: () -> Unit,
+    onPickFrameImage: () -> Unit = {}
 ) {
     DisposableEffect(Unit) { onDispose { vm.endProxyPreview() } }
 
@@ -388,18 +390,25 @@ internal fun FrameToolProPanel(
     ) {
         BottomEditorHeader(
             title = "Çerçeve Aracı (Frame)",
-            subtitle = "Fotoğraf veya logo için maskeli yerleşim çerçevesi",
-            applyLabel = "Çerçeve Ekle",
+            subtitle = "Boş çerçeve ekle veya 'Fotoğraf Yerleştir' ile içine görsel koy",
+            applyLabel = "Fotoğraf Yerleştir",
             onClose = onClose,
-            onApply = {
-                val r = computeRect()
-                vm.createFrameLayerPro(r[0], r[1], r[2], r[3], s.frameShape, "", onSuccess = onCommitted)
-            }
+            onApply = onPickFrameImage
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ProPill(selected = s.frameShape == "rectangle", onClick = { s.frameShape = "rectangle"; triggerPreview() }, label = { Text("Dikdörtgen", fontSize = 11.sp) })
-            ProPill(selected = s.frameShape == "ellipse", onClick = { s.frameShape = "ellipse"; triggerPreview() }, label = { Text("Elips / Daire", fontSize = 11.sp) })
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ProPill(selected = s.frameShape == "rectangle", onClick = { s.frameShape = "rectangle"; triggerPreview() }, label = { Text("Dikdörtgen", fontSize = 10.5.sp) })
+            ProPill(selected = s.frameShape == "ellipse", onClick = { s.frameShape = "ellipse"; triggerPreview() }, label = { Text("Elips / Daire", fontSize = 10.5.sp) })
+            ProPill(selected = false, onClick = { s.frameShape = "rectangle"; s.frameNormW = 0.65f; s.frameNormH = 0.65f; triggerPreview() }, label = { Text("1:1 Kare", fontSize = 10.5.sp) })
+            ProPill(selected = false, onClick = { s.frameShape = "rectangle"; s.frameNormW = 0.60f; s.frameNormH = 0.75f; triggerPreview() }, label = { Text("4:5 Portre", fontSize = 10.5.sp) })
+            ProPill(selected = false, onClick = { s.frameShape = "rectangle"; s.frameNormW = 0.85f; s.frameNormH = 0.48f; triggerPreview() }, label = { Text("16:9", fontSize = 10.5.sp) })
+            ProPill(selected = false, onClick = {
+                val r = computeRect()
+                vm.createFrameLayerPro(r[0], r[1], r[2], r[3], s.frameShape, "", onSuccess = onCommitted)
+            }, label = { Text("Boş Çerçeve", fontSize = 10.5.sp) })
         }
 
         CompactSliderRow("Genişlik", "%${(s.frameNormW * 100).roundToInt()}", s.frameNormW, range = 0.10f..1.0f, defaultValue = 0.65f, onChange = { s.frameNormW = it; triggerPreview() })

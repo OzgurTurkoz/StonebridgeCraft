@@ -8139,6 +8139,109 @@ impl KastamonuEngine {
         Ok(svg.into_bytes())
     }
 
+    // =========================================================================
+    // v2.9.19 — Frame Tool: Place Gallery Image Directly Into Frame Mask
+    // =========================================================================
+    pub fn place_image_into_frame_pro(
+        &self,
+        rgba_bytes: Vec<u8>,
+        img_w: u32,
+        img_h: u32,
+        rect_x: i32,
+        rect_y: i32,
+        rect_w: i32,
+        rect_h: i32,
+        shape: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        if img_w == 0 || img_h == 0 || rgba_bytes.len() < (img_w as usize * img_h as usize * 4) {
+            return Err(EngineError::InvalidParams { detail: "Geçersiz görsel verisi".into() });
+        }
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+
+        // 1) Reuse active Frame layer if selected, otherwise create a new Frame at rect
+        let existing_frame_id = guard.session.active().and_then(|ds| {
+            let aid = ds.active_layer()?;
+            let layer = ds.doc().layers.iter().find(|l| l.id == aid)?;
+            if layer.frame().is_some() { Some(aid.0) } else { None }
+        });
+        let frame_id = if let Some(fid) = existing_frame_id {
+            fid
+        } else {
+            let shp = if shape == "ellipse" { "ellipse" } else { "rectangle" };
+            let res = guard
+                .session
+                .execute(
+                    "layer.new.frame",
+                    json!({
+                        "rect": [rect_x, rect_y, rect_w.max(16), rect_h.max(16)],
+                        "shape": shp
+                    }),
+                )
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            res.get("layer")
+                .and_then(Value::as_u64)
+                .or_else(|| guard.session.active().and_then(|ds| ds.active_layer().map(|l| l.0)))
+                .ok_or_else(|| EngineError::CommandFailed { detail: "Çerçeve katmanı oluşturulamadı".into() })?
+        };
+
+        // 2) Create raster layer positioned & scaled to cover the frame rect
+        let fw = rect_w.max(16) as usize;
+        let fh = rect_h.max(16) as usize;
+        let sw = img_w as usize;
+        let sh = img_h as usize;
+        // Center-crop cover fit into (fw x fh)
+        let scale = (fw as f32 / sw as f32).max(fh as f32 / sh as f32);
+        let scaled_w = (sw as f32 * scale).max(1.0);
+        let scaled_h = (sh as f32 * scale).max(1.0);
+        let off_x = (scaled_w - fw as f32) * 0.5;
+        let off_y = (scaled_h - fh as f32) * 0.5;
+
+        let mut fit_u8 = vec![0u8; fw * fh * 4];
+        for y in 0..fh {
+            let sy = (((y as f32 + off_y) / scale).clamp(0.0, (sh - 1) as f32)).round() as usize;
+            let row = y * fw;
+            for x in 0..fw {
+                let sx = (((x as f32 + off_x) / scale).clamp(0.0, (sw - 1) as f32)).round() as usize;
+                let si = (sy * sw + sx) * 4;
+                let di = (row + x) * 4;
+                fit_u8[di..di + 4].copy_from_slice(&rgba_bytes[si..si + 4]);
+            }
+        }
+        let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+        let rect = Rect::new(rect_x, rect_y, rect_x + fw as i32, rect_y + fh as i32);
+        let surf = Surface::from_interleaved(fmt, rect, &fit_u8);
+
+        let mut src_layer_id: u64 = 0;
+        guard
+            .session
+            .edit("Çerçeve Görseli Hazırla", |doc, active| {
+                let l = Layer::new("Çerçeve İçeriği", LayerContent::Raster(surf.clone()));
+                src_layer_id = l.id.0;
+                doc.layers.push(l);
+                *active = Some(LayerId(frame_id));
+                Ok(())
+            })
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+
+        // 3) Place the raster layer inside the frame via upstream layer.frame.setContent
+        guard
+            .session
+            .execute(
+                "layer.frame.setContent",
+                json!({
+                    "layer": frame_id,
+                    "content": src_layer_id,
+                    "copy": false
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
     pub fn update_proxy_tilt_iris_pro(
         &self,
         mode: String,
@@ -18277,6 +18380,24 @@ LUT_3D_SIZE 2
         eng.update_proxy_frequency_separation_pro(6.0, "high".into()).unwrap();
         eng.update_proxy_frequency_separation_pro(6.0, "combined".into()).unwrap();
         eng.end_proxy_preview();
+    }
+
+
+    #[test]
+    fn test_v2919_place_image_into_frame_pro() {
+        let eng = test_engine();
+        eng.new_document("frame_test.png".into(), 200, 200).unwrap();
+        let mut rgba = vec![0u8; 32 * 32 * 4];
+        for i in 0..(32 * 32) {
+            rgba[i * 4] = 240;
+            rgba[i * 4 + 1] = 120;
+            rgba[i * 4 + 2] = 40;
+            rgba[i * 4 + 3] = 255;
+        }
+        let info = eng
+            .place_image_into_frame_pro(rgba, 32, 32, 30, 30, 120, 120, "ellipse".into())
+            .unwrap();
+        assert!(info.can_undo);
     }
 
 }

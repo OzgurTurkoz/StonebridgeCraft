@@ -120,7 +120,8 @@ internal fun StudioBottomPanelHost(
     onPickHdrPhotos: () -> Unit = {},
     onExportGifRequest: () -> Unit = {},
     onExportArtboardsPdf: () -> Unit = {},
-    onExportSvg: () -> Unit = {}
+    onExportSvg: () -> Unit = {},
+    onPickFrameImage: () -> Unit = {}
 ) {
             val activeColor = remember(state.colorHex) {
                 runCatching { Color(AndroidColor.parseColor(state.colorHex)) }
@@ -1906,7 +1907,8 @@ internal fun StudioBottomPanelHost(
                     panel = panel,
                     vm = vm,
                     state = state,
-                    s = s
+                    s = s,
+                    onPickFrameImage = onPickFrameImage
                 )
                 BottomPanel.REMOVE_BG_PRO_EDIT,
                 BottomPanel.PERSPECTIVE_CROP_PRO_EDIT,

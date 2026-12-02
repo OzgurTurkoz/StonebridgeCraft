@@ -3305,40 +3305,56 @@ class EditorViewModel : ViewModel() {
 
     private fun translateEngineErrorTr(err: Throwable?): String {
         val raw = err?.message?.trim().orEmpty()
-        if (raw.isEmpty()) return "İşlem tamamlanamadı. Lütfen katmanı kontrol edip tekrar deneyin."
+        if (raw.isEmpty()) return "İşlem tamamlanamadı. Çözüm: Katmanlar panelinden geçerli bir katman seçip tekrar deneyin."
         val lo = raw.lowercase()
         return when {
             "background" in lo && ("lock" in lo || "normal layer" in lo || "bottom" in lo || "transform" in lo) ->
-                "Arka plan katmanı kilitli; önce katman kilidini açın veya normal katmana çevirin."
+                "Arka plan katmanı kilitli. Çözüm: Katmanlar panelinde kilidi açın veya yeni bir normal katman ekleyin."
             "locked" in lo || "lock" in lo ->
-                "Aktif katman kilitli; işlem için katman kilidini açın."
-            "no active selection" in lo || ("selection" in lo && ("empty" in lo || "none" in lo || "required" in lo)) ->
-                "Aktif seçim bulunamadı; önce Seç bölümünden bir alan seçin."
+                "Aktif katman kilitli. Çözüm: Katmanlar panelinden ilgili katmanın kilidini açıp tekrar deneyin."
+            "not a type" in lo || "no type layer" in lo || "text layer" in lo || ("type" in lo && "selected" in lo) ->
+                "Aktif katman bir metin katmanı değil. Çözüm: Katmanlar'dan bir metin seçin veya Stüdyo › Metin aracıyla önce yazı ekleyin."
+            "no work path" in lo || ("path" in lo && ("none" in lo || "empty" in lo || "no " in lo || "missing" in lo)) ->
+                "Aktif vektör yolu bulunamadı. Çözüm: Çiz › Kalem aracıyla yol çizin veya Stüdyo › Şekil ile bir vektör şekil ekleyin."
+            "not an artboard" in lo || "no artboard" in lo ->
+                "Seçili bir Artboard (Tasarım Yüzeyi) yok. Çözüm: Önce '+ Yeni Artboard' düğmesine basarak bir tasarım yüzeyi oluşturun."
+            "not a frame" in lo || "no frame" in lo ->
+                "Aktif katman bir çerçeve değil. Çözüm: Önce 'Çerçeve Ekle' veya 'Fotoğraf Yerleştir' ile bir çerçeve oluşturun."
+            "no active selection" in lo || ("selection" in lo && ("empty" in lo || "none" in lo || "required" in lo || "no " in lo)) ->
+                "Aktif seçim alanı yok. Çözüm: Önce Seç sekmesinden (Kement, Sihirli Değnek veya Konu Seç) bir alan seçin."
             "same pixel dimensions" in lo || "dimension" in lo || "size mismatch" in lo ->
-                "Seçilen fotoğrafların piksel boyutları uyuşmuyor; aynı çözünürlükte görseller seçin."
+                "Seçilen fotoğrafların boyutları farklı. Çözüm: Aynı çözünürlükte çekilmiş fotoğrafları seçin."
+            "at least 2" in lo || "two images" in lo || "need more" in lo ->
+                "Bu işlem için en az 2 fotoğraf gerekir. Çözüm: Galeriden en az 2 görsel seçerek tekrar deneyin."
             "indexed" in lo || "bitmap" in lo || "color mode" in lo || "cmyk" in lo ->
-                "Bu araç mevcut renk modunda çalışmıyor; belgeyi RGB 8-bit moduna çevirin."
+                "Bu araç mevcut renk modunda çalışmıyor. Çözüm: Belgeyi standart RGB 8-bit renk moduna çevirin."
+            "not a pattern fill" in lo ->
+                "Aktif katman Desen Dolgu katmanı değil. Çözüm: Önce 'Katman Ekle' ile yeni bir Desen Dolgu katmanı oluşturun."
             "raster" in lo || "pixel layer" in lo || "not a raster" in lo ->
-                "Bu araç yalnızca piksel katmanlarında çalışır; önce katmanı rasterleştirin."
+                "Bu araç yalnızca piksel katmanında çalışır. Çözüm: Katmanlar menüsünden katmanı rasterleştirin veya piksel katmanı seçin."
             "smart object" in lo ->
-                "Bu işlem Akıllı Nesne katmanında doğrudan çalışmaz; katmanı rasterleştirin veya yeni katman seçin."
-            "empty" in lo && "layer" in lo ->
-                "Aktif katman boş; işlem yapmak için içeriği olan bir katman seçin."
-            "no active document" in lo ->
-                "Açık bir proje bulunamadı."
-            "no active layer" in lo ->
-                "Aktif katman bulunamadı; Katmanlar panelinden bir katman seçin."
+                "Bu işlem Akıllı Nesne katmanında doğrudan çalışmaz. Çözüm: Katmanı rasterleştirin veya normal bir piksel katmanı seçin."
+            "empty" in lo && ("layer" in lo || "area" in lo) ->
+                "Aktif katman veya seçili alan boş. Çözüm: İçeriği olan bir katman seçin ya da önce tuvale bir şey çizin."
+            "no active document" in lo || "no document" in lo ->
+                "Açık bir proje bulunamadı. Çözüm: Ana ekrandan yeni bir tuval açın veya galeriden fotoğraf yükleyin."
+            "no active layer" in lo || "no layer" in lo ->
+                "Aktif katman seçili değil. Çözüm: Üstteki Katmanlar düğmesinden düzenlemek istediğiniz katmana dokunun."
             "transparent" in lo || "alpha" in lo || "opaque" in lo ->
-                "Bu araç şeffaf (arka planı kaldırılmış) katman gerektirir."
+                "Aktif katmanda şeffaf alan yok. Çözüm: Önce Seç › Arka Planı Kaldır ile katmanın arka planını temizleyin."
+            "no such slice" in lo || ("slice" in lo && ("none" in lo || "no " in lo)) ->
+                "Bölünecek dilim bulunamadı. Çözüm: Önce 'Katmandan Dilim' ile bir dilim oluşturup tekrar deneyin."
             "memory" in lo || "budget" in lo || "too large" in lo ->
-                "Görsel bu işlem için fazla büyük; Kalite Profilini düşürüp tekrar deneyin."
+                "Görsel bu işlem için cihaz belleğini zorluyor. Çözüm: Ana sayfa › Ayarlar'dan Kalite Profilini 'Orta' veya 'Düşük' yapın."
             "font" in lo ->
-                "Yazı tipi yüklenemedi; geçerli bir .ttf veya .otf dosyası seçin."
-            "path" in lo && ("none" in lo || "empty" in lo || "no " in lo) ->
-                "Aktif vektör yolu bulunamadı; önce Kalem aracıyla bir yol çizin."
+                "Yazı tipi yüklenemedi. Çözüm: Geçerli bir .ttf veya .otf yazı tipi dosyası seçin."
             "mask" in lo && ("none" in lo || "no " in lo) ->
-                "Aktif katmanda maske yok; önce bir katman maskesi ekleyin."
-            else -> raw
+                "Aktif katmanda maske yok. Çözüm: Önce Katman Maskesi panelinden bir maske ekleyin."
+            "svg" in lo ->
+                "SVG için vektör katmanı bulunamadı. Çözüm: Önce Stüdyo › Şekil veya Çiz › Kalem ile en az bir vektör şekil/yol oluşturun."
+            "gif" in lo ->
+                "GIF oluşturulamadı. Çözüm: Zaman çizelgesinde en az 1 görünür kare olduğundan emin olup tekrar deneyin."
+            else -> "$raw — Çözüm: Doğru katman türünün (piksel, metin veya vektör) seçili olduğundan emin olun."
         }
     }
 
@@ -7301,7 +7317,68 @@ class EditorViewModel : ViewModel() {
         enqueueProxyJob(ProxyJob.FrameLayerPro(x, y, width, height, shape))
     }
 
-    fun createFrameLayerPro(x: Int, y: Int, width: Int, height: Int, shape: String, name: String = "", onSuccess: () -> Unit = {}) {
+    fun createFrameLayerPro(x: Int, y: Int, width: Int, height: Int, shape: String, name: String = "", onSuccess: () -> Unit = {}
+
+    fun placeImageUriIntoFramePro(
+        context: Context,
+        uri: Uri,
+        rectX: Int,
+        rectY: Int,
+        rectW: Int,
+        rectH: Int,
+        shape: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            runCatching {
+                val rawBmp = context.contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it)
+                } ?: throw IllegalStateException("Seçilen görsel okunamadı")
+                val maxEdge = 2048
+                val bmp = if (rawBmp.width > maxEdge || rawBmp.height > maxEdge) {
+                    val scale = maxEdge.toFloat() / maxOf(rawBmp.width, rawBmp.height).toFloat()
+                    val nw = (rawBmp.width * scale).toInt().coerceAtLeast(1)
+                    val nh = (rawBmp.height * scale).toInt().coerceAtLeast(1)
+                    val scaled = Bitmap.createScaledBitmap(rawBmp, nw, nh, true)
+                    if (scaled !== rawBmp) rawBmp.recycle()
+                    scaled
+                } else {
+                    rawBmp
+                }
+                val argb = if (bmp.config != Bitmap.Config.ARGB_8888) {
+                    bmp.copy(Bitmap.Config.ARGB_8888, false).also { bmp.recycle() }
+                } else {
+                    bmp
+                }
+                val buf = ByteBuffer.allocate(argb.width * argb.height * 4)
+                argb.copyPixelsToBuffer(buf)
+                val iw = argb.width
+                val ih = argb.height
+                argb.recycle()
+
+                val info = engine.placeImageIntoFramePro(
+                    rgbaBytes = buf.array(),
+                    imgW = iw.toUInt(),
+                    imgH = ih.toUInt(),
+                    rectX = rectX,
+                    rectY = rectY,
+                    rectW = rectW,
+                    rectH = rectH,
+                    shape = shape
+                )
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                showStatus("Fotoğraf çerçevenin içine maskelenerek yerleştirildi", 2400L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Çerçeve yerleştirme hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }) {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
