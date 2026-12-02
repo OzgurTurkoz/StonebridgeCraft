@@ -7716,16 +7716,19 @@ impl KastamonuEngine {
                 if src_path.0 {
                     if let Some(aid) = *active {
                         if let Some(layer) = doc.layers.iter().find(|l| l.id == aid).cloned() {
-                            let mut cloned = layer;
-                            cloned.id = LayerId::next();
-                            cloned.name = format!("{} (Ofset {:+.0}px)", cloned.name, offset_px);
-                            if let LayerContent::Shape(ref mut shape) = cloned.content {
+                            if let LayerContent::Shape(mut shape) = layer.content {
                                 shape.path = new_path.clone();
                                 shape.cache = None;
+                                let mut created = Layer::new(
+                                    format!("{} (Ofset {:+.0}px)", layer.name, offset_px),
+                                    LayerContent::Shape(shape),
+                                );
+                                created.opacity = layer.opacity;
+                                created.blend = layer.blend;
+                                let new_id = created.id;
+                                doc.layers.push(created);
+                                *active = Some(new_id);
                             }
-                            let new_id = cloned.id;
-                            doc.layers.push(cloned);
-                            *active = Some(new_id);
                         }
                     }
                 } else {
@@ -7821,12 +7824,8 @@ impl KastamonuEngine {
                 }
                 let fill_attr = match &shape.fill {
                     Some(photocraft_doc::Fill::Solid(c)) => {
-                        format!(
-                            "#{:02X}{:02X}{:02X}",
-                            (c.r.clamp(0.0, 1.0) * 255.0).round() as u8,
-                            (c.g.clamp(0.0, 1.0) * 255.0).round() as u8,
-                            (c.b.clamp(0.0, 1.0) * 255.0).round() as u8
-                        )
+                        let [r, g, b, _] = c.to_rgba8();
+                        format!("#{r:02X}{g:02X}{b:02X}")
                     }
                     Some(_) => "#3B82F6".to_string(),
                     None => "none".to_string(),
@@ -7834,12 +7833,10 @@ impl KastamonuEngine {
                 let (stroke_attr, stroke_w) = match &shape.stroke {
                     Some(st) if st.width > 0.0 => {
                         let col = match &st.paint {
-                            photocraft_doc::Fill::Solid(c) => format!(
-                                "#{:02X}{:02X}{:02X}",
-                                (c.r.clamp(0.0, 1.0) * 255.0).round() as u8,
-                                (c.g.clamp(0.0, 1.0) * 255.0).round() as u8,
-                                (c.b.clamp(0.0, 1.0) * 255.0).round() as u8
-                            ),
+                            photocraft_doc::Fill::Solid(c) => {
+                                let [r, g, b, _] = c.to_rgba8();
+                                format!("#{r:02X}{g:02X}{b:02X}")
+                            },
                             _ => "#111827".to_string(),
                         };
                         (col, st.width)
