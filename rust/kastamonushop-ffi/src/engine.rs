@@ -17968,9 +17968,7 @@ LUT_3D_SIZE 2
     fn test_v2916_vector_nodes_offset_path_and_svg_export() {
         let eng = test_engine();
         eng.new_document("vec_doc.png".into(), 200, 200).unwrap();
-        let _ = eng.execute_command("shape.rectangle".into(), json!({
-            "x": 40.0, "y": 40.0, "width": 100.0, "height": 80.0, "fill": "#2563EB"
-        }).to_string());
+        eng.create_shape_layer("rect".into(), 40.0, 40.0, 140.0, 120.0, "#2563EB".into(), "#111827".into(), 2.0, 0.0, 4).unwrap();
         let pj = eng.vector_active_path_json().unwrap();
         assert!(pj.contains("knots"));
         let _ = eng.vector_move_anchor_pro(0, 0, 5.0, 5.0).unwrap();
