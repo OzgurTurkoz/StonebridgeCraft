@@ -447,12 +447,21 @@ private fun TimelineAnimProPanel(
     val initialVisibleLayerIds = remember {
         state.layers.filter { it.visible }.map { it.id }
     }
+    val initialAllLayerIds = remember {
+        state.layers.map { it.id }.toSet()
+    }
+    var userExplicitlyShowedAll by remember { mutableStateOf(false) }
+    val latestLayers by rememberUpdatedState(state.layers)
 
     DisposableEffect(Unit) {
         onDispose {
             s.tlPlaying = false
-            if (initialVisibleLayerIds.isNotEmpty()) {
-                vm.timelineRestoreLayerVisibilitiesPro(initialVisibleLayerIds, showAll = false)
+            if (!userExplicitlyShowedAll) {
+                val newlyAddedIds = latestLayers.filter { it.id !in initialAllLayerIds }.map { it.id }
+                val toRestore = (initialVisibleLayerIds + newlyAddedIds).distinct()
+                if (toRestore.isNotEmpty()) {
+                    vm.timelineRestoreLayerVisibilitiesPro(toRestore, showAll = false)
+                }
             }
         }
     }
@@ -553,6 +562,7 @@ private fun TimelineAnimProPanel(
                 selected = false,
                 onClick = {
                     s.tlPlaying = false
+                    userExplicitlyShowedAll = true
                     vm.timelineRestoreLayerVisibilitiesPro(emptyList(), showAll = true)
                 },
                 label = { Text("Tüm Katmanları Göster", fontSize = 10.5.sp) }

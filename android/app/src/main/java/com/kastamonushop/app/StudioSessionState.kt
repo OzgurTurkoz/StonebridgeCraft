@@ -869,13 +869,10 @@ internal class StudioSessionState {
         meshWarpRows = rows
         val validBounds = layerBounds != null && layerBounds.size == 4 &&
             (layerBounds[2] - layerBounds[0]) >= 8f && (layerBounds[3] - layerBounds[1]) >= 8f
-        val isNearlyFullDoc = validBounds &&
-            layerBounds!![0] <= docW * 0.03f && layerBounds[1] <= docH * 0.03f &&
-            layerBounds[2] >= docW * 0.97f && layerBounds[3] >= docH * 0.97f
-        val x0 = if (validBounds && !isNearlyFullDoc) layerBounds!![0].coerceIn(0f, docW - 8f) else docW * 0.10f
-        val y0 = if (validBounds && !isNearlyFullDoc) layerBounds!![1].coerceIn(0f, docH - 8f) else docH * 0.10f
-        val x1 = if (validBounds && !isNearlyFullDoc) layerBounds!![2].coerceIn(x0 + 8f, docW) else docW * 0.90f
-        val y1 = if (validBounds && !isNearlyFullDoc) layerBounds!![3].coerceIn(y0 + 8f, docH) else docH * 0.90f
+        val x0 = if (validBounds) layerBounds!![0].coerceIn(0f, (docW - 8f).coerceAtLeast(0f)) else 0f
+        val y0 = if (validBounds) layerBounds!![1].coerceIn(0f, (docH - 8f).coerceAtLeast(0f)) else 0f
+        val x1 = if (validBounds) layerBounds!![2].coerceIn(x0 + 8f, docW.coerceAtLeast(x0 + 8f)) else docW
+        val y1 = if (validBounds) layerBounds!![3].coerceIn(y0 + 8f, docH.coerceAtLeast(y0 + 8f)) else docH
         meshWarpRect = listOf(x0, y0, x1, y1)
         val pts = mutableListOf<Pair<Float, Float>>()
         for (r in 0 until rows) {
@@ -895,13 +892,10 @@ internal class StudioSessionState {
     fun resetFreeDistortQuad(docW: Float, docH: Float, layerBounds: FloatArray? = null) {
         val validBounds = layerBounds != null && layerBounds.size == 4 &&
             (layerBounds[2] - layerBounds[0]) >= 8f && (layerBounds[3] - layerBounds[1]) >= 8f
-        val isNearlyFullDoc = validBounds &&
-            layerBounds!![0] <= docW * 0.03f && layerBounds[1] <= docH * 0.03f &&
-            layerBounds[2] >= docW * 0.97f && layerBounds[3] >= docH * 0.97f
-        val x0 = if (validBounds && !isNearlyFullDoc) layerBounds!![0].coerceIn(0f, docW - 8f) else docW * 0.10f
-        val y0 = if (validBounds && !isNearlyFullDoc) layerBounds!![1].coerceIn(0f, docH - 8f) else docH * 0.10f
-        val x1 = if (validBounds && !isNearlyFullDoc) layerBounds!![2].coerceIn(x0 + 8f, docW) else docW * 0.90f
-        val y1 = if (validBounds && !isNearlyFullDoc) layerBounds!![3].coerceIn(y0 + 8f, docH) else docH * 0.90f
+        val x0 = if (validBounds) layerBounds!![0].coerceIn(0f, (docW - 8f).coerceAtLeast(0f)) else 0f
+        val y0 = if (validBounds) layerBounds!![1].coerceIn(0f, (docH - 8f).coerceAtLeast(0f)) else 0f
+        val x1 = if (validBounds) layerBounds!![2].coerceIn(x0 + 8f, docW.coerceAtLeast(x0 + 8f)) else docW
+        val y1 = if (validBounds) layerBounds!![3].coerceIn(y0 + 8f, docH.coerceAtLeast(y0 + 8f)) else docH
         freeDistortRect = listOf(x0, y0, x1, y1)
         freeDistortQuad = listOf(x0 to y0, x1 to y0, x1 to y1, x0 to y1)
     }

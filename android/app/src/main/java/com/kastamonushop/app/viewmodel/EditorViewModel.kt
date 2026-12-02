@@ -2661,34 +2661,29 @@ class EditorViewModel : ViewModel() {
         points: List<Pair<Float, Float>>,
         interpolation: String
     ): String {
-        // Convert user control grid (4x4 -> 1x1 patch direct; 3x3 -> 2x2 patches; 5x5 -> 4x4 patches)
-        val (patchC, patchR, bezPts) = if (cols == 4 && rows == 4) {
-            Triple(1, 1, points)
-        } else {
-            val pc = (cols - 1).coerceAtLeast(1)
-            val pr = (rows - 1).coerceAtLeast(1)
-            val bw = 3 * pc + 1
-            val bh = 3 * pr + 1
-            val out = MutableList(bw * bh) { 0f to 0f }
-            // Bilinearly subdivide each user cell into 3x3 cubic Bézier control sub-points
-            for (r in 0 until bh) {
-                val cellR = (r / 3).coerceAtMost(pr - 1)
-                val tr = (r - cellR * 3) / 3f
-                for (c in 0 until bw) {
-                    val cellC = (c / 3).coerceAtMost(pc - 1)
-                    val tc = (c - cellC * 3) / 3f
-                    val p00 = points[cellR * cols + cellC]
-                    val p10 = points[cellR * cols + cellC + 1]
-                    val p01 = points[(cellR + 1) * cols + cellC]
-                    val p11 = points[(cellR + 1) * cols + cellC + 1]
-                    val topX = p00.first + (p10.first - p00.first) * tc
-                    val topY = p00.second + (p10.second - p00.second) * tc
-                    val botX = p01.first + (p11.first - p01.first) * tc
-                    val botY = p01.second + (p11.second - p01.second) * tc
-                    out[r * bw + c] = (topX + (botX - topX) * tr) to (topY + (botY - topY) * tr)
-                }
+        // Convert user control grid (3x3 -> 2x2, 4x4 -> 3x3, 5x5 -> 4x4 cell-based patches)
+        // Matches GPU drawBitmapMesh 1:1 with zero inner-point snap-back on apply.
+        val patchC = (cols - 1).coerceAtLeast(1)
+        val patchR = (rows - 1).coerceAtLeast(1)
+        val bw = 3 * patchC + 1
+        val bh = 3 * patchR + 1
+        val bezPts = MutableList(bw * bh) { 0f to 0f }
+        for (r in 0 until bh) {
+            val cellR = (r / 3).coerceAtMost(patchR - 1)
+            val tr = (r - cellR * 3) / 3f
+            for (c in 0 until bw) {
+                val cellC = (c / 3).coerceAtMost(patchC - 1)
+                val tc = (c - cellC * 3) / 3f
+                val p00 = points[cellR * cols + cellC]
+                val p10 = points[cellR * cols + cellC + 1]
+                val p01 = points[(cellR + 1) * cols + cellC]
+                val p11 = points[(cellR + 1) * cols + cellC + 1]
+                val topX = p00.first + (p10.first - p00.first) * tc
+                val topY = p00.second + (p10.second - p00.second) * tc
+                val botX = p01.first + (p11.first - p01.first) * tc
+                val botY = p01.second + (p11.second - p01.second) * tc
+                bezPts[r * bw + c] = (topX + (botX - topX) * tr) to (topY + (botY - topY) * tr)
             }
-            Triple(pc, pr, out)
         }
         val us = org.json.JSONArray()
         for (i in 0..patchC) us.put(i.toDouble() / patchC.toDouble())
