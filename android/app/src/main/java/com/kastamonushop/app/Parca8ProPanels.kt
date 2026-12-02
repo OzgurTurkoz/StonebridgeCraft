@@ -123,6 +123,7 @@ private fun PaletteHarmonyProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -339,6 +340,7 @@ private fun BrushDynamicsProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -459,6 +461,7 @@ private fun PenBezierPathProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -564,6 +567,7 @@ private fun ActionsAndGridProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)

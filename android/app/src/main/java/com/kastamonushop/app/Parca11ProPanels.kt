@@ -875,23 +875,26 @@ internal fun GpuFreeDistortPreviewOverlay(
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
     }
     val matrix = remember { android.graphics.Matrix() }
+    val src = remember { FloatArray(8) }
+    val dst = remember { FloatArray(8) }
 
     Canvas(modifier = Modifier.fillMaxSize()) {
         @Suppress("UNUSED_VARIABLE")
         val tick = cameraTick
         val bw = bmp.width.toFloat().coerceAtLeast(1f)
         val bh = bmp.height.toFloat().coerceAtLeast(1f)
-        val src = floatArrayOf(0f, 0f, bw, 0f, bw, bh, 0f, bh)
+        src[0] = 0f; src[1] = 0f
+        src[2] = bw; src[3] = 0f
+        src[4] = bw; src[5] = bh
+        src[6] = 0f; src[7] = bh
         val p0 = canvasView.docToScreen(quad[0].first, quad[0].second)
         val p1 = canvasView.docToScreen(quad[1].first, quad[1].second)
         val p2 = canvasView.docToScreen(quad[2].first, quad[2].second)
         val p3 = canvasView.docToScreen(quad[3].first, quad[3].second)
-        val dst = floatArrayOf(
-            p0.first, p0.second,
-            p1.first, p1.second,
-            p2.first, p2.second,
-            p3.first, p3.second
-        )
+        dst[0] = p0.first; dst[1] = p0.second
+        dst[2] = p1.first; dst[3] = p1.second
+        dst[4] = p2.first; dst[5] = p2.second
+        dst[6] = p3.first; dst[7] = p3.second
         matrix.reset()
         if (matrix.setPolyToPoly(src, 0, dst, 0, 4)) {
             drawIntoCanvas { canvas ->

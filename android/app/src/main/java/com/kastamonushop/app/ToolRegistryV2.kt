@@ -1524,7 +1524,7 @@ internal object ToolRegistryV2 {
             id = "pattern_fill_pro",
             title = "Desen Dolgu & Tanımla",
             workspace = StudioWorkspace.DRAW,
-            group = "Dolgu & Doku",
+            group = "Temel Çizim",
             icon = Icons.Default.GridView,
             keywords = listOf("desen", "pattern", "dolgu", "doku", "tekrar", "motif", "tanımla"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -1574,7 +1574,7 @@ internal object ToolRegistryV2 {
             id = "vector_node_pro",
             title = "Düğüm & SVG",
             workspace = StudioWorkspace.DRAW,
-            group = "Vektör",
+            group = "Fırça & Boyama",
             icon = Icons.Default.Timeline,
             keywords = listOf("düğüm", "node", "köşe", "bezier", "vektör", "yol", "svg", "kalem"),
             pipeline = EnginePipeline.INSTANT_OP
@@ -1634,7 +1634,7 @@ internal object ToolRegistryV2 {
             id = "symmetry_pro",
             title = "Simetri & Mandala Pro",
             workspace = StudioWorkspace.DRAW,
-            group = "Çizim & Simetri",
+            group = "Fırça & Boyama",
             icon = Icons.Default.AutoAwesomeMosaic,
             keywords = listOf("simetri", "mandala", "radyal", "ayna", "eksen", "yol", "symmetry"),
             pipeline = EnginePipeline.LIVE_60FPS

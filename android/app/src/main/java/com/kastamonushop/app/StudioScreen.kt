@@ -531,7 +531,8 @@ fun StonebridgeStudioScreen(
             s.activePanel == BottomPanel.LOCAL_LIGHT_MASK_PRO_EDIT ||
             s.activePanel == BottomPanel.FREQ_SEP_PRO_EDIT ||
             s.activePanel == BottomPanel.PATTERN_FILL_PRO_EDIT ||
-            s.activePanel == BottomPanel.LOGO_GEOMETRY_PRO_EDIT
+            s.activePanel == BottomPanel.LOGO_GEOMETRY_PRO_EDIT ||
+            s.activePanel == BottomPanel.RETOUCH_MENU
         if (!isProxyPanel) {
             vm.endProxyPreview()
         }
@@ -564,8 +565,9 @@ fun StonebridgeStudioScreen(
     }
 
     val frameImagePickerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri ->
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val uri = if (res.resultCode == Activity.RESULT_OK) res.data?.data else null
         if (uri != null) {
             val dw = (state.docInfo?.width?.toInt() ?: 2048).coerceAtLeast(16)
             val dh = (state.docInfo?.height?.toInt() ?: 2048).coerceAtLeast(16)
@@ -3728,9 +3730,9 @@ val openDocLauncher = rememberLauncherForActivityResult(
             }
             Surface(
                 modifier = Modifier
-                    .align(Alignment.TopStart)
+                    .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(start = 12.dp, top = 66.dp)
+                    .padding(top = 66.dp)
                     .clickable {
                         s.symMode = "off"
                         vm.applySymmetryPro("off", 0f, 0f, 0f, s.symSegments)
@@ -3998,7 +4000,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 onExportGifRequest = { gifExportLauncher.launch("StonebridgeCraft_anim.gif") },
                 onExportArtboardsPdf = { artboardPdfExportLauncher.launch("StonebridgeCraft_artboards.pdf") },
                 onExportSvg = { svgExportLauncher.launch("StonebridgeCraft_vector.svg") },
-                onPickFrameImage = { frameImagePickerLauncher.launch("image/*") }
+                onPickFrameImage = { frameImagePickerLauncher.launch(buildDirectGalleryPickIntent(context)) }
             )
         }
         }

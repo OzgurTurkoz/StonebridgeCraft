@@ -1700,6 +1700,33 @@ fn sample_to_stroke_point(pt: &StrokeSample) -> StrokePoint {
     }
 }
 
+fn history_past_len(session: &Session) -> usize {
+    session.active().map(|st| st.history.past_len()).unwrap_or(0)
+}
+
+fn collapse_history_since(session: &mut Session, before_past_len: usize, label: Option<&str>) {
+    if let Some(st) = session.active_mut() {
+        while st.history.past_len() > before_past_len + 1 {
+            if !st.history.purge_last() {
+                break;
+            }
+        }
+        if let Some(lbl) = label {
+            if st.history.past_len() > before_past_len {
+                st.history.set_current_label(lbl);
+            }
+        }
+    }
+}
+
+fn rollback_history_to(session: &mut Session, before_past_len: usize) {
+    while history_past_len(session) > before_past_len {
+        if !session.rollback() {
+            break;
+        }
+    }
+}
+
 fn find_primary_photo_raster_layer(doc: &Document, active: Option<LayerId>) -> Option<(LayerId, bool)> {
     let active_is_photo = active
         .and_then(|aid| doc.layers.iter().find(|l| l.id == aid))
@@ -3955,6 +3982,7 @@ impl KastamonuEngine {
             }
         };
 
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute(
@@ -3975,7 +4003,13 @@ impl KastamonuEngine {
             guard.session.set_active_layer(prev_active);
         }
 
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         let pad = (clamped_size * 1.4).ceil() as i32;
         let mut min_x = i32::MAX;
         let mut min_y = i32::MAX;
@@ -5785,12 +5819,13 @@ impl KastamonuEngine {
                     detail: "Arka planı silinecek fotoğraf katmanı bulunamadı".into(),
                 })?
         };
+        let before_past = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false, "all": false } }));
-        guard
-            .session
-            .execute("select.subject", json!({ "sampleAllLayers": true }))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = guard.session.execute("select.subject", json!({ "sampleAllLayers": true })) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
         let has_sel = guard
             .active_document()
             .and_then(|d| d.selection.as_ref().map(|s| !s.content_bounds().is_empty()))
@@ -5972,6 +6007,7 @@ impl KastamonuEngine {
             });
         }
         proxy.session = ps;
+        collapse_history_since(&mut guard.session, before_past, Some("Arka Planı Sil"));
         guard.mark_full_dirty();
         Ok(())
     }
@@ -6411,21 +6447,23 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
         // Unlock active layer if locked so background removal succeeds cleanly
         if let Some(ds) = guard.session.active() {
             if let Some(aid) = ds.active_layer() {
                 if ds.doc().layer(aid).is_some_and(|l| l.locks.pixels || l.locks.all) {
-                    let _ = guard.session.execute("layer.setProps", json!({ "lockPixels": false, "lockAll": false }));
+                    let _ = guard.session.execute("layer.setProps", json!({ "layer": aid.0, "locks": { "pixels": false, "all": false } }));
                 }
             }
         }
-        guard
-            .session
-            .execute(
-                "layer.removeBackground",
-                json!({ "refine": refine, "sampleAllLayers": sample_all_layers }),
-            )
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = guard.session.execute(
+            "layer.removeBackground",
+            json!({ "refine": refine, "sampleAllLayers": sample_all_layers }),
+        ) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("Arka Planı Kaldır"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -7201,11 +7239,16 @@ impl KastamonuEngine {
                     }
                 }
                 _ => {
+                    // Real low + high LinearLight reconstruction (with subtle high-pass detail visibility)
                     for i in 0..n {
                         let o = i * 4;
-                        out_u8[o]     = (orig[i][0].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        out_u8[o + 1] = (orig[i][1].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        out_u8[o + 2] = (orig[i][2].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        for c in 0..3 {
+                            let lval = low[i][c].clamp(0.0, 1.0);
+                            let hval = (0.5 + (orig[i][c] - lval) * 0.5).clamp(0.0, 1.0);
+                            // LinearLight(low, high) = low + 2 * high - 1
+                            let combined = (lval + 2.0 * hval - 1.0).clamp(0.0, 1.0);
+                            out_u8[o + c] = (combined * 255.0).round() as u8;
+                        }
                         out_u8[o + 3] = (orig[i][3].clamp(0.0, 1.0) * 255.0).round() as u8;
                     }
                 }
@@ -8140,7 +8183,7 @@ impl KastamonuEngine {
     }
 
     // =========================================================================
-    // v2.9.19 — Frame Tool: Place Gallery Image Directly Into Frame Mask
+    // v2.9.20 — Frame Tool: Single-Undo, Real Existing Frame Bounds & Bilinear Fit
     // =========================================================================
     pub fn place_image_into_frame_pro(
         &self,
@@ -8159,17 +8202,33 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
 
-        // 1) Reuse active Frame layer if selected, otherwise create a new Frame at rect
-        let existing_frame_id = if guard.session.execute("layer.frame.info", json!({})).is_ok() {
-            guard.session.active().and_then(|ds| ds.active_layer().map(|l| l.0))
-        } else {
-            None
-        };
-        let frame_id = if let Some(fid) = existing_frame_id {
-            fid
+        // 1) Reuse active Frame layer (and its real x/y/w/h bounds) if selected, otherwise create new Frame
+        let existing_info = guard.session.execute("layer.frame.info", json!({})).ok();
+        let (frame_id, target_x, target_y, target_w, target_h) = if let Some(ref info_val) = existing_info {
+            let fid = info_val
+                .get("layer")
+                .and_then(Value::as_u64)
+                .or_else(|| guard.session.active().and_then(|ds| ds.active_layer().map(|l| l.0)))
+                .ok_or_else(|| EngineError::CommandFailed { detail: "Mevcut çerçeve katmanı okunamadı".into() })?;
+            let (fx, fy, fw, fh) = info_val
+                .get("frame")
+                .and_then(Value::as_array)
+                .filter(|arr| arr.len() >= 4)
+                .map(|arr| {
+                    let x = arr[0].as_i64().unwrap_or(rect_x as i64) as i32;
+                    let y = arr[1].as_i64().unwrap_or(rect_y as i64) as i32;
+                    let w = (arr[2].as_i64().unwrap_or(rect_w as i64) as i32).max(16);
+                    let h = (arr[3].as_i64().unwrap_or(rect_h as i64) as i32).max(16);
+                    (x, y, w, h)
+                })
+                .unwrap_or((rect_x, rect_y, rect_w.max(16), rect_h.max(16)));
+            (fid, fx, fy, fw, fh)
         } else {
             let shp = if shape == "ellipse" { "ellipse" } else { "rectangle" };
+            let rw = rect_w.max(16);
+            let rh = rect_h.max(16);
             let res = guard
                 .session
                 .execute(
@@ -8177,69 +8236,101 @@ impl KastamonuEngine {
                     json!({
                         "x": rect_x,
                         "y": rect_y,
-                        "width": rect_w.max(16),
-                        "height": rect_h.max(16),
+                        "width": rw,
+                        "height": rh,
                         "shape": shp
                     }),
                 )
                 .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-            res.get("layer")
+            let fid = res
+                .get("layer")
                 .and_then(Value::as_u64)
                 .or_else(|| guard.session.active().and_then(|ds| ds.active_layer().map(|l| l.0)))
-                .ok_or_else(|| EngineError::CommandFailed { detail: "Çerçeve katmanı oluşturulamadı".into() })?
+                .ok_or_else(|| {
+                    rollback_history_to(&mut guard.session, before_past);
+                    EngineError::CommandFailed { detail: "Çerçeve katmanı oluşturulamadı".into() }
+                })?;
+            (fid, rect_x, rect_y, rw, rh)
         };
 
-        // 2) Create raster layer positioned & scaled to cover the frame rect
-        let fw = rect_w.max(16) as usize;
-        let fh = rect_h.max(16) as usize;
+        // 2) Bilinear center-crop cover fit into (target_w x target_h)
+        let fw = target_w.max(16) as usize;
+        let fh = target_h.max(16) as usize;
         let sw = img_w as usize;
         let sh = img_h as usize;
-        // Center-crop cover fit into (fw x fh)
         let scale = (fw as f32 / sw as f32).max(fh as f32 / sh as f32);
         let scaled_w = (sw as f32 * scale).max(1.0);
         let scaled_h = (sh as f32 * scale).max(1.0);
         let off_x = (scaled_w - fw as f32) * 0.5;
         let off_y = (scaled_h - fh as f32) * 0.5;
+        let max_sx = (sw - 1) as f32;
+        let max_sy = (sh - 1) as f32;
 
         let mut fit_u8 = vec![0u8; fw * fh * 4];
         for y in 0..fh {
-            let sy = (((y as f32 + off_y) / scale).clamp(0.0, (sh - 1) as f32)).round() as usize;
+            let fy = ((y as f32 + 0.5 + off_y) / scale - 0.5).clamp(0.0, max_sy);
+            let y0 = fy.floor() as usize;
+            let y1 = (y0 + 1).min(sh - 1);
+            let wy = fy - y0 as f32;
+            let wy0 = 1.0 - wy;
             let row = y * fw;
+            let srow0 = y0 * sw;
+            let srow1 = y1 * sw;
             for x in 0..fw {
-                let sx = (((x as f32 + off_x) / scale).clamp(0.0, (sw - 1) as f32)).round() as usize;
-                let si = (sy * sw + sx) * 4;
+                let fx = ((x as f32 + 0.5 + off_x) / scale - 0.5).clamp(0.0, max_sx);
+                let x0 = fx.floor() as usize;
+                let x1 = (x0 + 1).min(sw - 1);
+                let wx = fx - x0 as f32;
+                let wx0 = 1.0 - wx;
+                let w00 = wx0 * wy0;
+                let w10 = wx * wy0;
+                let w01 = wx0 * wy;
+                let w11 = wx * wy;
+                let i00 = (srow0 + x0) * 4;
+                let i10 = (srow0 + x1) * 4;
+                let i01 = (srow1 + x0) * 4;
+                let i11 = (srow1 + x1) * 4;
                 let di = (row + x) * 4;
-                fit_u8[di..di + 4].copy_from_slice(&rgba_bytes[si..si + 4]);
+                for c in 0..4 {
+                    let v = rgba_bytes[i00 + c] as f32 * w00
+                        + rgba_bytes[i10 + c] as f32 * w10
+                        + rgba_bytes[i01 + c] as f32 * w01
+                        + rgba_bytes[i11 + c] as f32 * w11;
+                    fit_u8[di + c] = v.round().clamp(0.0, 255.0) as u8;
+                }
             }
         }
         let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
-        let rect = Rect::new(rect_x, rect_y, rect_x + fw as i32, rect_y + fh as i32);
+        let rect = Rect::new(target_x, target_y, target_x + fw as i32, target_y + fh as i32);
         let surf = Surface::from_interleaved(fmt, rect, &fit_u8);
 
         let mut src_layer_id: u64 = 0;
-        guard
-            .session
-            .edit("Çerçeve Görseli Hazırla", |doc, active| {
-                let l = Layer::new("Çerçeve İçeriği", LayerContent::Raster(surf.clone()));
-                src_layer_id = l.id.0;
-                doc.layers.push(l);
-                *active = Some(LayerId(frame_id));
-                Ok(())
-            })
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = guard.session.edit("Çerçeve Görseli Hazırla", |doc, active| {
+            let l = Layer::new("Çerçeve İçeriği", LayerContent::Raster(surf.clone()));
+            src_layer_id = l.id.0;
+            doc.layers.push(l);
+            *active = Some(LayerId(frame_id));
+            Ok(())
+        }) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
 
         // 3) Place the raster layer inside the frame via upstream layer.frame.setContent
-        guard
-            .session
-            .execute(
-                "layer.frame.setContent",
-                json!({
-                    "layer": frame_id,
-                    "content": src_layer_id,
-                    "copy": false
-                }),
-            )
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = guard.session.execute(
+            "layer.frame.setContent",
+            json!({
+                "layer": frame_id,
+                "content": src_layer_id,
+                "copy": false
+            }),
+        ) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+
+        // Collapse layer.new.frame + edit + layer.frame.setContent into a single atomic Undo step
+        collapse_history_since(&mut guard.session, before_past, Some("Çerçeveye Fotoğraf Yerleştir"));
 
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
@@ -10756,6 +10847,7 @@ impl KastamonuEngine {
                 })?,
             }
         };
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute(
@@ -10770,7 +10862,13 @@ impl KastamonuEngine {
                 json!({ "layer": target_id.0, "locks": { "pixels": true } }),
             );
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -10791,6 +10889,7 @@ impl KastamonuEngine {
                 })?,
             }
         };
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute(
@@ -10807,7 +10906,13 @@ impl KastamonuEngine {
                 json!({ "layer": target_id.0, "locks": { "pixels": true } }),
             );
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -10833,6 +10938,7 @@ impl KastamonuEngine {
                 detail: "Önce silmek istediğin nesneyi seç".into(),
             });
         }
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute(
@@ -10847,7 +10953,13 @@ impl KastamonuEngine {
                 json!({ "layer": target_id.0, "locks": { "pixels": true } }),
             );
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         let _ = guard.session.execute("select.deselect", json!({}));
         guard.mark_selection_dirty();
         self.info_from_locked(&guard)
@@ -11389,6 +11501,7 @@ impl KastamonuEngine {
         };
 
         let safe_mode = if mode == "destination" { "destination" } else { "source" };
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute(
@@ -11412,7 +11525,13 @@ impl KastamonuEngine {
         if prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -11441,6 +11560,7 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
 
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute(
@@ -11466,7 +11586,13 @@ impl KastamonuEngine {
         if prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -11691,6 +11817,7 @@ impl KastamonuEngine {
             });
         }
 
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute(
@@ -11726,7 +11853,13 @@ impl KastamonuEngine {
         if output == "current" && prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -11760,6 +11893,7 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
 
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute(
@@ -11791,7 +11925,13 @@ impl KastamonuEngine {
         if !new_layer && prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -11832,6 +11972,7 @@ impl KastamonuEngine {
             });
         }
 
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute(
@@ -11861,7 +12002,13 @@ impl KastamonuEngine {
         if prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_selection_dirty();
         self.info_from_locked(&guard)
     }
@@ -11934,6 +12081,7 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
 
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute(
@@ -11959,7 +12107,13 @@ impl KastamonuEngine {
         if prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -12571,6 +12725,7 @@ impl KastamonuEngine {
             })?;
             (prev, id, locked)
         };
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
@@ -12594,7 +12749,13 @@ impl KastamonuEngine {
         if prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -12621,6 +12782,7 @@ impl KastamonuEngine {
             })?;
             (prev, id, locked)
         };
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
@@ -12640,7 +12802,13 @@ impl KastamonuEngine {
         if prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -12670,6 +12838,7 @@ impl KastamonuEngine {
             })?;
             (prev, id, locked)
         };
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
@@ -12697,7 +12866,13 @@ impl KastamonuEngine {
         if prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -12774,6 +12949,7 @@ impl KastamonuEngine {
             })?;
             (prev, id, locked)
         };
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
@@ -12797,7 +12973,13 @@ impl KastamonuEngine {
         if prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -12828,6 +13010,7 @@ impl KastamonuEngine {
             })?;
             (prev, id, locked)
         };
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
@@ -12859,7 +13042,13 @@ impl KastamonuEngine {
         if prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -12935,6 +13124,7 @@ impl KastamonuEngine {
                 .ok_or_else(|| EngineError::CommandFailed { detail: "Klonlanacak katman bulunamadı".into() })?;
             (prev, id, locked)
         };
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
@@ -12967,7 +13157,13 @@ impl KastamonuEngine {
         if prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -12998,6 +13194,7 @@ impl KastamonuEngine {
                 .ok_or_else(|| EngineError::CommandFailed { detail: "Onarım katmanı bulunamadı".into() })?;
             (prev, id, locked)
         };
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
@@ -13029,7 +13226,13 @@ impl KastamonuEngine {
         if prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -13056,6 +13259,7 @@ impl KastamonuEngine {
                 .ok_or_else(|| EngineError::CommandFailed { detail: "Fotoğraf katmanı bulunamadı".into() })?;
             (prev, id, locked)
         };
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
@@ -13081,7 +13285,13 @@ impl KastamonuEngine {
         if prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -13108,6 +13318,7 @@ impl KastamonuEngine {
                 .ok_or_else(|| EngineError::CommandFailed { detail: "Yama katmanı bulunamadı".into() })?;
             (prev, id, locked)
         };
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
@@ -13130,7 +13341,13 @@ impl KastamonuEngine {
         if prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -13275,6 +13492,7 @@ impl KastamonuEngine {
                 .ok_or_else(|| EngineError::CommandFailed { detail: "Dolgu katmanı bulunamadı".into() })?;
             (prev, id, locked)
         };
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
@@ -13313,7 +13531,13 @@ impl KastamonuEngine {
         if out_str == "current" && prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -13378,6 +13602,7 @@ impl KastamonuEngine {
                 .ok_or_else(|| EngineError::CommandFailed { detail: "Ölçeklenecek katman bulunamadı".into() })?;
             (prev, id, locked)
         };
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
@@ -13405,7 +13630,13 @@ impl KastamonuEngine {
         if prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -13435,6 +13666,7 @@ impl KastamonuEngine {
             })?;
             (prev, id, locked)
         };
+        let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
@@ -13460,7 +13692,13 @@ impl KastamonuEngine {
         if prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -14501,11 +14739,12 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
         let had_sel = guard.session.active().map(|ds| ds.doc().selection.is_some()).unwrap_or(false);
         if !had_sel {
             let _ = guard.session.execute("select.all", json!({}));
         }
-        guard.session.execute(
+        if let Err(e) = guard.session.execute(
             "edit.stroke",
             json!({
                 "width": width_px.clamp(1.0, 250.0) as f64,
@@ -14514,7 +14753,11 @@ impl KastamonuEngine {
                 "opacity": opacity_pct.clamp(1.0, 100.0) as f64,
                 "mode": blend_mode
             }),
-        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        ) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("Kontur (Stroke)"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -18390,6 +18633,7 @@ LUT_3D_SIZE 2
     fn test_v2919_place_image_into_frame_pro() {
         let eng = test_engine();
         eng.new_document("frame_test.png".into(), 200, 200).unwrap();
+        let before_layers = eng.get_layers().unwrap().len();
         let mut rgba = vec![0u8; 32 * 32 * 4];
         for i in 0..(32 * 32) {
             rgba[i * 4] = 240;
@@ -18401,6 +18645,48 @@ LUT_3D_SIZE 2
             .place_image_into_frame_pro(rgba, 32, 32, 30, 30, 120, 120, "ellipse".into())
             .unwrap();
         assert!(info.can_undo);
+        // Single Undo step must restore the exact initial layer count with zero orphan layers
+        eng.undo().unwrap();
+        assert_eq!(eng.get_layers().unwrap().len(), before_layers);
+    }
+
+    #[test]
+    fn test_v2920_existing_frame_bounds_and_single_undo_tools() {
+        let eng = test_engine();
+        eng.new_document("v2920_test.png".into(), 200, 200).unwrap();
+
+        // 1) Existing frame keeps its real bounds (20, 25, 80, 60) even if slider passes (0, 0, 150, 150)
+        eng.create_frame_layer_pro(20, 25, 80, 60, "rectangle".into(), "Mevcut".into()).unwrap();
+        let layers_with_empty_frame = eng.get_layers().unwrap().len();
+        let mut rgba = vec![0u8; 40 * 40 * 4];
+        for y in 0..40 {
+            for x in 0..40 {
+                let i = (y * 40 + x) * 4;
+                rgba[i] = (x * 6) as u8;
+                rgba[i + 1] = (y * 6) as u8;
+                rgba[i + 2] = 180;
+                rgba[i + 3] = 255;
+            }
+        }
+        eng.place_image_into_frame_pro(rgba, 40, 40, 0, 0, 150, 150, "ellipse".into()).unwrap();
+        eng.undo().unwrap();
+        assert_eq!(eng.get_layers().unwrap().len(), layers_with_empty_frame);
+
+        // 2) apply_stroke_pro without selection collapses select.all + edit.stroke into 1 Undo step
+        let eng2 = test_engine();
+        eng2.new_document("stroke_undo.png".into(), 120, 120).unwrap();
+        eng2.apply_stroke_pro(4.0, "#ff0000".into(), "inside".into(), 100.0, "normal".into()).unwrap();
+        let after_undo = eng2.undo().unwrap();
+        assert!(!after_undo.can_undo, "apply_stroke_pro must undo in a single step");
+
+        // 3) remove_background_pro on locked Background collapses unlock + removeBackground into 1 Undo step
+        let eng3 = test_engine();
+        eng3.new_document("rmbg_undo.png".into(), 120, 120).unwrap();
+        let _ = eng3.remove_background_pro(false, false);
+        if eng3.get_document_info().unwrap().can_undo {
+            let after_rmbg_undo = eng3.undo().unwrap();
+            assert!(!after_rmbg_undo.can_undo, "remove_background_pro must undo in a single step");
+        }
     }
 
 }

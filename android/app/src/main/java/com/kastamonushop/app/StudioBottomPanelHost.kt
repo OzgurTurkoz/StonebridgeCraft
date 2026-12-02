@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -139,6 +140,16 @@ internal fun StudioBottomPanelHost(
                 },
                 label = "bottom_panel_transition"
             ) { panel ->
+            Box(
+                modifier = if (panel == BottomPanel.DOCK) {
+                    Modifier.fillMaxWidth()
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(rememberScrollState())
+                }
+            ) {
             when (panel) {
                 BottomPanel.DOCK -> {
                     StudioFixedDockV2(
@@ -1979,5 +1990,6 @@ internal fun StudioBottomPanelHost(
                 else -> Unit
             }
 
+            }
 }
 }

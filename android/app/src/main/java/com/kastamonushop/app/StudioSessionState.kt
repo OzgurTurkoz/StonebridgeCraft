@@ -954,7 +954,7 @@ internal class StudioSessionState {
     }
 
     var fsRadiusPx by mutableFloatStateOf(4f)
-    var fsPreviewMode by mutableStateOf("combined")
+    var fsPreviewMode by mutableStateOf("low")
 
     var patSelectedId by mutableStateOf("Checkerboard")
     var patList by mutableStateOf<List<Pair<String, String>>>(emptyList())

@@ -1206,9 +1206,10 @@ class EditorViewModel : ViewModel() {
     fun showStatus(msg: String, autoHideMs: Long = 3000L) {
         statusAutoHideJob?.cancel()
         _uiState.update { it.copy(statusMessage = msg) }
-        if (autoHideMs > 0) {
+        val effectiveMs = if ("Çözüm:" in msg && autoHideMs in 1L..4199L) 4200L else autoHideMs
+        if (effectiveMs > 0) {
             statusAutoHideJob = viewModelScope.launch {
-                delay(autoHideMs)
+                delay(effectiveMs)
                 _uiState.update { it.copy(statusMessage = null) }
             }
         }
