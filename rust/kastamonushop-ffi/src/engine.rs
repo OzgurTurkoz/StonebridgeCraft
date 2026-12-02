@@ -2014,7 +2014,11 @@ fn ensure_proxy_preview_locked(guard: &mut EngineCore) -> Result<(), EngineError
 
 fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_proxy: u32) -> Result<(), EngineError> {
     let user_cap = guard.proxy_max_dim.clamp(256, 1536);
-    let effective_max = max_proxy.min(user_cap);
+    let effective_max = if max_proxy == 512 {
+        user_cap
+    } else {
+        max_proxy.min(user_cap)
+    };
     let (real_doc, active_id) = {
         let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
         (Arc::clone(ds.doc()), ds.active_layer())
