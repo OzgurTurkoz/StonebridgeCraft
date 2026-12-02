@@ -5864,6 +5864,7 @@ impl KastamonuEngine {
             .execute("edit.clear", json!({}))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let _ = guard.session.execute("select.deselect", json!({}));
+        collapse_history_since(&mut guard.session, before_past, Some("Arka Planı Sil"));
         guard.mark_selection_dirty();
         self.info_from_locked(&guard)
     }
@@ -6007,7 +6008,6 @@ impl KastamonuEngine {
             });
         }
         proxy.session = ps;
-        collapse_history_since(&mut guard.session, before_past, Some("Arka Planı Sil"));
         guard.mark_full_dirty();
         Ok(())
     }
