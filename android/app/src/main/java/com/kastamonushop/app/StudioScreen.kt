@@ -3476,7 +3476,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         val active = state.layers.firstOrNull { it.isActive }
                                         if (active != null) {
                                             s.exportLayerTargetId = active.id
-                                            val safeName = active.name.replace(Regex("[^a-zA-Z0-9_\-]"), "_").ifBlank { "katman" }
+                                            val safeName = active.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "katman" }
                                             exportSingleLayerLauncher.launch("${safeName}.png")
                                         }
                                     },
