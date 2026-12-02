@@ -1079,8 +1079,19 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 }
             )
         }
-        // v2.9.10 Interactive Mesh Warp Grid Overlay
+        // v2.9.14 60 FPS GPU Mesh Warp Preview + Interactive Grid Overlay
         if (s.activePanel == BottomPanel.MESH_WARP_PRO_EDIT) {
+            val mwBmp = activeLayerPreview?.second
+            if (mwBmp != null) {
+                GpuMeshWarpPreviewOverlay(
+                    canvasView = s.canvasViewRef,
+                    cameraTick = s.cameraTick,
+                    layerBitmap = mwBmp,
+                    cols = s.meshWarpCols,
+                    rows = s.meshWarpRows,
+                    points = s.meshWarpPoints
+                )
+            }
             MeshWarpGridOverlay(
                 canvasView = s.canvasViewRef,
                 cameraTick = s.cameraTick,
@@ -1097,8 +1108,18 @@ val openDocLauncher = rememberLauncherForActivityResult(
             )
         }
 
-        // v2.9.10 4-Corner Free Distort Interactive Quad Overlay
+        // v2.9.14 60 FPS GPU Free Distort Preview + Interactive 4-Corner Quad Overlay
         if (s.activePanel == BottomPanel.FREE_DISTORT_PRO_EDIT) {
+            val fdBmp = activeLayerPreview?.second
+            if (fdBmp != null) {
+                GpuFreeDistortPreviewOverlay(
+                    canvasView = s.canvasViewRef,
+                    cameraTick = s.cameraTick,
+                    layerBitmap = fdBmp,
+                    srcRect = s.freeDistortRect,
+                    quad = s.freeDistortQuad
+                )
+            }
             QuadPerspectiveOverlay(
                 canvasView = s.canvasViewRef,
                 cameraTick = s.cameraTick,

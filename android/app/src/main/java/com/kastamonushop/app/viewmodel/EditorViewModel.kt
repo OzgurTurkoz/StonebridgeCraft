@@ -450,6 +450,7 @@ class EditorViewModel : ViewModel() {
         latestProxyJob?.cancel()
         latestProxyJob = null
         pendingProxyJob.set(null)
+        pendingLambdaProxy.set(null)
         lastEnqueuedProxyJob = null
         return g
     }
@@ -2275,16 +2276,35 @@ class EditorViewModel : ViewModel() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean = size > 48
     }
 
-    private fun launchLatestProxy(conflateMs: Long = 26L, block: () -> Unit) {
-        val gen = proxyGeneration.get()
-        latestProxyJob?.cancel()
-        latestProxyJob = viewModelScope.launch(Dispatchers.Default) {
-            if (conflateMs > 0L) kotlinx.coroutines.delay(conflateMs)
-            if (gen != proxyGeneration.get()) return@launch
-            paintExecutor.execute {
-                if (gen != proxyGeneration.get()) return@execute
-                block()
+    private val pendingLambdaProxy = AtomicReference<Pair<Long, () -> Unit>?>(null)
+    private val lambdaProxyDrainScheduled = AtomicBoolean(false)
+
+    private fun drainPendingLambdaProxy() {
+        try {
+            while (true) {
+                val item = pendingLambdaProxy.getAndSet(null) ?: break
+                if (item.first != proxyGeneration.get()) continue
+                item.second.invoke()
             }
+        } finally {
+            lambdaProxyDrainScheduled.set(false)
+            if (pendingLambdaProxy.get() != null && lambdaProxyDrainScheduled.compareAndSet(false, true)) {
+                paintExecutor.execute { drainPendingLambdaProxy() }
+            }
+        }
+    }
+
+    /**
+     * v2.9.14 Single-Flight Leading-Edge Conflating Mailbox:
+     * Executes immediately (0 ms delay) when paintExecutor is idle, and coalesces
+     * intermediate drag events into a single pending slot while busy — eliminating
+     * trailing-debounce starvation during continuous finger drags.
+     */
+    private fun launchLatestProxy(@Suppress("UNUSED_PARAMETER") conflateMs: Long = 0L, block: () -> Unit) {
+        val gen = proxyGeneration.get()
+        pendingLambdaProxy.set(gen to block)
+        if (lambdaProxyDrainScheduled.compareAndSet(false, true)) {
+            paintExecutor.execute { drainPendingLambdaProxy() }
         }
     }
 

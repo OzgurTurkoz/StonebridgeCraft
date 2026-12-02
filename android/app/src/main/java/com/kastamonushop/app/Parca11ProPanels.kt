@@ -22,6 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -85,7 +89,11 @@ private fun MeshWarpProPanel(
     val docH = (state.docInfo?.height ?: 2048u).toFloat()
 
     DisposableEffect(Unit) {
-        onDispose { vm.endProxyPreview() }
+        vm.loadActiveLayerPreview(hideOriginal = true)
+        onDispose {
+            vm.clearActiveLayerPreview()
+            vm.endProxyPreview()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -94,8 +102,9 @@ private fun MeshWarpProPanel(
         }
     }
 
-    LaunchedEffect(s.meshWarpPoints, s.meshWarpCols, s.meshWarpRows, s.meshWarpInterp) {
-        if (s.meshWarpPoints.size == s.meshWarpCols * s.meshWarpRows && s.meshWarpRect.size == 4) {
+    val hasGpuPreview = vm.activeLayerPreview.collectAsState().value?.second != null
+    LaunchedEffect(s.meshWarpPoints, s.meshWarpCols, s.meshWarpRows, s.meshWarpInterp, hasGpuPreview) {
+        if (!hasGpuPreview && s.meshWarpPoints.size == s.meshWarpCols * s.meshWarpRows && s.meshWarpRect.size == 4) {
             vm.updateProxyMeshWarpPro(
                 rect = s.meshWarpRect,
                 cols = s.meshWarpCols,
@@ -120,6 +129,7 @@ private fun MeshWarpProPanel(
             applyLabel = "Uygula",
             onClose = onClose,
             onApply = {
+                vm.clearActiveLayerPreview()
                 vm.applyMeshWarpPro(
                     rect = s.meshWarpRect,
                     cols = s.meshWarpCols,
@@ -183,7 +193,11 @@ private fun FreeDistortProPanel(
     val docH = (state.docInfo?.height ?: 2048u).toFloat()
 
     DisposableEffect(Unit) {
-        onDispose { vm.endProxyPreview() }
+        vm.loadActiveLayerPreview(hideOriginal = true)
+        onDispose {
+            vm.clearActiveLayerPreview()
+            vm.endProxyPreview()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -192,8 +206,9 @@ private fun FreeDistortProPanel(
         }
     }
 
-    LaunchedEffect(s.freeDistortQuad, s.freeDistortInterp) {
-        if (s.freeDistortQuad.size == 4 && s.freeDistortRect.size == 4) {
+    val hasGpuPreview = vm.activeLayerPreview.collectAsState().value?.second != null
+    LaunchedEffect(s.freeDistortQuad, s.freeDistortInterp, hasGpuPreview) {
+        if (!hasGpuPreview && s.freeDistortQuad.size == 4 && s.freeDistortRect.size == 4) {
             vm.updateProxyFreeDistortPro(
                 rect = s.freeDistortRect,
                 quad = s.freeDistortQuad,
@@ -216,6 +231,7 @@ private fun FreeDistortProPanel(
             applyLabel = "Uygula",
             onClose = onClose,
             onApply = {
+                vm.clearActiveLayerPreview()
                 vm.applyFreeDistortPro(
                     rect = s.freeDistortRect,
                     quad = s.freeDistortQuad,
@@ -835,5 +851,88 @@ internal fun BlurFocusHandleOverlay(
         val edgePt = Offset(scx - sinA * screenRad, scy + cosA * screenRad)
         drawCircle(Color.Black.copy(alpha = 0.6f), radius = 12f, center = edgePt)
         drawCircle(Color(0xFF38BDF8), radius = 8f, center = edgePt)
+    }
+}
+
+
+// =============================================================================
+// v2.9.14 — 60 FPS HARDWARE GPU WARP PREVIEW OVERLAYS (Free Distort & Mesh Warp)
+// =============================================================================
+@Composable
+internal fun GpuFreeDistortPreviewOverlay(
+    canvasView: VulkanCanvasView?,
+    cameraTick: Int,
+    layerBitmap: ImageBitmap?,
+    srcRect: List<Float>,
+    quad: List<Pair<Float, Float>>
+) {
+    val bmp = layerBitmap?.asAndroidBitmap() ?: return
+    if (canvasView == null || quad.size != 4 || srcRect.size != 4) return
+    val paint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+    }
+    val matrix = remember { android.graphics.Matrix() }
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        @Suppress("UNUSED_VARIABLE")
+        val tick = cameraTick
+        val bw = bmp.width.toFloat().coerceAtLeast(1f)
+        val bh = bmp.height.toFloat().coerceAtLeast(1f)
+        val src = floatArrayOf(0f, 0f, bw, 0f, bw, bh, 0f, bh)
+        val p0 = canvasView.docToScreen(quad[0].first, quad[0].second)
+        val p1 = canvasView.docToScreen(quad[1].first, quad[1].second)
+        val p2 = canvasView.docToScreen(quad[2].first, quad[2].second)
+        val p3 = canvasView.docToScreen(quad[3].first, quad[3].second)
+        val dst = floatArrayOf(
+            p0.first, p0.second,
+            p1.first, p1.second,
+            p2.first, p2.second,
+            p3.first, p3.second
+        )
+        matrix.reset()
+        if (matrix.setPolyToPoly(src, 0, dst, 0, 4)) {
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawBitmap(bmp, matrix, paint)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun GpuMeshWarpPreviewOverlay(
+    canvasView: VulkanCanvasView?,
+    cameraTick: Int,
+    layerBitmap: ImageBitmap?,
+    cols: Int,
+    rows: Int,
+    points: List<Pair<Float, Float>>
+) {
+    val bmp = layerBitmap?.asAndroidBitmap() ?: return
+    if (canvasView == null || cols < 2 || rows < 2 || points.size != cols * rows) return
+    val paint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+    }
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        @Suppress("UNUSED_VARIABLE")
+        val tick = cameraTick
+        val verts = FloatArray(cols * rows * 2)
+        for (i in points.indices) {
+            val sp = canvasView.docToScreen(points[i].first, points[i].second)
+            verts[i * 2] = sp.first
+            verts[i * 2 + 1] = sp.second
+        }
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawBitmapMesh(
+                bmp,
+                cols - 1,
+                rows - 1,
+                verts,
+                0,
+                null,
+                0,
+                paint
+            )
+        }
     }
 }

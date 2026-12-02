@@ -346,6 +346,8 @@ struct ProxyPreviewSession {
     scale: f32,
     real_size: (u32, u32),
     selection_only: bool,
+    tilt_base_rgba: Option<(usize, usize, Vec<[f32; 4]>)>,
+    tilt_blur_cache: Option<(usize, Vec<[f32; 4]>)>,
 }
 
 struct ActiveLiquifySession {
@@ -1852,6 +1854,8 @@ fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_proxy: u32) -> 
         scale,
         real_size: (real_w, real_h),
         selection_only: false,
+        tilt_base_rgba: None,
+        tilt_blur_cache: None,
     });
     Ok(())
 }
@@ -4116,6 +4120,8 @@ impl KastamonuEngine {
             scale,
             real_size: (real_w, real_h),
         selection_only: false,
+            tilt_base_rgba: None,
+            tilt_blur_cache: None,
         });
         guard.mark_full_dirty();
         Ok(())
@@ -4277,6 +4283,8 @@ impl KastamonuEngine {
             scale,
             real_size: (real_w, real_h),
         selection_only: false,
+            tilt_base_rgba: None,
+            tilt_blur_cache: None,
         });
         guard.mark_full_dirty();
         Ok(())
@@ -6453,9 +6461,12 @@ impl KastamonuEngine {
     pub fn update_proxy_mesh_warp_pro(&self, params_json: String) -> Result<(), EngineError> {
         let mut params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Some(obj) = params.as_object_mut() {
+            obj.insert("interpolation".into(), json!("bilinear"));
+        }
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0) as f64;
         if let Some(rect) = params.get_mut("rect").and_then(Value::as_array_mut) {
             for v in rect.iter_mut() {
@@ -6507,9 +6518,12 @@ impl KastamonuEngine {
     pub fn update_proxy_free_distort_pro(&self, params_json: String) -> Result<(), EngineError> {
         let mut params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Some(obj) = params.as_object_mut() {
+            obj.insert("interpolation".into(), json!("bilinear"));
+        }
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0) as f64;
         if let Some(rect) = params.get_mut("rect").and_then(Value::as_array_mut) {
             for v in rect.iter_mut() {
@@ -7134,27 +7148,78 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
-        let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0) as f64;
-        let cmd = if mode == "irisBlur" { "filter.blurGallery.irisBlur" } else { "filter.blurGallery.tiltShift" };
-        let params = json!({
-            "x": f64::from(cx) * scale,
-            "y": f64::from(cy) * scale,
-            "radiusX": (f64::from(radius_x) * scale).max(8.0),
-            "radiusY": (f64::from(radius_y) * scale).max(8.0),
-            "angle": f64::from(angle_deg),
-            "blur": (f64::from(blur_px) * scale).clamp(1.0, 100.0),
-            "feather": f64::from(feather.clamp(0.05, 1.0))
-        });
+        // Fast 384px interactive proxy + cached separable blur for 60 FPS handle & slider response
+        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
+        let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let base = Arc::clone(&proxy.base_doc);
-            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
-            let mut fresh = Session::new();
-            fresh.add_document((*base).clone(), None);
-            fresh.set_active(0);
-            if active_id.is_some() { fresh.set_active_layer(active_id); }
-            let _ = fresh.execute(cmd, params);
-            proxy.session = fresh;
+            if proxy.tilt_base_rgba.is_none() {
+                let w = proxy.base_doc.size.width.max(1) as usize;
+                let h = proxy.base_doc.size.height.max(1) as usize;
+                let flat = photocraft_compose::flatten(&proxy.base_doc);
+                let mut base_px = flat.px.clone();
+                base_px.resize(w * h, [0.0f32; 4]);
+                proxy.tilt_base_rgba = Some((w, h, base_px));
+            }
+            let (w, h, ref sharp) = *proxy.tilt_base_rgba.as_ref().unwrap();
+            let rad = ((blur_px * scale).round() as usize).clamp(1, 32);
+            let need_reblur = match &proxy.tilt_blur_cache {
+                Some((cached_rad, _)) => *cached_rad != rad,
+                None => true,
+            };
+            if need_reblur {
+                let mut blurred = sharp.clone();
+                box_blur_rgba_f32(&mut blurred, w, h, rad);
+                box_blur_rgba_f32(&mut blurred, w, h, (rad / 2).max(1));
+                proxy.tilt_blur_cache = Some((rad, blurred));
+            }
+            let (_, ref blurred) = *proxy.tilt_blur_cache.as_ref().unwrap();
+
+            let scx = cx * scale;
+            let scy = cy * scale;
+            let rx = (radius_x * scale).max(6.0);
+            let ry = (radius_y * scale).max(6.0);
+            let fth = feather.clamp(0.05, 1.0);
+            let inner = (1.0 - fth).clamp(0.0, 0.96);
+            let inv_band = 1.0 / (1.0 - inner).max(0.04);
+            let ang = angle_deg.to_radians();
+            let cos_a = ang.cos();
+            let sin_a = ang.sin();
+            let is_iris = mode == "irisBlur";
+
+            let mut out_u8 = vec![0u8; w * h * 4];
+            for y in 0..h {
+                let dy = y as f32 + 0.5 - scy;
+                let row = y * w;
+                for x in 0..w {
+                    let dx = x as f32 + 0.5 - scx;
+                    let d = if is_iris {
+                        let lx = (dx * cos_a + dy * sin_a) / rx;
+                        let ly = (-dx * sin_a + dy * cos_a) / ry;
+                        (lx * lx + ly * ly).sqrt()
+                    } else {
+                        let perp = (-dx * sin_a + dy * cos_a).abs();
+                        perp / ry
+                    };
+                    let t = smoothstep01((d - inner) * inv_band);
+                    let idx = row + x;
+                    let sp = sharp[idx];
+                    let bp = blurred[idx];
+                    let inv_t = 1.0 - t;
+                    let o = idx * 4;
+                    out_u8[o]     = ((sp[0] * inv_t + bp[0] * t).clamp(0.0, 1.0) * 255.0).round() as u8;
+                    out_u8[o + 1] = ((sp[1] * inv_t + bp[1] * t).clamp(0.0, 1.0) * 255.0).round() as u8;
+                    out_u8[o + 2] = ((sp[2] * inv_t + bp[2] * t).clamp(0.0, 1.0) * 255.0).round() as u8;
+                    out_u8[o + 3] = ((sp[3] * inv_t + bp[3] * t).clamp(0.0, 1.0) * 255.0).round() as u8;
+                }
+            }
+            let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+            let rect = Rect::new(0, 0, w as i32, h as i32);
+            let surf = Surface::from_interleaved(fmt, rect, &out_u8);
+            if let Some(ds) = proxy.session.active_mut() {
+                let doc = Arc::make_mut(ds.doc_mut());
+                doc.layers.clear();
+                doc.layers.push(Layer::new("DOF Preview", LayerContent::Raster(surf)));
+            }
         }
         guard.mark_full_dirty();
         Ok(())
@@ -17108,6 +17173,18 @@ LUT_3D_SIZE 2
         assert!(gif.len() > 800, "GIF must have non-trivial size");
         assert_eq!(&gif[0..6], b"GIF89a", "GIF header must be GIF89a");
         assert_eq!(*gif.last().unwrap(), 0x3B, "GIF must end with trailer 0x3B");
+    }
+
+
+    #[test]
+    fn test_v2914_fast_cached_tilt_iris_and_bilinear_warp_proxy() {
+        let eng = test_engine();
+        eng.new_document("perf_test.png".into(), 160, 160).unwrap();
+        // First call builds blur cache; second call with moved focus center reuses cached blur
+        eng.update_proxy_tilt_iris_pro("tiltShift".into(), 80.0, 80.0, 40.0, 30.0, 0.0, 24.0, 0.5).unwrap();
+        eng.update_proxy_tilt_iris_pro("tiltShift".into(), 80.0, 95.0, 40.0, 30.0, 15.0, 24.0, 0.6).unwrap();
+        eng.update_proxy_tilt_iris_pro("irisBlur".into(), 70.0, 75.0, 35.0, 35.0, 0.0, 32.0, 0.4).unwrap();
+        eng.end_proxy_preview();
     }
 
 }
