@@ -3159,8 +3159,8 @@ class EditorViewModel : ViewModel() {
                         )
                     }
                 }
-                src to list
-            }.getOrDefault("none" to emptyList())
+                src to list.toList()
+            }.getOrDefault("none" to emptyList<com.kastamonushop.app.VectorKnotUi>())
             viewModelScope.launch(Dispatchers.Main) { onResult(res.first, res.second) }
         }
     }
