@@ -598,7 +598,9 @@ internal fun QuadPerspectiveOverlay(
                 }
             }
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        val quadPath = remember { Path() }
+    val strokePath = remember { Path() }
+    Canvas(modifier = Modifier.fillMaxSize()) {
             if (cameraTick < 0) return@Canvas
             val pts = corners.map { (dx, dy) ->
                 val (sx, sy) = canvasView.docToScreen(dx, dy)
@@ -620,7 +622,8 @@ internal fun QuadPerspectiveOverlay(
             }
 
             // Outer quad outline
-            val path = Path().apply {
+            quadPath.reset()
+            val path = quadPath.apply {
                 moveTo(tl.x, tl.y)
                 lineTo(tr.x, tr.y)
                 lineTo(br.x, br.y)
@@ -648,7 +651,8 @@ internal fun QuadPerspectiveOverlay(
                 }
                 vpCloneStrokes.forEach { stroke ->
                     if (stroke.size >= 2) {
-                        val p = Path()
+                        strokePath.reset()
+                    val p = strokePath
                         stroke.forEachIndexed { i, (pxDoc, pyDoc) ->
                             val (px, py) = canvasView.docToScreen(pxDoc, pyDoc)
                             if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)

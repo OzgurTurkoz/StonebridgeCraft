@@ -675,11 +675,11 @@ internal fun SymmetryGuideOverlay(
         Modifier.fillMaxSize()
     }
 
+    val dash = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
     Canvas(modifier = mod) {
         if (cameraTick < 0) return@Canvas
         val (cx, cy) = canvasView.docToScreen(centerXNorm * docW, centerYNorm * docH)
         val diag = hypot(size.width.toDouble(), size.height.toDouble()).toFloat().coerceAtLeast(400f)
-        val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
         val lineColor = if (mode == "mandala") Color(0xFFF59E0B) else Color(0xFF38BDF8)
 
         fun drawAxis(angleDeg: Float, alpha: Float = 0.85f) {

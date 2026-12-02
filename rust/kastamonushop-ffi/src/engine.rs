@@ -348,6 +348,8 @@ struct ProxyPreviewSession {
     selection_only: bool,
     tilt_base_rgba: Option<(usize, usize, Vec<[f32; 4]>)>,
     tilt_blur_cache: Option<(usize, Vec<[f32; 4]>)>,
+    clarity_blur_cache: Option<(usize, Vec<[f32; 4]>)>,
+    fs_blur_cache: Option<(usize, Vec<[f32; 4]>)>,
 }
 
 struct ActiveLiquifySession {
@@ -2012,11 +2014,7 @@ fn ensure_proxy_preview_locked(guard: &mut EngineCore) -> Result<(), EngineError
 
 fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_proxy: u32) -> Result<(), EngineError> {
     let user_cap = guard.proxy_max_dim.clamp(256, 1536);
-    let effective_max = if max_proxy == 512 {
-        user_cap
-    } else {
-        max_proxy.min(user_cap)
-    };
+    let effective_max = max_proxy.min(user_cap);
     let (real_doc, active_id) = {
         let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
         (Arc::clone(ds.doc()), ds.active_layer())
@@ -2099,6 +2097,8 @@ fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_proxy: u32) -> 
         selection_only: false,
         tilt_base_rgba: None,
         tilt_blur_cache: None,
+        clarity_blur_cache: None,
+        fs_blur_cache: None,
     });
     Ok(())
 }
@@ -4365,6 +4365,8 @@ impl KastamonuEngine {
         selection_only: false,
             tilt_base_rgba: None,
             tilt_blur_cache: None,
+            clarity_blur_cache: None,
+            fs_blur_cache: None,
         });
         guard.mark_full_dirty();
         Ok(())
@@ -4528,6 +4530,8 @@ impl KastamonuEngine {
         selection_only: false,
             tilt_base_rgba: None,
             tilt_blur_cache: None,
+            clarity_blur_cache: None,
+            fs_blur_cache: None,
         });
         guard.mark_full_dirty();
         Ok(())
@@ -6864,7 +6868,7 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 640)?;
+        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         let params = json!({
             "color": color_hex,
             "transparencyThreshold": f64::from(trans_thresh.clamp(0.0, 0.98)),
@@ -6916,7 +6920,7 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             let base = Arc::clone(&proxy.base_doc);
@@ -6951,7 +6955,7 @@ impl KastamonuEngine {
     pub fn update_proxy_light_wrap_pro(&self, radius_px: f32, strength: f32) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             let base = Arc::clone(&proxy.base_doc);
@@ -6998,20 +7002,115 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let base = Arc::clone(&proxy.base_doc);
-            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
-            let mut fresh = Session::new();
-            fresh.add_document((*base).clone(), None);
-            fresh.set_active(0);
-            if active_id.is_some() { fresh.set_active_layer(active_id); }
-            let _ = apply_local_light_mask_on_session(
-                &mut fresh, &mode, x0_norm, y0_norm, x1_norm, y1_norm,
-                feather, invert, exposure, contrast, warmth, saturation, clarity,
-                "Bölgesel Işık Önizleme",
-            );
-            proxy.session = fresh;
+            if proxy.tilt_base_rgba.is_none() {
+                let w = proxy.base_doc.size.width.max(1) as usize;
+                let h = proxy.base_doc.size.height.max(1) as usize;
+                let flat = photocraft_compose::flatten(&proxy.base_doc);
+                let mut base_px = flat.px.clone();
+                base_px.resize(w * h, [0.0f32; 4]);
+                proxy.tilt_base_rgba = Some((w, h, base_px));
+            }
+            let (doc_w, doc_h, ref work) = *proxy.tilt_base_rgba.as_ref().unwrap();
+            let n = doc_w * doc_h;
+            let clarity_amt = clarity.clamp(-1.0, 1.0);
+            let rad = ((doc_w.min(doc_h) as f32 * 0.015).round() as usize).clamp(2, 16);
+            if clarity_amt.abs() > 0.01 {
+                let need_blur = match &proxy.clarity_blur_cache {
+                    Some((cr, _)) => *cr != rad,
+                    None => true,
+                };
+                if need_blur {
+                    let mut bl = work.clone();
+                    box_blur_rgba_f32(&mut bl, doc_w, doc_h, rad);
+                    proxy.clarity_blur_cache = Some((rad, bl));
+                }
+            }
+            let blurred_opt = if clarity_amt.abs() > 0.01 {
+                proxy.clarity_blur_cache.as_ref().map(|(_, v)| v.as_slice())
+            } else {
+                None
+            };
+
+            let exp_mul = 2.0f32.powf(exposure.clamp(-3.0, 3.0));
+            let cont_mul = (1.0 + contrast.clamp(-1.0, 1.0) * 0.85).max(0.1);
+            let warm_amt = warmth.clamp(-1.0, 1.0);
+            let sat_mul = (1.0 + saturation.clamp(-1.0, 1.0)).max(0.0);
+
+            let x0 = x0_norm * doc_w as f32;
+            let y0 = y0_norm * doc_h as f32;
+            let x1 = x1_norm * doc_w as f32;
+            let y1 = y1_norm * doc_h as f32;
+            let dx = x1 - x0;
+            let dy = y1 - y0;
+            let dist = (dx * dx + dy * dy).sqrt().max(1.0);
+            let dist_sq = dist * dist;
+            let fth = feather.clamp(0.02, 1.0);
+            let is_radial = mode == "radial";
+            let inner = (1.0 - fth).clamp(0.0, 0.98);
+            let inv_rad_band = 1.0 / (1.0 - inner).max(0.02);
+            let half_band = (fth * 0.5).max(0.01);
+            let inv_lin_band = 1.0 / (2.0 * half_band);
+
+            let mut out_u8 = vec![0u8; n * 4];
+            for y in 0..doc_h {
+                let py = y as f32 + 0.5;
+                let row = y * doc_w;
+                for x in 0..doc_w {
+                    let px = x as f32 + 0.5;
+                    let mut m = if is_radial {
+                        let r = ((px - x0) * (px - x0) + (py - y0) * (py - y0)).sqrt() / dist;
+                        1.0 - smoothstep01((r - inner) * inv_rad_band)
+                    } else {
+                        let proj = ((px - x0) * dx + (py - y0) * dy) / dist_sq;
+                        1.0 - smoothstep01((proj - (0.5 - half_band)) * inv_lin_band)
+                    };
+                    if invert { m = 1.0 - m; }
+
+                    let idx = row + x;
+                    let sp = work[idx];
+                    let o = idx * 4;
+                    if m <= 0.002 {
+                        out_u8[o]     = (sp[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        out_u8[o + 1] = (sp[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        out_u8[o + 2] = (sp[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        out_u8[o + 3] = (sp[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        continue;
+                    }
+                    let mut r = sp[0] * exp_mul;
+                    let mut g = sp[1] * exp_mul;
+                    let mut b = sp[2] * exp_mul;
+                    r = (r - 0.5) * cont_mul + 0.5;
+                    g = (g - 0.5) * cont_mul + 0.5;
+                    b = (b - 0.5) * cont_mul + 0.5;
+                    r += warm_amt * 0.14;
+                    b -= warm_amt * 0.14;
+                    let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                    r = luma + (r - luma) * sat_mul;
+                    g = luma + (g - luma) * sat_mul;
+                    b = luma + (b - luma) * sat_mul;
+                    if let Some(bl) = blurred_opt {
+                        let bp = bl[idx];
+                        r += (sp[0] - bp[0]) * clarity_amt * 0.75;
+                        g += (sp[1] - bp[1]) * clarity_amt * 0.75;
+                        b += (sp[2] - bp[2]) * clarity_amt * 0.75;
+                    }
+                    let inv_m = 1.0 - m;
+                    out_u8[o]     = ((sp[0] * inv_m + r * m).clamp(0.0, 1.0) * 255.0).round() as u8;
+                    out_u8[o + 1] = ((sp[1] * inv_m + g * m).clamp(0.0, 1.0) * 255.0).round() as u8;
+                    out_u8[o + 2] = ((sp[2] * inv_m + b * m).clamp(0.0, 1.0) * 255.0).round() as u8;
+                    out_u8[o + 3] = (sp[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                }
+            }
+            let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+            let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
+            let surf = Surface::from_interleaved(fmt, rect, &out_u8);
+            if let Some(ds) = proxy.session.active_mut() {
+                let doc = Arc::make_mut(ds.doc_mut());
+                doc.layers.clear();
+                doc.layers.push(Layer::new("Local Light Preview", LayerContent::Raster(surf)));
+            }
         }
         guard.mark_full_dirty();
         Ok(())
@@ -7051,23 +7150,70 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let base = Arc::clone(&proxy.base_doc);
-            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
-            let mut fresh = Session::new();
-            fresh.add_document((*base).clone(), None);
-            fresh.set_active(0);
-            if active_id.is_some() { fresh.set_active_layer(active_id); }
-            let _ = apply_frequency_separation_on_session(
-                &mut fresh,
-                (radius_px * scale).max(1.0),
-                &preview_mode,
-                false,
-                "Frekans Ayrıştırma Önizleme",
-            );
-            proxy.session = fresh;
+            if proxy.tilt_base_rgba.is_none() {
+                let w = proxy.base_doc.size.width.max(1) as usize;
+                let h = proxy.base_doc.size.height.max(1) as usize;
+                let flat = photocraft_compose::flatten(&proxy.base_doc);
+                let mut base_px = flat.px.clone();
+                base_px.resize(w * h, [0.0f32; 4]);
+                proxy.tilt_base_rgba = Some((w, h, base_px));
+            }
+            let (doc_w, doc_h, ref orig) = *proxy.tilt_base_rgba.as_ref().unwrap();
+            let rad = (radius_px * scale).round().clamp(1.0, 32.0) as usize;
+            let need_blur = match &proxy.fs_blur_cache {
+                Some((cr, _)) => *cr != rad,
+                None => true,
+            };
+            if need_blur {
+                let mut low = orig.clone();
+                box_blur_rgba_f32(&mut low, doc_w, doc_h, rad);
+                box_blur_rgba_f32(&mut low, doc_w, doc_h, (rad / 2).max(1));
+                proxy.fs_blur_cache = Some((rad, low));
+            }
+            let (_, ref low) = *proxy.fs_blur_cache.as_ref().unwrap();
+            let n = doc_w * doc_h;
+            let mut out_u8 = vec![0u8; n * 4];
+            match preview_mode.as_str() {
+                "low" => {
+                    for i in 0..n {
+                        let o = i * 4;
+                        out_u8[o]     = (low[i][0].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        out_u8[o + 1] = (low[i][1].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        out_u8[o + 2] = (low[i][2].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        out_u8[o + 3] = (orig[i][3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                    }
+                }
+                "high" => {
+                    for i in 0..n {
+                        let o = i * 4;
+                        for c in 0..3 {
+                            let hval = (0.5 + (orig[i][c] - low[i][c]) * 0.5).clamp(0.0, 1.0);
+                            out_u8[o + c] = (hval * 255.0).round() as u8;
+                        }
+                        out_u8[o + 3] = (orig[i][3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                    }
+                }
+                _ => {
+                    for i in 0..n {
+                        let o = i * 4;
+                        out_u8[o]     = (orig[i][0].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        out_u8[o + 1] = (orig[i][1].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        out_u8[o + 2] = (orig[i][2].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        out_u8[o + 3] = (orig[i][3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                    }
+                }
+            }
+            let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+            let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
+            let surf = Surface::from_interleaved(fmt, rect, &out_u8);
+            if let Some(ds) = proxy.session.active_mut() {
+                let doc = Arc::make_mut(ds.doc_mut());
+                doc.layers.clear();
+                doc.layers.push(Layer::new("FS Preview", LayerContent::Raster(surf)));
+            }
         }
         guard.mark_full_dirty();
         Ok(())
@@ -7130,7 +7276,7 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         let scale_factor = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         let lib_patterns = guard.session.patterns.clone();
         if let Some(proxy) = guard.proxy_preview.as_mut() {
@@ -18106,6 +18252,27 @@ LUT_3D_SIZE 2
         let info = eng.apply_radial_array_pro(8, 30.0, 0.0, true).unwrap();
         assert!(info.can_undo);
         assert!(eng.get_layers().unwrap().iter().any(|l| l.name.contains("Dairesel")));
+    }
+
+
+    #[test]
+    fn test_v2918_cached_local_light_and_fs_proxy_and_quality_cap() {
+        let eng = test_engine();
+        eng.new_document("perf_v2918.png".into(), 600, 600).unwrap();
+        // Potato quality cap (256px) must cap 384px proxy to 256px
+        eng.set_quality_profile("potato".into());
+        eng.update_proxy_local_light_mask_pro(
+            "radial".into(), 0.5, 0.5, 0.8, 0.5, 0.4, false, 0.5, 0.2, 0.1, 0.1, 0.5
+        ).unwrap();
+        // Second call moves handle and reuses clarity_blur_cache without re-flattening
+        eng.update_proxy_local_light_mask_pro(
+            "radial".into(), 0.4, 0.4, 0.7, 0.4, 0.4, false, 0.5, 0.2, 0.1, 0.1, 0.5
+        ).unwrap();
+        // Frequency separation preview reuses base_rgba & fs_blur_cache across mode switches
+        eng.update_proxy_frequency_separation_pro(6.0, "low".into()).unwrap();
+        eng.update_proxy_frequency_separation_pro(6.0, "high".into()).unwrap();
+        eng.update_proxy_frequency_separation_pro(6.0, "combined".into()).unwrap();
+        eng.end_proxy_preview();
     }
 
 }

@@ -684,9 +684,10 @@ internal fun Parca8CanvasOverlays(
     if (canvasView == null) return
     if (!gridEnabled && vGuides.isEmpty() && hGuides.isEmpty() && (!penModeActive || penPoints.isEmpty())) return
 
+    val dash = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) }
+    val bezPath = remember { Path() }
     Canvas(modifier = Modifier.fillMaxSize()) {
         if (cameraTick < 0) return@Canvas
-        val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
 
         // Design Grid
         if (gridEnabled && gridDivisions >= 2) {
@@ -723,7 +724,8 @@ internal fun Parca8CanvasOverlays(
                 Offset(sx, sy)
             }
             if (screenPts.size >= 2) {
-                val p = Path().apply {
+                bezPath.reset()
+            val p = bezPath.apply {
                     moveTo(screenPts[0].x, screenPts[0].y)
                     for (i in 1 until screenPts.size) {
                         lineTo(screenPts[i].x, screenPts[i].y)

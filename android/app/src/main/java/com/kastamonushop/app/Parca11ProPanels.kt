@@ -664,6 +664,7 @@ internal fun MeshWarpGridOverlay(
     val currentOnDrag by rememberUpdatedState(onPointDragged)
     var activeIdx by remember { mutableIntStateOf(-1) }
 
+    val gridPath = remember { Path() }
     Canvas(
         modifier = Modifier
             .fillMaxSize()
@@ -709,7 +710,8 @@ internal fun MeshWarpGridOverlay(
         }
         // Horizontal grid lines
         for (r in 0 until rows) {
-            val p = Path()
+            gridPath.reset()
+            val p = gridPath
             for (c in 0 until cols) {
                 val pt = screenPts[r * cols + c]
                 if (c == 0) p.moveTo(pt.x, pt.y) else p.lineTo(pt.x, pt.y)
@@ -718,7 +720,8 @@ internal fun MeshWarpGridOverlay(
         }
         // Vertical grid lines
         for (c in 0 until cols) {
-            val p = Path()
+            gridPath.reset()
+            val p = gridPath
             for (r in 0 until rows) {
                 val pt = screenPts[r * cols + c]
                 if (r == 0) p.moveTo(pt.x, pt.y) else p.lineTo(pt.x, pt.y)
@@ -756,6 +759,7 @@ internal fun BlurFocusHandleOverlay(
     val curAng by rememberUpdatedState(angleDeg)
     val curOnUpd by rememberUpdatedState(onUpdate)
 
+    val dash = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
     Canvas(
         modifier = Modifier
             .fillMaxSize()
@@ -808,7 +812,6 @@ internal fun BlurFocusHandleOverlay(
         val rad = Math.toRadians(angleDeg.toDouble())
         val cosA = cos(rad).toFloat()
         val sinA = sin(rad).toFloat()
-        val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
 
         if (mode == "tiltShift") {
             val len = hypot(size.width.toDouble(), size.height.toDouble()).toFloat()
@@ -912,11 +915,11 @@ internal fun GpuMeshWarpPreviewOverlay(
     val paint = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
     }
+    val verts = remember(cols, rows) { FloatArray(cols * rows * 2) }
 
     Canvas(modifier = Modifier.fillMaxSize()) {
         @Suppress("UNUSED_VARIABLE")
         val tick = cameraTick
-        val verts = FloatArray(cols * rows * 2)
         for (i in points.indices) {
             val sp = canvasView.docToScreen(points[i].first, points[i].second)
             verts[i * 2] = sp.first
