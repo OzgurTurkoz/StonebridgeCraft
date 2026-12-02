@@ -6486,7 +6486,7 @@ impl KastamonuEngine {
         let active_id = ds.active_layer()?;
         let doc = ds.doc();
         let layer = doc.layers.iter().find(|l| l.id == active_id)?;
-        let b = exact_layer_bounds_locked(doc, layer).unwrap_or_else(|| doc.bounds());
+        let b = exact_layer_bounds_locked(&doc, layer).unwrap_or_else(|| doc.bounds());
         if b.is_empty() {
             Some(SelectionBounds {
                 x0: 0,
@@ -8812,7 +8812,7 @@ impl KastamonuEngine {
                 LayerContent::Smart(_) => "smart",
                 _ => continue,
             };
-            if let Some(b) = exact_layer_bounds_locked(doc, layer) {
+            if let Some(b) = exact_layer_bounds_locked(&doc, layer) {
                 out.push(LayerBoundsEntry {
                     layer_id: layer.id.0,
                     name: layer.name.clone(),
@@ -8862,7 +8862,7 @@ impl KastamonuEngine {
                     }
                 }
                 LayerContent::Text(_) | LayerContent::Shape(_) | LayerContent::Smart(_) => {
-                    if let Some(b) = exact_layer_bounds_locked(doc, layer) {
+                    if let Some(b) = exact_layer_bounds_locked(&doc, layer) {
                         let pad = 12;
                         if ix >= b.x0 - pad && ix <= b.x1 + pad && iy >= b.y0 - pad && iy <= b.y1 + pad {
                             return Some(layer.id.0);
@@ -9309,7 +9309,7 @@ impl KastamonuEngine {
         ) {
             return Ok(None);
         }
-        let b = exact_layer_bounds_locked(doc, layer).unwrap_or_else(|| doc.bounds());
+        let b = exact_layer_bounds_locked(&doc, layer).unwrap_or_else(|| doc.bounds());
         if b.is_empty() {
             return Ok(None);
         }
@@ -9319,7 +9319,7 @@ impl KastamonuEngine {
         let scale = (cap as f32 / bw.max(bh) as f32).min(1.0);
         let tw = ((bw as f32 * scale).round() as u32).clamp(1, cap);
         let th = ((bh as f32 * scale).round() as u32).clamp(1, cap);
-        let rgba = render_layer_thumbnail_from_region(doc, layer, b, tw, th, false);
+        let rgba = render_layer_thumbnail_from_region(&doc, layer, b, tw, th, false);
         Ok(Some(LayerThumbnail { width: tw, height: th, rgba }))
     }
 
@@ -9341,7 +9341,7 @@ impl KastamonuEngine {
         let scale = (cap as f32 / doc_w.max(doc_h) as f32).min(1.0);
         let tw = ((doc_w as f32 * scale).round() as u32).clamp(1, cap);
         let th = ((doc_h as f32 * scale).round() as u32).clamp(1, cap);
-        let content_bounds = exact_layer_bounds_locked(doc, layer);
+        let content_bounds = exact_layer_bounds_locked(&doc, layer);
         if content_bounds.is_none_or(|r| r.is_empty()) {
             return Ok(Some(LayerThumbnail {
                 width: tw,
@@ -9349,7 +9349,7 @@ impl KastamonuEngine {
                 rgba: vec![0u8; (tw as usize) * (th as usize) * 4],
             }));
         }
-        let rgba = render_layer_thumbnail_from_region(doc, layer, doc.bounds(), tw, th, true);
+        let rgba = render_layer_thumbnail_from_region(&doc, layer, doc.bounds(), tw, th, true);
         Ok(Some(LayerThumbnail { width: tw, height: th, rgba }))
     }
 
