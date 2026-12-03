@@ -594,7 +594,9 @@ fun StonebridgeStudioScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            vm.importGradientGrdFromUri(context, uri)
+            vm.importGradientGrdFromUri(context, uri) {
+                s.gradRefreshTick++
+            }
         }
     }
 
@@ -4039,17 +4041,25 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 "youtube" -> "Güvenli Alan: YouTube  ✕"
                 else -> "Güvenli Alan: Post 4:5  ✕"
             }
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(end = 12.dp, top = 112.dp)
-                    .clickable { s.safeZoneMode = "off" },
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xDD0F172A),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xAA38BDF8))
-            ) {
-                Text(szLabel, color = Color(0xFFBAE6FD), fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+            if (!s.showLayers && !s.showHistoryDrawer) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(start = 12.dp, top = 70.dp)
+                        .heightIn(min = 44.dp)
+                        .clickable { s.safeZoneMode = "off" },
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xDD0F172A),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xAA38BDF8))
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(szLabel, color = Color(0xFFBAE6FD), fontSize = 10.5.sp)
+                    }
+                }
             }
         }
 

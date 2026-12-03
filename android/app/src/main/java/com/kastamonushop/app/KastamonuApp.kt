@@ -7,6 +7,9 @@ class KastamonuApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashGuard.install(this)
+        runCatching {
+            android.system.Os.setenv("TMPDIR", cacheDir.absolutePath, true)
+        }
         try {
             System.loadLibrary("kastamonushop_ffi")
         } catch (t: Throwable) {

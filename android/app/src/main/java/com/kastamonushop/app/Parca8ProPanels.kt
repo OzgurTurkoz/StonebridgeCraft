@@ -248,7 +248,7 @@ private fun PaletteHarmonyProPanel(
             )
         }
         if (engineSwatchGroups.isNotEmpty()) {
-            engineSwatchGroups.take(4).forEach { (gName, swatches) ->
+            engineSwatchGroups.asReversed().forEach { (gName, swatches) ->
                 if (swatches.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -258,20 +258,27 @@ private fun PaletteHarmonyProPanel(
                         Text(gName, color = StudioDesignTokens.TextSecondary, fontSize = 10.5.sp, modifier = Modifier.widthIn(max = 88.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(
                             modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            swatches.take(12).forEach { (nm, hex) ->
+                            swatches.forEach { (nm, hex) ->
                                 Box(
                                     modifier = Modifier
-                                        .size(28.dp)
+                                        .size(44.dp)
                                         .clip(CircleShape)
-                                        .background(parseSafeHex(hex))
-                                        .border(1.dp, StudioDesignTokens.HairlineBorder, CircleShape)
                                         .clickable {
                                             vm.updateBrush(colorHex = hex)
                                             vm.showActionHud("$nm ($hex)")
-                                        }
-                                )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(parseSafeHex(hex))
+                                            .border(1.dp, StudioDesignTokens.HairlineBorder, CircleShape)
+                                    )
+                                }
                             }
                         }
                     }

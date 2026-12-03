@@ -340,8 +340,12 @@ internal fun GradientProPanel(
         )
     }
 
+    var engineGradPresets by remember { mutableStateOf<List<Pair<String, List<String>>>>(emptyList()) }
     LaunchedEffect(Unit) {
         triggerPreview()
+    }
+    LaunchedEffect(s.gradRefreshTick) {
+        vm.listGradientPresetsAsync { engineGradPresets = it }
     }
 
     val presets = remember {
@@ -479,6 +483,17 @@ internal fun GradientProPanel(
                 onClick = onImportGrd,
                 label = { Text("+ .grd Yükle", fontSize = 10.sp) }
             )
+            engineGradPresets.forEach { (name, colors) ->
+                ProPill(
+                    selected = s.gradStops == colors,
+                    onClick = {
+                        s.gradStops = colors.take(5)
+                        s.gradActiveStopIdx = 0
+                        triggerPreview()
+                    },
+                    label = { Text(name, fontSize = 10.sp) }
+                )
+            }
             presets.forEach { (name, colors) ->
                 ProPill(
                     selected = s.gradStops == colors,

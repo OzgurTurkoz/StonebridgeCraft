@@ -15730,26 +15730,38 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub fn export_pattern_pat_bytes(&self) -> Result<Vec<u8>, EngineError> {
+    pub fn list_gradient_presets_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let tmp_path = std::env::temp_dir().join(format!("stonebridge_pat_{}_{}.pat", std::process::id(), nonce));
-        let path_str = tmp_path.to_string_lossy().to_string();
-        let res = guard
+        let val = guard
             .session
-            .execute("pattern.export", json!({ "path": path_str }));
-        if let Err(e) = res {
-            let _ = std::fs::remove_file(&tmp_path);
-            return Err(EngineError::CommandFailed { detail: e.to_string() });
+            .execute("gradient.presets.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn export_pattern_pat_bytes(&self) -> Result<Vec<u8>, EngineError> {
+        let guard = self.core.lock();
+        let s = &guard.session;
+        let mut pats: Vec<photocraft_doc::Pattern> = Vec::with_capacity(s.patterns.items.len());
+        for p in &s.patterns.items {
+            if s.patterns.stored.contains_key(&p.id) {
+                let st = s.preset_store.as_ref().ok_or_else(|| EngineError::CommandFailed {
+                    detail: format!("Desen '{}' yüklenemedi: preset deposu yok", p.name),
+                })?;
+                let mut full_pat = st.load_pattern(&p.id).map_err(|e| EngineError::CommandFailed {
+                    detail: format!("Desen '{}' yüklenemedi: {}", p.name, e),
+                })?;
+                full_pat.name = p.name.clone();
+                pats.push(full_pat);
+            } else {
+                pats.push(p.clone());
+            }
         }
-        let bytes = std::fs::read(&tmp_path).map_err(|e| {
-            let _ = std::fs::remove_file(&tmp_path);
-            EngineError::IoFailed { detail: e.to_string() }
-        })?;
-        let _ = std::fs::remove_file(&tmp_path);
+        if pats.is_empty() {
+            return Err(EngineError::CommandFailed { detail: "Dışa aktarılacak desen bulunamadı".into() });
+        }
+        let bytes = photocraft_io::pattern_map::write_pat(&pats)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         if bytes.is_empty() {
             return Err(EngineError::CommandFailed { detail: "Dışa aktarılacak desen bulunamadı".into() });
         }
@@ -19233,6 +19245,9 @@ LUT_3D_SIZE 2
         assert!(pat_bytes.len() > 16, "exported .pat must be valid");
         let pat_imp = eng.import_pattern_pat_bytes(pat_bytes).unwrap();
         assert!(pat_imp.contains("imported"));
+
+        let grad_json = eng.list_gradient_presets_json().unwrap();
+        assert!(grad_json.contains("groups"), "gradient presets json must contain groups");
     }
 
     #[test]

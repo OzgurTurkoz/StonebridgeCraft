@@ -7652,6 +7652,8 @@ class EditorViewModel : ViewModel() {
                         groupsOut.add(gName to swatches)
                     }
                 }
+            }.onFailure { err ->
+                showStatus("Kartelalar yüklenemedi: ${translateEngineErrorTr(err)}", 4200L)
             }
             viewModelScope.launch(Dispatchers.Main) { onResult(groupsOut) }
         }
@@ -7659,16 +7661,21 @@ class EditorViewModel : ViewModel() {
 
     fun addColorsToSwatchGroupPro(group: String, colors: List<String>, onDone: () -> Unit = {}) {
         if (colors.isEmpty()) return
+        _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
-            runCatching {
-                runCatching { engine.newSwatchGroupPro(group) }
-                colors.forEachIndexed { idx, hex ->
-                    engine.addSwatchPro("Renk ${idx + 1}", hex, group)
+            try {
+                runCatching {
+                    runCatching { engine.newSwatchGroupPro(group) }
+                    colors.forEachIndexed { idx, hex ->
+                        engine.addSwatchPro("Renk ${idx + 1}", hex, group)
+                    }
+                    showStatus("${colors.size} renk '$group' kartelasına kaydedildi", 2200L)
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    showStatus("Kartela grubu kaydedilemedi: ${translateEngineErrorTr(err)}", 4200L)
                 }
-                showStatus("${colors.size} renk '$group' kartelasına kaydedildi", 2200L)
-                viewModelScope.launch(Dispatchers.Main) { onDone() }
-            }.onFailure { err ->
-                showStatus("Kartela grubu kaydedilemedi: ${translateEngineErrorTr(err)}", 4200L)
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -7735,6 +7742,8 @@ class EditorViewModel : ViewModel() {
                         }
                     }
                 }
+            }.onFailure { err ->
+                showStatus("Tuval şablonları yüklenemedi: ${translateEngineErrorTr(err)}", 4200L)
             }
             viewModelScope.launch(Dispatchers.Main) { onResult(out) }
         }
@@ -7764,7 +7773,47 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun importGradientGrdFromUri(context: Context, uri: Uri) {
+    fun listGradientPresetsAsync(onResult: (List<Pair<String, List<String>>>) -> Unit) {
+        paintExecutor.execute {
+            val out = mutableListOf<Pair<String, List<String>>>()
+            runCatching {
+                val raw = engine.listGradientPresetsJson()
+                val root = org.json.JSONObject(raw)
+                val groups = root.optJSONArray("groups")
+                if (groups != null) {
+                    for (gi in groups.length() - 1 downTo 0) {
+                        val gObj = groups.optJSONObject(gi) ?: continue
+                        val pArr = gObj.optJSONArray("presets") ?: continue
+                        for (pi in 0 until pArr.length()) {
+                            val pObj = pArr.optJSONObject(pi) ?: continue
+                            val name = pObj.optString("name", "").trim()
+                            val stopsArr = pObj.optJSONArray("stops") ?: continue
+                            val hexes = mutableListOf<String>()
+                            for (si in 0 until stopsArr.length()) {
+                                val pair = stopsArr.optJSONArray(si) ?: continue
+                                val cStr = pair.optString(1, "").trim()
+                                val resolved = when {
+                                    cStr.startsWith("#") && (cStr.length == 7 || cStr.length == 9) -> cStr.take(7).uppercase()
+                                    cStr.equals("foreground", true) -> "#000000"
+                                    cStr.equals("background", true) -> "#FFFFFF"
+                                    else -> null
+                                }
+                                if (resolved != null && hexes.size < 5) hexes.add(resolved)
+                            }
+                            if (name.isNotBlank() && hexes.size >= 2) {
+                                out.add(name to hexes)
+                            }
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                showStatus("Degrade şablonları yüklenemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            viewModelScope.launch(Dispatchers.Main) { onResult(out) }
+        }
+    }
+
+    fun importGradientGrdFromUri(context: Context, uri: Uri, onDone: () -> Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
@@ -7779,6 +7828,7 @@ class EditorViewModel : ViewModel() {
                 val count = runCatching { org.json.JSONObject(raw).optInt("count", 1) }.getOrDefault(1)
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus(".grd degrade paketi yüklendi ($count degrade)", 2600L)
+                withContext(Dispatchers.Main) { onDone() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus(".grd yükleme hatası: ${translateEngineErrorTr(err)}", 4200L)

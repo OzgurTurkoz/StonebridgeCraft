@@ -13,6 +13,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -80,6 +82,7 @@ fun StonebridgeAppRoot(vm: EditorViewModel = viewModel()) {
     var isHomeScreen by remember { mutableStateOf(true) }
     var projectDrafts by remember { mutableStateOf<List<ProjectDraftItem>>(emptyList()) }
     var hasAutosave by remember { mutableStateOf(false) }
+    var customDocPresets by remember { mutableStateOf<List<Triple<String, Int, Int>>>(emptyList()) }
 
     LaunchedEffect(Unit) {
         vm.initQualityProfile(context)
@@ -89,6 +92,7 @@ fun StonebridgeAppRoot(vm: EditorViewModel = viewModel()) {
     LaunchedEffect(isHomeScreen) {
         if (isHomeScreen) {
             vm.loadSavedGallery(context)
+            vm.listDocumentPresetsAsync { customDocPresets = it }
             projectDrafts = withContext(Dispatchers.IO) { ProjectDraftStore.listProjects(context) }
             hasAutosave = withContext(Dispatchers.IO) { ProjectDraftStore.hasAutosave(context) }
         }
@@ -115,6 +119,17 @@ fun StonebridgeAppRoot(vm: EditorViewModel = viewModel()) {
             onSelectHistoryLimit = { steps -> vm.setHistoryLimit(context, steps) },
             onPickPhoto = {
                 homePhotoLauncher.launch(buildDirectGalleryPickIntent(context))
+            },
+            customDocPresets = customDocPresets,
+            onSaveCustomPreset = { name, w, h ->
+                vm.saveDocumentPresetPro(name, w, h, 300f) {
+                    vm.listDocumentPresetsAsync { customDocPresets = it }
+                }
+            },
+            onDeleteCustomPreset = { name ->
+                vm.deleteDocumentPresetPro(name) {
+                    vm.listDocumentPresetsAsync { customDocPresets = it }
+                }
             },
             onCreateCanvas = { w, h, title ->
                 vm.newBlankCanvas(w, h, title)
@@ -162,6 +177,9 @@ private fun StonebridgeHomeScreen(
     onSelectQuality: (QualityProfile) -> Unit,
     onSelectHistoryLimit: (Int) -> Unit,
     onPickPhoto: () -> Unit,
+    customDocPresets: List<Triple<String, Int, Int>> = emptyList(),
+    onSaveCustomPreset: (String, Int, Int) -> Unit = { _, _, _ -> },
+    onDeleteCustomPreset: (String) -> Unit = {},
     onCreateCanvas: (Int, Int, String) -> Unit,
     onResumeAutosave: () -> Unit,
     onDismissAutosave: () -> Unit,
@@ -516,6 +534,9 @@ private fun StonebridgeHomeScreen(
     // New Canvas Presets Dialog
     if (showNewCanvasDialog) {
         NewCanvasPresetDialog(
+            customPresets = customDocPresets,
+            onSavePreset = onSaveCustomPreset,
+            onDeletePreset = onDeleteCustomPreset,
             onSelect = { w, h, title ->
                 showNewCanvasDialog = false
                 onCreateCanvas(w, h, title)
@@ -683,11 +704,15 @@ private fun QualitySettingsDialog(
 
 @Composable
 private fun NewCanvasPresetDialog(
+    customPresets: List<Triple<String, Int, Int>> = emptyList(),
+    onSavePreset: (String, Int, Int) -> Unit = { _, _, _ -> },
+    onDeletePreset: (String) -> Unit = {},
     onSelect: (Int, Int, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var customW by remember { mutableStateOf("1920") }
     var customH by remember { mutableStateOf("1080") }
+    var presetName by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -701,7 +726,47 @@ private fun NewCanvasPresetDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (customPresets.isNotEmpty()) {
+                    Text(
+                        text = "Özel Şablonlarım",
+                        color = StudioDesignTokens.Accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    customPresets.forEach { (pName, pw, ph) ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(StudioDesignTokens.RadiusSm))
+                                .clickable { onSelect(pw, ph, pName) },
+                            shape = RoundedCornerShape(StudioDesignTokens.RadiusSm),
+                            color = StudioDesignTokens.Surface2,
+                            border = BorderStroke(1.dp, StudioDesignTokens.HairlineBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(pName, color = StudioDesignTokens.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("$pw × $ph px", color = StudioDesignTokens.TextMuted, fontSize = 11.sp)
+                                }
+                                IconButton(
+                                    onClick = { onDeletePreset(pName) },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Şablonu Sil", tint = Color(0xFFFF8A8A), modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = StudioDesignTokens.HairlineBorder)
+                }
                 CANVAS_PRESETS.forEach { preset ->
                     Surface(
                         modifier = Modifier
@@ -761,7 +826,7 @@ private fun NewCanvasPresetDialog(
                         onClick = {
                             val w = (customW.toIntOrNull() ?: 1920).coerceIn(128, 4096)
                             val h = (customH.toIntOrNull() ?: 1080).coerceIn(128, 4096)
-                            onSelect(w, h, "Özel ${w}x${h}")
+                            onSelect(w, h, presetName.trim().ifBlank { "Özel ${w}x${h}" })
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = StudioDesignTokens.Accent,
@@ -770,6 +835,31 @@ private fun NewCanvasPresetDialog(
                         shape = RoundedCornerShape(StudioDesignTokens.RadiusSm)
                     ) {
                         Text("Oluştur", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = presetName,
+                        onValueChange = { presetName = it.take(32) },
+                        label = { Text("Şablon Adı (isteğe bağlı)", fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val w = (customW.toIntOrNull() ?: 1920).coerceIn(128, 4096)
+                            val h = (customH.toIntOrNull() ?: 1080).coerceIn(128, 4096)
+                            val nm = presetName.trim().ifBlank { "Şablon ${w}x${h}" }
+                            onSavePreset(nm, w, h)
+                            presetName = ""
+                        },
+                        modifier = Modifier.heightIn(min = 44.dp),
+                        shape = RoundedCornerShape(StudioDesignTokens.RadiusSm)
+                    ) {
+                        Text("Kaydet", fontSize = 11.5.sp, color = StudioDesignTokens.Accent)
                     }
                 }
             }
