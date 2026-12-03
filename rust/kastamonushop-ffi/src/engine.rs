@@ -1472,6 +1472,15 @@ pub(crate) struct EngineCore {
 
 impl EngineCore {
     pub fn new() -> Self {
+        static RAYON_INIT: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+        RAYON_INIT.get_or_init(|| {
+            let threads = std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4)
+                .saturating_sub(2)
+                .clamp(2, 4);
+            let _ = rayon::ThreadPoolBuilder::new().num_threads(threads).build_global();
+        });
         // System-wide mobile RAM guardrails (desktop defaults are 2 GB scratch / 8 GB transform)
         photocraft_raster::scratch::set_budget(192 << 20);
         photocraft_engine::transform_cmds::set_budget(256 << 20);
@@ -7542,31 +7551,78 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         let scale_factor = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
-        let lib_patterns = guard.session.patterns.clone();
-        if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let base = Arc::clone(&proxy.base_doc);
-            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
-            let mut fresh = Session::new();
-            fresh.patterns = lib_patterns;
-            fresh.add_document((*base).clone(), None);
-            fresh.set_active(0);
-            if active_id.is_some() { fresh.set_active_layer(active_id); }
-            let params = json!({
-                "pattern": pattern_id,
-                "scale": (scale_pct * scale_factor).clamp(1.0, 1000.0),
-                "angle": angle_deg.clamp(-180.0, 180.0),
-                "link": true,
-                "phase": [phase_x * scale_factor, phase_y * scale_factor]
-            });
-            if fresh.execute("layer.newFillLayer.pattern", params).is_ok() {
-                if let Some(lid) = fresh.active().and_then(|ds| ds.active_layer()) {
-                    let _ = fresh.execute("layer.setProps", json!({
-                        "layer": lid.0,
-                        "opacity": opacity.clamp(0.05, 1.0)
-                    }));
+        let clamped_scale_pct = (scale_pct * scale_factor).clamp(25.0, 1000.0);
+        let clamped_angle = angle_deg.clamp(-180.0, 180.0);
+        let clamped_phase = (phase_x * scale_factor, phase_y * scale_factor);
+        let clamped_opacity = opacity.clamp(0.05, 1.0);
+
+        let updated_in_place = if let Some(proxy) = guard.proxy_preview.as_mut() {
+            if let Some(ds) = proxy.session.active_mut() {
+                let target_id = ds.active_layer();
+                let doc = Arc::make_mut(ds.doc_mut());
+                if let Some(lid) = target_id {
+                    if let Some(layer) = doc.layer_mut(lid) {
+                        if let LayerContent::Fill(photocraft_doc::Fill::Pattern {
+                            id,
+                            name,
+                            scale,
+                            angle,
+                            phase,
+                            ..
+                        }) = &mut layer.content
+                        {
+                            if *id == pattern_id || *name == pattern_id {
+                                *scale = (clamped_scale_pct / 100.0).clamp(0.25, 10.0);
+                                *angle = clamped_angle;
+                                *phase = clamped_phase;
+                                layer.opacity = clamped_opacity;
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                } else {
+                    false
                 }
+            } else {
+                false
             }
-            proxy.session = fresh;
+        } else {
+            false
+        };
+
+        if !updated_in_place {
+            let lib_patterns = guard.session.patterns.clone();
+            if let Some(proxy) = guard.proxy_preview.as_mut() {
+                let base = Arc::clone(&proxy.base_doc);
+                let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
+                let mut fresh = Session::new();
+                fresh.patterns = lib_patterns;
+                fresh.add_document((*base).clone(), None);
+                fresh.set_active(0);
+                if active_id.is_some() { fresh.set_active_layer(active_id); }
+                let params = json!({
+                    "pattern": pattern_id,
+                    "scale": clamped_scale_pct,
+                    "angle": clamped_angle,
+                    "link": true,
+                    "phase": [clamped_phase.0, clamped_phase.1]
+                });
+                if fresh.execute("layer.newFillLayer.pattern", params).is_ok() {
+                    if let Some(lid) = fresh.active().and_then(|ds| ds.active_layer()) {
+                        let _ = fresh.execute("layer.setProps", json!({
+                            "layer": lid.0,
+                            "opacity": clamped_opacity
+                        }));
+                    }
+                }
+                proxy.session = fresh;
+            }
         }
         guard.mark_full_dirty();
         Ok(())
@@ -11743,12 +11799,22 @@ impl KastamonuEngine {
         };
         let scale = proxy.scale as f64;
         for item in &mut effects {
+            let is_pat_overlay = item
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .map(|k| k.eq_ignore_ascii_case("patternOverlay"))
+                .unwrap_or(false);
             if let Some(p) = item.get_mut("params").and_then(|v| v.as_object_mut()) {
                 if let Some(sz) = p.get("size").and_then(|v| v.as_f64()) {
                     p.insert("size".into(), json!((sz * scale).clamp(1.0, 150.0)));
                 }
                 if let Some(dist) = p.get("distance").and_then(|v| v.as_f64()) {
                     p.insert("distance".into(), json!((dist * scale).clamp(0.0, 150.0)));
+                }
+                if is_pat_overlay {
+                    if let Some(sc) = p.get("scale").and_then(|v| v.as_f64()) {
+                        p.insert("scale".into(), json!(sc.clamp(25.0, 1000.0)));
+                    }
                 }
             }
         }

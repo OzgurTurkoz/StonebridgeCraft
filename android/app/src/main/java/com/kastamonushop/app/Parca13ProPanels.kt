@@ -366,7 +366,7 @@ private fun LogoGeometryProPanel(
         onDispose { vm.endProxyPreview() }
     }
 
-    LaunchedEffect(s.lgTab, s.lgRadialCount, s.lgRadialRadius, s.lgRadialStartAngle, s.lgRadialRotateCopies) {
+    val pushLgPreview: () -> Unit = {
         if (s.lgTab == 0) {
             vm.updateProxyRadialArrayPro(
                 count = s.lgRadialCount.roundToInt(),
@@ -377,6 +377,9 @@ private fun LogoGeometryProPanel(
         } else {
             vm.endProxyPreview()
         }
+    }
+    LaunchedEffect(s.lgTab) {
+        pushLgPreview()
     }
 
     Column(
@@ -416,7 +419,7 @@ private fun LogoGeometryProPanel(
             if (s.lgTab == 0) {
                 ProPill(
                     selected = s.lgRadialRotateCopies,
-                    onClick = { s.lgRadialRotateCopies = !s.lgRadialRotateCopies },
+                    onClick = { s.lgRadialRotateCopies = !s.lgRadialRotateCopies; pushLgPreview() },
                     label = { Text(if (s.lgRadialRotateCopies) "Döndür: Açık" else "Döndür: Kapalı", fontSize = 10.5.sp) }
                 )
             }
@@ -429,7 +432,7 @@ private fun LogoGeometryProPanel(
                 range = 2f..24f,
                 defaultValue = 8f,
                 valueText = "${s.lgRadialCount.roundToInt()} adet",
-                onChange = { s.lgRadialCount = it }
+                onChange = { s.lgRadialCount = it; pushLgPreview() }
             )
             CompactSliderRow(
                 label = "Yarıçap (px)",
@@ -437,7 +440,7 @@ private fun LogoGeometryProPanel(
                 range = 0f..500f,
                 defaultValue = 140f,
                 valueText = "${s.lgRadialRadius.roundToInt()} px",
-                onChange = { s.lgRadialRadius = it }
+                onChange = { s.lgRadialRadius = it; pushLgPreview() }
             )
             CompactSliderRow(
                 label = "Başlangıç Açısı",
@@ -445,7 +448,7 @@ private fun LogoGeometryProPanel(
                 range = 0f..360f,
                 defaultValue = 0f,
                 valueText = "${s.lgRadialStartAngle.roundToInt()}°",
-                onChange = { s.lgRadialStartAngle = it }
+                onChange = { s.lgRadialStartAngle = it; pushLgPreview() }
             )
         } else {
             CompactSliderRow(

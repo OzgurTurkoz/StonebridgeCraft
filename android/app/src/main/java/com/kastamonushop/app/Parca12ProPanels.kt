@@ -288,16 +288,7 @@ private fun PatternFillProPanel(
         onDispose { vm.endProxyPreview() }
     }
 
-    LaunchedEffect(Unit) {
-        vm.listPatternsAsync { items ->
-            s.patList = items
-            if (items.isNotEmpty() && items.none { it.first == s.patSelectedId || it.second == s.patSelectedId }) {
-                s.patSelectedId = items.first().first
-            }
-        }
-    }
-
-    LaunchedEffect(s.patSelectedId, s.patScalePct, s.patAngleDeg, s.patPhaseX, s.patPhaseY, s.patOpacity) {
+    val pushPatPreview: () -> Unit = {
         if (s.patSelectedId.isNotBlank()) {
             vm.updateProxyPatternFillPro(
                 patternId = s.patSelectedId,
@@ -307,6 +298,16 @@ private fun PatternFillProPanel(
                 phaseY = s.patPhaseY,
                 opacity = s.patOpacity
             )
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        vm.listPatternsAsync { items ->
+            s.patList = items
+            if (items.isNotEmpty() && items.none { it.first == s.patSelectedId || it.second == s.patSelectedId }) {
+                s.patSelectedId = items.first().first
+            }
+            pushPatPreview()
         }
     }
 
@@ -349,6 +350,7 @@ private fun PatternFillProPanel(
                         vm.listPatternsAsync { items ->
                             s.patList = items
                             if (!newId.isNullOrBlank()) s.patSelectedId = newId
+                            pushPatPreview()
                         }
                     }
                 },
@@ -397,6 +399,7 @@ private fun PatternFillProPanel(
                             vm.listPatternsAsync { items ->
                                 s.patList = items
                                 if (items.isNotEmpty()) s.patSelectedId = items.first().first
+                                pushPatPreview()
                             }
                         }
                     },
@@ -423,7 +426,7 @@ private fun PatternFillProPanel(
             shown.forEach { (id, name) ->
                 ProPill(
                     selected = s.patSelectedId == id || s.patSelectedId == name,
-                    onClick = { s.patSelectedId = id },
+                    onClick = { s.patSelectedId = id; pushPatPreview() },
                     label = { Text(name, fontSize = 10.5.sp) }
                 )
             }
@@ -435,7 +438,7 @@ private fun PatternFillProPanel(
             range = 10f..400f,
             defaultValue = 100f,
             valueText = "${s.patScalePct.roundToInt()}%",
-            onChange = { s.patScalePct = it }
+            onChange = { s.patScalePct = it; pushPatPreview() }
         )
         CompactSliderRow(
             label = "Açı (°)",
@@ -443,7 +446,7 @@ private fun PatternFillProPanel(
             range = -180f..180f,
             defaultValue = 0f,
             valueText = "${s.patAngleDeg.roundToInt()}°",
-            onChange = { s.patAngleDeg = it }
+            onChange = { s.patAngleDeg = it; pushPatPreview() }
         )
         CompactSliderRow(
             label = "Opaklık",
@@ -451,7 +454,7 @@ private fun PatternFillProPanel(
             range = 0.05f..1f,
             defaultValue = 0.85f,
             valueText = "${(s.patOpacity * 100).roundToInt()}%",
-            onChange = { s.patOpacity = it }
+            onChange = { s.patOpacity = it; pushPatPreview() }
         )
         CompactSliderRow(
             label = "Yatay Kaydır (X)",
@@ -459,7 +462,7 @@ private fun PatternFillProPanel(
             range = -200f..200f,
             defaultValue = 0f,
             valueText = "${s.patPhaseX.roundToInt()} px",
-            onChange = { s.patPhaseX = it }
+            onChange = { s.patPhaseX = it; pushPatPreview() }
         )
         CompactSliderRow(
             label = "Dikey Kaydır (Y)",
@@ -467,7 +470,7 @@ private fun PatternFillProPanel(
             range = -200f..200f,
             defaultValue = 0f,
             valueText = "${s.patPhaseY.roundToInt()} px",
-            onChange = { s.patPhaseY = it }
+            onChange = { s.patPhaseY = it; pushPatPreview() }
         )
     }
 }

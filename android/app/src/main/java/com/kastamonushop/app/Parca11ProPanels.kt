@@ -278,8 +278,11 @@ private fun ColorToAlphaProPanel(
         }
     }
 
-    LaunchedEffect(s.c2aColorHex, s.c2aTransThresh, s.c2aOpacThresh) {
+    val pushC2aPreview: () -> Unit = {
         vm.updateProxyColorToAlphaPro(s.c2aColorHex, s.c2aTransThresh, s.c2aOpacThresh)
+    }
+    LaunchedEffect(s.c2aColorHex) {
+        pushC2aPreview()
     }
 
     Column(
@@ -350,8 +353,8 @@ private fun ColorToAlphaProPanel(
             value = s.c2aTransThresh,
             range = 0f..0.95f,
             defaultValue = 0f,
-            onChange = { s.c2aTransThresh = it.coerceAtMost(s.c2aOpacThresh - 0.02f).coerceAtLeast(0f) },
-            onReset = { s.c2aTransThresh = 0f }
+            onChange = { s.c2aTransThresh = it.coerceAtMost(s.c2aOpacThresh - 0.02f).coerceAtLeast(0f); pushC2aPreview() },
+            onReset = { s.c2aTransThresh = 0f; pushC2aPreview() }
         )
         CompactSliderRow(
             label = "Opaklık Eşiği",
@@ -359,8 +362,8 @@ private fun ColorToAlphaProPanel(
             value = s.c2aOpacThresh,
             range = 0.05f..1f,
             defaultValue = 1f,
-            onChange = { s.c2aOpacThresh = it.coerceAtLeast(s.c2aTransThresh + 0.02f).coerceAtMost(1f) },
-            onReset = { s.c2aOpacThresh = 1f }
+            onChange = { s.c2aOpacThresh = it.coerceAtLeast(s.c2aTransThresh + 0.02f).coerceAtMost(1f); pushC2aPreview() },
+            onReset = { s.c2aOpacThresh = 1f; pushC2aPreview() }
         )
     }
 }
@@ -552,7 +555,7 @@ private fun TiltIrisProPanel(
         onDispose { vm.endProxyPreview() }
     }
 
-    LaunchedEffect(s.tiMode, s.tiCenterXNorm, s.tiCenterYNorm, s.tiRadiusNorm, s.tiAngleDeg, s.tiBlurPx, s.tiFeather) {
+    val pushTiPreview: () -> Unit = {
         vm.updateProxyTiltIrisPro(
             mode = s.tiMode,
             cx = s.tiCenterXNorm * docW,
@@ -563,6 +566,9 @@ private fun TiltIrisProPanel(
             blurPx = s.tiBlurPx,
             feather = s.tiFeather
         )
+    }
+    LaunchedEffect(s.tiMode, s.tiCenterXNorm, s.tiCenterYNorm, s.tiRadiusNorm) {
+        pushTiPreview()
     }
 
     Column(
@@ -623,8 +629,8 @@ private fun TiltIrisProPanel(
             value = s.tiBlurPx,
             range = 1f..80f,
             defaultValue = 18f,
-            onChange = { s.tiBlurPx = it },
-            onReset = { s.tiBlurPx = 18f }
+            onChange = { s.tiBlurPx = it; pushTiPreview() },
+            onReset = { s.tiBlurPx = 18f; pushTiPreview() }
         )
         CompactSliderRow(
             label = "Geçiş (Feather)",
@@ -632,8 +638,8 @@ private fun TiltIrisProPanel(
             value = s.tiFeather,
             range = 0.05f..1f,
             defaultValue = 0.4f,
-            onChange = { s.tiFeather = it },
-            onReset = { s.tiFeather = 0.4f }
+            onChange = { s.tiFeather = it; pushTiPreview() },
+            onReset = { s.tiFeather = 0.4f; pushTiPreview() }
         )
         CompactSliderRow(
             label = "Odak Açısı",
@@ -641,8 +647,8 @@ private fun TiltIrisProPanel(
             value = s.tiAngleDeg,
             range = -90f..90f,
             defaultValue = 0f,
-            onChange = { s.tiAngleDeg = it },
-            onReset = { s.tiAngleDeg = 0f }
+            onChange = { s.tiAngleDeg = it; pushTiPreview() },
+            onReset = { s.tiAngleDeg = 0f; pushTiPreview() }
         )
     }
 }
