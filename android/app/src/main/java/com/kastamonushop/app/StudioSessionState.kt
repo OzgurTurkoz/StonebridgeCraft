@@ -139,6 +139,7 @@ internal class StudioSessionState {
     var brushTextureEnabled by mutableStateOf(false)
     var brushTextureScale by mutableFloatStateOf(100f)
     var brushTexturePatternId by mutableStateOf("")
+    var brushPresetsRefreshTick by mutableIntStateOf(0)
     var activePanel by mutableStateOf(BottomPanel.DOCK)
     var showHsvPicker by mutableStateOf(false)
     var showOpenMenu by mutableStateOf(false)

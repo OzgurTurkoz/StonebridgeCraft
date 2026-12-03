@@ -472,6 +472,38 @@ private fun BrushDynamicsProPanel(
                 label = { Text(if (s.brushTextureEnabled) "Doku ✓" else "Fırça Dokusu", fontSize = 10.sp) }
             )
         }
+        var engineBrushPresets by remember { mutableStateOf<List<Triple<String, Boolean, String>>>(emptyList()) }
+        LaunchedEffect(s.brushPresetsRefreshTick) {
+            vm.listBrushPresetsAsync { engineBrushPresets = it }
+        }
+        LaunchedEffect(s.brushTextureEnabled, s.brushTexturePatternId, s.brushTextureScale) {
+            if (s.brushTextureEnabled && s.brushTexturePatternId.isNotBlank()) {
+                kotlinx.coroutines.delay(120L)
+                vm.setBrushTexturePatternPro(s.brushTexturePatternId, s.brushTextureScale, true, silent = true)
+            }
+        }
+        if (engineBrushPresets.isNotEmpty()) {
+            Text("İçe Aktarılan & Motor Fırçaları (${engineBrushPresets.size})", color = StudioDesignTokens.TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                engineBrushPresets.forEach { (bName, isBuiltin, _) ->
+                    ProPill(
+                        selected = state.activeBrushPresetName == bName,
+                        onClick = { vm.selectBrushPresetPro(bName) },
+                        label = {
+                            Text(
+                                if (!isBuiltin) "★ $bName" else bName,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
+            }
+        }
         if (s.brushTextureEnabled && s.patList.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -482,7 +514,7 @@ private fun BrushDynamicsProPanel(
                         selected = s.brushTexturePatternId == pid,
                         onClick = {
                             s.brushTexturePatternId = pid
-                            vm.setBrushTexturePatternPro(pid, s.brushTextureScale, true)
+                            vm.setBrushTexturePatternPro(pid, s.brushTextureScale, true, silent = false)
                         },
                         label = { Text(pnm, fontSize = 9.5.sp) }
                     )
@@ -494,12 +526,7 @@ private fun BrushDynamicsProPanel(
                 value = s.brushTextureScale,
                 range = 10f..400f,
                 defaultValue = 100f,
-                onChange = {
-                    s.brushTextureScale = it
-                    if (s.brushTexturePatternId.isNotBlank()) {
-                        vm.setBrushTexturePatternPro(s.brushTexturePatternId, it, true)
-                    }
-                }
+                onChange = { s.brushTextureScale = it }
             )
         }
 

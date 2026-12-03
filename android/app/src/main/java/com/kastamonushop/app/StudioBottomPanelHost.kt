@@ -1763,27 +1763,41 @@ internal fun StudioBottomPanelHost(
                 )
                 BottomPanel.LUT_IMPORT_EDIT -> {
                     var builtinLooks by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+                    var selectedBuiltinLookId by remember { mutableStateOf("") }
                     LaunchedEffect(Unit) {
                         vm.listBuiltinColorLookupsAsync { builtinLooks = it }
                     }
                     CubeLutPanel(
-                        fileName = s.lutFileName,
+                        fileName = if (selectedBuiltinLookId.isNotBlank()) {
+                            builtinLooks.firstOrNull { it.first == selectedBuiltinLookId }?.second ?: selectedBuiltinLookId
+                        } else s.lutFileName,
                         opacityPct = s.lutOpacity,
                         builtinLooks = builtinLooks,
-                        onApplyBuiltinLook = { lookId ->
-                            vm.applyBuiltinColorLookupPro(lookId, (s.lutOpacity / 100f).coerceIn(0f, 1f)) {
-                                s.activePanel = BottomPanel.DOCK
-                                s.activeWorkspaceV2 = s.lastWorkspaceV2
-                            }
+                        selectedBuiltinLookId = selectedBuiltinLookId,
+                        onSelectBuiltinLook = { lookId ->
+                            selectedBuiltinLookId = lookId
+                            vm.updateProxyBuiltinColorLookup(lookId, (s.lutOpacity / 100f).coerceIn(0f, 1f))
                         },
-                        onPickFile = onImportLut,
+                        onPickFile = {
+                            selectedBuiltinLookId = ""
+                            onImportLut()
+                        },
                         onOpacity = {
                             s.lutOpacity = it
-                            if (s.lutText.isNotBlank()) vm.updateProxyColorLookup(s.lutFileName, s.lutText, it)
+                            if (selectedBuiltinLookId.isNotBlank()) {
+                                vm.updateProxyBuiltinColorLookup(selectedBuiltinLookId, (it / 100f).coerceIn(0f, 1f))
+                            } else if (s.lutText.isNotBlank()) {
+                                vm.updateProxyColorLookup(s.lutFileName, s.lutText, it)
+                            }
                         },
                         onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
                         onApply = {
-                            if (s.lutText.isNotBlank()) {
+                            if (selectedBuiltinLookId.isNotBlank()) {
+                                vm.applyBuiltinColorLookupPro(selectedBuiltinLookId, (s.lutOpacity / 100f).coerceIn(0f, 1f)) {
+                                    selectedBuiltinLookId = ""
+                                    vm.beginProxyPreview()
+                                }
+                            } else if (s.lutText.isNotBlank()) {
                                 vm.applyColorLookup(s.lutFileName, s.lutText, s.lutOpacity)
                                 vm.beginProxyPreview()
                             }

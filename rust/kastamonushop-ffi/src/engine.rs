@@ -10058,6 +10058,36 @@ impl KastamonuEngine {
         Ok(())
     }
 
+    pub fn update_proxy_builtin_color_lookup(&self, look_id: String, opacity: f32) -> Result<(), EngineError> {
+        let lid_str = look_id.trim();
+        if lid_str.is_empty() {
+            return Ok(());
+        }
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        ensure_proxy_preview_locked(&mut guard)?;
+        let Some(proxy) = guard.proxy_preview.as_mut() else {
+            return Ok(());
+        };
+        let mut ps = Session::new();
+        ps.add_document((*proxy.base_doc).clone(), None);
+        ps.set_active(0);
+        if let Ok(out) = ps.execute(
+            "layer.newAdjustmentLayer.colorLookup",
+            json!({ "lut": lid_str }),
+        ) {
+            if let Some(lid) = out.get("layer").and_then(Value::as_u64) {
+                let _ = ps.execute(
+                    "layer.setProps",
+                    json!({ "layer": lid, "opacity": opacity.clamp(0.0, 1.0) as f64 }),
+                );
+            }
+        }
+        proxy.session = ps;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
     /// Commits an imported `.cube` / `.3dl` / `.look` 3D LUT as a non-destructive Color Lookup adjustment layer.
     pub fn apply_color_lookup(&self, file_name: String, lut_text: String, opacity: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
@@ -10167,7 +10197,7 @@ impl KastamonuEngine {
         hardness: f32,
         opacity: f32,
         flow: f32,
-        _color_hex: String,
+        color_hex: String,
     ) -> Result<(), EngineError> {
         let clamped_size = size.clamp(1.0, 1000.0);
         let adaptive_spacing = if clamped_size > 180.0 {
@@ -10187,6 +10217,9 @@ impl KastamonuEngine {
         } else {
             adaptive_spacing
         };
+        if !color_hex.trim().is_empty() {
+            let _ = guard.session.execute("tools.setColors", json!({ "foreground": color_hex.trim() }));
+        }
         guard.session.tools.brush.size = clamped_size;
         guard.session.tools.brush.hardness = hardness.clamp(0.0, 1.0);
         guard.session.tools.brush.opacity = opacity.clamp(0.01, 1.0);
@@ -16354,6 +16387,28 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
+    pub fn list_brush_presets_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("brush.presets.list", json!({ "full": false }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn select_brush_preset_pro(&self, name: String) -> Result<String, EngineError> {
+        let nm = name.trim();
+        if nm.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Fırça şablonu adı boş olamaz".into() });
+        }
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("brush.presets.setCurrent", json!({ "name": nm }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
     pub fn apply_pattern_stamp_stroke(
         &self,
         samples: Vec<StrokeSample>,
@@ -16363,6 +16418,7 @@ impl KastamonuEngine {
         aligned: bool,
         impressionist: bool,
         size_px: f32,
+        hardness: f32,
         opacity: f32,
         blend_mode: String,
     ) -> Result<DocumentInfo, EngineError> {
@@ -16379,7 +16435,7 @@ impl KastamonuEngine {
         let mut params = serde_json::Map::new();
         params.insert("points".into(), Value::Array(pts_json));
         params.insert("size".into(), json!(size_px.clamp(1.0, 500.0) as f64));
-        params.insert("hardness".into(), json!(0.75));
+        params.insert("hardness".into(), json!(hardness.clamp(0.0, 1.0) as f64));
         params.insert("opacity".into(), json!(opacity.clamp(0.01, 1.0) as f64));
         params.insert("scale".into(), json!(scale.clamp(1.0, 1000.0) as f64));
         params.insert("angle".into(), json!(angle.clamp(-180.0, 180.0) as f64));
@@ -20038,9 +20094,16 @@ LUT_3D_SIZE 2
             true,
             false,
             24.0,
+            0.65,
             0.9,
             "normal".into(),
         ).unwrap();
+        let bp_json = eng.list_brush_presets_json().unwrap();
+        assert!(bp_json.contains("presets"), "brush presets list must return presets");
+        let bp_val: serde_json::Value = serde_json::from_str(&bp_json).unwrap();
+        if let Some(first_bp) = bp_val["presets"].as_array().and_then(|a| a.first()).and_then(|v| v["name"].as_str()) {
+            let _ = eng.select_brush_preset_pro(first_bp.to_string()).unwrap();
+        }
 
         // 4) B&W Auto + Built-in Color Lookups list & apply (single Undo)
         let bw_auto = eng.black_white_auto_json().unwrap();

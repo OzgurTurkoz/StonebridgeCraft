@@ -367,9 +367,15 @@ private fun PatternFillProPanel(
             ProPill(
                 selected = true,
                 onClick = {
-                    vm.setTool(com.kastamonushop.app.viewmodel.ActiveTool.PATTERN_STAMP)
-                    vm.showStatus("Desen Damgası Fırçası aktif — tuvalde seçili desenle boyayabilirsin", 2600L)
-                    onClose()
+                    val chosen = s.patSelectedId.ifBlank { s.patList.firstOrNull()?.first.orEmpty() }
+                    if (chosen.isBlank()) {
+                        vm.showStatus("Önce '+ Tanımla' veya '.pat Yükle' ile bir desen ekle", 3000L)
+                    } else {
+                        s.patSelectedId = chosen
+                        vm.setTool(com.kastamonushop.app.viewmodel.ActiveTool.PATTERN_STAMP)
+                        vm.showStatus("Desen Damgası Fırçası aktif — tuvalde seçili desenle boyayabilirsin", 2600L)
+                        onClose()
+                    }
                 },
                 label = { Text("Desen Damgası Fırçası", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
             )

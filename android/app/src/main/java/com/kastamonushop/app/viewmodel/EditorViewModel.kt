@@ -8282,12 +8282,12 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun colorSamplersMovePro(index: Int, x: Float, y: Float, sampleSize: Int, onResult: (List<com.kastamonushop.app.ColorSamplerPinUi>) -> Unit) {
+    fun colorSamplersMovePro(index: Int, x: Float, y: Float, sampleSize: Int, silent: Boolean = false, onResult: (List<com.kastamonushop.app.ColorSamplerPinUi>) -> Unit) {
         paintExecutor.execute {
             runCatching {
                 engine.colorSamplersMoveJson(index.toUInt(), x, y, sampleSize.toUInt())
                 val list = parseColorSamplersListJson(engine.colorSamplersListJson(sampleSize.toUInt()))
-                showStatus("Pin #${index + 1} taşındı", 1600L)
+                if (!silent) showStatus("Pin #${index + 1} taşındı", 1600L)
                 viewModelScope.launch(Dispatchers.Main) { onResult(list) }
             }.onFailure { err ->
                 showStatus("Renk pini taşınamadı: ${translateEngineErrorTr(err)}", 4200L)
@@ -8345,12 +8345,68 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    fun listBrushPresetsAsync(onResult: (List<Triple<String, Boolean, String>>) -> Unit) {
+        paintExecutor.execute {
+            val out = mutableListOf<Triple<String, Boolean, String>>()
+            runCatching {
+                val root = org.json.JSONObject(engine.listBrushPresetsJson())
+                val arr = root.optJSONArray("presets")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val nm = obj.optString("name", "").trim()
+                        val builtin = obj.optBoolean("builtin", true)
+                        val tip = obj.optString("tip", "round")
+                        if (nm.isNotBlank()) out.add(Triple(nm, builtin, tip))
+                    }
+                }
+            }.onFailure { err ->
+                showStatus("Fırça listesi okunamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            val ordered = out.filter { !it.second } + out.filter { it.second }
+            viewModelScope.launch(Dispatchers.Main) { onResult(ordered) }
+        }
+    }
+
+    fun selectBrushPresetPro(name: String) {
+        if (name.isBlank()) return
+        paintExecutor.execute {
+            runCatching {
+                engine.selectBrushPresetPro(name)
+                _uiState.update { it.copy(activeBrushPresetName = name) }
+                showStatus("Fırça seçildi: '$name'", 1800L)
+            }.onFailure { err ->
+                showStatus("Fırça seçilemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
     fun importBrushImageFromUri(context: Context, uri: Uri, onDone: () -> Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: error("Fırça görseli okunamadı")
+                val decoded = context.contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it)
+                } ?: error("Fırça görseli açılamadı")
+                val maxSide = 1024
+                val scaled = if (decoded.width > maxSide || decoded.height > maxSide) {
+                    val scale = maxSide.toFloat() / maxOf(decoded.width, decoded.height).toFloat()
+                    val nw = (decoded.width * scale).toInt().coerceAtLeast(1)
+                    val nh = (decoded.height * scale).toInt().coerceAtLeast(1)
+                    val sBmp = android.graphics.Bitmap.createScaledBitmap(decoded, nw, nh, true)
+                    if (sBmp !== decoded) decoded.recycle()
+                    sBmp
+                } else {
+                    decoded
+                }
+                val bytes = try {
+                    java.io.ByteArrayOutputStream().use { bos ->
+                        scaled.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
+                        bos.toByteArray()
+                    }
+                } finally {
+                    scaled.recycle()
+                }
                 val fut = java.util.concurrent.CompletableFuture<String>()
                 paintExecutor.execute {
                     try { fut.complete(engine.importBrushImageBytes(bytes, "custom_brush.png", "Görsel Fırça")) }
@@ -8358,7 +8414,7 @@ class EditorViewModel : ViewModel() {
                 }
                 val raw = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
                 val nm = runCatching { org.json.JSONObject(raw).optString("name", "Görsel Fırça") }.getOrDefault("Görsel Fırça")
-                _uiState.update { it.copy(isBusy = false) }
+                _uiState.update { it.copy(isBusy = false, activeBrushPresetName = nm) }
                 showStatus("Görselden fırça ucu oluşturuldu: '$nm'", 2600L)
                 withContext(Dispatchers.Main) { onDone() }
             }.onFailure { err ->
@@ -8368,11 +8424,11 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun setBrushTexturePatternPro(patternId: String, scale: Float, enabled: Boolean) {
+    fun setBrushTexturePatternPro(patternId: String, scale: Float, enabled: Boolean, silent: Boolean = false) {
         paintExecutor.execute {
             runCatching {
                 engine.setBrushTexturePatternPro(patternId, scale, enabled)
-                showStatus(if (enabled) "Fırça doku deseni aktif (%${scale.toInt()})" else "Fırça doku deseni kapatıldı", 2000L)
+                if (!silent) showStatus(if (enabled) "Fırça doku deseni aktif (%${scale.toInt()})" else "Fırça doku deseni kapatıldı", 2000L)
             }.onFailure { err ->
                 showStatus("Fırça dokusu ayarlanamadı: ${translateEngineErrorTr(err)}", 4200L)
             }
@@ -8400,27 +8456,34 @@ class EditorViewModel : ViewModel() {
     ) {
         if (samples.isEmpty()) return
         val cur = _uiState.value
+        _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
-            invalidateProxyQueue()
-            runCatching {
-                val info = engine.applyPatternStampStroke(
-                    samples,
-                    patternId,
-                    scale,
-                    angle,
-                    aligned,
-                    impressionist,
-                    cur.brushSize,
-                    cur.brushOpacity,
-                    "normal"
-                )
-                val layers = engine.getLayers()
-                val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
-                NativeSurfaceBridge.nativeRenderFrame()
-                _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds) }
-                refreshLayerThumbnails(force = false)
-            }.onFailure { err ->
-                showStatus("Desen damgası hatası: ${translateEngineErrorTr(err)}", 4200L)
+            try {
+                invalidateProxyQueue()
+                runCatching {
+                    val info = engine.applyPatternStampStroke(
+                        samples,
+                        patternId,
+                        scale,
+                        angle,
+                        aligned,
+                        impressionist,
+                        cur.brushSize,
+                        cur.brushHardness,
+                        cur.brushOpacity,
+                        "normal"
+                    )
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Desen damgası hatası: ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -8428,6 +8491,7 @@ class EditorViewModel : ViewModel() {
     fun swapDualColorsPro() {
         paintExecutor.execute {
             runCatching {
+                engine.setDualColorsPro(_uiState.value.colorHex, _uiState.value.bgColorHex)
                 val root = org.json.JSONObject(engine.swapDualColorsPro())
                 val fg = root.optString("foreground", _uiState.value.colorHex)
                 val bg = root.optString("background", _uiState.value.bgColorHex)
@@ -8565,6 +8629,16 @@ class EditorViewModel : ViewModel() {
                 showStatus("Yerleşik LUT listesi yüklenemedi: ${translateEngineErrorTr(err)}", 4200L)
             }
             viewModelScope.launch(Dispatchers.Main) { onResult(out) }
+        }
+    }
+
+    fun updateProxyBuiltinColorLookup(lookId: String, opacity: Float) {
+        if (lookId.isBlank()) return
+        paintExecutor.execute {
+            runCatching {
+                engine.updateProxyBuiltinColorLookup(lookId, opacity)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
         }
     }
 

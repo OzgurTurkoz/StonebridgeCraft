@@ -271,7 +271,8 @@ internal fun CubeLutPanel(
     fileName: String,
     opacityPct: Float,
     builtinLooks: List<Pair<String, String>> = emptyList(),
-    onApplyBuiltinLook: (String) -> Unit = {},
+    selectedBuiltinLookId: String = "",
+    onSelectBuiltinLook: (String) -> Unit = {},
     onPickFile: () -> Unit,
     onOpacity: (Float) -> Unit,
     onClose: () -> Unit,
@@ -308,8 +309,8 @@ internal fun CubeLutPanel(
             ) {
                 builtinLooks.forEach { (id, lbl) ->
                     ProPill(
-                        selected = false,
-                        onClick = { onApplyBuiltinLook(id) },
+                        selected = selectedBuiltinLookId == id,
+                        onClick = { onSelectBuiltinLook(id) },
                         label = { Text(lbl, fontSize = 10.5.sp) }
                     )
                 }

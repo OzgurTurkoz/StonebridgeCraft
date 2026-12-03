@@ -645,7 +645,7 @@ fun StonebridgeStudioScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            vm.importBrushAbrFromUri(context, uri)
+            vm.importBrushAbrFromUri(context, uri) { s.brushPresetsRefreshTick++ }
         }
     }
     val importBrushImageLauncher = rememberLauncherForActivityResult(
@@ -653,9 +653,10 @@ fun StonebridgeStudioScreen(
     ) { res ->
         val uri = if (res.resultCode == Activity.RESULT_OK) res.data?.data else null
         if (uri != null) {
-            vm.importBrushImageFromUri(context, uri)
+            vm.importBrushImageFromUri(context, uri) { s.brushPresetsRefreshTick++ }
         }
     }
+    var lastColorSamplerMoveMs by remember { mutableLongStateOf(0L) }
 
     val frameImagePickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -926,7 +927,11 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     },
                     onColorSamplerMove = { dx, dy ->
                         if (s.movingColorSamplerIdx >= 0) {
-                            vm.colorSamplersMovePro(s.movingColorSamplerIdx, dx, dy, s.colorSamplerSize) { s.colorSamplers = it }
+                            val now = android.os.SystemClock.uptimeMillis()
+                            if (now - lastColorSamplerMoveMs >= 32L) {
+                                lastColorSamplerMoveMs = now
+                                vm.colorSamplersMovePro(s.movingColorSamplerIdx, dx, dy, s.colorSamplerSize, silent = true) { s.colorSamplers = it }
+                            }
                         }
                     },
                     onColorSamplerUp = {
@@ -4211,6 +4216,18 @@ val openDocLauncher = rememberLauncherForActivityResult(
         // v2.9.26 Parça 3: Live Persistent Color Sampler Pins Overlay
         if (s.colorSamplers.isNotEmpty()) {
             val cv = s.canvasViewRef
+            val samplerBgPaint = remember {
+                android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.argb(220, 15, 23, 42)
+                    style = android.graphics.Paint.Style.FILL
+                }
+            }
+            val samplerTxtPaint = remember {
+                android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = 26f
+                    isFakeBoldText = true
+                }
+            }
             if (cv != null) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val _camTick = s.cameraTick
@@ -4228,24 +4245,16 @@ val openDocLauncher = rememberLauncherForActivityResult(
                         drawLine(ringCol, Offset(cx, cy - 18f), Offset(cx, cy - 11f), strokeWidth = 2f)
                         drawLine(ringCol, Offset(cx, cy + 11f), Offset(cx, cy + 18f), strokeWidth = 2f)
                         drawIntoCanvas { canvas ->
-                            val bgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                color = android.graphics.Color.argb(220, 15, 23, 42)
-                                style = android.graphics.Paint.Style.FILL
-                            }
-                            val txtPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                color = if (isMoving) android.graphics.Color.rgb(245, 158, 11) else android.graphics.Color.WHITE
-                                textSize = 26f
-                                isFakeBoldText = true
-                            }
+                            samplerTxtPaint.color = if (isMoving) android.graphics.Color.rgb(245, 158, 11) else android.graphics.Color.WHITE
                             val tag = "#${pin.number}"
-                            val tw = txtPaint.measureText(tag)
+                            val tw = samplerTxtPaint.measureText(tag)
                             val bx = cx + 13f
                             val by = cy - 14f
                             canvas.nativeCanvas.drawRoundRect(
                                 bx - 5f, by - 24f, bx + tw + 6f, by + 6f,
-                                8f, 8f, bgPaint
+                                8f, 8f, samplerBgPaint
                             )
-                            canvas.nativeCanvas.drawText(tag, bx, by, txtPaint)
+                            canvas.nativeCanvas.drawText(tag, bx, by, samplerTxtPaint)
                         }
                     }
                 }
