@@ -16372,7 +16372,10 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
-        let pts_json: Vec<Value> = samples.iter().map(sample_to_json).collect();
+        let pts_json: Vec<Value> = samples
+            .iter()
+            .map(|pt| json!([pt.x as f64, pt.y as f64, pt.pressure.clamp(0.01, 1.0) as f64]))
+            .collect();
         let mut params = serde_json::Map::new();
         params.insert("points".into(), Value::Array(pts_json));
         params.insert("size".into(), json!(size_px.clamp(1.0, 500.0) as f64));
