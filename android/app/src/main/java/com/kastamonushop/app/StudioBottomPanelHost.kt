@@ -127,7 +127,9 @@ internal fun StudioBottomPanelHost(
     onExportSwatches: () -> Unit = {},
     onImportGrd: () -> Unit = {},
     onImportPat: () -> Unit = {},
-    onExportPat: () -> Unit = {}
+    onExportPat: () -> Unit = {},
+    onImportAtn: () -> Unit = {},
+    onExportAtn: (String) -> Unit = {}
 ) {
             val activeColor = remember(state.colorHex) {
                 runCatching { Color(AndroidColor.parseColor(state.colorHex)) }
@@ -2004,6 +2006,23 @@ internal fun StudioBottomPanelHost(
                     panel = panel,
                     vm = vm,
                     s = s
+                )
+                BottomPanel.ACTIONS_RECORDER_PRO_EDIT -> ActionsRecorderProPanel(
+                    vm = vm,
+                    s = s,
+                    onImportAtn = onImportAtn,
+                    onExportAtn = onExportAtn,
+                    onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+                )
+                BottomPanel.FACE_PORTRAIT_PRO_EDIT -> FacePortraitProPanel(
+                    vm = vm,
+                    s = s,
+                    onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+                )
+                BottomPanel.COLOR_SAMPLERS_PRO_EDIT -> ColorSamplersProPanel(
+                    vm = vm,
+                    s = s,
+                    onClose = { s.movingColorSamplerIdx = -1; s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 )
                 else -> Unit
             }

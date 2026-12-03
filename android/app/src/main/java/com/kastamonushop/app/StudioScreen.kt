@@ -621,6 +621,24 @@ fun StonebridgeStudioScreen(
         }
     }
 
+    var pendingAtnExportSet by remember { mutableStateOf("") }
+    val importAtnLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            vm.actionsImportAtnFromUri(context, uri) {
+                s.actionsRefreshTick++
+            }
+        }
+    }
+    val exportAtnLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            vm.actionsExportAtnToUri(context, uri, pendingAtnExportSet)
+        }
+    }
+
     val frameImagePickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { res ->
@@ -809,7 +827,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             t == ActiveTool.ART_HISTORY_BRUSH ||
                             (t == ActiveTool.HEALING_BRUSH && !vm.uiState.value.pickingCloneSource)
                     },
-                    isEyedropperActive = { vm.uiState.value.activeTool == ActiveTool.EYEDROPPER },
+                    isEyedropperActive = { vm.uiState.value.activeTool == ActiveTool.EYEDROPPER || currentPanelState == BottomPanel.COLOR_SAMPLERS_PRO_EDIT },
                     isRulerEnabled = { vm.uiState.value.rulerEnabled },
                     isMirrorDragActive = { currentPanelState == BottomPanel.MIRROR_EDIT },
                     isMirrorVerticalAxis = { currentMirrorModeState.isVerticalAxis },
@@ -867,7 +885,19 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     },
                     onRulerPreview = { preview -> s.rulerPreview = preview },
                     onRulerStrokeCommit = { samples -> vm.commitRulerStroke(samples) },
-                    onEyedropperSample = { dx, dy -> vm.sampleColorAt(dx, dy) },
+                    onEyedropperSample = { dx, dy ->
+                        if (currentPanelState == BottomPanel.COLOR_SAMPLERS_PRO_EDIT) {
+                            if (s.movingColorSamplerIdx >= 0) {
+                                val moveIdx = s.movingColorSamplerIdx
+                                s.movingColorSamplerIdx = -1
+                                vm.colorSamplersMovePro(moveIdx, dx, dy, s.colorSamplerSize) { s.colorSamplers = it }
+                            } else {
+                                vm.colorSamplersAddPro(dx, dy, s.colorSamplerSize) { s.colorSamplers = it }
+                            }
+                        } else {
+                            vm.sampleColorAt(dx, dy)
+                        }
+                    },
                     onMirrorAxisDrag = { ratio ->
                         s.mirrorAxisRatio = ratio
                         pushGpuMirrorPreview(currentMirrorModeState, ratio)
@@ -3270,6 +3300,37 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         vm.showStatus(msg, 2200L)
                                     }
                                 )
+                                MoreTile(
+                                    icon = Icons.Default.MovieFilter,
+                                    label = "Makro",
+                                    badge = if (s.actionsRecordingName != null) "KAYIT" else ".ATN",
+                                    active = s.actionsRecordingName != null || s.activePanel == BottomPanel.ACTIONS_RECORDER_PRO_EDIT,
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        s.activePanel = BottomPanel.ACTIONS_RECORDER_PRO_EDIT
+                                    }
+                                )
+                                MoreTile(
+                                    icon = Icons.Default.Face,
+                                    label = "Portre AI",
+                                    active = s.activePanel == BottomPanel.FACE_PORTRAIT_PRO_EDIT,
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        s.activePanel = BottomPanel.FACE_PORTRAIT_PRO_EDIT
+                                    }
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MoreTile(
+                                    icon = Icons.Default.Colorize,
+                                    label = "Renk Pini",
+                                    badge = if (s.colorSamplers.isNotEmpty()) "${s.colorSamplers.size}/10" else null,
+                                    active = s.colorSamplers.isNotEmpty() || s.activePanel == BottomPanel.COLOR_SAMPLERS_PRO_EDIT,
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        s.activePanel = BottomPanel.COLOR_SAMPLERS_PRO_EDIT
+                                    }
+                                )
                             }
                         }
                     }
@@ -4063,6 +4124,85 @@ val openDocLauncher = rememberLauncherForActivityResult(
             }
         }
 
+        // v2.9.26 Parça 3: Live Face Detection & 5-Landmark Overlay
+        if (s.activePanel == BottomPanel.FACE_PORTRAIT_PRO_EDIT && s.detectedFaces.isNotEmpty()) {
+            val cv = s.canvasViewRef
+            if (cv != null) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val _camTick = s.cameraTick
+                    s.detectedFaces.forEachIndexed { idx, f ->
+                        val isSel = idx == s.selectedFaceIdx
+                        val boxColor = if (isSel) Color(0xFFF59E0B) else Color(0xAA38BDF8)
+                        val p0 = cv.docToScreen(f.x, f.y)
+                        val p1 = cv.docToScreen(f.x + f.w, f.y)
+                        val p2 = cv.docToScreen(f.x + f.w, f.y + f.h)
+                        val p3 = cv.docToScreen(f.x, f.y + f.h)
+                        val sw = if (isSel) 3.5f else 2f
+                        drawLine(boxColor, Offset(p0.first, p0.second), Offset(p1.first, p1.second), strokeWidth = sw)
+                        drawLine(boxColor, Offset(p1.first, p1.second), Offset(p2.first, p2.second), strokeWidth = sw)
+                        drawLine(boxColor, Offset(p2.first, p2.second), Offset(p3.first, p3.second), strokeWidth = sw)
+                        drawLine(boxColor, Offset(p3.first, p3.second), Offset(p0.first, p0.second), strokeWidth = sw)
+                        if (isSel) {
+                            listOf(f.rightEye, f.leftEye, f.nose, f.mouthRight, f.mouthLeft).forEach { (lx, ly) ->
+                                val lp = cv.docToScreen(lx, ly)
+                                drawCircle(Color(0xFF38BDF8), radius = 5.5f, center = Offset(lp.first, lp.second))
+                                drawCircle(Color.White, radius = 2.2f, center = Offset(lp.first, lp.second))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // v2.9.26 Parça 3: Live Persistent Color Sampler Pins Overlay
+        if (s.colorSamplers.isNotEmpty()) {
+            val cv = s.canvasViewRef
+            if (cv != null) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val _camTick = s.cameraTick
+                    s.colorSamplers.forEach { pin ->
+                        val sp = cv.docToScreen(pin.x, pin.y)
+                        val cx = sp.first
+                        val cy = sp.second
+                        val isMoving = s.movingColorSamplerIdx == pin.index
+                        val ringCol = if (isMoving) Color(0xFFF59E0B) else Color.White
+                        drawCircle(Color(0xAA000000), radius = 14f, center = Offset(cx, cy))
+                        drawCircle(Color(pin.r, pin.g, pin.b), radius = 9f, center = Offset(cx, cy))
+                        drawCircle(ringCol, radius = 11f, center = Offset(cx, cy), style = Stroke(width = 2.2f))
+                        drawLine(ringCol, Offset(cx - 18f, cy), Offset(cx - 11f, cy), strokeWidth = 2f)
+                        drawLine(ringCol, Offset(cx + 11f, cy), Offset(cx + 18f, cy), strokeWidth = 2f)
+                        drawLine(ringCol, Offset(cx, cy - 18f), Offset(cx, cy - 11f), strokeWidth = 2f)
+                        drawLine(ringCol, Offset(cx, cy + 11f), Offset(cx, cy + 18f), strokeWidth = 2f)
+                    }
+                }
+            }
+        }
+
+        // v2.9.26 Parça 3: Live Action Recording Quick-Stop Pill
+        val recName = s.actionsRecordingName
+        if (recName != null && !s.showLayers && !s.showHistoryDrawer) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(start = 12.dp, top = if (s.safeZoneMode != "off") 120.dp else 70.dp)
+                    .heightIn(min = 44.dp)
+                    .clickable {
+                        vm.actionsRecordStopPro {
+                            s.actionsRecordingName = null
+                            s.actionsRefreshTick++
+                        }
+                    },
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xEE7F1D1D),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFCA5A5))
+            ) {
+                Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    Text("● KAYITTA: $recName  ■ Durdur", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
         // v2.9.19 1-Tap Symmetry Quick-Dismiss Badge
         if (s.symMode != "off" && s.activePanel != BottomPanel.SYMMETRY_PRO_EDIT) {
             val symLabel = when (s.symMode) {
@@ -4351,7 +4491,12 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 onExportSwatches = { exportSwatchesLauncher.launch("StonebridgeCraft_kartela.aco") },
                 onImportGrd = { importGrdLauncher.launch(arrayOf("*/*")) },
                 onImportPat = { importPatLauncher.launch(arrayOf("*/*")) },
-                onExportPat = { exportPatLauncher.launch("StonebridgeCraft_desenler.pat") }
+                onExportPat = { exportPatLauncher.launch("StonebridgeCraft_desenler.pat") },
+                onImportAtn = { importAtnLauncher.launch(arrayOf("*/*")) },
+                onExportAtn = { setName ->
+                    pendingAtnExportSet = setName
+                    exportAtnLauncher.launch("StonebridgeCraft_eylemler.atn")
+                }
             )
         }
         }

@@ -7880,6 +7880,438 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    // ==================== v2.9.26 PARÇA 3: ACTIONS (.atn), FACE PORTRAIT AI, COLOR SAMPLERS ====================
+
+    fun actionsListAsync(
+        onResult: (actions: List<Triple<String, Int, String?>>, sets: List<String>, recording: String?, toolRecording: Boolean) -> Unit
+    ) {
+        paintExecutor.execute {
+            val acts = mutableListOf<Triple<String, Int, String?>>()
+            val sets = mutableListOf<String>()
+            var rec: String? = null
+            var toolRec = false
+            runCatching {
+                val root = org.json.JSONObject(engine.actionsListJson())
+                rec = if (root.isNull("recording")) null else root.optString("recording", "").ifBlank { null }
+                toolRec = root.optBoolean("toolRecording", false)
+                val sArr = root.optJSONArray("sets")
+                if (sArr != null) {
+                    for (i in 0 until sArr.length()) {
+                        val sn = sArr.optString(i, "")
+                        if (sn.isNotBlank()) sets.add(sn)
+                    }
+                }
+                val aArr = root.optJSONArray("actions")
+                if (aArr != null) {
+                    for (i in 0 until aArr.length()) {
+                        val obj = aArr.optJSONObject(i) ?: continue
+                        val nm = obj.optString("name", "")
+                        val cnt = obj.optInt("steps", 0)
+                        val st = if (obj.isNull("set")) null else obj.optString("set", "").ifBlank { null }
+                        if (nm.isNotBlank()) acts.add(Triple(nm, cnt, st))
+                    }
+                }
+            }.onFailure { err ->
+                showStatus("Eylemler yüklenemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            viewModelScope.launch(Dispatchers.Main) { onResult(acts, sets, rec, toolRec) }
+        }
+    }
+
+    fun actionsGetStepsAsync(actionName: String, onResult: (List<Triple<Int, String, Boolean>>) -> Unit) {
+        paintExecutor.execute {
+            val out = mutableListOf<Triple<Int, String, Boolean>>()
+            runCatching {
+                val root = org.json.JSONObject(engine.actionsGetJson(actionName))
+                val disabled = mutableSetOf<Int>()
+                val dArr = root.optJSONArray("disabled")
+                if (dArr != null) {
+                    for (i in 0 until dArr.length()) disabled.add(dArr.optInt(i, -1))
+                }
+                val stepsArr = root.optJSONArray("steps")
+                if (stepsArr != null) {
+                    for (i in 0 until stepsArr.length()) {
+                        val st = stepsArr.optJSONArray(i) ?: continue
+                        val cmdId = st.optString(0, "adım")
+                        out.add(Triple(i, cmdId, i !in disabled))
+                    }
+                }
+            }.onFailure { err ->
+                showStatus("Eylem adımları okunamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            viewModelScope.launch(Dispatchers.Main) { onResult(out) }
+        }
+    }
+
+    fun actionsRecordStartPro(name: String, setName: String, allowTools: Boolean, onDone: (String) -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                val raw = engine.actionsRecordStart(name, setName, allowTools)
+                val recName = runCatching { org.json.JSONObject(raw).optString("action", name) }.getOrDefault(name)
+                showStatus("Kayıt başladı: '$recName' — yaptığın düzenlemeler kaydedilecek", 2800L)
+                viewModelScope.launch(Dispatchers.Main) { onDone(recName) }
+            }.onFailure { err ->
+                showStatus("Eylem kaydı başlatılamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun actionsRecordStopPro(onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                val raw = engine.actionsRecordStop()
+                val obj = runCatching { org.json.JSONObject(raw) }.getOrNull()
+                val nm = obj?.optString("action", "Eylem") ?: "Eylem"
+                val cnt = obj?.optInt("steps", 0) ?: 0
+                showStatus("Kayıt durduruldu: '$nm' ($cnt adım)", 2600L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Kayıt durdurulamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun actionsPlayPro(actionName: String, fromStep: Int = 0, singleHistoryState: Boolean = true, onDone: () -> Unit = {}) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                invalidateProxyQueue()
+                runCatching {
+                    val raw = engine.actionsPlay(actionName, fromStep, singleHistoryState)
+                    val obj = runCatching { org.json.JSONObject(raw) }.getOrNull()
+                    val ran = obj?.optInt("ran", 0) ?: 0
+                    val failed = obj?.optJSONObject("failed")
+                    val info = engine.getDocumentInfo()
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers,
+                            allLayerBounds = bounds,
+                            isBusy = false
+                        )
+                    }
+                    refreshLayerThumbnails(force = false)
+                    if (failed != null) {
+                        val fErr = failed.optString("error", "Bilinmeyen hata")
+                        showStatus("'$actionName' kısmen çalıştı ($ran adım). Durduğu hata: $fErr", 4200L)
+                    } else {
+                        showStatus("'$actionName' oynatıldı ($ran adım)", 2400L)
+                    }
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Eylem oynatılamadı: ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun actionsToggleStepPro(actionName: String, stepIndex: Int, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.actionsToggleStep(actionName, stepIndex.toUInt())
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Adım durumu değiştirilemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun actionsDeletePro(actionName: String, stepIndex: Int = -1, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.actionsDelete(actionName, stepIndex)
+                showStatus(if (stepIndex >= 0) "Adım silindi" else "'$actionName' silindi", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Silme hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun actionsRenamePro(actionName: String, newName: String, onDone: () -> Unit = {}) {
+        if (newName.isBlank()) return
+        paintExecutor.execute {
+            runCatching {
+                engine.actionsRename(actionName, newName.trim())
+                showStatus("Yeniden adlandırıldı: '${newName.trim()}'", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Yeniden adlandırılamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun actionsDuplicatePro(actionName: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.actionsDuplicate(actionName)
+                showStatus("'$actionName' kopyalandı", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Kopyalanamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun actionsNewSetPro(setName: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.actionsNewSet(setName.trim())
+                showStatus("Klasör oluşturuldu: '${setName.trim().ifBlank { "Yeni Set" }}'", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Klasör oluşturulamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun actionsImportAtnFromUri(context: Context, uri: Uri, onDone: () -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error(".atn dosyası okunamadı")
+                val fut = java.util.concurrent.CompletableFuture<String>()
+                paintExecutor.execute {
+                    try { fut.complete(engine.actionsImportAtnBytes(bytes, "", false)) }
+                    catch (t: Throwable) { fut.completeExceptionally(t) }
+                }
+                val raw = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                val count = runCatching { org.json.JSONObject(raw).optJSONArray("actions")?.length() ?: 1 }.getOrDefault(1)
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus(".atn eylem paketi yüklendi ($count eylem)", 2600L)
+                withContext(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus(".atn yükleme hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun actionsExportAtnToUri(context: Context, uri: Uri, setName: String = "") {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                val fut = java.util.concurrent.CompletableFuture<ByteArray>()
+                paintExecutor.execute {
+                    try { fut.complete(engine.actionsExportAtnBytes(setName)) }
+                    catch (t: Throwable) { fut.completeExceptionally(t) }
+                }
+                val bytes = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: error("Hedef dosyaya yazılamadı")
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Eylemler .atn olarak kaydedildi (${bytes.size} B)", 2600L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus(".atn dışa aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun detectFacesAsync(
+        minScore: Float = 0.5f,
+        sampleAllLayers: Boolean = true,
+        onResult: (List<com.kastamonushop.app.DetectedFaceUi>) -> Unit
+    ) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            val out = mutableListOf<com.kastamonushop.app.DetectedFaceUi>()
+            try {
+                runCatching {
+                    val root = org.json.JSONObject(engine.detectFacesJson(minScore, sampleAllLayers))
+                    val arr = root.optJSONArray("faces")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val f = arr.optJSONObject(i) ?: continue
+                            val score = f.optDouble("score", 0.0).toFloat()
+                            val r = f.optJSONArray("rect") ?: continue
+                            val lm = f.optJSONObject("landmarks") ?: continue
+                            fun pt(key: String): Pair<Float, Float> {
+                                val a = lm.optJSONArray(key)
+                                return if (a != null && a.length() >= 2) {
+                                    a.optDouble(0, 0.0).toFloat() to a.optDouble(1, 0.0).toFloat()
+                                } else 0f to 0f
+                            }
+                            out.add(
+                                com.kastamonushop.app.DetectedFaceUi(
+                                    score = score,
+                                    x = r.optDouble(0, 0.0).toFloat(),
+                                    y = r.optDouble(1, 0.0).toFloat(),
+                                    w = r.optDouble(2, 0.0).toFloat(),
+                                    h = r.optDouble(3, 0.0).toFloat(),
+                                    rightEye = pt("rightEye"),
+                                    leftEye = pt("leftEye"),
+                                    nose = pt("nose"),
+                                    mouthRight = pt("mouthRight"),
+                                    mouthLeft = pt("mouthLeft")
+                                )
+                            )
+                        }
+                    }
+                    showStatus(
+                        if (out.isEmpty()) "Yüz bulunamadı — güven eşiğini %30'a düşürüp tekrar dene"
+                        else "${out.size} yüz algılandı (5 anatomik nokta hazır)",
+                        2600L
+                    )
+                }.onFailure { err ->
+                    showStatus("Yüz algılama hatası: ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+            viewModelScope.launch(Dispatchers.Main) { onResult(out) }
+        }
+    }
+
+    fun applyFacePortraitPro(
+        face: com.kastamonushop.app.DetectedFaceUi,
+        skinSmooth: Float,
+        eyeBright: Float,
+        teethWhiten: Float,
+        faceLight: Float,
+        onDone: () -> Unit = {}
+    ) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                invalidateProxyQueue()
+                runCatching {
+                    val rect = listOf(face.x, face.y, face.w, face.h)
+                    val lm = listOf(
+                        face.rightEye.first, face.rightEye.second,
+                        face.leftEye.first, face.leftEye.second,
+                        face.nose.first, face.nose.second,
+                        face.mouthRight.first, face.mouthRight.second,
+                        face.mouthLeft.first, face.mouthLeft.second
+                    )
+                    val info = engine.applyFacePortraitPro(rect, lm, skinSmooth, eyeBright, teethWhiten, faceLight)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers,
+                            allLayerBounds = bounds,
+                            isBusy = false
+                        )
+                    }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Yüz portre rötuşu katman olarak uygulandı (tek Geri Al)", 2600L)
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Portre rötuş hatası: ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    private fun parseColorSamplersListJson(raw: String): List<com.kastamonushop.app.ColorSamplerPinUi> {
+        val out = mutableListOf<com.kastamonushop.app.ColorSamplerPinUi>()
+        val root = org.json.JSONObject(raw)
+        val arr = root.optJSONArray("samplers") ?: return out
+        for (i in 0 until arr.length()) {
+            val s = arr.optJSONObject(i) ?: continue
+            val pos = s.optJSONArray("position") ?: continue
+            val rgb = s.optJSONObject("rgb")
+            val cmyk = s.optJSONObject("cmyk")
+            val r = rgb?.optInt("r", 0)?.coerceIn(0, 255) ?: 0
+            val g = rgb?.optInt("g", 0)?.coerceIn(0, 255) ?: 0
+            val b = rgb?.optInt("b", 0)?.coerceIn(0, 255) ?: 0
+            val hex = String.format("#%02X%02X%02X", r, g, b)
+            out.add(
+                com.kastamonushop.app.ColorSamplerPinUi(
+                    index = s.optInt("index", i),
+                    number = s.optInt("number", i + 1),
+                    x = pos.optDouble(0, 0.0).toFloat(),
+                    y = pos.optDouble(1, 0.0).toFloat(),
+                    r = r,
+                    g = g,
+                    b = b,
+                    hex = hex,
+                    c = cmyk?.optInt("c", 0) ?: 0,
+                    m = cmyk?.optInt("m", 0) ?: 0,
+                    yk = cmyk?.optInt("y", 0) ?: 0,
+                    k = cmyk?.optInt("k", 0) ?: 0
+                )
+            )
+        }
+        return out
+    }
+
+    fun colorSamplersListAsync(sampleSize: Int, onResult: (List<com.kastamonushop.app.ColorSamplerPinUi>) -> Unit) {
+        paintExecutor.execute {
+            val out = mutableListOf<com.kastamonushop.app.ColorSamplerPinUi>()
+            runCatching {
+                out.addAll(parseColorSamplersListJson(engine.colorSamplersListJson(sampleSize.toUInt())))
+            }.onFailure { err ->
+                showStatus("Renk pinleri okunamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            viewModelScope.launch(Dispatchers.Main) { onResult(out) }
+        }
+    }
+
+    fun colorSamplersAddPro(x: Float, y: Float, sampleSize: Int, onResult: (List<com.kastamonushop.app.ColorSamplerPinUi>) -> Unit) {
+        paintExecutor.execute {
+            runCatching {
+                engine.colorSamplersAddJson(x, y, sampleSize.toUInt())
+                val list = parseColorSamplersListJson(engine.colorSamplersListJson(sampleSize.toUInt()))
+                showStatus("Renk pini #${list.size} eklendi", 1600L)
+                viewModelScope.launch(Dispatchers.Main) { onResult(list) }
+            }.onFailure { err ->
+                showStatus("Renk pini eklenemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun colorSamplersMovePro(index: Int, x: Float, y: Float, sampleSize: Int, onResult: (List<com.kastamonushop.app.ColorSamplerPinUi>) -> Unit) {
+        paintExecutor.execute {
+            runCatching {
+                engine.colorSamplersMoveJson(index.toUInt(), x, y, sampleSize.toUInt())
+                val list = parseColorSamplersListJson(engine.colorSamplersListJson(sampleSize.toUInt()))
+                showStatus("Pin #${index + 1} taşındı", 1600L)
+                viewModelScope.launch(Dispatchers.Main) { onResult(list) }
+            }.onFailure { err ->
+                showStatus("Renk pini taşınamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun colorSamplersDeletePro(index: Int, sampleSize: Int, onResult: (List<com.kastamonushop.app.ColorSamplerPinUi>) -> Unit) {
+        paintExecutor.execute {
+            runCatching {
+                engine.colorSamplersDeleteJson(index.toUInt())
+                val list = parseColorSamplersListJson(engine.colorSamplersListJson(sampleSize.toUInt()))
+                showStatus("Pin silindi", 1600L)
+                viewModelScope.launch(Dispatchers.Main) { onResult(list) }
+            }.onFailure { err ->
+                showStatus("Pin silinemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun colorSamplersClearPro(onResult: (List<com.kastamonushop.app.ColorSamplerPinUi>) -> Unit) {
+        paintExecutor.execute {
+            runCatching {
+                engine.colorSamplersClearJson()
+                showStatus("Tüm renk pinleri temizlendi", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onResult(emptyList()) }
+            }.onFailure { err ->
+                showStatus("Pinler temizlenemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
     fun refreshActiveSmartFilters() {
         paintExecutor.execute {
             runCatching {

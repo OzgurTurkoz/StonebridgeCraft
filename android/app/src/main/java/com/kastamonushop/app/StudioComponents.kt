@@ -181,6 +181,9 @@ internal enum class BottomPanel {
     OPENTYPE_PRO_EDIT,
     VECTOR_NODE_PRO_EDIT,
     LOGO_GEOMETRY_PRO_EDIT,
+    ACTIONS_RECORDER_PRO_EDIT,
+    FACE_PORTRAIT_PRO_EDIT,
+    COLOR_SAMPLERS_PRO_EDIT,
 }
 
 internal data class BlendModeOption(

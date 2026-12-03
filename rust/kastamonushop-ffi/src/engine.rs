@@ -1911,6 +1911,34 @@ fn ks_b64_decode(input: &str) -> Result<Vec<u8>, EngineError> {
     Ok(out)
 }
 
+fn normalize_sampler_size(sz: u32) -> u32 {
+    match sz {
+        0..=1 => 1,
+        2..=3 => 3,
+        4..=7 => 5,
+        8..=20 => 11,
+        21..=40 => 31,
+        41..=75 => 51,
+        _ => 101,
+    }
+}
+
+fn ellipse_mask(px: f32, py: f32, cx: f32, cy: f32, rx: f32, ry: f32, feather: f32) -> f32 {
+    let dx = (px - cx) / rx.max(1.0);
+    let dy = (py - cy) / ry.max(1.0);
+    let d = (dx * dx + dy * dy).sqrt();
+    if d >= 1.0 {
+        return 0.0;
+    }
+    let inner = (1.0 - feather.clamp(0.05, 0.95)).max(0.0);
+    if d <= inner {
+        1.0
+    } else {
+        let t = ((d - inner) / (1.0 - inner).max(0.01)).clamp(0.0, 1.0);
+        1.0 - (t * t * (3.0 - 2.0 * t))
+    }
+}
+
 fn find_primary_photo_raster_layer(doc: &Document, active: Option<LayerId>) -> Option<(LayerId, bool)> {
     let active_is_photo = active
         .and_then(|aid| doc.layers.iter().find(|l| l.id == aid))
@@ -15768,6 +15796,468 @@ impl KastamonuEngine {
         Ok(bytes)
     }
 
+    // ==================== v2.9.26 PARÇA 3: ACTIONS (.atn), FACE PORTRAIT AI, COLOR SAMPLERS ====================
+
+    pub fn actions_list_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("actions.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn actions_get_json(&self, action_name: String) -> Result<String, EngineError> {
+        let nm = action_name.trim();
+        if nm.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Eylem adı boş olamaz".into() });
+        }
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("actions.get", json!({ "action": nm }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn actions_record_start(
+        &self,
+        name: String,
+        set_name: String,
+        allow_tools: bool,
+    ) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let _ = guard
+            .session
+            .execute("actions.allowToolRecording", json!({ "enabled": allow_tools }));
+        let mut params = serde_json::Map::new();
+        if !name.trim().is_empty() {
+            params.insert("name".into(), json!(name.trim()));
+        }
+        if !set_name.trim().is_empty() {
+            params.insert("set".into(), json!(set_name.trim()));
+        }
+        let val = guard
+            .session
+            .execute("actions.record", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn actions_record_stop(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("actions.stop", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn actions_play(
+        &self,
+        action_name: String,
+        from_step: i32,
+        single_history_state: bool,
+    ) -> Result<String, EngineError> {
+        let nm = action_name.trim();
+        if nm.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Oynatılacak eylem adı boş".into() });
+        }
+        let mut guard = self.core.lock();
+        let _ = guard
+            .session
+            .execute("actions.setHistory", json!({ "singleState": single_history_state }));
+        let mut params = serde_json::Map::new();
+        params.insert("action".into(), json!(nm));
+        if from_step > 0 {
+            params.insert("from".into(), json!(from_step as u32));
+        }
+        let val = guard
+            .session
+            .execute("actions.play", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.dirty_canvas = true;
+        Ok(val.to_string())
+    }
+
+    pub fn actions_toggle_step(&self, action_name: String, step_index: u32) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("actions.toggle", json!({ "action": action_name.trim(), "step": step_index }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn actions_delete(&self, action_name: String, step_index: i32) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let params = if step_index >= 0 {
+            json!({ "action": action_name.trim(), "step": step_index as u32 })
+        } else {
+            json!({ "action": action_name.trim() })
+        };
+        let val = guard
+            .session
+            .execute("actions.delete", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn actions_rename(&self, action_name: String, new_name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("actions.rename", json!({ "action": action_name.trim(), "name": new_name.trim() }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn actions_duplicate(&self, action_name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("actions.duplicate", json!({ "action": action_name.trim() }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn actions_new_set(&self, set_name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let params = if set_name.trim().is_empty() {
+            json!({})
+        } else {
+            json!({ "name": set_name.trim() })
+        };
+        let val = guard
+            .session
+            .execute("actions.newSet", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn actions_import_atn_bytes(
+        &self,
+        bytes: Vec<u8>,
+        set_override: String,
+        replace: bool,
+    ) -> Result<String, EngineError> {
+        if bytes.is_empty() {
+            return Err(EngineError::InvalidParams { detail: ".atn eylem dosyası boş".into() });
+        }
+        let mut guard = self.core.lock();
+        let mut params = serde_json::Map::new();
+        params.insert("data".into(), json!(ks_b64_encode(&bytes)));
+        params.insert("replace".into(), json!(replace));
+        if !set_override.trim().is_empty() {
+            params.insert("set".into(), json!(set_override.trim()));
+        }
+        let val = guard
+            .session
+            .execute("actions.load", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn actions_export_atn_bytes(&self, set_name: String) -> Result<Vec<u8>, EngineError> {
+        let mut guard = self.core.lock();
+        let params = if set_name.trim().is_empty() {
+            json!({})
+        } else {
+            json!({ "set": set_name.trim() })
+        };
+        let val = guard
+            .session
+            .execute("actions.save", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let b64 = val
+            .get("data")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| EngineError::CommandFailed { detail: ".atn verisi üretilemedi".into() })?;
+        let out = ks_b64_decode(b64)?;
+        if out.is_empty() {
+            return Err(EngineError::CommandFailed { detail: "Dışa aktarılacak eylem bulunamadı".into() });
+        }
+        Ok(out)
+    }
+
+    pub fn detect_faces_json(
+        &self,
+        min_score: f32,
+        sample_all_layers: bool,
+    ) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute(
+                "image.detectFaces",
+                json!({
+                    "minScore": min_score.clamp(0.05, 0.99) as f64,
+                    "sampleAllLayers": sample_all_layers
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn apply_face_portrait_pro(
+        &self,
+        face_rect: Vec<f32>,
+        landmarks: Vec<f32>,
+        skin_smooth: f32,
+        eye_bright: f32,
+        teeth_whiten: f32,
+        face_light: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        if face_rect.len() < 4 || landmarks.len() < 10 {
+            return Err(EngineError::InvalidParams {
+                detail: "Geçerli yüz kutusu ve 5 anatomik nokta gerekli".into(),
+            });
+        }
+        let s_skin = (skin_smooth / 100.0).clamp(0.0, 1.0);
+        let s_eye = (eye_bright / 100.0).clamp(0.0, 1.0);
+        let s_teeth = (teeth_whiten / 100.0).clamp(0.0, 1.0);
+        let s_light = (face_light / 100.0).clamp(0.0, 1.0);
+        if s_skin < 0.005 && s_eye < 0.005 && s_teeth < 0.005 && s_light < 0.005 {
+            return Err(EngineError::InvalidParams {
+                detail: "En az bir portre ayarı (Cilt, Göz, Diş veya Yüz Işığı) 0'dan büyük olmalı".into(),
+            });
+        }
+
+        let mut guard = self.core.lock();
+        let (doc_bounds, active_idx, roi, mut px) = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let doc = ds.doc();
+            let bounds = doc.bounds();
+            let fx = face_rect[0];
+            let fy = face_rect[1];
+            let fw = face_rect[2].max(8.0);
+            let fh = face_rect[3].max(8.0);
+            let pad_x = (fw * 0.16).max(8.0);
+            let pad_y = (fh * 0.16).max(8.0);
+            let x0 = ((fx - pad_x).floor() as i32).clamp(bounds.x0, bounds.x1.saturating_sub(1));
+            let y0 = ((fy - pad_y).floor() as i32).clamp(bounds.y0, bounds.y1.saturating_sub(1));
+            let x1 = ((fx + fw + pad_x).ceil() as i32).clamp(x0 + 1, bounds.x1);
+            let y1 = ((fy + fh + pad_y).ceil() as i32).clamp(y0 + 1, bounds.y1);
+            let roi = Rect::new(x0, y0, x1, y1);
+            let a_idx = ds
+                .active_layer()
+                .and_then(|aid| doc.layers.iter().position(|l| l.id == aid))
+                .unwrap_or_else(|| doc.layers.len().saturating_sub(1));
+            let rendered = photocraft_compose::render(doc, roi).into_px();
+            (bounds, a_idx, roi, rendered)
+        };
+        let _ = doc_bounds;
+
+        let rw = roi.width() as usize;
+        let rh = roi.height() as usize;
+        if rw == 0 || rh == 0 || px.len() != rw * rh {
+            return Err(EngineError::CommandFailed { detail: "Yüz bölgesi hesaplanamadı".into() });
+        }
+
+        let fx = face_rect[0];
+        let fy = face_rect[1];
+        let fw = face_rect[2].max(8.0);
+        let fh = face_rect[3].max(8.0);
+        let face_cx = fx + fw * 0.5;
+        let face_cy = fy + fh * 0.5;
+        let face_rx = fw * 0.54;
+        let face_ry = fh * 0.58;
+
+        let (re_x, re_y) = (landmarks[0], landmarks[1]);
+        let (le_x, le_y) = (landmarks[2], landmarks[3]);
+        let (mr_x, mr_y) = (landmarks[6], landmarks[7]);
+        let (ml_x, ml_y) = (landmarks[8], landmarks[9]);
+        let eye_dist = ((le_x - re_x).powi(2) + (le_y - re_y).powi(2)).sqrt().max(fw * 0.28);
+        let eye_rx = (eye_dist * 0.26).max(4.0);
+        let eye_ry = (eye_dist * 0.16).max(3.0);
+        let mouth_cx = (mr_x + ml_x) * 0.5;
+        let mouth_cy = (mr_y + ml_y) * 0.5;
+        let mouth_w = ((ml_x - mr_x).powi(2) + (ml_y - mr_y).powi(2)).sqrt().max(fw * 0.25);
+        let mouth_rx = (mouth_w * 0.56).max(5.0);
+        let mouth_ry = (mouth_w * 0.28).max(3.5);
+
+        let orig = px.clone();
+        let radius: i32 = if s_skin > 0.005 { ((fw * 0.018).round() as i32).clamp(2, 6) } else { 0 };
+        let sigma_c = 0.085f32;
+        let inv_2sc2 = 1.0 / (2.0 * sigma_c * sigma_c);
+
+        let mut out_u8 = vec![0u8; rw * rh * 4];
+        for y in 0..rh {
+            let doc_y = roi.y0 as f32 + y as f32 + 0.5;
+            for x in 0..rw {
+                let doc_x = roi.x0 as f32 + x as f32 + 0.5;
+                let idx = y * rw + x;
+                let c0 = orig[idx];
+                let face_m = ellipse_mask(doc_x, doc_y, face_cx, face_cy, face_rx, face_ry, 0.32);
+                if face_m <= 0.002 || c0[3] <= 0.002 {
+                    continue;
+                }
+
+                let re_m = ellipse_mask(doc_x, doc_y, re_x, re_y, eye_rx, eye_ry, 0.45);
+                let le_m = ellipse_mask(doc_x, doc_y, le_x, le_y, eye_rx, eye_ry, 0.45);
+                let eyes_m = re_m.max(le_m);
+                let mouth_m = ellipse_mask(doc_x, doc_y, mouth_cx, mouth_cy, mouth_rx, mouth_ry, 0.45);
+
+                let mut r = c0[0];
+                let mut g = c0[1];
+                let mut b = c0[2];
+
+                // 1) Skin Smooth: edge-preserving bilateral blur inside face oval, excluding eyes & mouth
+                if s_skin > 0.005 && radius > 0 {
+                    let skin_m = (face_m * (1.0 - eyes_m) * (1.0 - mouth_m)).clamp(0.0, 1.0);
+                    if skin_m > 0.01 {
+                        let mut wr = 0.0f32;
+                        let mut wg = 0.0f32;
+                        let mut wb = 0.0f32;
+                        let mut wsum = 0.0f32;
+                        let step = if radius >= 5 { 2 } else { 1 };
+                        let mut dy = -radius;
+                        while dy <= radius {
+                            let ny = (y as i32 + dy).clamp(0, rh as i32 - 1) as usize;
+                            let mut dx = -radius;
+                            while dx <= radius {
+                                let nx = (x as i32 + dx).clamp(0, rw as i32 - 1) as usize;
+                                let nc = orig[ny * rw + nx];
+                                let dr = nc[0] - c0[0];
+                                let dg = nc[1] - c0[1];
+                                let db = nc[2] - c0[2];
+                                let dist2 = dr * dr + dg * dg + db * db;
+                                let w = (-dist2 * inv_2sc2).exp();
+                                wr += nc[0] * w;
+                                wg += nc[1] * w;
+                                wb += nc[2] * w;
+                                wsum += w;
+                                dx += step;
+                            }
+                            dy += step;
+                        }
+                        if wsum > 1e-5 {
+                            let blend = (s_skin * 0.78 * skin_m).clamp(0.0, 0.85);
+                            r = r * (1.0 - blend) + (wr / wsum) * blend;
+                            g = g * (1.0 - blend) + (wg / wsum) * blend;
+                            b = b * (1.0 - blend) + (wb / wsum) * blend;
+                        }
+                    }
+                }
+
+                // 2) Eye Bright & Clarity
+                if s_eye > 0.005 && eyes_m > 0.01 {
+                    let amt = s_eye * eyes_m;
+                    let lift = 1.0 + amt * 0.24;
+                    let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+                    let contrast = 1.0 + amt * 0.14;
+                    r = ((r - luma) * contrast + luma * lift).clamp(0.0, 1.0);
+                    g = ((g - luma) * contrast + luma * lift).clamp(0.0, 1.0);
+                    b = ((b - luma) * contrast + luma * (lift + amt * 0.04)).clamp(0.0, 1.0);
+                }
+
+                // 3) Teeth Whiten (targets bright warm/yellowish pixels inside mouth, avoids red lips)
+                if s_teeth > 0.005 && mouth_m > 0.01 {
+                    let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+                    let max_c = r.max(g).max(b);
+                    let min_c = r.min(g).min(b);
+                    let sat = if max_c > 1e-4 { (max_c - min_c) / max_c } else { 0.0 };
+                    let redness = (r - g).max(0.0);
+                    if luma > 0.34 && sat < 0.48 && redness < 0.16 {
+                        let tooth_w = mouth_m * s_teeth * ((luma - 0.34) / 0.45).clamp(0.0, 1.0);
+                        let target_l = (luma + tooth_w * 0.16).clamp(0.0, 1.0);
+                        let desat = (tooth_w * 0.65).clamp(0.0, 0.72);
+                        r = (r * (1.0 - desat) + target_l * desat).clamp(0.0, 1.0);
+                        g = (g * (1.0 - desat) + target_l * desat).clamp(0.0, 1.0);
+                        b = (b * (1.0 - desat) + (target_l + tooth_w * 0.04).min(1.0) * desat).clamp(0.0, 1.0);
+                    }
+                }
+
+                // 4) Face Light (soft screen/dodge lift centered on face oval)
+                if s_light > 0.005 {
+                    let lm = s_light * face_m * 0.38;
+                    r = (r + (1.0 - r) * r * lm * 1.45).clamp(0.0, 1.0);
+                    g = (g + (1.0 - g) * g * lm * 1.45).clamp(0.0, 1.0);
+                    b = (b + (1.0 - b) * b * lm * 1.45).clamp(0.0, 1.0);
+                }
+
+                px[idx] = [r, g, b, (c0[3] * face_m).clamp(0.0, 1.0)];
+                let o = idx * 4;
+                out_u8[o] = (r * 255.0).round() as u8;
+                out_u8[o + 1] = (g * 255.0).round() as u8;
+                out_u8[o + 2] = (b * 255.0).round() as u8;
+                out_u8[o + 3] = (px[idx][3] * 255.0).round() as u8;
+            }
+        }
+
+        let retouch_surf = Surface::from_interleaved(PixelFormat::RGBA8, roi, &out_u8);
+        guard
+            .session
+            .edit("Yüz Portre Rötuşu", |doc, active| {
+                let layer = Layer::new("Yüz Portre Rötuşu", LayerContent::Raster(retouch_surf.clone()));
+                let new_id = layer.id;
+                let insert_at = (active_idx + 1).min(doc.layers.len());
+                doc.layers.insert(insert_at, layer);
+                *active = Some(new_id);
+                Ok(())
+            })
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.dirty_canvas = true;
+        build_doc_info_locked(&guard)
+    }
+
+    pub fn color_samplers_list_json(&self, sample_size: u32) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let sz = normalize_sampler_size(sample_size);
+        let val = guard
+            .session
+            .execute("view.colorSamplers.list", json!({ "size": sz }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn color_samplers_add_json(&self, x: f32, y: f32, sample_size: u32) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let sz = normalize_sampler_size(sample_size);
+        let val = guard
+            .session
+            .execute("view.colorSamplers.add", json!({ "x": x as f64, "y": y as f64, "size": sz }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn color_samplers_move_json(
+        &self,
+        index: u32,
+        x: f32,
+        y: f32,
+        sample_size: u32,
+    ) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let sz = normalize_sampler_size(sample_size);
+        let val = guard
+            .session
+            .execute(
+                "view.colorSamplers.move",
+                json!({ "index": index, "x": x as f64, "y": y as f64, "size": sz }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn color_samplers_delete_json(&self, index: u32) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("view.colorSamplers.delete", json!({ "index": index }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn color_samplers_clear_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("view.colorSamplers.clear", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
     // ==================== v2.8.0 PARÇA 7: SMART OBJECTS & SMART FILTERS PRO ====================
 
     pub fn get_active_smart_filters(&self) -> Result<Vec<SmartFilterItem>, EngineError> {
@@ -19217,6 +19707,66 @@ LUT_3D_SIZE 2
         // Single Undo step must restore the exact initial layer count with zero orphan layers
         eng.undo().unwrap();
         assert_eq!(eng.get_layers().unwrap().len(), before_layers);
+    }
+
+    #[test]
+    fn test_v2926_parca3_actions_atn_faces_and_color_samplers() {
+        let eng = test_engine();
+        eng.new_document("parca3.png".into(), 200, 200).unwrap();
+
+        // 1) Actions record -> execute command -> stop -> get -> toggle -> play -> export .atn -> import .atn
+        let _ = eng.actions_new_set("OzelSet".into()).unwrap();
+        let rec = eng.actions_record_start("HizliEfekt".into(), "OzelSet".into(), false).unwrap();
+        assert!(rec.contains("HizliEfekt"));
+        eng.add_layer("MakroKatman".into()).unwrap();
+        let stopped = eng.actions_record_stop().unwrap();
+        assert!(stopped.contains("HizliEfekt"));
+
+        let list_a = eng.actions_list_json().unwrap();
+        assert!(list_a.contains("HizliEfekt"));
+        let get_a = eng.actions_get_json("HizliEfekt".into()).unwrap();
+        assert!(get_a.contains("steps"));
+
+        let atn_bytes = eng.actions_export_atn_bytes("OzelSet".into()).unwrap();
+        assert!(atn_bytes.len() > 8, "exported .atn must be non-empty");
+        let imp_a = eng.actions_import_atn_bytes(atn_bytes, "IthalSet".into(), false).unwrap();
+        assert!(imp_a.contains("actions") || imp_a.contains("sets"));
+
+        let played = eng.actions_play("HizliEfekt".into(), 0, true).unwrap();
+        assert!(played.contains("HizliEfekt"));
+        let dup = eng.actions_duplicate("HizliEfekt".into()).unwrap();
+        assert!(dup.contains("action"));
+        let _ = eng.actions_rename("HizliEfekt".into(), "HizliEfekt2".into()).unwrap();
+        let _ = eng.actions_delete("HizliEfekt2".into(), -1).unwrap();
+
+        // 2) Offline AI Face Detection (returns valid JSON on plain canvas) + Portrait Retouch single-step Undo
+        let faces_json = eng.detect_faces_json(0.5, true).unwrap();
+        assert!(faces_json.contains("faces"));
+        let layers_before = eng.get_layers().unwrap().len();
+        let _ = eng.apply_face_portrait_pro(
+            vec![40.0, 40.0, 100.0, 120.0],
+            vec![70.0, 82.0, 110.0, 82.0, 90.0, 105.0, 74.0, 132.0, 106.0, 132.0],
+            60.0,
+            40.0,
+            35.0,
+            25.0,
+        ).unwrap();
+        assert_eq!(eng.get_layers().unwrap().len(), layers_before + 1);
+        eng.undo().unwrap();
+        assert_eq!(eng.get_layers().unwrap().len(), layers_before, "portrait retouch must undo in 1 step");
+
+        // 3) Persistent Color Samplers (add, move, list with sample size, delete, clear)
+        let s1 = eng.color_samplers_add_json(25.0, 35.0, 5).unwrap();
+        assert!(s1.contains("rgb") && s1.contains("cmyk"));
+        let s2 = eng.color_samplers_add_json(80.0, 90.0, 11).unwrap();
+        assert!(s2.contains("number"));
+        let moved = eng.color_samplers_move_json(0, 40.0, 50.0, 3).unwrap();
+        assert!(moved.contains("40"));
+        let listed = eng.color_samplers_list_json(5).unwrap();
+        assert!(listed.contains("samplers"));
+        let _ = eng.color_samplers_delete_json(1).unwrap();
+        let cleared = eng.color_samplers_clear_json().unwrap();
+        assert!(cleared.contains("remaining"));
     }
 
     #[test]

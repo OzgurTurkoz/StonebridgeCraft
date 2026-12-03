@@ -119,6 +119,20 @@ internal class StudioSessionState {
     var safeZoneMode by mutableStateOf("off")
     var swatchRefreshTick by mutableIntStateOf(0)
     var gradRefreshTick by mutableIntStateOf(0)
+    // v2.9.26 Parça 3: Actions (.atn), Face Portrait AI, Color Sampler Pins
+    var actionsRefreshTick by mutableIntStateOf(0)
+    var actionsRecordingName by mutableStateOf<String?>(null)
+    var detectedFaces by mutableStateOf<List<DetectedFaceUi>>(emptyList())
+    var selectedFaceIdx by mutableIntStateOf(0)
+    var faceMinScore by mutableFloatStateOf(0.50f)
+    var faceSampleAllLayers by mutableStateOf(true)
+    var faceSkinSmooth by mutableFloatStateOf(45f)
+    var faceEyeBright by mutableFloatStateOf(30f)
+    var faceTeethWhiten by mutableFloatStateOf(25f)
+    var faceLight by mutableFloatStateOf(20f)
+    var colorSamplers by mutableStateOf<List<ColorSamplerPinUi>>(emptyList())
+    var colorSamplerSize by mutableIntStateOf(5)
+    var movingColorSamplerIdx by mutableIntStateOf(-1)
     var activePanel by mutableStateOf(BottomPanel.DOCK)
     var showHsvPicker by mutableStateOf(false)
     var showOpenMenu by mutableStateOf(false)
@@ -1028,4 +1042,45 @@ data class VectorKnotUi(
     val ox: Float,
     val oy: Float,
     val smooth: Boolean
+)
+
+
+internal data class DetectedFaceUi(
+    val score: Float,
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val h: Float,
+    val rightEye: Pair<Float, Float>,
+    val leftEye: Pair<Float, Float>,
+    val nose: Pair<Float, Float>,
+    val mouthRight: Pair<Float, Float>,
+    val mouthLeft: Pair<Float, Float>
+)
+
+internal data class ColorSamplerPinUi(
+    val index: Int,
+    val number: Int,
+    val x: Float,
+    val y: Float,
+    val r: Int,
+    val g: Int,
+    val b: Int,
+    val hex: String,
+    val c: Int,
+    val m: Int,
+    val yk: Int,
+    val k: Int
+)
+
+internal data class ActionItemUi(
+    val name: String,
+    val steps: Int,
+    val set: String?
+)
+
+internal data class ActionStepUi(
+    val index: Int,
+    val id: String,
+    val enabled: Boolean
 )
