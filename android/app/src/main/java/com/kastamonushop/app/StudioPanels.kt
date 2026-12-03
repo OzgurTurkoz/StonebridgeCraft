@@ -1200,6 +1200,7 @@ internal fun DrawMenuPanel(
                 ActiveTool.BLUR_BRUSH -> "Bulanık Fırça · boyanan alanı yumuşatır"
                 ActiveTool.SHARPEN_BRUSH -> "Keskin Fırça · boyanan detayı keskinleştirir"
                 ActiveTool.CLONE_STAMP -> if (state.pickingCloneSource) "Klon kaynağı seç: fotoğrafa dokun" else "Klonla · boyamak istediğin yere sürükle"
+                ActiveTool.PATTERN_STAMP -> "Desen Damgası · seçili desenle fırça gibi boya"
                 ActiveTool.SELECT_RECT -> "Dikdörtgen/Elips alan seç"
                 ActiveTool.SELECT_WAND -> "Sihirli Değnek · renge dokunarak seç"
                 ActiveTool.SELECT_QUICK -> "Akıllı Fırça · nesne üzerinden geç"

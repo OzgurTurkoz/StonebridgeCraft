@@ -641,7 +641,7 @@ fun StonebridgeStudioScreen(
         }
     }
 
-    val importAbrLauncher = rememberLauncherForActivityResult(
+    val importAbrProLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
@@ -4571,7 +4571,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     pendingAtnExportSet = setName
                     exportAtnLauncher.launch("StonebridgeCraft_eylemler.atn")
                 },
-                onImportAbr = { importAbrLauncher.launch(arrayOf("*/*")) },
+                onImportAbrPro = { importAbrProLauncher.launch(arrayOf("*/*")) },
                 onImportBrushImage = { importBrushImageLauncher.launch(buildDirectGalleryPickIntent(context)) }
             )
         }

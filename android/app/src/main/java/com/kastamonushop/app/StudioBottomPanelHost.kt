@@ -130,7 +130,7 @@ internal fun StudioBottomPanelHost(
     onExportPat: () -> Unit = {},
     onImportAtn: () -> Unit = {},
     onExportAtn: (String) -> Unit = {},
-    onImportAbr: () -> Unit = {},
+    onImportAbrPro: () -> Unit = {},
     onImportBrushImage: () -> Unit = {}
 ) {
             val activeColor = remember(state.colorHex) {
@@ -2015,7 +2015,7 @@ internal fun StudioBottomPanelHost(
                     s = s,
                     onImportSwatches = onImportSwatches,
                     onExportSwatches = onExportSwatches,
-                    onImportAbr = onImportAbr,
+                    onImportAbr = onImportAbrPro,
                     onImportBrushImage = onImportBrushImage
                 )
                 BottomPanel.RENDER_STUDIO_PRO_EDIT,
