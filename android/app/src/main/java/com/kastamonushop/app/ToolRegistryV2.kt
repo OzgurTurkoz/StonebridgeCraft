@@ -1414,7 +1414,7 @@ internal object ToolRegistryV2 {
         StudioToolSpec(
             id = "face_portrait_pro",
             title = "Yüz & Portre (AI)",
-            workspace = StudioWorkspace.RETOUCH,
+            workspace = StudioWorkspace.DRAW,
             group = "Portre & Yüz",
             icon = Icons.Default.FaceRetouchingNatural,
             keywords = listOf("yüz", "portre", "cilt", "göz", "diş", "face", "portrait", "beauty", "yunet", "rötuş"),
