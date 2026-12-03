@@ -75,7 +75,11 @@ class VulkanCanvasView(
     private val onDirectDragStart: (Float, Float) -> Boolean = { _, _ -> false },
     private val onDirectDragMove: (Float, Float) -> Unit = { _, _ -> },
     private val onDirectDragEnd: () -> Unit = {},
-    private val isCameraLocked: () -> Boolean = { false }
+    private val isCameraLocked: () -> Boolean = { false },
+    private val isColorSamplerMode: () -> Boolean = { false },
+    private val onColorSamplerTap: (Float, Float) -> Unit = { _, _ -> },
+    private val onColorSamplerMove: (Float, Float) -> Unit = { _, _ -> },
+    private val onColorSamplerUp: () -> Unit = {}
 ) : SurfaceView(context), SurfaceHolder.Callback {
 
     private var panX = 0f
@@ -107,6 +111,7 @@ class VulkanCanvasView(
     private var retouchActive = false
     private var rulerActive = false
     private var eyedropperActive = false
+    private var colorSamplerActive = false
     private var mirrorDragActive = false
     private var textDragActive = false
     private var selectDragActive = false
@@ -367,7 +372,11 @@ class VulkanCanvasView(
                     }
                     isMultiTouch = true
                     singlePanActive = false
-                    eyedropperActive = false
+                    if (colorSamplerActive) {
+                    colorSamplerActive = false
+                    onColorSamplerUp()
+                }
+                eyedropperActive = false
                     mirrorDragActive = false
                     textDragActive = false
                     if (selectDragActive) {
@@ -552,6 +561,10 @@ class VulkanCanvasView(
                     selectEndScreenX = event.x
                     selectEndScreenY = event.y
                     onSelectRectPreview(floatArrayOf(event.x, event.y, event.x, event.y))
+                } else if (isColorSamplerMode()) {
+                    colorSamplerActive = true
+                    val (dx, dy) = screenToDoc(event.x, event.y)
+                    onColorSamplerTap(dx, dy)
                 } else if (isEyedropperActive()) {
                     eyedropperActive = true
                     val (dx, dy) = screenToDoc(event.x, event.y)
@@ -621,6 +634,11 @@ class VulkanCanvasView(
                     selectEndScreenX = event.x
                     selectEndScreenY = event.y
                     onSelectRectPreview(floatArrayOf(selectStartScreenX, selectStartScreenY, event.x, event.y))
+                    return true
+                }
+                if (colorSamplerActive) {
+                    val (dx, dy) = screenToDoc(event.x, event.y)
+                    onColorSamplerMove(dx, dy)
                     return true
                 }
                 if (eyedropperActive) {
@@ -725,6 +743,10 @@ class VulkanCanvasView(
                     selectDragActive = false
                     onSelectRectPreview(null)
                 }
+                if (colorSamplerActive) {
+                    colorSamplerActive = false
+                    onColorSamplerUp()
+                }
                 eyedropperActive = false
                 if (retouchActive) {
                     retouchActive = false
@@ -781,6 +803,10 @@ class VulkanCanvasView(
                 singlePanActive = false
                 mirrorDragActive = false
                 textDragActive = false
+                if (colorSamplerActive) {
+                    colorSamplerActive = false
+                    onColorSamplerUp()
+                }
                 eyedropperActive = false
                 if (retouchActive) {
                     retouchActive = false

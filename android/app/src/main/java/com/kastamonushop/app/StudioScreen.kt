@@ -66,6 +66,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -827,7 +829,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             t == ActiveTool.ART_HISTORY_BRUSH ||
                             (t == ActiveTool.HEALING_BRUSH && !vm.uiState.value.pickingCloneSource)
                     },
-                    isEyedropperActive = { vm.uiState.value.activeTool == ActiveTool.EYEDROPPER || currentPanelState == BottomPanel.COLOR_SAMPLERS_PRO_EDIT },
+                    isEyedropperActive = { vm.uiState.value.activeTool == ActiveTool.EYEDROPPER },
                     isRulerEnabled = { vm.uiState.value.rulerEnabled },
                     isMirrorDragActive = { currentPanelState == BottomPanel.MIRROR_EDIT },
                     isMirrorVerticalAxis = { currentMirrorModeState.isVerticalAxis },
@@ -885,17 +887,23 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     },
                     onRulerPreview = { preview -> s.rulerPreview = preview },
                     onRulerStrokeCommit = { samples -> vm.commitRulerStroke(samples) },
-                    onEyedropperSample = { dx, dy ->
-                        if (currentPanelState == BottomPanel.COLOR_SAMPLERS_PRO_EDIT) {
-                            if (s.movingColorSamplerIdx >= 0) {
-                                val moveIdx = s.movingColorSamplerIdx
-                                s.movingColorSamplerIdx = -1
-                                vm.colorSamplersMovePro(moveIdx, dx, dy, s.colorSamplerSize) { s.colorSamplers = it }
-                            } else {
-                                vm.colorSamplersAddPro(dx, dy, s.colorSamplerSize) { s.colorSamplers = it }
-                            }
+                    onEyedropperSample = { dx, dy -> vm.sampleColorAt(dx, dy) },
+                    isColorSamplerMode = { currentPanelState == BottomPanel.COLOR_SAMPLERS_PRO_EDIT },
+                    onColorSamplerTap = { dx, dy ->
+                        if (s.movingColorSamplerIdx >= 0) {
+                            vm.colorSamplersMovePro(s.movingColorSamplerIdx, dx, dy, s.colorSamplerSize) { s.colorSamplers = it }
                         } else {
-                            vm.sampleColorAt(dx, dy)
+                            vm.colorSamplersAddPro(dx, dy, s.colorSamplerSize) { s.colorSamplers = it }
+                        }
+                    },
+                    onColorSamplerMove = { dx, dy ->
+                        if (s.movingColorSamplerIdx >= 0) {
+                            vm.colorSamplersMovePro(s.movingColorSamplerIdx, dx, dy, s.colorSamplerSize) { s.colorSamplers = it }
+                        }
+                    },
+                    onColorSamplerUp = {
+                        if (s.movingColorSamplerIdx >= 0) {
+                            s.movingColorSamplerIdx = -1
                         }
                     },
                     onMirrorAxisDrag = { ratio ->
@@ -3341,6 +3349,16 @@ val openDocLauncher = rememberLauncherForActivityResult(
         LaunchedEffect(s.showLayers) {
             vm.setLayersDrawerOpen(s.showLayers)
         }
+        LaunchedEffect(state.docInfo?.name, state.docInfo?.width, state.docInfo?.height) {
+            s.detectedFaces = emptyList()
+            s.selectedFaceIdx = 0
+            s.movingColorSamplerIdx = -1
+            if (state.docInfo != null) {
+                vm.colorSamplersListAsync(s.colorSamplerSize) { s.colorSamplers = it }
+            } else {
+                s.colorSamplers = emptyList()
+            }
+        }
         LaunchedEffect(state.layers) {
             if (s.selectedLayerIds.isNotEmpty()) {
                 val validIds = state.layers.map { it.id }.toSet()
@@ -4173,6 +4191,26 @@ val openDocLauncher = rememberLauncherForActivityResult(
                         drawLine(ringCol, Offset(cx + 11f, cy), Offset(cx + 18f, cy), strokeWidth = 2f)
                         drawLine(ringCol, Offset(cx, cy - 18f), Offset(cx, cy - 11f), strokeWidth = 2f)
                         drawLine(ringCol, Offset(cx, cy + 11f), Offset(cx, cy + 18f), strokeWidth = 2f)
+                        drawIntoCanvas { canvas ->
+                            val bgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                color = android.graphics.Color.argb(220, 15, 23, 42)
+                                style = android.graphics.Paint.Style.FILL
+                            }
+                            val txtPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                color = if (isMoving) android.graphics.Color.rgb(245, 158, 11) else android.graphics.Color.WHITE
+                                textSize = 26f
+                                isFakeBoldText = true
+                            }
+                            val tag = "#${pin.number}"
+                            val tw = txtPaint.measureText(tag)
+                            val bx = cx + 13f
+                            val by = cy - 14f
+                            canvas.nativeCanvas.drawRoundRect(
+                                bx - 5f, by - 24f, bx + tw + 6f, by + 6f,
+                                8f, 8f, bgPaint
+                            )
+                            canvas.nativeCanvas.drawText(tag, bx, by, txtPaint)
+                        }
                     }
                 }
             }

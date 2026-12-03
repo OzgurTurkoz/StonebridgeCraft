@@ -8223,11 +8223,17 @@ class EditorViewModel : ViewModel() {
         for (i in 0 until arr.length()) {
             val s = arr.optJSONObject(i) ?: continue
             val pos = s.optJSONArray("position") ?: continue
-            val rgb = s.optJSONObject("rgb")
-            val cmyk = s.optJSONObject("cmyk")
-            val r = rgb?.optInt("r", 0)?.coerceIn(0, 255) ?: 0
-            val g = rgb?.optInt("g", 0)?.coerceIn(0, 255) ?: 0
-            val b = rgb?.optInt("b", 0)?.coerceIn(0, 255) ?: 0
+            val rgbArr = s.optJSONArray("rgb")
+            val rgbObj = if (rgbArr == null) s.optJSONObject("rgb") else null
+            val r = (rgbArr?.optInt(0, 0) ?: rgbObj?.optInt("r", 0) ?: 0).coerceIn(0, 255)
+            val g = (rgbArr?.optInt(1, 0) ?: rgbObj?.optInt("g", 0) ?: 0).coerceIn(0, 255)
+            val b = (rgbArr?.optInt(2, 0) ?: rgbObj?.optInt("b", 0) ?: 0).coerceIn(0, 255)
+            val cmykArr = s.optJSONArray("cmyk")
+            val cmykObj = if (cmykArr == null) s.optJSONObject("cmyk") else null
+            val cVal = (cmykArr?.optInt(0, 0) ?: cmykObj?.optInt("c", 0) ?: 0).coerceIn(0, 100)
+            val mVal = (cmykArr?.optInt(1, 0) ?: cmykObj?.optInt("m", 0) ?: 0).coerceIn(0, 100)
+            val yVal = (cmykArr?.optInt(2, 0) ?: cmykObj?.optInt("y", 0) ?: 0).coerceIn(0, 100)
+            val kVal = (cmykArr?.optInt(3, 0) ?: cmykObj?.optInt("k", 0) ?: 0).coerceIn(0, 100)
             val hex = String.format("#%02X%02X%02X", r, g, b)
             out.add(
                 com.kastamonushop.app.ColorSamplerPinUi(
@@ -8239,10 +8245,10 @@ class EditorViewModel : ViewModel() {
                     g = g,
                     b = b,
                     hex = hex,
-                    c = cmyk?.optInt("c", 0) ?: 0,
-                    m = cmyk?.optInt("m", 0) ?: 0,
-                    yk = cmyk?.optInt("y", 0) ?: 0,
-                    k = cmyk?.optInt("k", 0) ?: 0
+                    c = cVal,
+                    m = mVal,
+                    yk = yVal,
+                    k = kVal
                 )
             )
         }

@@ -15827,9 +15827,10 @@ impl KastamonuEngine {
         allow_tools: bool,
     ) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
-        let _ = guard
+        guard
             .session
-            .execute("actions.allowToolRecording", json!({ "enabled": allow_tools }));
+            .execute("actions.allowToolRecording", json!({ "enabled": allow_tools }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let mut params = serde_json::Map::new();
         if !name.trim().is_empty() {
             params.insert("name".into(), json!(name.trim()));
@@ -15864,9 +15865,12 @@ impl KastamonuEngine {
             return Err(EngineError::InvalidParams { detail: "Oynatılacak eylem adı boş".into() });
         }
         let mut guard = self.core.lock();
-        let _ = guard
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
             .session
-            .execute("actions.setHistory", json!({ "singleState": single_history_state }));
+            .execute("actions.setHistory", json!({ "singleState": single_history_state }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let mut params = serde_json::Map::new();
         params.insert("action".into(), json!(nm));
         if from_step > 0 {
@@ -16024,6 +16028,8 @@ impl KastamonuEngine {
         }
 
         let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
         let (doc_bounds, active_idx, roi, mut px) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let doc = ds.doc();
@@ -19755,15 +19761,23 @@ LUT_3D_SIZE 2
         eng.undo().unwrap();
         assert_eq!(eng.get_layers().unwrap().len(), layers_before, "portrait retouch must undo in 1 step");
 
-        // 3) Persistent Color Samplers (add, move, list with sample size, delete, clear)
+        // 3) Persistent Color Samplers (add, move, list with sample size, real RGB array check, delete, clear)
+        let _ = eng.select_rect(10, 10, 60, 60, false, "replace".into()).unwrap();
+        let _ = eng.fill_selection_pixels("#FF0000".into()).unwrap();
+        let _ = eng.select_deselect().unwrap();
         let s1 = eng.color_samplers_add_json(25.0, 35.0, 5).unwrap();
         assert!(s1.contains("rgb") && s1.contains("cmyk"));
         let s2 = eng.color_samplers_add_json(80.0, 90.0, 11).unwrap();
         assert!(s2.contains("number"));
-        let moved = eng.color_samplers_move_json(0, 40.0, 50.0, 3).unwrap();
+        let moved = eng.color_samplers_move_json(0, 40.0, 40.0, 3).unwrap();
         assert!(moved.contains("40"));
         let listed = eng.color_samplers_list_json(5).unwrap();
-        assert!(listed.contains("samplers"));
+        let parsed: serde_json::Value = serde_json::from_str(&listed).unwrap();
+        let rgb_arr = parsed["samplers"][0]["rgb"].as_array().expect("rgb must be a JSON array [r,g,b]");
+        assert_eq!(rgb_arr.len(), 3);
+        assert!(rgb_arr[0].as_i64().unwrap_or(0) >= 250, "red channel must reflect painted #FF0000: {:?}", rgb_arr);
+        assert!(rgb_arr[1].as_i64().unwrap_or(255) <= 5, "green channel must reflect painted #FF0000: {:?}", rgb_arr);
+        assert!(rgb_arr[2].as_i64().unwrap_or(255) <= 5, "blue channel must reflect painted #FF0000: {:?}", rgb_arr);
         let _ = eng.color_samplers_delete_json(1).unwrap();
         let cleared = eng.color_samplers_clear_json().unwrap();
         assert!(cleared.contains("remaining"));
