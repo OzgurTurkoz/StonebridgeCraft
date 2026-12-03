@@ -452,9 +452,6 @@ internal fun TransformProPanel(
     flipV: Boolean, onFlipV: () -> Unit,
     pivot: String, onPivot: (String) -> Unit,
     interp: String?, onInterp: ((String) -> Unit)?,
-    onSmartWarp: (() -> Unit)? = null,
-    onWarpGridSize: ((Int) -> Unit)? = null,
-    onSplitWarp: ((String) -> Unit)? = null,
     onReset: () -> Unit,
     onClose: () -> Unit,
     onApply: () -> Unit
@@ -572,6 +569,9 @@ internal fun WarpProPanel(
     hDist: Float, onHDist: (Float) -> Unit,
     vDist: Float, onVDist: (Float) -> Unit,
     vertical: Boolean, onVertical: (Boolean) -> Unit,
+    onSmartWarp: (() -> Unit)? = null,
+    onWarpGridSize: ((Int) -> Unit)? = null,
+    onSplitWarp: ((String) -> Unit)? = null,
     onReset: () -> Unit,
     onClose: () -> Unit,
     onApply: () -> Unit
