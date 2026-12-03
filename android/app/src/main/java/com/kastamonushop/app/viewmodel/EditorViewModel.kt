@@ -65,6 +65,7 @@ enum class ActiveTool {
     DODGE,
     BURN,
     CLONE_STAMP,
+    PATTERN_STAMP,
     SELECT_RECT,
     SELECT_WAND,
     SELECT_QUICK,
@@ -110,6 +111,7 @@ data class EditorUiState(
     val brushFlow: Float = 1.0f,
     val retouchStrength: Float = 55f,
     val colorHex: String = "#FF4D4F",
+    val bgColorHex: String = "#FFFFFF",
     val bwLayerId: ULong? = null,
     val invertLayerId: ULong? = null,
     val selectionBounds: SelectionBounds? = null,
@@ -8314,6 +8316,301 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onResult(emptyList()) }
             }.onFailure { err ->
                 showStatus("Pinler temizlenemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    // ==================== v2.9.28 PARÇA 4: .ABR BRUSH, PATTERN STAMP, DUAL COLOR FILL, STAMP VISIBLE, B&W AUTO, BUILTIN LUT, LAST FILTER ====================
+
+    fun importBrushAbrFromUri(context: Context, uri: Uri, onDone: () -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error(".abr fırça dosyası okunamadı")
+                val fut = java.util.concurrent.CompletableFuture<String>()
+                paintExecutor.execute {
+                    try { fut.complete(engine.importBrushAbrBytes(bytes, "Özel .abr Fırçalar", true)) }
+                    catch (t: Throwable) { fut.completeExceptionally(t) }
+                }
+                val raw = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                val count = runCatching { org.json.JSONObject(raw).optInt("count", 1) }.getOrDefault(1)
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus(".abr fırça paketi yüklendi ($count fırça — ilki seçildi)", 2800L)
+                withContext(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus(".abr yükleme hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun importBrushImageFromUri(context: Context, uri: Uri, onDone: () -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error("Fırça görseli okunamadı")
+                val fut = java.util.concurrent.CompletableFuture<String>()
+                paintExecutor.execute {
+                    try { fut.complete(engine.importBrushImageBytes(bytes, "custom_brush.png", "Görsel Fırça")) }
+                    catch (t: Throwable) { fut.completeExceptionally(t) }
+                }
+                val raw = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                val nm = runCatching { org.json.JSONObject(raw).optString("name", "Görsel Fırça") }.getOrDefault("Görsel Fırça")
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Görselden fırça ucu oluşturuldu: '$nm'", 2600L)
+                withContext(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Görsel fırça hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun setBrushTexturePatternPro(patternId: String, scale: Float, enabled: Boolean) {
+        paintExecutor.execute {
+            runCatching {
+                engine.setBrushTexturePatternPro(patternId, scale, enabled)
+                showStatus(if (enabled) "Fırça doku deseni aktif (%${scale.toInt()})" else "Fırça doku deseni kapatıldı", 2000L)
+            }.onFailure { err ->
+                showStatus("Fırça dokusu ayarlanamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun rotateBrushTipPro(degrees: Float) {
+        paintExecutor.execute {
+            runCatching {
+                engine.rotateBrushTipPro(degrees)
+                showStatus("Fırça ucu ${if (degrees >= 0) "+" else ""}${degrees.toInt()}° döndürüldü", 1600L)
+            }.onFailure { err ->
+                showStatus("Fırça döndürülemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun applyPatternStampStroke(
+        samples: List<StrokeSample>,
+        patternId: String,
+        scale: Float,
+        angle: Float,
+        aligned: Boolean,
+        impressionist: Boolean
+    ) {
+        if (samples.isEmpty()) return
+        val cur = _uiState.value
+        paintExecutor.execute {
+            invalidateProxyQueue()
+            runCatching {
+                val info = engine.applyPatternStampStroke(
+                    samples,
+                    patternId,
+                    scale,
+                    angle,
+                    aligned,
+                    impressionist,
+                    cur.brushSize,
+                    cur.brushOpacity,
+                    "normal"
+                )
+                val layers = engine.getLayers()
+                val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds) }
+                refreshLayerThumbnails(force = false)
+            }.onFailure { err ->
+                showStatus("Desen damgası hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun swapDualColorsPro() {
+        paintExecutor.execute {
+            runCatching {
+                val root = org.json.JSONObject(engine.swapDualColorsPro())
+                val fg = root.optString("foreground", _uiState.value.colorHex)
+                val bg = root.optString("background", _uiState.value.bgColorHex)
+                _uiState.update { it.copy(colorHex = fg, bgColorHex = bg) }
+                showStatus("Ön / Arka renk değiştirildi ($fg / $bg)", 1800L)
+            }.onFailure { err ->
+                showStatus("Renk değiştirilemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun defaultDualColorsPro() {
+        paintExecutor.execute {
+            runCatching {
+                val root = org.json.JSONObject(engine.defaultDualColorsPro())
+                val fg = root.optString("foreground", "#000000")
+                val bg = root.optString("background", "#FFFFFF")
+                _uiState.update { it.copy(colorHex = fg, bgColorHex = bg) }
+                showStatus("Varsayılan renkler: Siyah / Beyaz", 1800L)
+            }.onFailure { err ->
+                showStatus("Varsayılan renk hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun quickFillPro(mode: String) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                invalidateProxyQueue()
+                runCatching {
+                    engine.setDualColorsPro(_uiState.value.colorHex, _uiState.value.bgColorHex)
+                    val info = engine.quickFillPro(mode)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    val lbl = when (mode) {
+                        "fg" -> "Ön plan rengiyle dolduruldu"
+                        "bg" -> "Arka plan rengiyle dolduruldu"
+                        "fg_preserve" -> "Ön planla (şeffaflık korumalı) dolduruldu"
+                        "bg_preserve" -> "Arka planla (şeffaflık korumalı) dolduruldu"
+                        else -> "Geçmişten dolduruldu"
+                    }
+                    showStatus(lbl, 2200L)
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Hızlı doldurma hatası: ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun stampVisiblePro() {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                invalidateProxyQueue()
+                runCatching {
+                    val info = engine.stampVisiblePro()
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Görünür katmanlar yeni katmana damgalandı (Stamp Visible)", 2400L)
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Görünürleri damgalama hatası: ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun stampDownPro() {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                invalidateProxyQueue()
+                runCatching {
+                    val info = engine.stampDownPro()
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Aktif katman alta damgalandı (Stamp Down)", 2200L)
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Alta damgalama hatası: ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun blackWhiteAutoAsync(onResult: (List<Float>) -> Unit) {
+        paintExecutor.execute {
+            runCatching {
+                val root = org.json.JSONObject(engine.blackWhiteAutoJson())
+                val vals = listOf(
+                    root.optDouble("reds", 40.0).toFloat(),
+                    root.optDouble("yellows", 60.0).toFloat(),
+                    root.optDouble("greens", 40.0).toFloat(),
+                    root.optDouble("cyans", 60.0).toFloat(),
+                    root.optDouble("blues", 20.0).toFloat(),
+                    root.optDouble("magentas", 80.0).toFloat()
+                )
+                showStatus("Otomatik Siyah-Beyaz karışımı hesaplandı", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onResult(vals) }
+            }.onFailure { err ->
+                showStatus("Otomatik S&B hesaplanamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun listBuiltinColorLookupsAsync(onResult: (List<Pair<String, String>>) -> Unit) {
+        paintExecutor.execute {
+            val out = mutableListOf<Pair<String, String>>()
+            runCatching {
+                val arr = org.json.JSONArray(engine.listBuiltinColorLookupsJson())
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", "")
+                    val lbl = obj.optString("label", id)
+                    if (id.isNotBlank()) out.add(id to lbl)
+                }
+            }.onFailure { err ->
+                showStatus("Yerleşik LUT listesi yüklenemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            viewModelScope.launch(Dispatchers.Main) { onResult(out) }
+        }
+    }
+
+    fun applyBuiltinColorLookupPro(lookId: String, opacity: Float, onDone: () -> Unit = {}) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                invalidateProxyQueue()
+                runCatching {
+                    val info = engine.applyBuiltinColorLookupPro(lookId, opacity)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Yerleşik LUT uygulandı: $lookId", 2200L)
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Yerleşik LUT hatası: ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun repeatLastFilterPro() {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                invalidateProxyQueue()
+                runCatching {
+                    val info = engine.repeatLastFilterPro()
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Son filtre tekrar uygulandı", 2200L)
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Son filtre tekrarlanamadı: ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }

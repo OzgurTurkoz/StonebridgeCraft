@@ -641,6 +641,22 @@ fun StonebridgeStudioScreen(
         }
     }
 
+    val importAbrLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            vm.importBrushAbrFromUri(context, uri)
+        }
+    }
+    val importBrushImageLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val uri = if (res.resultCode == Activity.RESULT_OK) res.data?.data else null
+        if (uri != null) {
+            vm.importBrushImageFromUri(context, uri)
+        }
+    }
+
     val frameImagePickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { res ->
@@ -827,6 +843,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             t == ActiveTool.ADJUST_BRUSH ||
                             t == ActiveTool.HISTORY_BRUSH ||
                             t == ActiveTool.ART_HISTORY_BRUSH ||
+                            t == ActiveTool.PATTERN_STAMP ||
                             (t == ActiveTool.HEALING_BRUSH && !vm.uiState.value.pickingCloneSource)
                     },
                     isEyedropperActive = { vm.uiState.value.activeTool == ActiveTool.EYEDROPPER },
@@ -882,7 +899,18 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             val dy = (samples.last().y - samples.first().y).roundToInt()
                             vm.applyPatchTool(dx, dy)
                         } else {
-                            vm.applyRetouchStroke(samples)
+                            if (vm.uiState.value.activeTool == ActiveTool.PATTERN_STAMP) {
+                                vm.applyPatternStampStroke(
+                                    samples = samples,
+                                    patternId = s.patSelectedId,
+                                    scale = s.patScalePct,
+                                    angle = s.patAngleDeg,
+                                    aligned = s.patStampAligned,
+                                    impressionist = s.patStampImpressionist
+                                )
+                            } else {
+                                vm.applyRetouchStroke(samples)
+                            }
                         }
                     },
                     onRulerPreview = { preview -> s.rulerPreview = preview },
@@ -3339,6 +3367,14 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         s.activePanel = BottomPanel.COLOR_SAMPLERS_PRO_EDIT
                                     }
                                 )
+                                MoreTile(
+                                    icon = Icons.Default.Replay,
+                                    label = "Son Filtre",
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        vm.repeatLastFilterPro()
+                                    }
+                                )
                             }
                         }
                     }
@@ -4534,7 +4570,9 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 onExportAtn = { setName ->
                     pendingAtnExportSet = setName
                     exportAtnLauncher.launch("StonebridgeCraft_eylemler.atn")
-                }
+                },
+                onImportAbr = { importAbrLauncher.launch(arrayOf("*/*")) },
+                onImportBrushImage = { importBrushImageLauncher.launch(buildDirectGalleryPickIntent(context)) }
             )
         }
         }

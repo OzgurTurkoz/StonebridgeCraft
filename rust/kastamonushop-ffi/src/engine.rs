@@ -1911,6 +1911,13 @@ fn ks_b64_decode(input: &str) -> Result<Vec<u8>, EngineError> {
     Ok(out)
 }
 
+fn rgba_to_hex_str(c: [f32; 4]) -> String {
+    let r = (c[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+    let g = (c[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+    let b = (c[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!("#{:02X}{:02X}{:02X}", r, g, b)
+}
+
 fn normalize_sampler_size(sz: u32) -> u32 {
     match sz {
         0..=1 => 1,
@@ -16264,6 +16271,278 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
+    // ==================== v2.9.28 PARÇA 4: .ABR BRUSH, PATTERN STAMP, DUAL COLOR FILL, STAMP VISIBLE, B&W AUTO, BUILTIN LUT, LAST FILTER ====================
+
+    pub fn import_brush_abr_bytes(
+        &self,
+        bytes: Vec<u8>,
+        group_name: String,
+        select_first: bool,
+    ) -> Result<String, EngineError> {
+        if bytes.is_empty() {
+            return Err(EngineError::InvalidParams { detail: ".abr fırça dosyası boş".into() });
+        }
+        let mut guard = self.core.lock();
+        let grp = if group_name.trim().is_empty() { "İçe Aktarılan Fırçalar" } else { group_name.trim() };
+        let val = guard
+            .session
+            .execute(
+                "brush.presets.importAbr",
+                json!({
+                    "data": ks_b64_encode(&bytes),
+                    "group": grp,
+                    "replace": false,
+                    "select": select_first
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn import_brush_image_bytes(
+        &self,
+        bytes: Vec<u8>,
+        file_name: String,
+        brush_name: String,
+    ) -> Result<String, EngineError> {
+        if bytes.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Fırça görseli boş".into() });
+        }
+        let mut guard = self.core.lock();
+        let fnm = if file_name.trim().is_empty() { "brush.png" } else { file_name.trim() };
+        let mut params = serde_json::Map::new();
+        params.insert("data".into(), json!(ks_b64_encode(&bytes)));
+        params.insert("fileName".into(), json!(fnm));
+        params.insert("select".into(), json!(true));
+        if !brush_name.trim().is_empty() {
+            params.insert("name".into(), json!(brush_name.trim()));
+        }
+        let val = guard
+            .session
+            .execute("brush.presets.importImage", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn set_brush_texture_pattern_pro(
+        &self,
+        pattern_id: String,
+        scale: f32,
+        enabled: bool,
+    ) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute(
+                "brush.texturePattern",
+                json!({
+                    "pattern": pattern_id.trim(),
+                    "scale": scale.clamp(1.0, 1000.0) as f64,
+                    "enabled": enabled
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn rotate_brush_tip_pro(&self, degrees: f32) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("tools.rotateBrush", json!({ "degrees": degrees.clamp(-360.0, 360.0) as f64 }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn apply_pattern_stamp_stroke(
+        &self,
+        samples: Vec<StrokeSample>,
+        pattern_id: String,
+        scale: f32,
+        angle: f32,
+        aligned: bool,
+        impressionist: bool,
+        size_px: f32,
+        opacity: f32,
+        blend_mode: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        if samples.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Desen damgası için en az 1 nokta gerekli".into() });
+        }
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let pts_json: Vec<Value> = samples.iter().map(sample_to_json).collect();
+        let mut params = serde_json::Map::new();
+        params.insert("points".into(), Value::Array(pts_json));
+        params.insert("size".into(), json!(size_px.clamp(1.0, 500.0) as f64));
+        params.insert("hardness".into(), json!(0.75));
+        params.insert("opacity".into(), json!(opacity.clamp(0.01, 1.0) as f64));
+        params.insert("scale".into(), json!(scale.clamp(1.0, 1000.0) as f64));
+        params.insert("angle".into(), json!(angle.clamp(-180.0, 180.0) as f64));
+        params.insert("aligned".into(), json!(aligned));
+        params.insert("impressionist".into(), json!(impressionist));
+        params.insert("mode".into(), json!(if blend_mode.trim().is_empty() { "normal" } else { blend_mode.trim() }));
+        if !pattern_id.trim().is_empty() {
+            params.insert("pattern".into(), json!(pattern_id.trim()));
+        }
+        guard
+            .session
+            .execute("paint.patternStamp", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn set_dual_colors_pro(&self, fg_hex: String, bg_hex: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let mut params = serde_json::Map::new();
+        if !fg_hex.trim().is_empty() {
+            params.insert("foreground".into(), json!(fg_hex.trim()));
+        }
+        if !bg_hex.trim().is_empty() {
+            params.insert("background".into(), json!(bg_hex.trim()));
+        }
+        guard
+            .session
+            .execute("tools.setColors", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let fg = rgba_to_hex_str(guard.session.tools.foreground);
+        let bg = rgba_to_hex_str(guard.session.tools.background);
+        Ok(json!({ "foreground": fg, "background": bg }).to_string())
+    }
+
+    pub fn swap_dual_colors_pro(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        guard
+            .session
+            .execute("tools.swapColors", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let fg = rgba_to_hex_str(guard.session.tools.foreground);
+        let bg = rgba_to_hex_str(guard.session.tools.background);
+        Ok(json!({ "foreground": fg, "background": bg }).to_string())
+    }
+
+    pub fn default_dual_colors_pro(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        guard
+            .session
+            .execute("tools.defaultColors", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let fg = rgba_to_hex_str(guard.session.tools.foreground);
+        let bg = rgba_to_hex_str(guard.session.tools.background);
+        Ok(json!({ "foreground": fg, "background": bg }).to_string())
+    }
+
+    pub fn quick_fill_pro(&self, mode: String) -> Result<DocumentInfo, EngineError> {
+        let cmd = match mode.trim() {
+            "fg" => "edit.fillForeground",
+            "bg" => "edit.fillBackground",
+            "fg_preserve" => "edit.fillForegroundPreserve",
+            "bg_preserve" => "edit.fillBackgroundPreserve",
+            "history" => "edit.fillHistory",
+            other => {
+                return Err(EngineError::InvalidParams {
+                    detail: format!("Geçersiz dolgu modu: {other}"),
+                })
+            }
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute(cmd, json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn stamp_visible_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("layer.stampVisible", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn stamp_down_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("layer.stampDown", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn black_white_auto_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("image.adjustments.blackWhite.auto", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn list_builtin_color_lookups_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("image.adjustments.colorLookup.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn apply_builtin_color_lookup_pro(
+        &self,
+        look_id: String,
+        opacity: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let lid_str = look_id.trim();
+        if lid_str.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "LUT kimliği boş olamaz".into() });
+        }
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        let out = guard
+            .session
+            .execute("layer.newAdjustmentLayer.colorLookup", json!({ "lut": lid_str }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Some(layer_id) = out.get("layer").and_then(Value::as_u64) {
+            if let Err(e) = guard.session.execute(
+                "layer.setProps",
+                json!({ "layer": layer_id, "opacity": opacity.clamp(0.0, 1.0) as f64 }),
+            ) {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("Yerleşik LUT"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn repeat_last_filter_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("filter.lastFilter", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
     // ==================== v2.8.0 PARÇA 7: SMART OBJECTS & SMART FILTERS PRO ====================
 
     pub fn get_active_smart_filters(&self) -> Result<Vec<SmartFilterItem>, EngineError> {
@@ -19713,6 +19992,68 @@ LUT_3D_SIZE 2
         // Single Undo step must restore the exact initial layer count with zero orphan layers
         eng.undo().unwrap();
         assert_eq!(eng.get_layers().unwrap().len(), before_layers);
+    }
+
+    #[test]
+    fn test_v2928_parca4_brush_pattern_stamp_dual_color_fill_stamp_bw_lut_last_filter() {
+        let eng = test_engine();
+        eng.new_document("parca4.png".into(), 160, 160).unwrap();
+
+        // 1) Dual colors: set -> swap -> default
+        let set_c = eng.set_dual_colors_pro("#FF2200".into(), "#0044FF".into()).unwrap();
+        assert!(set_c.contains("#FF2200") && set_c.contains("#0044FF"));
+        let swapped = eng.swap_dual_colors_pro().unwrap();
+        let sw_v: serde_json::Value = serde_json::from_str(&swapped).unwrap();
+        assert_eq!(sw_v["foreground"].as_str(), Some("#0044FF"));
+        assert_eq!(sw_v["background"].as_str(), Some("#FF2200"));
+        let def_c = eng.default_dual_colors_pro().unwrap();
+        assert!(def_c.contains("#000000") && def_c.contains("#FFFFFF"));
+
+        // 2) Quick Fill (fg + fg_preserve) & Stamp Visible
+        eng.add_layer("Boya".into()).unwrap();
+        let _ = eng.set_dual_colors_pro("#11AA55".into(), "#EEEEEE".into()).unwrap();
+        let _ = eng.quick_fill_pro("fg".into()).unwrap();
+        let _ = eng.set_dual_colors_pro("#CC3344".into(), "#EEEEEE".into()).unwrap();
+        let _ = eng.quick_fill_pro("fg_preserve".into()).unwrap();
+        let layers_before_stamp = eng.get_layers().unwrap().len();
+        let _ = eng.stamp_visible_pro().unwrap();
+        assert_eq!(eng.get_layers().unwrap().len(), layers_before_stamp + 1, "stamp_visible must create stamped layer");
+
+        // 3) Brush tip rotate + brush texture pattern + Pattern Stamp stroke
+        let _ = eng.rotate_brush_tip_pro(30.0).unwrap();
+        let _ = eng.define_pattern_pro("P4Desen".into()).unwrap();
+        let _ = eng.set_brush_texture_pattern_pro("P4Desen".into(), 120.0, true).unwrap();
+        let stroke_pts = vec![
+            StrokeSample { x: 20.0, y: 20.0, pressure: 0.9, tilt_x: 0.0, tilt_y: 0.0 },
+            StrokeSample { x: 80.0, y: 80.0, pressure: 0.9, tilt_x: 0.0, tilt_y: 0.0 },
+        ];
+        let _ = eng.apply_pattern_stamp_stroke(
+            stroke_pts,
+            "P4Desen".into(),
+            100.0,
+            0.0,
+            true,
+            false,
+            24.0,
+            0.9,
+            "normal".into(),
+        ).unwrap();
+
+        // 4) B&W Auto + Built-in Color Lookups list & apply (single Undo)
+        let bw_auto = eng.black_white_auto_json().unwrap();
+        assert!(bw_auto.contains("reds") && bw_auto.contains("blues"));
+        let looks_raw = eng.list_builtin_color_lookups_json().unwrap();
+        let looks_arr: serde_json::Value = serde_json::from_str(&looks_raw).unwrap();
+        let first_id = looks_arr.as_array().unwrap()[0]["id"].as_str().unwrap().to_string();
+        let layers_before_lut = eng.get_layers().unwrap().len();
+        let _ = eng.apply_builtin_color_lookup_pro(first_id, 0.8).unwrap();
+        assert_eq!(eng.get_layers().unwrap().len(), layers_before_lut + 1);
+        eng.undo().unwrap();
+        assert_eq!(eng.get_layers().unwrap().len(), layers_before_lut, "builtin LUT must undo in 1 step");
+
+        // 5) Last Filter repeat (after applying a filter on raster layer)
+        let _ = eng.apply_gaussian_blur(2.0).unwrap();
+        let _ = eng.repeat_last_filter_pro().unwrap();
     }
 
     #[test]

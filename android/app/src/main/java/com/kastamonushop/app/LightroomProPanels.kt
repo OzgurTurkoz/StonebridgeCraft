@@ -270,6 +270,8 @@ internal fun LensCorrectionPanel(
 internal fun CubeLutPanel(
     fileName: String,
     opacityPct: Float,
+    builtinLooks: List<Pair<String, String>> = emptyList(),
+    onApplyBuiltinLook: (String) -> Unit = {},
     onPickFile: () -> Unit,
     onOpacity: (Float) -> Unit,
     onClose: () -> Unit,
@@ -298,8 +300,21 @@ internal fun CubeLutPanel(
                 Text(fileName, fontSize = 11.sp, color = Color(0xFF4F9CFF), fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
-        if (fileName.isNotBlank()) {
-            CompactSliderRow("Yoğunluk", "%${opacityPct.roundToInt()}", opacityPct, 0f..100f, defaultValue = 100f, onChange = onOpacity)
+        if (builtinLooks.isNotEmpty()) {
+            Text("Yerleşik Sinema LUT'ları (${builtinLooks.size})", fontSize = 11.sp, color = Color(0xFF9CA3AF), fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                builtinLooks.forEach { (id, lbl) ->
+                    ProPill(
+                        selected = false,
+                        onClick = { onApplyBuiltinLook(id) },
+                        label = { Text(lbl, fontSize = 10.5.sp) }
+                    )
+                }
+            }
         }
+        CompactSliderRow("Yoğunluk", "%${opacityPct.roundToInt()}", opacityPct, 0f..100f, defaultValue = 100f, onChange = onOpacity)
     }
 }

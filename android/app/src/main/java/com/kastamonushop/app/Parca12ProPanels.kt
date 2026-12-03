@@ -364,6 +364,25 @@ private fun PatternFillProPanel(
                 onClick = onExportPat,
                 label = { Text(".pat Aktar", fontSize = 10.5.sp) }
             )
+            ProPill(
+                selected = true,
+                onClick = {
+                    vm.setTool(com.kastamonushop.app.viewmodel.ActiveTool.PATTERN_STAMP)
+                    vm.showStatus("Desen Damgası Fırçası aktif — tuvalde seçili desenle boyayabilirsin", 2600L)
+                    onClose()
+                },
+                label = { Text("Desen Damgası Fırçası", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+            )
+            ProPill(
+                selected = s.patStampAligned,
+                onClick = { s.patStampAligned = !s.patStampAligned },
+                label = { Text(if (s.patStampAligned) "Hizalı ✓" else "Hizalı", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = s.patStampImpressionist,
+                onClick = { s.patStampImpressionist = !s.patStampImpressionist },
+                label = { Text(if (s.patStampImpressionist) "Empresyonist ✓" else "Empresyonist", fontSize = 10.sp) }
+            )
             if (s.patSelectedId.isNotBlank()) {
                 ProPill(
                     selected = false,

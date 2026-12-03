@@ -12,8 +12,8 @@ android {
         applicationId = "com.kastamonushop.app"
         minSdk = 29 // Android 10+: guaranteed Vulkan 1.1 & modern SurfaceView
         targetSdk = 35
-        versionCode = 120
-        versionName = "2.9.27"
+        versionCode = 121
+        versionName = "2.9.28"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

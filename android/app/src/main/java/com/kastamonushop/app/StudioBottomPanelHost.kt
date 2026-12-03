@@ -129,7 +129,9 @@ internal fun StudioBottomPanelHost(
     onImportPat: () -> Unit = {},
     onExportPat: () -> Unit = {},
     onImportAtn: () -> Unit = {},
-    onExportAtn: (String) -> Unit = {}
+    onExportAtn: (String) -> Unit = {},
+    onImportAbr: () -> Unit = {},
+    onImportBrushImage: () -> Unit = {}
 ) {
             val activeColor = remember(state.colorHex) {
                 runCatching { Color(AndroidColor.parseColor(state.colorHex)) }
@@ -1759,22 +1761,35 @@ internal fun StudioBottomPanelHost(
                         }
                     }
                 )
-                BottomPanel.LUT_IMPORT_EDIT -> CubeLutPanel(
-                    fileName = s.lutFileName,
-                    opacityPct = s.lutOpacity,
-                    onPickFile = onImportLut,
-                    onOpacity = {
-                        s.lutOpacity = it
-                        if (s.lutText.isNotBlank()) vm.updateProxyColorLookup(s.lutFileName, s.lutText, it)
-                    },
-                    onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
-                    onApply = {
-                        if (s.lutText.isNotBlank()) {
-                            vm.applyColorLookup(s.lutFileName, s.lutText, s.lutOpacity)
-                            vm.beginProxyPreview()
-                        }
+                BottomPanel.LUT_IMPORT_EDIT -> {
+                    var builtinLooks by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+                    LaunchedEffect(Unit) {
+                        vm.listBuiltinColorLookupsAsync { builtinLooks = it }
                     }
-                )
+                    CubeLutPanel(
+                        fileName = s.lutFileName,
+                        opacityPct = s.lutOpacity,
+                        builtinLooks = builtinLooks,
+                        onApplyBuiltinLook = { lookId ->
+                            vm.applyBuiltinColorLookupPro(lookId, (s.lutOpacity / 100f).coerceIn(0f, 1f)) {
+                                s.activePanel = BottomPanel.DOCK
+                                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                            }
+                        },
+                        onPickFile = onImportLut,
+                        onOpacity = {
+                            s.lutOpacity = it
+                            if (s.lutText.isNotBlank()) vm.updateProxyColorLookup(s.lutFileName, s.lutText, it)
+                        },
+                        onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                        onApply = {
+                            if (s.lutText.isNotBlank()) {
+                                vm.applyColorLookup(s.lutFileName, s.lutText, s.lutOpacity)
+                                vm.beginProxyPreview()
+                            }
+                        }
+                    )
+                }
                 BottomPanel.CONTENT_AWARE_FILL_EDIT -> ContentAwareFillPanel(
                     s = s,
                     onPreview = {
@@ -1999,7 +2014,9 @@ internal fun StudioBottomPanelHost(
                     state = state,
                     s = s,
                     onImportSwatches = onImportSwatches,
-                    onExportSwatches = onExportSwatches
+                    onExportSwatches = onExportSwatches,
+                    onImportAbr = onImportAbr,
+                    onImportBrushImage = onImportBrushImage
                 )
                 BottomPanel.RENDER_STUDIO_PRO_EDIT,
                 BottomPanel.ART_GALLERY_PRO_EDIT -> Parca7ExtendedPanelHost(

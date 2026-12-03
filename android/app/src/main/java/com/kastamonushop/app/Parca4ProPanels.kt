@@ -102,6 +102,46 @@ internal fun LayerProControlsSection(
                 label = { Text("Konum Kilit", fontSize = 10.sp) }
             )
             ProPill(
+                selected = false,
+                onClick = { vm.stampVisiblePro() },
+                label = { Text("Görünürleri Damgala", fontSize = 10.sp, color = StudioDesignTokens.Accent) }
+            )
+            ProPill(
+                selected = false,
+                onClick = { vm.stampDownPro() },
+                label = { Text("Alta Damgala", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = { vm.swapDualColorsPro() },
+                label = { Text("Ön↔Arka (X)", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = { vm.defaultDualColorsPro() },
+                label = { Text("S/B (D)", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = { vm.quickFillPro("fg_preserve") },
+                label = { Text("Ön Doldur (Şef. Korumalı)", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = { vm.quickFillPro("fg") },
+                label = { Text("Ön Doldur", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = { vm.quickFillPro("bg_preserve") },
+                label = { Text("Arka (Şef. Korumalı)", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = { vm.quickFillPro("history") },
+                label = { Text("Geçmişten Doldur", fontSize = 10.sp) }
+            )
+            ProPill(
                 selected = state.layersIsolated,
                 onClick = { vm.toggleIsolateActiveLayer() },
                 label = { Text(if (state.layersIsolated) "İzole ✓" else "İzole Et", fontSize = 10.sp) }
@@ -803,6 +843,14 @@ internal fun Parca4ExtendedPanelHost(
                 BottomPanel.BW_PRO_EDIT -> BlackWhiteProPanel(
                     s = s,
                     onPreview = { vm.updateProxyAdjustment("blackWhite", s.buildBwProJson()) },
+                    onAutoMix = {
+                        vm.blackWhiteAutoAsync { vals ->
+                            if (vals.size >= 6) {
+                                s.bwWeights = vals
+                                vm.updateProxyAdjustment("blackWhite", s.buildBwProJson())
+                            }
+                        }
+                    },
                     onReset = {
                         s.resetBwPro()
                         vm.updateProxyAdjustment("blackWhite", s.buildBwProJson())

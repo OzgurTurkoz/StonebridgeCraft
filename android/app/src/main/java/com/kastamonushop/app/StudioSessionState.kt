@@ -133,6 +133,12 @@ internal class StudioSessionState {
     var colorSamplers by mutableStateOf<List<ColorSamplerPinUi>>(emptyList())
     var colorSamplerSize by mutableIntStateOf(5)
     var movingColorSamplerIdx by mutableIntStateOf(-1)
+    // v2.9.28 Parça 4: Pattern Stamp & Brush Texture
+    var patStampAligned by mutableStateOf(true)
+    var patStampImpressionist by mutableStateOf(false)
+    var brushTextureEnabled by mutableStateOf(false)
+    var brushTextureScale by mutableFloatStateOf(100f)
+    var brushTexturePatternId by mutableStateOf("")
     var activePanel by mutableStateOf(BottomPanel.DOCK)
     var showHsvPicker by mutableStateOf(false)
     var showOpenMenu by mutableStateOf(false)

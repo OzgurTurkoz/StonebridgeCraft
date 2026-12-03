@@ -49,7 +49,9 @@ internal fun Parca8ExtendedPanelHost(
     state: EditorUiState,
     s: StudioSessionState,
     onImportSwatches: () -> Unit = {},
-    onExportSwatches: () -> Unit = {}
+    onExportSwatches: () -> Unit = {},
+    onImportAbr: () -> Unit = {},
+    onImportBrushImage: () -> Unit = {}
 ) {
     val closeToDock: () -> Unit = {
         vm.endProxyPreview()
@@ -64,7 +66,7 @@ internal fun Parca8ExtendedPanelHost(
     }
     when (panel) {
         BottomPanel.PALETTE_STUDIO_PRO_EDIT -> PaletteHarmonyProPanel(vm, state, s, onImportSwatches, onExportSwatches, closeToDock)
-        BottomPanel.BRUSH_DYNAMICS_PRO_EDIT -> BrushDynamicsProPanel(vm, state, s, closeToDock)
+        BottomPanel.BRUSH_DYNAMICS_PRO_EDIT -> BrushDynamicsProPanel(vm, state, s, onImportAbr, onImportBrushImage, closeToDock)
         BottomPanel.PEN_PATH_PRO_EDIT -> PenBezierPathProPanel(vm, state, s, closeToDock, commitToDock)
         BottomPanel.ACTIONS_GRID_PRO_EDIT -> ActionsAndGridProPanel(vm, s, closeToDock)
         else -> Unit
@@ -397,6 +399,8 @@ private fun BrushDynamicsProPanel(
     vm: EditorViewModel,
     state: EditorUiState,
     s: StudioSessionState,
+    onImportAbr: () -> Unit = {},
+    onImportBrushImage: () -> Unit = {},
     onClose: () -> Unit
 ) {
     val ctx = LocalContext.current
@@ -424,11 +428,80 @@ private fun BrushDynamicsProPanel(
     ) {
         BottomEditorHeader(
             title = "Fırça Stüdyosu Pro",
-            subtitle = "Dinamikler & Özel Fırça Kaydet",
+            subtitle = "Dinamikler, .abr Fırça, Görsel Uç & Doku Deseni",
             applyLabel = "Kaydet",
             onClose = onClose,
             onApply = { showSaveDialog = true }
         )
+
+        LaunchedEffect(Unit) {
+            if (s.patList.isEmpty()) {
+                vm.listPatternsAsync { items ->
+                    s.patList = items
+                    if (items.isNotEmpty() && s.brushTexturePatternId.isBlank()) {
+                        s.brushTexturePatternId = items.first().first
+                    }
+                }
+            } else if (s.brushTexturePatternId.isBlank()) {
+                s.brushTexturePatternId = s.patList.first().first
+            }
+        }
+
+        // v2.9.28 Parça 4: .abr import, Image brush, Tip rotation, Texture pattern
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ProPill(selected = true, onClick = onImportAbr, label = { Text("+ .abr Fırça", fontSize = 10.sp) })
+            ProPill(selected = false, onClick = onImportBrushImage, label = { Text("+ Görselden Uç", fontSize = 10.sp) })
+            ProPill(selected = false, onClick = { vm.rotateBrushTipPro(-15f) }, label = { Text("↺ -15°", fontSize = 10.sp) })
+            ProPill(selected = false, onClick = { vm.rotateBrushTipPro(15f) }, label = { Text("↻ +15°", fontSize = 10.sp) })
+            ProPill(
+                selected = s.brushTextureEnabled,
+                onClick = {
+                    val patId = s.brushTexturePatternId.ifBlank { s.patList.firstOrNull()?.first.orEmpty() }
+                    if (patId.isNotBlank()) {
+                        s.brushTexturePatternId = patId
+                        s.brushTextureEnabled = !s.brushTextureEnabled
+                        vm.setBrushTexturePatternPro(patId, s.brushTextureScale, s.brushTextureEnabled)
+                    } else {
+                        vm.showStatus("Önce Desen Dolgu panelinden bir desen tanımla veya .pat yükle", 2800L)
+                    }
+                },
+                label = { Text(if (s.brushTextureEnabled) "Doku ✓" else "Fırça Dokusu", fontSize = 10.sp) }
+            )
+        }
+        if (s.brushTextureEnabled && s.patList.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                s.patList.forEach { (pid, pnm) ->
+                    ProPill(
+                        selected = s.brushTexturePatternId == pid,
+                        onClick = {
+                            s.brushTexturePatternId = pid
+                            vm.setBrushTexturePatternPro(pid, s.brushTextureScale, true)
+                        },
+                        label = { Text(pnm, fontSize = 9.5.sp) }
+                    )
+                }
+            }
+            CompactSliderRow(
+                label = "Doku Ölçeği",
+                valueText = "%${s.brushTextureScale.roundToInt()}",
+                value = s.brushTextureScale,
+                range = 10f..400f,
+                defaultValue = 100f,
+                onChange = {
+                    s.brushTextureScale = it
+                    if (s.brushTexturePatternId.isNotBlank()) {
+                        vm.setBrushTexturePatternPro(s.brushTexturePatternId, it, true)
+                    }
+                }
+            )
+        }
 
         CompactSliderRow("Aralık", "${(s.brushSpacing * 100).roundToInt()}%", s.brushSpacing, range = 0.05f..2.0f, defaultValue = 0.15f, onChange = { s.brushSpacing = it; pushDynamics() })
         CompactSliderRow("Dağılma", "${(s.brushScatter * 100).roundToInt()}%", s.brushScatter, range = 0f..5.0f, defaultValue = 0f, onChange = { s.brushScatter = it; pushDynamics() })

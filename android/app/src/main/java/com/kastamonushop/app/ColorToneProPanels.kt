@@ -197,6 +197,7 @@ internal fun LevelsProPanel(
 internal fun BlackWhiteProPanel(
     s: StudioSessionState,
     onPreview: () -> Unit,
+    onAutoMix: (() -> Unit)? = null,
     onReset: () -> Unit,
     onClose: () -> Unit,
     onApply: () -> Unit
@@ -245,6 +246,9 @@ internal fun BlackWhiteProPanel(
                 onClick = { s.bwTintEnabled = !s.bwTintEnabled; onPreview() },
                 label = { Text(if (s.bwTintEnabled) "Tonlama ✓" else "Tonlama", fontSize = 11.sp) }
             )
+            if (onAutoMix != null) {
+                ProPill(selected = true, onClick = onAutoMix, label = { Text("Otomatik", fontSize = 11.sp, fontWeight = FontWeight.Bold) })
+            }
             ProPill(selected = false, onClick = onReset, label = { Text("Sıfırla", fontSize = 11.sp, color = Color(0xFFFF8A8A)) })
         }
         if (s.bwTintEnabled) {
