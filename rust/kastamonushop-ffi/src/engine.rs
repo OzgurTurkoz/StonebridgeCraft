@@ -20052,7 +20052,7 @@ LUT_3D_SIZE 2
         assert_eq!(eng.get_layers().unwrap().len(), layers_before_lut, "builtin LUT must undo in 1 step");
 
         // 5) Last Filter repeat (after applying a filter on raster layer)
-        let _ = eng.apply_gaussian_blur(2.0).unwrap();
+        let _ = eng.apply_radial_blur(5.0, "spin".into()).unwrap();
         let _ = eng.repeat_last_filter_pro().unwrap();
     }
 
