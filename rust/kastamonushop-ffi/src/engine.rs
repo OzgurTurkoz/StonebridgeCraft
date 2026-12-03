@@ -15876,7 +15876,7 @@ impl KastamonuEngine {
             .session
             .execute("actions.play", Value::Object(params))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        guard.dirty_canvas = true;
+        guard.mark_full_dirty();
         Ok(val.to_string())
     }
 
@@ -16197,8 +16197,8 @@ impl KastamonuEngine {
                 Ok(())
             })
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        guard.dirty_canvas = true;
-        build_doc_info_locked(&guard)
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
     }
 
     pub fn color_samplers_list_json(&self, sample_size: u32) -> Result<String, EngineError> {
