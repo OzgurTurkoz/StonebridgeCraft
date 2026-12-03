@@ -229,7 +229,7 @@ private fun PaletteHarmonyProPanel(
             ProPill(
                 selected = true,
                 onClick = {
-                    val cols = dominantColors.ifEmpty { harmonies }
+                    val cols = extracted.ifEmpty { harmonies }
                     vm.addColorsToSwatchGroupPro("Fotoğraf Kartelası", cols) {
                         s.swatchRefreshTick++
                     }
