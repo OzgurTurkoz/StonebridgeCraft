@@ -249,7 +249,7 @@ internal fun MultiFxLayerStyleStudioPanel(
             }
         }
 
-        // v2.9.22 Quick Copy/Paste Style + 10 Ready Style Presets
+        // v2.9.23 Quick Copy/Paste Style + 10 Ready Style Presets (0..100 opacity + full default reset + 44dp touch targets)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -259,29 +259,34 @@ internal fun MultiFxLayerStyleStudioPanel(
         ) {
             Surface(
                 modifier = Modifier
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable { onCopyStyle() },
                 shape = RoundedCornerShape(8.dp),
                 color = Color(0xFF1F273B),
                 border = BorderStroke(1.dp, Color(0x4438BDF8))
             ) {
-                Text("Kopyala", color = Color(0xFF93C5FD), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                    Text("Kopyala", color = Color(0xFF93C5FD), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
             Surface(
                 modifier = Modifier
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(enabled = hasCopiedStyle) { onPasteStyle() },
                 shape = RoundedCornerShape(8.dp),
                 color = if (hasCopiedStyle) Color(0xFF1F362B) else Color(0xFF181C26),
                 border = BorderStroke(1.dp, if (hasCopiedStyle) Color(0x664ADE80) else Color(0x22FFFFFF))
             ) {
-                Text(
-                    "Yapıştır",
-                    color = if (hasCopiedStyle) Color(0xFF86EFAC) else Color(0xFF6B7280),
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                )
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                    Text(
+                        "Yapıştır",
+                        color = if (hasCopiedStyle) Color(0xFF86EFAC) else Color(0xFF6B7280),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
             val stylePresets = remember {
                 listOf(
@@ -291,49 +296,64 @@ internal fun MultiFxLayerStyleStudioPanel(
                 )
             }
             fun applyStylePreset(name: String) {
-                slots.forEach { it.enabled = false }
+                val defaults = createDefaultMultiFxSlots().associateBy { it.kind }
+                slots.forEach { s ->
+                    val d = defaults[s.kind]
+                    s.enabled = false
+                    if (d != null) {
+                        s.colorHex = d.colorHex
+                        s.color2Hex = d.color2Hex
+                        s.size = d.size
+                        s.opacity = d.opacity
+                        s.distance = d.distance
+                        s.angle = d.angle
+                        s.position = d.position
+                        s.blend = d.blend
+                        s.depth = d.depth
+                    }
+                }
                 fun slot(kind: String) = slots.firstOrNull { it.kind == kind }
                 when (name) {
                     "Neon Mavi" -> {
-                        slot("outerGlow")?.apply { enabled = true; colorHex = "#00E5FF"; opacity = 0.95f; size = 28f }
-                        slot("stroke")?.apply { enabled = true; colorHex = "#E0F7FA"; opacity = 1f; size = 3f }
+                        slot("outerGlow")?.apply { enabled = true; colorHex = "#00E5FF"; opacity = 95f; size = 28f }
+                        slot("stroke")?.apply { enabled = true; colorHex = "#E0F7FA"; opacity = 100f; size = 3f }
                     }
                     "Neon Pembe" -> {
-                        slot("outerGlow")?.apply { enabled = true; colorHex = "#FF2E93"; opacity = 0.95f; size = 30f }
-                        slot("innerGlow")?.apply { enabled = true; colorHex = "#FFD1EA"; opacity = 0.75f; size = 10f }
+                        slot("outerGlow")?.apply { enabled = true; colorHex = "#FF2E93"; opacity = 95f; size = 30f }
+                        slot("innerGlow")?.apply { enabled = true; colorHex = "#FFD1EA"; opacity = 75f; size = 10f }
                     }
                     "Altın Metal" -> {
-                        slot("gradientOverlay")?.apply { enabled = true; colorHex = "#FFF3B0"; color2Hex = "#B8860B"; opacity = 0.95f; angle = 115f }
-                        slot("bevelEmboss")?.apply { enabled = true; opacity = 0.85f; size = 10f; depth = 160f }
-                        slot("dropShadow")?.apply { enabled = true; colorHex = "#1A1200"; opacity = 0.65f; distance = 8f; size = 14f }
+                        slot("gradientOverlay")?.apply { enabled = true; colorHex = "#FFF3B0"; color2Hex = "#B8860B"; opacity = 95f; angle = 115f }
+                        slot("bevelEmboss")?.apply { enabled = true; opacity = 85f; size = 10f; depth = 160f }
+                        slot("dropShadow")?.apply { enabled = true; colorHex = "#1A1200"; opacity = 65f; distance = 8f; size = 14f }
                     }
                     "Cam (Glass)" -> {
-                        slot("stroke")?.apply { enabled = true; colorHex = "#FFFFFF"; opacity = 0.55f; size = 2f }
-                        slot("innerGlow")?.apply { enabled = true; colorHex = "#FFFFFF"; opacity = 0.35f; size = 14f }
-                        slot("dropShadow")?.apply { enabled = true; colorHex = "#000000"; opacity = 0.35f; distance = 12f; size = 24f }
+                        slot("stroke")?.apply { enabled = true; colorHex = "#FFFFFF"; opacity = 55f; size = 2f }
+                        slot("innerGlow")?.apply { enabled = true; colorHex = "#FFFFFF"; opacity = 35f; size = 14f }
+                        slot("dropShadow")?.apply { enabled = true; colorHex = "#000000"; opacity = 35f; distance = 12f; size = 24f }
                     }
                     "Yumuşak Gölge" -> {
-                        slot("dropShadow")?.apply { enabled = true; colorHex = "#000000"; opacity = 0.55f; distance = 14f; size = 28f; angle = 120f }
+                        slot("dropShadow")?.apply { enabled = true; colorHex = "#000000"; opacity = 55f; distance = 14f; size = 28f; angle = 120f }
                     }
                     "Sert Çizgi" -> {
-                        slot("stroke")?.apply { enabled = true; colorHex = "#FFFFFF"; opacity = 1f; size = 8f }
-                        slot("dropShadow")?.apply { enabled = true; colorHex = "#000000"; opacity = 0.9f; distance = 8f; size = 2f; angle = 135f }
+                        slot("stroke")?.apply { enabled = true; colorHex = "#FFFFFF"; opacity = 100f; size = 8f }
+                        slot("dropShadow")?.apply { enabled = true; colorHex = "#000000"; opacity = 90f; distance = 8f; size = 2f; angle = 135f }
                     }
                     "Kabartma" -> {
-                        slot("bevelEmboss")?.apply { enabled = true; opacity = 0.9f; size = 12f; depth = 200f; angle = 120f }
-                        slot("dropShadow")?.apply { enabled = true; colorHex = "#000000"; opacity = 0.45f; distance = 6f; size = 10f }
+                        slot("bevelEmboss")?.apply { enabled = true; opacity = 90f; size = 12f; depth = 200f; angle = 120f }
+                        slot("dropShadow")?.apply { enabled = true; colorHex = "#000000"; opacity = 45f; distance = 6f; size = 10f }
                     }
                     "Retro Pop" -> {
-                        slot("gradientOverlay")?.apply { enabled = true; colorHex = "#FF6B6B"; color2Hex = "#FFD93D"; opacity = 0.9f; angle = 90f }
-                        slot("stroke")?.apply { enabled = true; colorHex = "#1B1B2F"; opacity = 1f; size = 6f }
-                        slot("dropShadow")?.apply { enabled = true; colorHex = "#1B1B2F"; opacity = 0.95f; distance = 10f; size = 1f; angle = 135f }
+                        slot("gradientOverlay")?.apply { enabled = true; colorHex = "#FF6B6B"; color2Hex = "#FFD93D"; opacity = 90f; angle = 90f }
+                        slot("stroke")?.apply { enabled = true; colorHex = "#1B1B2F"; opacity = 100f; size = 6f }
+                        slot("dropShadow")?.apply { enabled = true; colorHex = "#1B1B2F"; opacity = 95f; distance = 10f; size = 1f; angle = 135f }
                     }
                     "Koyu Kontur" -> {
-                        slot("stroke")?.apply { enabled = true; colorHex = "#11131A"; opacity = 1f; size = 6f }
+                        slot("stroke")?.apply { enabled = true; colorHex = "#11131A"; opacity = 100f; size = 6f }
                     }
                     "Gölge+Işıma" -> {
-                        slot("outerGlow")?.apply { enabled = true; colorHex = "#F59E0B"; opacity = 0.8f; size = 22f }
-                        slot("dropShadow")?.apply { enabled = true; colorHex = "#000000"; opacity = 0.7f; distance = 10f; size = 16f }
+                        slot("outerGlow")?.apply { enabled = true; colorHex = "#F59E0B"; opacity = 80f; size = 22f }
+                        slot("dropShadow")?.apply { enabled = true; colorHex = "#000000"; opacity = 70f; distance = 10f; size = 16f }
                     }
                 }
                 pushPreview()
@@ -341,13 +361,16 @@ internal fun MultiFxLayerStyleStudioPanel(
             stylePresets.forEach { presetName ->
                 Surface(
                     modifier = Modifier
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { applyStylePreset(presetName) },
                     shape = RoundedCornerShape(8.dp),
                     color = Color(0xFF23283A),
                     border = BorderStroke(1.dp, Color(0x28FFFFFF))
                 ) {
-                    Text(presetName, color = Color(0xFFE2E8F0), fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                        Text(presetName, color = Color(0xFFE2E8F0), fontSize = 10.5.sp)
+                    }
                 }
             }
         }

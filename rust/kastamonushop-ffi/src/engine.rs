@@ -1456,7 +1456,6 @@ pub(crate) struct EngineCore {
     live_clone: Option<ActiveLiveClone>,
     live_mixer: Option<ActiveLiveMixer>,
     custom_brush_spacing: bool,
-    copied_layer_effects: Vec<photocraft_doc::Effect>,
     live_adjustment: Option<LiveAdjustmentSession>,
     live_filter: Option<LiveFilterSession>,
     proxy_preview: Option<ProxyPreviewSession>,
@@ -1505,7 +1504,6 @@ impl EngineCore {
             live_clone: None,
             live_mixer: None,
             custom_brush_spacing: false,
-            copied_layer_effects: Vec::new(),
             live_adjustment: None,
             live_filter: None,
             proxy_preview: None,
@@ -11679,7 +11677,7 @@ impl KastamonuEngine {
 
     pub fn copy_active_layer_style(&self) -> Result<u32, EngineError> {
         let mut guard = self.core.lock();
-        let effects = {
+        let cloned = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let aid = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
                 detail: "Aktif katman seçili değil".into(),
@@ -11687,15 +11685,15 @@ impl KastamonuEngine {
             let layer = ds.doc().layer(aid).ok_or_else(|| EngineError::CommandFailed {
                 detail: "Katman bulunamadı".into(),
             })?;
-            layer.effects.items.clone()
+            layer.effects.clone()
         };
-        let count = effects.len() as u32;
+        let count = cloned.items.len() as u32;
         if count == 0 {
             return Err(EngineError::CommandFailed {
-                detail: "Bu katmanda kopyalanacak fx stili yok".into(),
+                detail: "Bu katmanda kopyalanacak fx stili yok. Çözüm: Önce Katman Stilleri (fx) panelinden bir efekt uygulayın.".into(),
             });
         }
-        guard.copied_layer_effects = effects;
+        guard.copied_effects = Some(cloned);
         Ok(count)
     }
 
@@ -11704,12 +11702,11 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         guard.live_stroke = None;
         guard.proxy_preview = None;
-        if guard.copied_layer_effects.is_empty() {
-            return Err(EngineError::CommandFailed {
-                detail: "Önce bir katmandan stil kopyalamalısın".into(),
-            });
-        }
-        let copied = guard.copied_layer_effects.clone();
+        let copied = guard.copied_effects.clone().filter(|e| !e.items.is_empty()).ok_or_else(|| {
+            EngineError::CommandFailed {
+                detail: "Önce bir katmandan stil kopyalamalısınız. Çözüm: Kaynak katmanda 'Stili Kopyala'ya dokunun.".into(),
+            }
+        })?;
         guard
             .session
             .edit("Katman Stili Yapıştır", |doc, active| {
@@ -11717,11 +11714,17 @@ impl KastamonuEngine {
                     cmd: "layer.layerStyle.paste".into(),
                     msg: "Aktif katman seçili değil".into(),
                 })?;
+                if doc.effective_locks(id).all {
+                    return Err(photocraft_engine::EngineError::Other(
+                        "Katman tamamen kilitli — stil yapıştırmak için önce Katmanlar panelinden kilidi açın".into(),
+                    ));
+                }
                 let layer = doc
                     .layer_mut(id)
                     .ok_or(photocraft_engine::EngineError::NoLayer(id))?;
-                layer.effects.enabled = true;
-                layer.effects.items = copied.clone();
+                let mut next = copied.clone();
+                next.enabled = true;
+                layer.effects = next;
                 Ok(())
             })
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
@@ -15191,22 +15194,34 @@ impl KastamonuEngine {
                 detail: "Katman dağıtma için en az 3 kilitsiz görünür katman gerekir".into(),
             });
         }
-        let _ = guard.session.execute("layer.select", json!({ "layer": targets[0].0 }));
-        for tid in &targets[1..] {
-            let _ = guard.session.execute("layer.select", json!({ "layer": tid.0, "mode": "add" }));
-        }
-        guard
+        let before_past = history_past_len(&guard.session);
+        if let Err(e) = guard
             .session
-            .execute(cmd, json!({}))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            .execute("layer.select", json!({ "layer": targets[0].0, "mode": "replace" }))
+        {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        for tid in &targets[1..] {
+            if let Err(e) = guard
+                .session
+                .execute("layer.select", json!({ "layer": tid.0, "mode": "add" }))
+            {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
+        }
+        if let Err(e) = guard.session.execute(cmd, json!({})) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("Katmanları Dağıt"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
 
-
-
     // =========================================================================
-    // v2.9.22 — PARÇA 1: Multi-Layer Align/Group, Copy/Paste Style, Single-Layer Export
+    // v2.9.23 — PARÇA 1 HARDENED: Multi-Layer Align/Group, Copy/Paste Style, Single-Layer Export
     // =========================================================================
 
     pub fn align_layers_multi_pro(
@@ -15233,13 +15248,21 @@ impl KastamonuEngine {
         let before_past = history_past_len(&guard.session);
         let to = if layer_ids.len() >= 2 { "layers" } else { "canvas" };
         if !layer_ids.is_empty() {
-            let _ = guard
+            if let Err(e) = guard
                 .session
-                .execute("layer.select", json!({ "layer": layer_ids[0], "mode": "replace" }));
+                .execute("layer.select", json!({ "layer": layer_ids[0], "mode": "replace" }))
+            {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
             for &lid in &layer_ids[1..] {
-                let _ = guard
+                if let Err(e) = guard
                     .session
-                    .execute("layer.select", json!({ "layer": lid, "mode": "add" }));
+                    .execute("layer.select", json!({ "layer": lid, "mode": "add" }))
+                {
+                    rollback_history_to(&mut guard.session, before_past);
+                    return Err(EngineError::CommandFailed { detail: e.to_string() });
+                }
             }
         }
         if let Err(e) = guard.session.execute(cmd, json!({ "to": to })) {
@@ -15265,13 +15288,21 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         guard.proxy_preview = None;
         let before_past = history_past_len(&guard.session);
-        let _ = guard
+        if let Err(e) = guard
             .session
-            .execute("layer.select", json!({ "layer": layer_ids[0], "mode": "replace" }));
+            .execute("layer.select", json!({ "layer": layer_ids[0], "mode": "replace" }))
+        {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
         for &lid in &layer_ids[1..] {
-            let _ = guard
+            if let Err(e) = guard
                 .session
-                .execute("layer.select", json!({ "layer": lid, "mode": "add" }));
+                .execute("layer.select", json!({ "layer": lid, "mode": "add" }))
+            {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
         }
         let group_name = if name.trim().is_empty() { "Grup" } else { name.trim() };
         if let Err(e) = guard
@@ -15288,7 +15319,7 @@ impl KastamonuEngine {
 
     pub fn get_layer_effects_json(&self, layer_id: u64) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
-        let cloned_effects = {
+        let (resolved_id, cloned_effects) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let target_id = if layer_id != 0 {
                 LayerId(layer_id)
@@ -15303,10 +15334,16 @@ impl KastamonuEngine {
                 .ok_or_else(|| EngineError::CommandFailed {
                     detail: "Katman bulunamadı".into(),
                 })?;
-            layer.effects.clone()
+            (target_id.0, layer.effects.clone())
         };
+        let count = cloned_effects.items.len();
+        if count == 0 {
+            return Err(EngineError::CommandFailed {
+                detail: "Bu katmanda kopyalanacak fx stili yok. Çözüm: Önce Katman Stilleri (fx) panelinden bir efekt uygulayın.".into(),
+            });
+        }
         guard.copied_effects = Some(cloned_effects);
-        Ok(json!({ "copied": true, "sourceLayer": layer_id }).to_string())
+        Ok(json!({ "copied": true, "count": count, "sourceLayer": resolved_id }).to_string())
     }
 
     pub fn apply_layer_effects_json_pro(
@@ -15317,8 +15354,10 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
-        let copied = guard.copied_effects.clone().ok_or_else(|| EngineError::CommandFailed {
-            detail: "Önce bir katmandan stil kopyalayın".into(),
+        let copied = guard.copied_effects.clone().filter(|e| !e.items.is_empty()).ok_or_else(|| {
+            EngineError::CommandFailed {
+                detail: "Önce bir katmandan stil kopyalayın. Çözüm: Kaynak katmanda 'Stili Kopyala'ya dokunun.".into(),
+            }
         })?;
         let target_id = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -15333,10 +15372,17 @@ impl KastamonuEngine {
         guard
             .session
             .edit("Katman Stilini Yapıştır", |doc, _| {
+                if doc.effective_locks(target_id).all {
+                    return Err(photocraft_engine::EngineError::Other(
+                        "Katman tamamen kilitli — stil yapıştırmak için önce Katmanlar panelinden kilidi açın".into(),
+                    ));
+                }
                 let l = doc
                     .layer_mut(target_id)
                     .ok_or_else(|| photocraft_engine::EngineError::Other("Katman bulunamadı".into()))?;
-                l.effects = copied.clone();
+                let mut next = copied.clone();
+                next.enabled = true;
+                l.effects = next;
                 Ok(())
             })
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
@@ -15372,8 +15418,9 @@ impl KastamonuEngine {
         let canvas = doc.bounds();
         let mut crop = photocraft_compose::layer_bounds(&layer_vis, canvas);
         if !crop.is_empty() {
-            // Add small margin for drop shadows / outer glow effects
-            crop = crop.inflate(48).intersect(&canvas);
+            // Dynamic margin from active effects (dropShadow distance+size, outerGlow, stroke, etc.), min 48px
+            let fx_margin = photocraft_compose::effects::margin(&layer_vis).max(48);
+            crop = crop.inflate(fx_margin).intersect(&canvas);
         }
         if crop.is_empty() {
             crop = exact_layer_bounds_locked(&doc, &layer_vis).unwrap_or(canvas);
@@ -15408,10 +15455,9 @@ impl KastamonuEngine {
             }
         }
         if min_x >= max_x || min_y >= max_y {
-            min_x = 0;
-            min_y = 0;
-            max_x = rw;
-            max_y = rh;
+            return Err(EngineError::CommandFailed {
+                detail: "Seçili katmanda görünür piksel yok (tamamen şeffaf). Çözüm: İçeriği olan bir katman seçip tekrar deneyin.".into(),
+            });
         }
         let tw = (max_x - min_x).max(1);
         let th = (max_y - min_y).max(1);
@@ -18902,37 +18948,102 @@ LUT_3D_SIZE 2
     #[test]
     fn test_v2922_parca1_multi_align_group_copy_style_and_layer_export() {
         let eng = test_engine();
-        eng.new_document("parca1.png".into(), 200, 200).unwrap();
+        eng.new_document("parca1.png".into(), 240, 240).unwrap();
         let l1_list = eng.add_layer("Kutu 1".into()).unwrap();
         let l1 = l1_list.iter().find(|l| l.name == "Kutu 1").unwrap().id;
-        let _ = eng.select_rect(10, 10, 40, 40, false, "replace".into()).unwrap();
+        let _ = eng.select_rect(10, 10, 30, 30, false, "replace".into()).unwrap();
         let _ = eng.fill_selection_pixels("#FF0000".into()).unwrap();
         let _ = eng.select_deselect().unwrap();
 
         let l2_list = eng.add_layer("Kutu 2".into()).unwrap();
         let l2 = l2_list.iter().find(|l| l.name == "Kutu 2").unwrap().id;
-        let _ = eng.select_rect(90, 80, 40, 40, false, "replace".into()).unwrap();
+        let _ = eng.select_rect(90, 80, 30, 30, false, "replace".into()).unwrap();
         let _ = eng.fill_selection_pixels("#00FF00".into()).unwrap();
         let _ = eng.select_deselect().unwrap();
 
+        let l3_list = eng.add_layer("Kutu 3".into()).unwrap();
+        let l3 = l3_list.iter().find(|l| l.name == "Kutu 3").unwrap().id;
+        let _ = eng.select_rect(180, 150, 30, 30, false, "replace".into()).unwrap();
+        let _ = eng.fill_selection_pixels("#0000FF".into()).unwrap();
+        let _ = eng.select_deselect().unwrap();
+
         // 1) Multi-layer align + single Undo
+        let past_before_align = {
+            let guard = eng.core.lock();
+            history_past_len(&guard.session)
+        };
         let info = eng.align_layers_multi_pro("leftEdges".into(), vec![l1, l2]).unwrap();
         assert!(info.can_undo);
         eng.undo().unwrap();
+        assert_eq!(
+            { let guard = eng.core.lock(); history_past_len(&guard.session) },
+            past_before_align,
+            "align_layers_multi_pro must undo in a single step"
+        );
 
-        // 2) Copy/Paste Layer Style
+        // 2) Distribute 3 layers + single Undo
+        let past_before_dist = {
+            let guard = eng.core.lock();
+            history_past_len(&guard.session)
+        };
+        eng.distribute_layers_pro("horizontally".into(), vec![l1, l2, l3]).unwrap();
+        eng.undo().unwrap();
+        assert_eq!(
+            { let guard = eng.core.lock(); history_past_len(&guard.session) },
+            past_before_dist,
+            "distribute_layers_pro must undo in a single step"
+        );
+
+        // 3) Copy/Paste Layer Style with upstream params schema + verify l2 received effect + locked layer refused
         eng.select_layer(l1).unwrap();
-        let fx_json = json!([{"kind":"dropShadow","opacity":0.8,"angle":120,"distance":8,"size":10,"color":"#000000"}]).to_string();
+        let fx_json = json!([{
+            "kind": "dropShadow",
+            "params": { "opacity": 80, "angle": 120, "distance": 8, "size": 10, "color": "#000000" }
+        }]).to_string();
         eng.apply_layer_style_stack(fx_json).unwrap();
         let copied = eng.get_layer_effects_json(l1).unwrap();
         assert!(copied.contains("copied"));
-        eng.apply_layer_effects_json_pro(l2, copied).unwrap();
 
-        // 3) Single-layer transparent PNG export
+        eng.apply_layer_effects_json_pro(l2, copied.clone()).unwrap();
+        {
+            let guard = eng.core.lock();
+            let doc = guard.session.active().unwrap().doc();
+            let l2_ref = doc.layer(LayerId(l2)).unwrap();
+            assert!(!l2_ref.effects.items.is_empty(), "l2 must receive copied dropShadow effect");
+            assert!(l2_ref.effects.enabled);
+        }
+
+        // Locked layer (locks.all = true) must refuse paste
+        {
+            let mut guard = eng.core.lock();
+            let ds = guard.session.active_mut().unwrap();
+            let doc = Arc::make_mut(ds.doc_mut());
+            doc.layer_mut(LayerId(l3)).unwrap().locks.all = true;
+        }
+        assert!(
+            eng.apply_layer_effects_json_pro(l3, copied).is_err(),
+            "locks.all layer must refuse apply_layer_effects_json_pro"
+        );
+        eng.select_layer(l3).unwrap();
+        assert!(
+            eng.paste_layer_style_to_active().is_err(),
+            "locks.all layer must refuse paste_layer_style_to_active"
+        );
+        {
+            let mut guard = eng.core.lock();
+            let ds = guard.session.active_mut().unwrap();
+            let doc = Arc::make_mut(ds.doc_mut());
+            doc.layer_mut(LayerId(l3)).unwrap().locks.all = false;
+        }
+
+        // 4) Single-layer transparent PNG export + empty layer refuses cleanly
         let png_bytes = eng.export_layer_bytes(l1, "png".into()).unwrap();
         assert!(png_bytes.len() > 24 && &png_bytes[0..4] == b"\x89PNG");
+        let empty_list = eng.add_layer("Bos".into()).unwrap();
+        let empty_id = empty_list.iter().find(|l| l.name == "Bos").unwrap().id;
+        assert!(eng.export_layer_bytes(empty_id, "png".into()).is_err(), "fully transparent layer must error");
 
-        // 4) Multi-layer group + single Undo
+        // 5) Multi-layer group + single Undo
         let before_count = eng.get_layers().unwrap().len();
         eng.group_layers_multi_pro(vec![l1, l2], "Test Grubu".into()).unwrap();
         eng.undo().unwrap();

@@ -97,8 +97,6 @@ data class EditorUiState(
     val docInfo: DocumentInfo? = null,
     val layers: List<LayerSummary> = emptyList(),
     val allLayerBounds: List<LayerBoundsEntry> = emptyList(),
-    val copiedLayerStyleJson: String? = null,
-    val copiedLayerStyleSourceName: String? = null,
     val qualityProfile: QualityProfile = QualityProfile.MEDIUM,
     val historyLimit: Int = 100,
     val actionHudMessage: String? = null,
@@ -5791,32 +5789,7 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun copyActiveLayerStyle() {
-        paintExecutor.execute {
-            runCatching { engine.copyActiveLayerStyle() }.onSuccess { count ->
-                _uiState.update { it.copy(hasCopiedStyle = true) }
-                showStatus("$count katman efekti kopyalandı")
-            }.onFailure { err ->
-                showStatus(err.message ?: "Kopyalanacak stil yok")
-            }
-        }
-    }
 
-    fun pasteLayerStyleToActive() {
-        paintExecutor.execute {
-            _uiState.update { it.copy(isBusy = true) }
-            runCatching {
-                val info = engine.pasteLayerStyleToActive()
-                val layers = engine.getLayers()
-                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
-                NativeSurfaceBridge.nativeRenderFrame()
-                showStatus("Katman stili yapıştırıldı")
-            }.onFailure { err ->
-                _uiState.update { it.copy(isBusy = false) }
-                showStatus(err.message ?: "Stil yapıştırılamadı")
-            }
-        }
-    }
 
 
     // ==================== v1.8.0 CONTENT-AWARE & OBJECT REMOVAL ====================
@@ -7526,18 +7499,20 @@ class EditorViewModel : ViewModel() {
     }
 
     fun distributeLayersPro(mode: String, layerIds: List<ULong> = emptyList()) {
+        invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             runCatching {
                 val info = engine.distributeLayersPro(mode, layerIds)
                 val layers = engine.getLayers()
-                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
+                val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
                 refreshLayerThumbnails(force = false)
                 showStatus("Katmanlar eşit dağıtıldı", 1600L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Dağıtma hatası: ${translateEngineErrorTr(err)}", 2600L)
+                showStatus("Dağıtma hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
         }
     }
@@ -7589,8 +7564,8 @@ class EditorViewModel : ViewModel() {
             runCatching {
                 val targetId = layerId ?: _uiState.value.layers.firstOrNull { it.isActive }?.id ?: 0uL
                 val srcName = _uiState.value.layers.firstOrNull { it.id == targetId }?.name ?: "Katman"
-                val json = engine.getLayerEffectsJson(targetId)
-                _uiState.update { it.copy(copiedLayerStyleJson = json, copiedLayerStyleSourceName = srcName) }
+                engine.getLayerEffectsJson(targetId)
+                _uiState.update { it.copy(hasCopiedStyle = true) }
                 showStatus("'$srcName' stili kopyalandı — başka katmana yapıştırabilirsin", 2400L)
             }.onFailure { err ->
                 showStatus("Stil kopyalanamadı: ${translateEngineErrorTr(err)}", 4200L)
@@ -7598,9 +7573,8 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun pasteLayerStyleToActive(layerId: ULong? = null) {
-        val styleJson = _uiState.value.copiedLayerStyleJson
-        if (styleJson.isNullOrBlank()) {
+    fun pasteLayerStyleToActive(layerId: ULong? = null, onSuccess: () -> Unit = {}) {
+        if (!_uiState.value.hasCopiedStyle) {
             showStatus("Önce bir katmandan stil kopyalayın. Çözüm: Kaynak katmanda 'Stili Kopyala'ya dokunun.", 4200L)
             return
         }
@@ -7609,12 +7583,13 @@ class EditorViewModel : ViewModel() {
         paintExecutor.execute {
             runCatching {
                 val targetId = layerId ?: _uiState.value.layers.firstOrNull { it.isActive }?.id ?: 0uL
-                val info = engine.applyLayerEffectsJsonPro(targetId, styleJson)
+                val info = engine.applyLayerEffectsJsonPro(targetId, "")
                 val layers = engine.getLayers()
                 NativeSurfaceBridge.nativeRenderFrame()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 refreshLayerThumbnails(force = false)
                 showStatus("Katman stili yapıştırıldı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Stil yapıştırılamadı: ${translateEngineErrorTr(err)}", 4200L)
@@ -7627,7 +7602,19 @@ class EditorViewModel : ViewModel() {
             _uiState.update { it.copy(isBusy = true) }
             showStatus("Katman dışa aktarılıyor ($formatExt)...", 0L)
             runCatching {
-                val bytes = engine.exportLayerBytes(layerId, formatExt)
+                val future = java.util.concurrent.CompletableFuture<ByteArray>()
+                paintExecutor.execute {
+                    try {
+                        future.complete(engine.exportLayerBytes(layerId, formatExt))
+                    } catch (t: Throwable) {
+                        future.completeExceptionally(t)
+                    }
+                }
+                val bytes = try {
+                    future.get()
+                } catch (e: java.util.concurrent.ExecutionException) {
+                    throw (e.cause ?: e)
+                }
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                     ?: error("Hedef dosyaya yazılamadı")
                 _uiState.update { it.copy(isBusy = false) }

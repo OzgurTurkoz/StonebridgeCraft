@@ -568,6 +568,7 @@ fun StonebridgeStudioScreen(
         ActivityResultContracts.CreateDocument("image/png")
     ) { uri ->
         val lid = s.exportLayerTargetId
+        s.exportLayerTargetId = null
         if (uri != null && lid != null) {
             vm.exportLayerToUri(context, uri, lid, "png")
         }
@@ -3028,7 +3029,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     TopBarButton(
                         icon = Icons.Default.MoreVert,
                         label = "Diğer",
-                        selected = s.showOpenMenu || !s.singleFingerPanMode,
+                        selected = s.showOpenMenu || s.singleFingerPanMode,
                         onClick = { s.showOpenMenu = true }
                     )
                     DropdownMenu(
@@ -3191,6 +3192,15 @@ val openDocLauncher = rememberLauncherForActivityResult(
 
         LaunchedEffect(s.showLayers) {
             vm.setLayersDrawerOpen(s.showLayers)
+        }
+        LaunchedEffect(state.layers) {
+            if (s.selectedLayerIds.isNotEmpty()) {
+                val validIds = state.layers.map { it.id }.toSet()
+                val pruned = s.selectedLayerIds.intersect(validIds)
+                if (pruned != s.selectedLayerIds) {
+                    s.selectedLayerIds = pruned
+                }
+            }
         }
         LaunchedEffect(s.showHistoryDrawer) {
             if (s.showHistoryDrawer) {
@@ -3466,7 +3476,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                     label = { Text("Stili Kopyala", fontSize = 10.sp) }
                                 )
                                 ProPill(
-                                    selected = !state.copiedLayerStyleJson.isNullOrBlank(),
+                                    selected = state.hasCopiedStyle,
                                     onClick = { vm.pasteLayerStyleToActive() },
                                     label = { Text("Stili Yapıştır", fontSize = 10.sp) }
                                 )
@@ -3561,10 +3571,6 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                     },
                                     label = { Text("Blend If", fontSize = 10.sp) }
                                 )
-                                ProPill(selected = false, onClick = { vm.copyActiveLayerStyle() }, label = { Text("Stil Kopyala", fontSize = 10.sp) })
-                                if (state.hasCopiedStyle) {
-                                    ProPill(selected = true, onClick = { vm.pasteLayerStyleToActive() }, label = { Text("Stil Yapıştır", fontSize = 10.sp) })
-                                }
                                 if (activeLayer?.isText == true) {
                                     ProPill(selected = false, onClick = { vm.rasterizeActiveTextLayer() }, label = { Text("Rasterleştir", fontSize = 10.sp) })
                                 }
@@ -3709,7 +3715,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                 }
                                 IconButton(
                                     onClick = { vm.toggleLayerVisibility(layer.id, !layer.visible) },
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(44.dp)
                                 ) {
                                     Icon(
                                         if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
@@ -3856,7 +3862,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                         }
                     }
                     if (s.layerMultiSelectMode && s.selectedLayerIds.size >= 2) {
-                        val idsList = s.selectedLayerIds.toList()
+                        val idsList = state.layers.filter { it.id in s.selectedLayerIds }.map { it.id }
                         HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(
