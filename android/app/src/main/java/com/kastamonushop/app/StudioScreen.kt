@@ -1880,7 +1880,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         val ny = ((pos.y - boxT) / boxH).coerceIn(0f, 1f)
                                         val mode = s.curveEyedropperMode
                                         vm.sampleColorAtNorm(nx, ny) { info ->
-                                            s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(25)
+                                            s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
                                             s.curveRedoStack = emptyList()
                                             val lum = (info.luma.toInt() / 255f).coerceIn(0.02f, 0.98f)
                                             when (mode) {
@@ -1927,7 +1927,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         val nx = ((pos.x - boxL) / boxW).coerceIn(0.03f, 0.97f)
                                         val ny = ((boxB - pos.y) / boxH).coerceIn(0f, 1f)
                                         if (nodes.size < 16) {
-                                            s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(25)
+                                            s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
                                             s.curveRedoStack = emptyList()
                                             val updated = (nodes + (nx to ny)).sortedBy { it.first }
                                             s.setActiveCurveNodes(updated)
@@ -1935,7 +1935,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                             vm.updateProxyAdjustment("curves", s.buildCurvesProJson())
                                         }
                                     } else if (bestIdx >= 0) {
-                                        s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(25)
+                                        s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
                                         s.curveRedoStack = emptyList()
                                     }
                                     s.draggingCurveNode = bestIdx
@@ -1957,7 +1957,10 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         } else if (idx == nodes.lastIndex) {
                                             ((change.position.x - boxL) / boxW).coerceIn((nodes[idx - 1].first + 0.03f).coerceAtMost(1f), 1f)
                                         } else {
-                                            ((change.position.x - boxL) / boxW).coerceIn(nodes[idx - 1].first + 0.025f, nodes[idx + 1].first - 0.025f)
+                                            val mid = (nodes[idx - 1].first + nodes[idx + 1].first) * 0.5f
+                                            val lo = (nodes[idx - 1].first + 0.025f).coerceAtMost(mid)
+                                            val hi = (nodes[idx + 1].first - 0.025f).coerceAtLeast(mid)
+                                            ((change.position.x - boxL) / boxW).coerceIn(lo, hi)
                                         }
                                         val updated = nodes.toMutableList().apply { this[idx] = nx to ny }
                                         s.setActiveCurveNodes(updated)
@@ -2432,11 +2435,11 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 handPanEnabled = s.singleFingerPanMode,
                 onSelectPin = { s.puppetSelectedIdx = it },
                 onPushUndo = { snapshot ->
-                    s.puppetUndoStack = (s.puppetUndoStack + listOf(snapshot)).takeLast(40)
+                    s.puppetUndoStack = (s.puppetUndoStack + listOf(snapshot)).takeLast(state.historyLimit.coerceAtLeast(25))
                     s.puppetRedoStack = emptyList()
                 },
                 onAddPin = { dx, dy ->
-                    s.puppetUndoStack = (s.puppetUndoStack + listOf(s.puppetPins)).takeLast(40)
+                    s.puppetUndoStack = (s.puppetUndoStack + listOf(s.puppetPins)).takeLast(state.historyLimit.coerceAtLeast(25))
                     s.puppetRedoStack = emptyList()
                     val next = s.puppetPins + PuppetPinPoint(dx, dy, dx, dy, null, 0)
                     s.puppetPins = next
@@ -2444,7 +2447,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 },
                 onDeletePin = { idx ->
                     if (idx in s.puppetPins.indices) {
-                        s.puppetUndoStack = (s.puppetUndoStack + listOf(s.puppetPins)).takeLast(40)
+                        s.puppetUndoStack = (s.puppetUndoStack + listOf(s.puppetPins)).takeLast(state.historyLimit.coerceAtLeast(25))
                         s.puppetRedoStack = emptyList()
                         val next = s.puppetPins.toMutableList().apply { removeAt(idx) }
                         s.puppetPins = next
@@ -2845,7 +2848,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                             uniffi.kastamonushop_ffi.StrokeSample(dx, dy, 1f, 0f, 0f)
                                         }
                                         val entry = uniffi.kastamonushop_ffi.CafSamplingStrokeInput(s.cafBrushAdd, s.cafBrushSize, docPts)
-                                        s.cafStrokes = (s.cafStrokes + entry).takeLast(32)
+                                        s.cafStrokes = (s.cafStrokes + entry).takeLast(state.historyLimit.coerceAtLeast(25))
                                         if (s.cafBrushAdd && s.cafSampling != "custom") s.cafSampling = "custom"
                                         vm.updateProxyContentAwareFillPro(
                                             s.cafSampling, s.cafColorAdaptation, s.cafRotationAdaptation,
@@ -2887,7 +2890,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                             uniffi.kastamonushop_ffi.StrokeSample(dx, dy, 1f, 0f, 0f)
                                         }
                                         val entry = uniffi.kastamonushop_ffi.CafSamplingStrokeInput(s.casBrushAdd, s.casBrushSize, docPts)
-                                        s.casProtectStrokes = (s.casProtectStrokes + entry).takeLast(32)
+                                        s.casProtectStrokes = (s.casProtectStrokes + entry).takeLast(state.historyLimit.coerceAtLeast(25))
                                         vm.updateProxyContentAwareScalePro(s.casScaleX, s.casScaleY, s.casAmount, s.casProtectSkinTones, s.casProtectStrokes)
                                     }
                                 },

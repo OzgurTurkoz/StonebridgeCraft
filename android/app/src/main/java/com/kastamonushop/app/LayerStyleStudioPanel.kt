@@ -51,6 +51,7 @@ internal class MultiFxSlot(
     var position by mutableStateOf(initialPosition)
     var blend by mutableStateOf(initialBlend)
     var depth by mutableFloatStateOf(initialDepth)
+    var contourName by mutableStateOf("Linear")
 }
 
 internal fun createDefaultMultiFxSlots(): List<MultiFxSlot> = listOf(
@@ -145,7 +146,7 @@ internal fun buildMultiFxStackJson(slots: List<MultiFxSlot>): String {
                 p.put("angle", fx.angle.toDouble())
                 p.put("distance", fx.distance.toDouble())
                 p.put("size", fx.size.toDouble())
-                p.put("contour", "Linear")
+                p.put("contour", fx.contourName.ifBlank { "Linear" })
                 p.put("antiAlias", true)
                 p.put("invert", true)
             }
@@ -211,6 +212,7 @@ internal fun MultiFxLayerStyleStudioPanel(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 260.dp)
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)

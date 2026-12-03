@@ -8839,6 +8839,18 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    fun resetEngineStylePresetsPro(onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.resetStylePresetsPro()
+                showStatus("Stil kütüphanesi varsayılanlara sıfırlandı", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Stiller sıfırlanamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
     fun listStyleContoursAsync(onResult: (List<String>) -> Unit) {
         paintExecutor.execute {
             val out = mutableListOf<String>()

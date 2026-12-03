@@ -5457,6 +5457,7 @@ impl KastamonuEngine {
         y: f32,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
+        let _max_liq_cap = (guard.session.prefs().performance.history_states as usize).clamp(20, 100);
         let Some(liq) = guard.live_liquify.as_mut() else {
             return Ok(());
         };
@@ -5464,7 +5465,7 @@ impl KastamonuEngine {
         st.pressure = pressure.clamp(5.0, 100.0) as f64;
         st.density = density.clamp(10.0, 100.0) as f64;
         st.rate = pressure.clamp(5.0, 100.0) as f64;
-        if liq.undo_stack.len() >= 20 {
+        if liq.undo_stack.len() >= _max_liq_cap {
             liq.undo_stack.remove(0);
         }
         liq.undo_stack.push(liq.field.clone());
@@ -5484,6 +5485,7 @@ impl KastamonuEngine {
 
     pub fn liquify_stroke_move(&self, x: f32, y: f32) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
+        let _max_liq_cap = (guard.session.prefs().performance.history_states as usize).clamp(20, 100);
         let Some(liq) = guard.live_liquify.as_mut() else {
             return Ok(());
         };
@@ -5519,6 +5521,7 @@ impl KastamonuEngine {
         y: f32,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
+        let _max_liq_cap = (guard.session.prefs().performance.history_states as usize).clamp(20, 100);
         let Some(liq) = guard.live_liquify.as_mut() else {
             return Ok(());
         };
@@ -5526,7 +5529,7 @@ impl KastamonuEngine {
         st.pressure = pressure.clamp(5.0, 100.0) as f64;
         st.density = density.clamp(10.0, 100.0) as f64;
         st.rate = rate.clamp(5.0, 100.0) as f64;
-        if liq.undo_stack.len() >= 20 {
+        if liq.undo_stack.len() >= _max_liq_cap {
             liq.undo_stack.remove(0);
         }
         liq.undo_stack.push(liq.field.clone());
@@ -5561,6 +5564,7 @@ impl KastamonuEngine {
 
     pub fn liquify_mask_action(&self, action: String) -> Result<LiquifyHistoryState, EngineError> {
         let mut guard = self.core.lock();
+        let _max_liq_cap = (guard.session.prefs().performance.history_states as usize).clamp(20, 100);
         let Some(liq) = guard.live_liquify.as_mut() else {
             return Ok(LiquifyHistoryState { can_undo: false, can_redo: false });
         };
@@ -5569,7 +5573,7 @@ impl KastamonuEngine {
             "invertFreeze" => LiquifyTool::InvertFreeze,
             _ => LiquifyTool::ThawAll,
         };
-        if liq.undo_stack.len() >= 20 { liq.undo_stack.remove(0); }
+        if liq.undo_stack.len() >= _max_liq_cap { liq.undo_stack.remove(0); }
         liq.undo_stack.push(liq.field.clone());
         liq.redo_stack.clear();
         let st = LiquifyStroke::new(tool, 1.0);
@@ -5584,10 +5588,11 @@ impl KastamonuEngine {
 
     pub fn liquify_reconstruct_all(&self, amount_pct: f32) -> Result<LiquifyHistoryState, EngineError> {
         let mut guard = self.core.lock();
+        let _max_liq_cap = (guard.session.prefs().performance.history_states as usize).clamp(20, 100);
         let Some(liq) = guard.live_liquify.as_mut() else {
             return Ok(LiquifyHistoryState { can_undo: false, can_redo: false });
         };
-        if liq.undo_stack.len() >= 20 { liq.undo_stack.remove(0); }
+        if liq.undo_stack.len() >= _max_liq_cap { liq.undo_stack.remove(0); }
         liq.undo_stack.push(liq.field.clone());
         liq.redo_stack.clear();
         let mut st = LiquifyStroke::new(LiquifyTool::ReconstructAll, 1.0);
@@ -5603,13 +5608,14 @@ impl KastamonuEngine {
 
     pub fn liquify_lasso_mask(&self, points: Vec<StrokeSample>, freeze: bool) -> Result<LiquifyHistoryState, EngineError> {
         let mut guard = self.core.lock();
+        let _max_liq_cap = (guard.session.prefs().performance.history_states as usize).clamp(20, 100);
         let Some(liq) = guard.live_liquify.as_mut() else {
             return Ok(LiquifyHistoryState { can_undo: false, can_redo: false });
         };
         if points.len() < 3 {
             return Ok(LiquifyHistoryState { can_undo: !liq.undo_stack.is_empty(), can_redo: !liq.redo_stack.is_empty() });
         }
-        if liq.undo_stack.len() >= 20 { liq.undo_stack.remove(0); }
+        if liq.undo_stack.len() >= _max_liq_cap { liq.undo_stack.remove(0); }
         liq.undo_stack.push(liq.field.clone());
         liq.redo_stack.clear();
         let mut st = LiquifyStroke::new(LiquifyTool::LassoMask, 1.0);
@@ -5626,11 +5632,12 @@ impl KastamonuEngine {
 
     pub fn reset_liquify_session(&self) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
+        let _max_liq_cap = (guard.session.prefs().performance.history_states as usize).clamp(20, 100);
         let Some(liq) = guard.live_liquify.as_mut() else {
             return Ok(());
         };
         if !liq.field.is_identity() {
-            if liq.undo_stack.len() >= 20 {
+            if liq.undo_stack.len() >= _max_liq_cap {
                 liq.undo_stack.remove(0);
             }
             liq.undo_stack.push(liq.field.clone());
@@ -5674,6 +5681,7 @@ impl KastamonuEngine {
 
     pub fn liquify_undo(&self) -> Result<LiquifyHistoryState, EngineError> {
         let mut guard = self.core.lock();
+        let _max_liq_cap = (guard.session.prefs().performance.history_states as usize).clamp(20, 100);
         let Some(liq) = guard.live_liquify.as_mut() else {
             return Ok(LiquifyHistoryState { can_undo: false, can_redo: false });
         };
@@ -5695,6 +5703,7 @@ impl KastamonuEngine {
 
     pub fn liquify_redo(&self) -> Result<LiquifyHistoryState, EngineError> {
         let mut guard = self.core.lock();
+        let _max_liq_cap = (guard.session.prefs().performance.history_states as usize).clamp(20, 100);
         let Some(liq) = guard.live_liquify.as_mut() else {
             return Ok(LiquifyHistoryState { can_undo: false, can_redo: false });
         };
@@ -8735,10 +8744,10 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         let states = max_states.clamp(20, 250);
         let mem_mb = match states {
-            0..=40 => 192,
-            41..=75 => 320,
-            76..=120 => 512,
-            _ => 768,
+            0..=40 => 256,
+            41..=75 => 512,
+            76..=120 => 768,
+            _ => 1024,
         };
         guard.session.edit_prefs(|p| {
             p.performance.history_states = states;
@@ -20522,6 +20531,20 @@ LUT_3D_SIZE 2
         let _ = eng.delete_swatch_pro("P5Renk".into(), "P5Grup".into()).unwrap();
         let _ = eng.rename_swatch_group_pro("P5Grup".into(), "P5GrupYeni".into()).unwrap();
         let _ = eng.reset_swatches_pro().unwrap();
+
+        // 5) History limit RAM budget scaling verification
+        eng.set_history_limit(150);
+        {
+            let guard = eng.core.lock();
+            assert_eq!(guard.session.prefs().performance.history_states, 150);
+            assert_eq!(guard.session.prefs().performance.memory_usage_mb, 1024);
+        }
+        eng.set_history_limit(40);
+        {
+            let guard = eng.core.lock();
+            assert_eq!(guard.session.prefs().performance.history_states, 40);
+            assert_eq!(guard.session.prefs().performance.memory_usage_mb, 256);
+        }
     }
 
     #[test]

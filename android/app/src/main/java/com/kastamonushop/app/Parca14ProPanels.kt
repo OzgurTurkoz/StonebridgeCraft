@@ -666,7 +666,6 @@ internal fun CustomShapeLibraryProPanel(
 ) {
     var groups by remember { mutableStateOf<List<Pair<String, List<String>>>>(emptyList()) }
     var selectedGroupIdx by remember { mutableIntStateOf(0) }
-    var fillHex by remember { mutableStateOf(fillHexDefault) }
     var strokeWidth by remember { mutableFloatStateOf(0f) }
     var keepAspect by remember { mutableStateOf(true) }
     var saveName by remember { mutableStateOf("") }
@@ -777,7 +776,7 @@ internal fun CustomShapeLibraryProPanel(
                                     vm.placeShapePresetPro(
                                         presetName = shapeName,
                                         groupName = curGroup.first,
-                                        fillHex = fillHex,
+                                        fillHex = fillHexDefault,
                                         strokeHex = "#FFFFFF",
                                         strokeWidth = strokeWidth,
                                         keepAspect = keepAspect
@@ -813,6 +812,8 @@ internal fun CustomShapeLibraryProPanel(
 @Composable
 internal fun EngineStyleAndContourStrip(
     vm: EditorViewModel,
+    activeContour: String = "Linear",
+    onSelectContour: (String) -> Unit = {},
     onApplied: () -> Unit
 ) {
     var styleGroups by remember { mutableStateOf<List<Pair<String, List<String>>>>(emptyList()) }
@@ -850,6 +851,11 @@ internal fun EngineStyleAndContourStrip(
                     vm.newStyleContourPro("Koni ${contours.size + 1}", "cone") { reload() }
                 },
                 label = { Text("+ Kontur (Koni)", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = { vm.resetEngineStylePresetsPro { reload() } },
+                label = { Text("Sıfırla", fontSize = 10.sp, color = Color(0xFFFF8A8A)) }
             )
             styleGroups.asReversed().forEach { (gName, items) ->
                 items.forEach { stName ->
@@ -897,11 +903,19 @@ internal fun EngineStyleAndContourStrip(
             ) {
                 Text("Konturlar:", color = StudioDesignTokens.TextMuted, fontSize = 10.sp)
                 contours.forEach { cn ->
-                    ProPill(
-                        selected = false,
-                        onClick = { vm.deleteStyleContourPro(cn) { reload() } },
-                        label = { Text("$cn ✕", fontSize = 9.5.sp) }
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        ProPill(
+                            selected = activeContour == cn,
+                            onClick = { onSelectContour(cn) },
+                            label = { Text(cn, fontSize = 9.5.sp) }
+                        )
+                        IconButton(
+                            onClick = { vm.deleteStyleContourPro(cn) { reload() } },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Konturu Sil", tint = Color(0xFFFF8A8A), modifier = Modifier.size(14.dp))
+                        }
+                    }
                 }
             }
         }

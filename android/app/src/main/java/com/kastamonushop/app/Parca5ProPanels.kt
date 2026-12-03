@@ -495,7 +495,13 @@ internal fun GradientProPanel(
             ProPill(
                 selected = true,
                 onClick = {
-                    vm.applyGradientFillLayerPro(s.gradStops, s.gradStyle, 90f, 100f, s.gradReverse) {
+                    val deg = Math.toDegrees(
+                        kotlin.math.atan2(
+                            ((s.gradFromNormY - s.gradToNormY) * docH).toDouble(),
+                            ((s.gradToNormX - s.gradFromNormX) * docW).toDouble()
+                        )
+                    ).toFloat()
+                    vm.applyGradientFillLayerPro(s.gradStops, s.gradStyle, deg, 100f, s.gradReverse) {
                         onCommitted()
                     }
                 },

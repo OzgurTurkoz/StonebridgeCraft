@@ -222,6 +222,9 @@ private fun PaletteHarmonyProPanel(
         }
 
         // v2.9.24 PhotoCraft Swatches Library (.aco / .ase)
+        var swatchDeleteMode by remember { mutableStateOf(false) }
+        var renameGroupTarget by remember { mutableStateOf<String?>(null) }
+        var renameGroupDraft by remember { mutableStateOf("") }
         HorizontalDivider(color = StudioDesignTokens.HairlineBorder)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -249,6 +252,11 @@ private fun PaletteHarmonyProPanel(
                 label = { Text(".aco Dışa Aktar", fontSize = 10.sp) }
             )
             ProPill(
+                selected = swatchDeleteMode,
+                onClick = { swatchDeleteMode = !swatchDeleteMode },
+                label = { Text(if (swatchDeleteMode) "Silme Modu ✓" else "Renk Sil", fontSize = 10.sp, color = if (swatchDeleteMode) Color(0xFFFF8A8A) else StudioDesignTokens.TextPrimary) }
+            )
+            ProPill(
                 selected = false,
                 onClick = { vm.resetSwatchesPro { s.swatchRefreshTick++ } },
                 label = { Text("Kartela Sıfırla", fontSize = 10.sp, color = Color(0xFFFF8A8A)) }
@@ -262,7 +270,16 @@ private fun PaletteHarmonyProPanel(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(gName, color = StudioDesignTokens.TextSecondary, fontSize = 10.5.sp, modifier = Modifier.widthIn(max = 88.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            gName,
+                            color = StudioDesignTokens.TextSecondary,
+                            fontSize = 10.5.sp,
+                            modifier = Modifier
+                                .widthIn(max = 88.dp)
+                                .clickable { renameGroupTarget = gName; renameGroupDraft = gName },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Row(
                             modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -273,8 +290,12 @@ private fun PaletteHarmonyProPanel(
                                         .size(44.dp)
                                         .clip(CircleShape)
                                         .clickable {
-                                            vm.updateBrush(colorHex = hex)
-                                            vm.showActionHud("$nm ($hex)")
+                                            if (swatchDeleteMode) {
+                                                vm.deleteSwatchPro(nm, gName) { s.swatchRefreshTick++ }
+                                            } else {
+                                                vm.updateBrush(colorHex = hex)
+                                                vm.showActionHud("$nm ($hex)")
+                                            }
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -289,6 +310,38 @@ private fun PaletteHarmonyProPanel(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        val renGrp = renameGroupTarget
+        if (renGrp != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = renameGroupDraft,
+                    onValueChange = { renameGroupDraft = it.take(28) },
+                    label = { Text("'$renGrp' yeni grup adı", fontSize = 10.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        vm.renameSwatchGroupPro(renGrp, renameGroupDraft) {
+                            renameGroupTarget = null
+                            s.swatchRefreshTick++
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 44.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = StudioDesignTokens.Accent, contentColor = Color(0xFF111215))
+                ) {
+                    Text("Kaydet", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                IconButton(onClick = { renameGroupTarget = null }, modifier = Modifier.size(44.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "İptal", tint = StudioDesignTokens.TextMuted)
                 }
             }
         }

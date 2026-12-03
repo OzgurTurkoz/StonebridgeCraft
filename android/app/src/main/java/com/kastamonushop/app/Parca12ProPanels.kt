@@ -396,7 +396,8 @@ private fun PatternFillProPanel(
                     selected = false,
                     onClick = {
                         val curName = s.patList.firstOrNull { it.first == s.patSelectedId }?.second ?: "Desen"
-                        vm.renamePatternPro(s.patSelectedId, "$curName ★") {
+                        val nextName = if (curName.endsWith(" ★")) curName.removeSuffix(" ★") else "$curName ★"
+                        vm.renamePatternPro(s.patSelectedId, nextName) {
                             vm.listPatternsAsync { items -> s.patList = items }
                         }
                     },

@@ -804,7 +804,7 @@ internal fun StudioBottomPanelHost(
                         ) {
                             if (canDeleteNode) {
                                 ProPill(selected = false, onClick = {
-                                    s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(25)
+                                    s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
                                     s.curveRedoStack = emptyList()
                                     val updated = activeNodes.toMutableList().apply { removeAt(s.curveSelectedNodeIdx) }
                                     s.setActiveCurveNodes(updated)
@@ -821,7 +821,7 @@ internal fun StudioBottomPanelHost(
                                 )
                             }
                             ProPill(selected = false, onClick = {
-                                s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(25)
+                                s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
                                 s.curveRedoStack = emptyList()
                                 s.curveRgbNodes = listOf(0f to 0f, 0.25f to 0.18f, 0.50f to 0.50f, 0.75f to 0.82f, 1f to 1f)
                                 s.curveChannelIdx = 0
@@ -829,7 +829,7 @@ internal fun StudioBottomPanelHost(
                                 vm.refreshHistogram()
                             }, label = { Text("S-Kontrast", fontSize = 11.sp) })
                             ProPill(selected = false, onClick = {
-                                s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(25)
+                                s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
                                 s.curveRedoStack = emptyList()
                                 s.curveRgbNodes = listOf(0f to 0.08f, 0.25f to 0.28f, 0.50f to 0.52f, 0.75f to 0.78f, 1f to 0.94f)
                                 s.curveChannelIdx = 0
@@ -837,7 +837,7 @@ internal fun StudioBottomPanelHost(
                                 vm.refreshHistogram()
                             }, label = { Text("Mat Film", fontSize = 11.sp) })
                             ProPill(selected = false, onClick = {
-                                s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(25)
+                                s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
                                 s.curveRedoStack = emptyList()
                                 s.curveRgbNodes = listOf(0f to 0f, 0.25f to 0.34f, 0.50f to 0.62f, 0.75f to 0.85f, 1f to 1f)
                                 s.curveChannelIdx = 0
@@ -846,7 +846,7 @@ internal fun StudioBottomPanelHost(
                             }, label = { Text("Aydınlık", fontSize = 11.sp) })
                             ProPill(selected = false, onClick = {
                                 // Bug #9 fix: Reset active channel to straight diagonal WITHOUT hiding curveOverlayExpanded!
-                                s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(25)
+                                s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
                                 s.curveRedoStack = emptyList()
                                 s.resetActiveCurveChannel()
                                 s.curveOverlayExpanded = true
@@ -855,7 +855,7 @@ internal fun StudioBottomPanelHost(
                             }, label = { Text("Kanal Sıfırla", fontSize = 11.sp, color = Color(0xFFFFB74D)) })
                             ProPill(selected = false, onClick = {
                                 // Bug #9 fix: Reset ALL channels to straight diagonal WITHOUT hiding curveOverlayExpanded!
-                                s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(25)
+                                s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
                                 s.curveRedoStack = emptyList()
                                 s.resetAllCurves()
                                 s.curveOverlayExpanded = true
@@ -1692,10 +1692,22 @@ internal fun StudioBottomPanelHost(
                             }
                         },
                         engineStyleStrip = {
-                            EngineStyleAndContourStrip(vm = vm) {
-                                vm.endProxyPreview()
-                                s.activePanel = BottomPanel.DOCK
-                            }
+                            val satinSlot = fxSlots.firstOrNull { it.kind == "satin" }
+                            EngineStyleAndContourStrip(
+                                vm = vm,
+                                activeContour = satinSlot?.contourName ?: "Linear",
+                                onSelectContour = { cn ->
+                                    satinSlot?.let {
+                                        it.contourName = cn
+                                        it.enabled = true
+                                        vm.updateProxyLayerStyleStack(buildMultiFxStackJson(fxSlots))
+                                    }
+                                },
+                                onApplied = {
+                                    vm.endProxyPreview()
+                                    s.activePanel = BottomPanel.DOCK
+                                }
+                            )
                         },
                         onPreviewStack = { json -> vm.updateProxyLayerStyleStack(json) },
                         onClearAll = {
