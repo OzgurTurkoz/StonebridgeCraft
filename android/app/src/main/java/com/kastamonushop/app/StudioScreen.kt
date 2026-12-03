@@ -3380,6 +3380,15 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         vm.repeatLastFilterPro()
                                     }
                                 )
+                                MoreTile(
+                                    icon = Icons.Default.Category,
+                                    label = "Özel Şekil",
+                                    active = s.activePanel == BottomPanel.CUSTOM_SHAPE_PRO_EDIT,
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        s.activePanel = BottomPanel.CUSTOM_SHAPE_PRO_EDIT
+                                    }
+                                )
                             }
                         }
                     }

@@ -483,6 +483,29 @@ internal fun GradientProPanel(
                 onClick = onImportGrd,
                 label = { Text("+ .grd Yükle", fontSize = 10.sp) }
             )
+            ProPill(
+                selected = false,
+                onClick = {
+                    vm.saveGradientPresetPro("Özel Degrade ${engineGradPresets.size + 1}", s.gradStops) {
+                        s.gradRefreshTick++
+                    }
+                },
+                label = { Text("+ Şablon Kaydet", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = true,
+                onClick = {
+                    vm.applyGradientFillLayerPro(s.gradStops, s.gradStyle, 90f, 100f, s.gradReverse) {
+                        onCommitted()
+                    }
+                },
+                label = { Text("+ Dolgu Katmanı", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = { vm.resetGradientPresetsPro { s.gradRefreshTick++ } },
+                label = { Text("Sıfırla", fontSize = 10.sp, color = Color(0xFFFF8A8A)) }
+            )
             engineGradPresets.forEach { (name, colors) ->
                 ProPill(
                     selected = s.gradStops == colors,

@@ -452,6 +452,9 @@ internal fun TransformProPanel(
     flipV: Boolean, onFlipV: () -> Unit,
     pivot: String, onPivot: (String) -> Unit,
     interp: String?, onInterp: ((String) -> Unit)?,
+    onSmartWarp: (() -> Unit)? = null,
+    onWarpGridSize: ((Int) -> Unit)? = null,
+    onSplitWarp: ((String) -> Unit)? = null,
     onReset: () -> Unit,
     onClose: () -> Unit,
     onApply: () -> Unit
@@ -599,10 +602,23 @@ internal fun WarpProPanel(
         CompactSliderRow("Eğim (Bend)", "%${bend.roundToInt()}", bend, -100f..100f, 35f, onChange = onBend)
         CompactSliderRow("Yatay Distort", "%${hDist.roundToInt()}", hDist, -100f..100f, 0f, onChange = onHDist)
         CompactSliderRow("Dikey Distort", "%${vDist.roundToInt()}", vDist, -100f..100f, 0f, onChange = onVDist)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ProPill(selected = !vertical, onClick = { onVertical(false) }, label = { Text("Yatay", fontSize = 10.5.sp) })
             ProPill(selected = vertical, onClick = { onVertical(true) }, label = { Text("Dikey", fontSize = 10.5.sp) })
-            Spacer(Modifier.weight(1f))
+            if (onSmartWarp != null) {
+                ProPill(selected = true, onClick = onSmartWarp, label = { Text("Akıllı Nesne Bük", fontSize = 10.sp) })
+            }
+            if (onWarpGridSize != null) {
+                listOf(3, 4, 5).forEach { sz ->
+                    ProPill(selected = false, onClick = { onWarpGridSize(sz) }, label = { Text("Izgara ${sz}×${sz}", fontSize = 10.sp) })
+                }
+            }
+            if (onSplitWarp != null) {
+                ProPill(selected = false, onClick = { onSplitWarp("horizontal") }, label = { Text("Yatay Böl", fontSize = 10.sp) })
+                ProPill(selected = false, onClick = { onSplitWarp("vertical") }, label = { Text("Dikey Böl", fontSize = 10.sp) })
+                ProPill(selected = false, onClick = { onSplitWarp("crosswise") }, label = { Text("Çapraz Böl", fontSize = 10.sp) })
+                ProPill(selected = false, onClick = { onSplitWarp("remove") }, label = { Text("Bölmeyi Sil", fontSize = 10.sp) })
+            }
             ProPill(selected = false, onClick = onReset, label = { Text("Sıfırla", fontSize = 10.5.sp) })
         }
     }
@@ -908,6 +924,9 @@ internal fun Parca4ExtendedPanelHost(
                         hDist = s.warpHDist, onHDist = { s.warpHDist = it; pushWarp() },
                         vDist = s.warpVDist, onVDist = { s.warpVDist = it; pushWarp() },
                         vertical = s.warpVertical, onVertical = { s.warpVertical = it; pushWarp() },
+                        onSmartWarp = { vm.applySmartWarpPro(s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp) },
+                        onWarpGridSize = { sz -> vm.setWarpGridSizePro(sz) },
+                        onSplitWarp = { mode -> vm.splitWarpGridPro(mode) },
                         onReset = { s.resetWarpPro(); pushWarp() },
                         onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
                         onApply = {

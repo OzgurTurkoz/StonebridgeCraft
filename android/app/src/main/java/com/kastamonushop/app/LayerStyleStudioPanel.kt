@@ -172,6 +172,7 @@ internal fun MultiFxLayerStyleStudioPanel(
     hasCopiedStyle: Boolean = false,
     onCopyStyle: () -> Unit = {},
     onPasteStyle: () -> Unit = {},
+    engineStyleStrip: (@Composable () -> Unit)? = null,
     onPreviewStack: (String) -> Unit,
     onClearAll: () -> Unit,
     onClose: () -> Unit,
@@ -374,6 +375,7 @@ internal fun MultiFxLayerStyleStudioPanel(
                 }
             }
         }
+        engineStyleStrip?.invoke()
 
         // Multi-FX checkbox chip strip (stack multiple effects at once!)
         Row(

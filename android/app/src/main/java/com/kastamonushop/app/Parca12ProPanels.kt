@@ -395,6 +395,16 @@ private fun PatternFillProPanel(
                 ProPill(
                     selected = false,
                     onClick = {
+                        val curName = s.patList.firstOrNull { it.first == s.patSelectedId }?.second ?: "Desen"
+                        vm.renamePatternPro(s.patSelectedId, "$curName ★") {
+                            vm.listPatternsAsync { items -> s.patList = items }
+                        }
+                    },
+                    label = { Text("★ İşaretle", fontSize = 10.sp) }
+                )
+                ProPill(
+                    selected = false,
+                    onClick = {
                         vm.deletePatternPro(s.patSelectedId) {
                             vm.listPatternsAsync { items ->
                                 s.patList = items

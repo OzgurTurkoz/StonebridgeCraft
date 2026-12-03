@@ -8689,6 +8689,366 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    // ==================== v2.9.31 PARÇA 5: CUSTOM SHAPES, STYLE & CONTOUR LIBRARY, SMART/SPLIT WARP, GRADIENT/PATTERN/SWATCH FULL ====================
+
+    fun listShapePresetsAsync(onResult: (List<Pair<String, List<String>>>) -> Unit) {
+        paintExecutor.execute {
+            val out = mutableListOf<Pair<String, List<String>>>()
+            runCatching {
+                val root = org.json.JSONObject(engine.listShapePresetsJson())
+                val gArr = root.optJSONArray("groups")
+                if (gArr != null) {
+                    for (i in 0 until gArr.length()) {
+                        val gObj = gArr.optJSONObject(i) ?: continue
+                        val gName = gObj.optString("name", "Şekiller")
+                        val shArr = gObj.optJSONArray("shapes")
+                        val names = mutableListOf<String>()
+                        if (shArr != null) {
+                            for (j in 0 until shArr.length()) {
+                                val nm = shArr.optJSONObject(j)?.optString("name", "")?.trim().orEmpty()
+                                if (nm.isNotBlank()) names.add(nm)
+                            }
+                        }
+                        if (names.isNotEmpty()) out.add(gName to names)
+                    }
+                }
+            }.onFailure { err ->
+                showStatus("Şekil kütüphanesi yüklenemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            viewModelScope.launch(Dispatchers.Main) { onResult(out) }
+        }
+    }
+
+    fun placeShapePresetPro(
+        presetName: String,
+        groupName: String = "",
+        fillHex: String = _uiState.value.colorHex,
+        strokeHex: String = "#FFFFFF",
+        strokeWidth: Float = 0f,
+        keepAspect: Boolean = true,
+        onDone: () -> Unit = {}
+    ) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                invalidateProxyQueue()
+                runCatching {
+                    val info = engine.placeShapePresetPro(presetName, groupName, fillHex, strokeHex, strokeWidth, keepAspect)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Özel şekil yerleştirildi: '$presetName'", 2000L)
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Şekil yerleştirilemedi: ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun saveShapePresetPro(name: String, groupName: String = "", onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.saveShapePresetPro(name, groupName)
+                showStatus("Özel şekil kaydedildi: '$name'", 2200L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Şekil kaydedilemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun resetShapePresetsPro(onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.resetShapePresetsPro()
+                showStatus("Şekil kütüphanesi varsayılanlara sıfırlandı", 2200L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Şekiller sıfırlanamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun listStylePresetsAsync(onResult: (List<Pair<String, List<String>>>) -> Unit) {
+        paintExecutor.execute {
+            val out = mutableListOf<Pair<String, List<String>>>()
+            runCatching {
+                val root = org.json.JSONObject(engine.listStylePresetsJson())
+                val gArr = root.optJSONArray("groups")
+                if (gArr != null) {
+                    for (i in 0 until gArr.length()) {
+                        val gObj = gArr.optJSONObject(i) ?: continue
+                        val gName = gObj.optString("name", "Stiller")
+                        val pArr = gObj.optJSONArray("presets")
+                        val names = mutableListOf<String>()
+                        if (pArr != null) {
+                            for (j in 0 until pArr.length()) {
+                                val nm = pArr.optJSONObject(j)?.optString("name", "")?.trim().orEmpty()
+                                if (nm.isNotBlank()) names.add(nm)
+                            }
+                        }
+                        if (names.isNotEmpty()) out.add(gName to names)
+                    }
+                }
+            }.onFailure { err ->
+                showStatus("Stil kütüphanesi okunamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            viewModelScope.launch(Dispatchers.Main) { onResult(out) }
+        }
+    }
+
+    fun applyEngineStylePresetPro(presetName: String, groupName: String = "", additive: Boolean = false, onDone: () -> Unit = {}) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                invalidateProxyQueue()
+                runCatching {
+                    val info = engine.applyStylePresetPro(presetName, groupName, additive)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Motor stili uygulandı: '$presetName'", 2000L)
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Stil uygulanamadı: ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun saveEngineStylePresetPro(name: String, groupName: String = "", onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.saveStylePresetPro(name, groupName)
+                showStatus("Aktif katman stili kaydedildi: '$name'", 2200L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Stil kaydedilemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun listStyleContoursAsync(onResult: (List<String>) -> Unit) {
+        paintExecutor.execute {
+            val out = mutableListOf<String>()
+            runCatching {
+                val root = org.json.JSONObject(engine.listStyleContoursJson())
+                val arr = root.optJSONArray("contours")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val nm = arr.optJSONObject(i)?.optString("name", "")?.trim().orEmpty()
+                        if (nm.isNotBlank()) out.add(nm)
+                    }
+                }
+            }.onFailure { err ->
+                showStatus("Kontur listesi okunamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            viewModelScope.launch(Dispatchers.Main) { onResult(out) }
+        }
+    }
+
+    fun newStyleContourPro(name: String, curveKind: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.newStyleContourPro(name, curveKind)
+                showStatus("Özel kontur eklendi: '$name'", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Kontur eklenemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun deleteStyleContourPro(name: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.deleteStyleContourPro(name)
+                showStatus("Kontur silindi: '$name'", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Kontur silinemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun applySmartWarpPro(style: String, bend: Float, hDist: Float, vDist: Float, vertical: Boolean, interp: String = "bicubic") {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                invalidateProxyQueue()
+                runCatching {
+                    val info = engine.applySmartWarpPro(style, bend, hDist, vDist, vertical, interp)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Tahribatsız Akıllı Nesne bükmesi uygulandı", 2400L)
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Akıllı bükme hatası (önce katmanı Akıllı Nesneye çevir): ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun setWarpGridSizePro(size: Int) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                invalidateProxyQueue()
+                runCatching {
+                    val info = engine.setWarpGridSizePro(size.toUInt())
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Bükme ızgarası ${size}×${size} olarak güncellendi", 2200L)
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Bükme ızgarası hatası: ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun splitWarpGridPro(mode: String) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                invalidateProxyQueue()
+                runCatching {
+                    val info = engine.splitWarpGridPro(mode)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Bükme ızgarası bölme güncellendi ($mode)", 2200L)
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Izgara bölme hatası: ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun saveGradientPresetPro(name: String, stopsHex: List<String>, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.saveGradientPresetPro(name, stopsHex)
+                showStatus("Degrade şablonu kaydedildi: '$name'", 2200L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Degrade kaydedilemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun applyGradientFillLayerPro(stopsHex: List<String>, style: String, angleDeg: Float, scalePct: Float = 100f, reverse: Boolean = false, onDone: () -> Unit = {}) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                invalidateProxyQueue()
+                runCatching {
+                    val info = engine.applyGradientFillLayerPro(stopsHex, style, angleDeg, scalePct, reverse)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Tahribatsız Degrade Dolgu katmanı eklendi", 2200L)
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Degrade katmanı eklenemedi: ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun resetGradientPresetsPro(onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.resetGradientPresetsPro()
+                showStatus("Degrade kütüphanesi varsayılanlara sıfırlandı", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Degradeler sıfırlanamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun renamePatternPro(patternId: String, newName: String, onDone: () -> Unit = {}) {
+        if (patternId.isBlank() || newName.isBlank()) return
+        paintExecutor.execute {
+            runCatching {
+                engine.renamePatternPro(patternId, newName.trim())
+                showStatus("Desen yeniden adlandırıldı: '${newName.trim()}'", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Desen yeniden adlandırılamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun deleteSwatchPro(swatchName: String, groupName: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.deleteSwatchPro(swatchName, groupName)
+                showStatus("'$swatchName' karteladan silindi", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Renk silinemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun renameSwatchGroupPro(groupName: String, newName: String, onDone: () -> Unit = {}) {
+        if (groupName.isBlank() || newName.isBlank()) return
+        paintExecutor.execute {
+            runCatching {
+                engine.renameSwatchGroupPro(groupName, newName.trim())
+                showStatus("Kartela grubu yeniden adlandırıldı: '${newName.trim()}'", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Kartela grubu adlandırılamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun resetSwatchesPro(onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.resetSwatchesPro()
+                showStatus("Renk kartelası varsayılanlara sıfırlandı", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Kartela sıfırlanamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
     fun refreshActiveSmartFilters() {
         paintExecutor.execute {
             runCatching {

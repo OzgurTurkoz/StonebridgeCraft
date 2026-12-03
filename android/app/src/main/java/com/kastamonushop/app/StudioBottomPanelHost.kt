@@ -1691,6 +1691,12 @@ internal fun StudioBottomPanelHost(
                                 s.activePanel = BottomPanel.DOCK
                             }
                         },
+                        engineStyleStrip = {
+                            EngineStyleAndContourStrip(vm = vm) {
+                                vm.endProxyPreview()
+                                s.activePanel = BottomPanel.DOCK
+                            }
+                        },
                         onPreviewStack = { json -> vm.updateProxyLayerStyleStack(json) },
                         onClearAll = {
                             vm.clearLayerEffects()
@@ -2054,6 +2060,11 @@ internal fun StudioBottomPanelHost(
                     vm = vm,
                     s = s,
                     onClose = { s.movingColorSamplerIdx = -1; s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+                )
+                BottomPanel.CUSTOM_SHAPE_PRO_EDIT -> CustomShapeLibraryProPanel(
+                    vm = vm,
+                    fillHexDefault = state.colorHex,
+                    onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 )
                 else -> Unit
             }

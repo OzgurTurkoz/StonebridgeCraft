@@ -16668,6 +16668,361 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
+    // ==================== v2.9.31 PARÇA 5: CUSTOM SHAPES, STYLE & CONTOUR LIBRARY, SMART/SPLIT WARP, GRADIENT/PATTERN/SWATCH FULL ====================
+
+    pub fn list_shape_presets_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("shape.presets.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn place_shape_preset_pro(
+        &self,
+        preset_name: String,
+        group_name: String,
+        fill_hex: String,
+        stroke_hex: String,
+        stroke_width: f32,
+        keep_aspect: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let nm = preset_name.trim();
+        if nm.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Şekil şablonu adı boş".into() });
+        }
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let mut params = serde_json::Map::new();
+        params.insert("preset".into(), json!(nm));
+        params.insert("keepAspect".into(), json!(keep_aspect));
+        if !group_name.trim().is_empty() {
+            params.insert("group".into(), json!(group_name.trim()));
+        }
+        if !fill_hex.trim().is_empty() {
+            params.insert("fill".into(), json!(fill_hex.trim()));
+        }
+        if stroke_width > 0.05 && !stroke_hex.trim().is_empty() {
+            params.insert(
+                "stroke".into(),
+                json!({ "color": stroke_hex.trim(), "width": stroke_width.clamp(0.5, 200.0) as f64 }),
+            );
+        }
+        guard
+            .session
+            .execute("shape.presets.place", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn save_shape_preset_pro(&self, name: String, group_name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let mut params = serde_json::Map::new();
+        params.insert("name".into(), json!(if name.trim().is_empty() { "Özel Şekil" } else { name.trim() }));
+        if !group_name.trim().is_empty() {
+            params.insert("group".into(), json!(group_name.trim()));
+        }
+        let val = guard
+            .session
+            .execute("shape.presets.new", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn reset_shape_presets_pro(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("shape.presets.reset", json!({ "append": false }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn list_style_presets_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("style.presets.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn apply_style_preset_pro(
+        &self,
+        preset_name: String,
+        group_name: String,
+        additive: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let nm = preset_name.trim();
+        if nm.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Stil şablonu adı boş".into() });
+        }
+        let mut guard = self.core.lock();
+        if let Some(ds) = guard.session.active() {
+            if let Some(aid) = ds.active_layer() {
+                if ds.doc().effective_locks(aid).all {
+                    return Err(EngineError::CommandFailed {
+                        detail: "Sebep: Aktif katman kilitli. Çözüm: Katmanlar panelinden kilidi kaldırın.".into(),
+                    });
+                }
+            }
+        }
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let mut params = serde_json::Map::new();
+        params.insert("preset".into(), json!(nm));
+        params.insert("add".into(), json!(additive));
+        if !group_name.trim().is_empty() {
+            params.insert("group".into(), json!(group_name.trim()));
+        }
+        guard
+            .session
+            .execute("style.presets.apply", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn save_style_preset_pro(&self, name: String, group_name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let mut params = serde_json::Map::new();
+        params.insert("name".into(), json!(if name.trim().is_empty() { "Özel Stil" } else { name.trim() }));
+        if !group_name.trim().is_empty() {
+            params.insert("group".into(), json!(group_name.trim()));
+        }
+        let val = guard
+            .session
+            .execute("style.presets.new", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn reset_style_presets_pro(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("style.presets.reset", json!({ "append": false }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn list_style_contours_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("layer.layerStyle.contours.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn new_style_contour_pro(&self, name: String, preset_curve: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let curve = match preset_curve.trim() {
+            "cone" => json!({"name": "Cone", "points": [[0.0, 0.0], [0.5, 1.0], [1.0, 0.0]], "corners": [false, true, false]}),
+            "ring" => json!({"name": "Ring", "points": [[0.0, 0.0], [0.25, 0.85], [0.5, 0.15], [0.75, 0.9], [1.0, 0.0]], "corners": [false, false, false, false, false]}),
+            "gaussian" => json!({"name": "Gaussian", "points": [[0.0, 0.0], [0.3, 0.25], [0.7, 0.85], [1.0, 1.0]], "corners": [false, false, false, false]}),
+            _ => json!({"name": "Linear", "points": [[0.0, 0.0], [1.0, 1.0]], "corners": [false, false]}),
+        };
+        let mut params = serde_json::Map::new();
+        params.insert("contour".into(), curve);
+        if !name.trim().is_empty() {
+            params.insert("name".into(), json!(name.trim()));
+        }
+        let val = guard
+            .session
+            .execute("layer.layerStyle.contours.new", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn delete_style_contour_pro(&self, name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("layer.layerStyle.contours.delete", json!({ "name": name.trim() }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn apply_smart_warp_pro(
+        &self,
+        style: String,
+        bend: f32,
+        h_distort: f32,
+        v_distort: f32,
+        vertical: bool,
+        interp: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute(
+                "layer.smartObjects.warp",
+                json!({
+                    "style": style.trim(),
+                    "bend": bend.clamp(-100.0, 100.0) as f64,
+                    "hDistort": h_distort.clamp(-100.0, 100.0) as f64,
+                    "vDistort": v_distort.clamp(-100.0, 100.0) as f64,
+                    "vertical": vertical,
+                    "interpolation": if interp.trim().is_empty() { "bicubic" } else { interp.trim() }
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn set_warp_grid_size_pro(&self, size: u32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("edit.transform.warpGrid", json!({ "size": size.clamp(1, 16) }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn split_warp_grid_pro(&self, mode: String) -> Result<DocumentInfo, EngineError> {
+        let cmd = match mode.trim() {
+            "horizontal" => "edit.transform.splitWarpHorizontally",
+            "vertical" => "edit.transform.splitWarpVertically",
+            "crosswise" => "edit.transform.splitWarpCrosswise",
+            "remove" => "edit.transform.removeWarpSplit",
+            other => {
+                return Err(EngineError::InvalidParams {
+                    detail: format!("Geçersiz warp bölme modu: {other}"),
+                })
+            }
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute(cmd, json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn save_gradient_preset_pro(&self, name: String, stops_hex: Vec<String>) -> Result<String, EngineError> {
+        if stops_hex.len() < 2 {
+            return Err(EngineError::InvalidParams { detail: "Degrade için en az 2 renk durağı gerekli".into() });
+        }
+        let mut guard = self.core.lock();
+        let n = (stops_hex.len() - 1).max(1) as f64;
+        let stops: Vec<Value> = stops_hex
+            .iter()
+            .enumerate()
+            .map(|(i, hx)| json!([(i as f64) / n, hx.trim()]))
+            .collect();
+        let val = guard
+            .session
+            .execute(
+                "gradient.presets.new",
+                json!({
+                    "name": if name.trim().is_empty() { "Özel Degrade" } else { name.trim() },
+                    "stops": stops
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn apply_gradient_fill_layer_pro(
+        &self,
+        stops_hex: Vec<String>,
+        style: String,
+        angle_deg: f32,
+        scale_pct: f32,
+        reverse: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        if stops_hex.len() < 2 {
+            return Err(EngineError::InvalidParams { detail: "Degrade katmanı için en az 2 renk durağı gerekli".into() });
+        }
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let n = (stops_hex.len() - 1).max(1) as f64;
+        let stops: Vec<Value> = stops_hex
+            .iter()
+            .enumerate()
+            .map(|(i, hx)| json!([(i as f64) / n, hx.trim()]))
+            .collect();
+        guard
+            .session
+            .execute(
+                "gradient.presets.apply",
+                json!({
+                    "stops": stops,
+                    "style": if style.trim().is_empty() { "linear" } else { style.trim() },
+                    "angle": angle_deg.clamp(-180.0, 180.0) as f64,
+                    "scale": scale_pct.clamp(10.0, 1000.0) as f64,
+                    "reverse": reverse
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn reset_gradient_presets_pro(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("gradient.presets.reset", json!({ "append": false }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn rename_pattern_pro(&self, pattern_id: String, new_name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("pattern.rename", json!({ "pattern": pattern_id.trim(), "name": new_name.trim() }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn delete_swatch_pro(&self, swatch_name: String, group_name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let mut params = serde_json::Map::new();
+        params.insert("swatch".into(), json!(swatch_name.trim()));
+        if !group_name.trim().is_empty() {
+            params.insert("group".into(), json!(group_name.trim()));
+        }
+        let val = guard
+            .session
+            .execute("swatches.delete", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn rename_swatch_group_pro(&self, group_name: String, new_name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("swatches.renameGroup", json!({ "group": group_name.trim(), "name": new_name.trim() }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn reset_swatches_pro(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("swatches.reset", json!({ "append": false }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
     // ==================== v2.8.0 PARÇA 7: SMART OBJECTS & SMART FILTERS PRO ====================
 
     pub fn get_active_smart_filters(&self) -> Result<Vec<SmartFilterItem>, EngineError> {
@@ -20117,6 +20472,56 @@ LUT_3D_SIZE 2
         // Single Undo step must restore the exact initial layer count with zero orphan layers
         eng.undo().unwrap();
         assert_eq!(eng.get_layers().unwrap().len(), before_layers);
+    }
+
+    #[test]
+    fn test_v2931_parca5_shapes_styles_contours_smart_warp_and_libraries() {
+        let eng = test_engine();
+        eng.new_document("parca5.png".into(), 200, 200).unwrap();
+
+        // 1) Custom Shape Library: list -> place -> save -> reset
+        let sh_list = eng.list_shape_presets_json().unwrap();
+        let sh_val: serde_json::Value = serde_json::from_str(&sh_list).unwrap();
+        let first_shape = sh_val["groups"][0]["shapes"][0]["name"].as_str().unwrap().to_string();
+        let layers_before = eng.get_layers().unwrap().len();
+        let _ = eng.place_shape_preset_pro(first_shape, String::new(), "#2563EB".into(), "#FFFFFF".into(), 2.0, true).unwrap();
+        assert_eq!(eng.get_layers().unwrap().len(), layers_before + 1);
+        let saved_sh = eng.save_shape_preset_pro("BenimSeklim".into(), String::new()).unwrap();
+        assert!(saved_sh.contains("BenimSeklim"));
+        let _ = eng.reset_shape_presets_pro().unwrap();
+
+        // 2) Persistent Style Library & Contours: list -> apply -> save -> contours new/list/delete
+        let st_list = eng.list_style_presets_json().unwrap();
+        let st_val: serde_json::Value = serde_json::from_str(&st_list).unwrap();
+        let first_style = st_val["groups"][0]["presets"][0]["name"].as_str().unwrap().to_string();
+        let _ = eng.apply_style_preset_pro(first_style, String::new(), false).unwrap();
+        let saved_st = eng.save_style_preset_pro("BenimStilim".into(), String::new()).unwrap();
+        assert!(saved_st.contains("BenimStilim"));
+        let c_new = eng.new_style_contour_pro("HalkaKontur".into(), "ring".into()).unwrap();
+        assert!(c_new.contains("HalkaKontur"));
+        let c_list = eng.list_style_contours_json().unwrap();
+        assert!(c_list.contains("HalkaKontur"));
+        let _ = eng.delete_style_contour_pro("HalkaKontur".into()).unwrap();
+
+        // 3) Smart Object Non-Destructive Warp + Warp Grid + Split Warp
+        eng.convert_active_to_smart_object().unwrap();
+        let _ = eng.apply_smart_warp_pro("arc".into(), 35.0, 0.0, 0.0, false, "bicubic".into()).unwrap();
+        let _ = eng.set_warp_grid_size_pro(3).unwrap();
+        let _ = eng.split_warp_grid_pro("crosswise".into()).unwrap();
+        let _ = eng.split_warp_grid_pro("remove".into()).unwrap();
+
+        // 4) Gradient preset save + Non-Destructive Gradient Fill Layer + Pattern rename + Swatch delete/renameGroup/reset
+        let _ = eng.save_gradient_preset_pro("P5Degrade".into(), vec!["#FF0000".into(), "#0000FF".into()]).unwrap();
+        let l_before_grad = eng.get_layers().unwrap().len();
+        let _ = eng.apply_gradient_fill_layer_pro(vec!["#FF0000".into(), "#0000FF".into()], "linear".into(), 45.0, 100.0, false).unwrap();
+        assert_eq!(eng.get_layers().unwrap().len(), l_before_grad + 1);
+        let _ = eng.define_pattern_pro("P5EskiDesen".into()).unwrap();
+        let _ = eng.rename_pattern_pro("P5EskiDesen".into(), "P5YeniDesen".into()).unwrap();
+        let _ = eng.new_swatch_group_pro("P5Grup".into()).unwrap();
+        let _ = eng.add_swatch_pro("P5Renk".into(), "#10B981".into(), "P5Grup".into()).unwrap();
+        let _ = eng.delete_swatch_pro("P5Renk".into(), "P5Grup".into()).unwrap();
+        let _ = eng.rename_swatch_group_pro("P5Grup".into(), "P5GrupYeni".into()).unwrap();
+        let _ = eng.reset_swatches_pro().unwrap();
     }
 
     #[test]

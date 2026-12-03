@@ -248,6 +248,11 @@ private fun PaletteHarmonyProPanel(
                 onClick = onExportSwatches,
                 label = { Text(".aco Dışa Aktar", fontSize = 10.sp) }
             )
+            ProPill(
+                selected = false,
+                onClick = { vm.resetSwatchesPro { s.swatchRefreshTick++ } },
+                label = { Text("Kartela Sıfırla", fontSize = 10.sp, color = Color(0xFFFF8A8A)) }
+            )
         }
         if (engineSwatchGroups.isNotEmpty()) {
             engineSwatchGroups.asReversed().forEach { (gName, swatches) ->
