@@ -93,6 +93,30 @@ enum class ActiveTool {
     SELECT_OBJECT
 }
 
+data class OpenDocumentTab(
+    val index: Int,
+    val name: String,
+    val width: Int,
+    val height: Int,
+    val layerCount: Int,
+    val dirty: Boolean,
+    val isActive: Boolean
+)
+
+data class ExportPresetItem(
+    val name: String,
+    val format: String,
+    val quality: Int,
+    val scalePct: Int
+)
+
+data class RecentCanvasSize(
+    val width: Int,
+    val height: Int,
+    val dpi: Int,
+    val bgMode: String
+)
+
 data class EditorUiState(
     val engineVersion: String = "",
     val docInfo: DocumentInfo? = null,
@@ -133,6 +157,7 @@ data class EditorUiState(
     val objectSelectSampleAll: Boolean = true,
     val statusMessage: String? = null,
     val isBusy: Boolean = false,
+    val openDocuments: List<OpenDocumentTab> = emptyList(),
     val fitCameraSignal: Int = 0,
     val brushSpacing: Float = 0.15f,
     val brushScatter: Float = 0f,
@@ -9259,6 +9284,368 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 showStatus("Temizleme hatası: ${translateEngineErrorTr(err)}", 2400L)
             }
+        }
+    }
+
+    // =========================================================================
+    // v2.9.34 — PARÇA 6: Çoklu Belge Sekmeleri, Dışa Aktarma Şablonları,
+    // Son Tuval Boyutları, Gelişmiş Geçmiş/Anlık Görüntü & İptal Edilebilir İşler
+    // =========================================================================
+
+    private fun parseOpenDocumentsLocked(): List<OpenDocumentTab> {
+        val raw = runCatching { engine.listOpenDocumentsJson() }.getOrNull() ?: return emptyList()
+        return runCatching {
+            val root = org.json.JSONObject(raw)
+            val arr = root.optJSONArray("documents") ?: return@runCatching emptyList()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        OpenDocumentTab(
+                            index = o.optInt("index", i),
+                            name = o.optString("name", "Belge ${i + 1}"),
+                            width = o.optInt("width", 0),
+                            height = o.optInt("height", 0),
+                            layerCount = o.optInt("layerCount", 1),
+                            dirty = o.optBoolean("dirty", false),
+                            isActive = o.optBoolean("isActive", false)
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun refreshOpenDocuments() {
+        paintExecutor.execute {
+            val docs = parseOpenDocumentsLocked()
+            _uiState.update { it.copy(openDocuments = docs) }
+        }
+    }
+
+    fun switchDocumentTabPro(index: Int) {
+        invalidateProxyQueue()
+        dismissCompareOriginal()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.switchDocumentTabPro(index.toUInt())
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
+                    val docs = parseOpenDocumentsLocked()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers,
+                            allLayerBounds = bounds,
+                            openDocuments = docs,
+                            fitCameraSignal = it.fitCameraSignal + 1,
+                            isBusy = false
+                        )
+                    }
+                    refreshLayerThumbnails(force = true)
+                    showActionHud("Sekme: ${info.name}")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Sekmeye geçilemedi: ${translateEngineErrorTr(err)}", 3200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun closeDocumentTabPro(index: Int) {
+        invalidateProxyQueue()
+        dismissCompareOriginal()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.closeDocumentTabPro(index.toUInt())
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
+                    val docs = parseOpenDocumentsLocked()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers,
+                            allLayerBounds = bounds,
+                            openDocuments = docs,
+                            fitCameraSignal = it.fitCameraSignal + 1,
+                            isBusy = false
+                        )
+                    }
+                    refreshLayerThumbnails(force = true)
+                    showActionHud("Sekme kapatıldı")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Sekme kapatılamadı: ${translateEngineErrorTr(err)}", 3200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun newDocumentTabPro(name: String, width: Int, height: Int, bgMode: String = "white") {
+        invalidateProxyQueue()
+        dismissCompareOriginal()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.newDocumentTabPro(name, width.toUInt(), height.toUInt(), bgMode)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
+                    val docs = parseOpenDocumentsLocked()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers,
+                            allLayerBounds = bounds,
+                            openDocuments = docs,
+                            fitCameraSignal = it.fitCameraSignal + 1,
+                            isBusy = false
+                        )
+                    }
+                    refreshLayerThumbnails(force = true)
+                    showActionHud("Yeni sekme: ${info.name} (${info.width}×${info.height})")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Yeni sekme açılamadı: ${translateEngineErrorTr(err)}", 3200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun listExportPresetsAsync(onResult: (List<ExportPresetItem>) -> Unit) {
+        paintExecutor.execute {
+            val list = runCatching {
+                val raw = engine.listExportPresetsJson()
+                val arr = org.json.JSONObject(raw).optJSONArray("presets") ?: return@runCatching emptyList()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val s = o.optJSONObject("settings") ?: continue
+                        val rawFmt = s.optString("format", "png")
+                        val uiFmt = if (rawFmt == "tif") "tiff" else rawFmt
+                        add(
+                            ExportPresetItem(
+                                name = o.optString("name", "Şablon"),
+                                format = uiFmt,
+                                quality = s.optInt("quality", 90).coerceIn(10, 100),
+                                scalePct = s.optDouble("scale", 100.0).toInt().coerceIn(25, 100)
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+            viewModelScope.launch(Dispatchers.Main) { onResult(list) }
+        }
+    }
+
+    fun saveExportPresetPro(name: String, format: String, quality: Int, scalePct: Int, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.saveExportPresetPro(name, format, quality.toUInt(), scalePct.toFloat())
+                showActionHud("Dışa aktarma şablonu kaydedildi: $name")
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Şablon kaydedilemedi: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        }
+    }
+
+    fun renameExportPresetPro(name: String, newName: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.renameExportPresetPro(name, newName)
+                showActionHud("Şablon yeniden adlandırıldı: $newName")
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Yeniden adlandırılamadı: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        }
+    }
+
+    fun deleteExportPresetPro(name: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.deleteExportPresetPro(name)
+                showActionHud("Şablon silindi: $name")
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Şablon silinemedi: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        }
+    }
+
+    fun listRecentCanvasSizesAsync(onResult: (List<RecentCanvasSize>) -> Unit) {
+        paintExecutor.execute {
+            val list = runCatching {
+                val raw = engine.listRecentCanvasSizesJson()
+                val arr = org.json.JSONObject(raw).optJSONArray("recent") ?: return@runCatching emptyList()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val w = o.optInt("width", 0)
+                        val h = o.optInt("height", 0)
+                        if (w >= 16 && h >= 16) {
+                            add(
+                                RecentCanvasSize(
+                                    width = w,
+                                    height = h,
+                                    dpi = o.optDouble("resolution", 72.0).toInt().coerceAtLeast(36),
+                                    bgMode = o.optString("background", "white")
+                                )
+                            )
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+            viewModelScope.launch(Dispatchers.Main) { onResult(list) }
+        }
+    }
+
+    fun recordRecentCanvasSizePro(width: Int, height: Int, dpi: Float = 72f, bgMode: String = "white") {
+        paintExecutor.execute {
+            runCatching {
+                engine.recordRecentCanvasSizePro(width.toUInt(), height.toUInt(), dpi, bgMode)
+            }
+        }
+    }
+
+    fun renameDocumentPresetPro(name: String, newName: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.renameDocumentPresetPro(name, newName)
+                showActionHud("Şablon adı güncellendi: $newName")
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Şablon yeniden adlandırılamadı: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        }
+    }
+
+    fun renameHistorySnapshotPro(snapshotId: ULong, newName: String) {
+        paintExecutor.execute {
+            runCatching {
+                val hData = engine.renameHistorySnapshotPro(snapshotId, newName)
+                _uiState.update { it.copy(historyPanel = hData) }
+                showActionHud("Anlık görüntü adı güncellendi")
+            }.onFailure { err ->
+                showStatus("Anlık görüntü adlandırılamadı: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        }
+    }
+
+    fun deleteHistoryStatePro(stateIndex: Int? = null) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.deleteHistoryStatePro(stateIndex?.toUInt())
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    val hData = runCatching { engine.getHistoryPanelData() }.getOrNull()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers,
+                            allLayerBounds = bounds,
+                            historyPanel = hData ?: it.historyPanel,
+                            isBusy = false
+                        )
+                    }
+                    refreshLayerThumbnails(force = false)
+                    showActionHud("Geçmiş adımı silindi")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Adım silinemedi: ${translateEngineErrorTr(err)}", 3200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun newDocumentFromHistoryPro(stateIndex: Int? = null, name: String = "", onDone: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.newDocumentFromHistoryPro(stateIndex?.toUInt(), name)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
+                    val docs = parseOpenDocumentsLocked()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers,
+                            allLayerBounds = bounds,
+                            openDocuments = docs,
+                            fitCameraSignal = it.fitCameraSignal + 1,
+                            isBusy = false
+                        )
+                    }
+                    refreshLayerThumbnails(force = true)
+                    showActionHud("Yeni sekmede açıldı: ${info.name}")
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Yeni belge oluşturulamadı: ${translateEngineErrorTr(err)}", 3200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun clearHistoryStatesPro() {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.clearHistoryStatesPro()
+                    val hData = runCatching { engine.getHistoryPanelData() }.getOrNull()
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            historyPanel = hData ?: it.historyPanel,
+                            isBusy = false
+                        )
+                    }
+                    showActionHud("Geçmiş adımları temizlendi (RAM serbest)")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Geçmiş temizlenemedi: ${translateEngineErrorTr(err)}", 3200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun cancelActiveJobsPro() {
+        invalidateProxyQueue()
+        paintExecutor.execute {
+            runCatching {
+                engine.cancelActiveJobsPro(null)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
+            _uiState.update { it.copy(isBusy = false) }
+            showActionHud("İşlem iptal edildi")
         }
     }
 }

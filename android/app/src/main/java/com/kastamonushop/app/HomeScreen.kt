@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -83,6 +84,7 @@ fun StonebridgeAppRoot(vm: EditorViewModel = viewModel()) {
     var projectDrafts by remember { mutableStateOf<List<ProjectDraftItem>>(emptyList()) }
     var hasAutosave by remember { mutableStateOf(false) }
     var customDocPresets by remember { mutableStateOf<List<Triple<String, Int, Int>>>(emptyList()) }
+    var recentCanvasSizes by remember { mutableStateOf<List<com.kastamonushop.app.viewmodel.RecentCanvasSize>>(emptyList()) }
 
     LaunchedEffect(Unit) {
         vm.initQualityProfile(context)
@@ -93,6 +95,7 @@ fun StonebridgeAppRoot(vm: EditorViewModel = viewModel()) {
         if (isHomeScreen) {
             vm.loadSavedGallery(context)
             vm.listDocumentPresetsAsync { customDocPresets = it }
+            vm.listRecentCanvasSizesAsync { recentCanvasSizes = it }
             projectDrafts = withContext(Dispatchers.IO) { ProjectDraftStore.listProjects(context) }
             hasAutosave = withContext(Dispatchers.IO) { ProjectDraftStore.hasAutosave(context) }
         }
@@ -121,8 +124,14 @@ fun StonebridgeAppRoot(vm: EditorViewModel = viewModel()) {
                 homePhotoLauncher.launch(buildDirectGalleryPickIntent(context))
             },
             customDocPresets = customDocPresets,
+            recentCanvasSizes = recentCanvasSizes,
             onSaveCustomPreset = { name, w, h ->
                 vm.saveDocumentPresetPro(name, w, h, 300f) {
+                    vm.listDocumentPresetsAsync { customDocPresets = it }
+                }
+            },
+            onRenameCustomPreset = { oldName, newName ->
+                vm.renameDocumentPresetPro(oldName, newName) {
                     vm.listDocumentPresetsAsync { customDocPresets = it }
                 }
             },
@@ -132,6 +141,7 @@ fun StonebridgeAppRoot(vm: EditorViewModel = viewModel()) {
                 }
             },
             onCreateCanvas = { w, h, title ->
+                vm.recordRecentCanvasSizePro(w, h)
                 vm.newBlankCanvas(w, h, title)
                 isHomeScreen = false
             },
@@ -178,7 +188,9 @@ private fun StonebridgeHomeScreen(
     onSelectHistoryLimit: (Int) -> Unit,
     onPickPhoto: () -> Unit,
     customDocPresets: List<Triple<String, Int, Int>> = emptyList(),
+    recentCanvasSizes: List<com.kastamonushop.app.viewmodel.RecentCanvasSize> = emptyList(),
     onSaveCustomPreset: (String, Int, Int) -> Unit = { _, _, _ -> },
+    onRenameCustomPreset: (String, String) -> Unit = { _, _ -> },
     onDeleteCustomPreset: (String) -> Unit = {},
     onCreateCanvas: (Int, Int, String) -> Unit,
     onResumeAutosave: () -> Unit,
@@ -535,7 +547,9 @@ private fun StonebridgeHomeScreen(
     if (showNewCanvasDialog) {
         NewCanvasPresetDialog(
             customPresets = customDocPresets,
+            recentSizes = recentCanvasSizes,
             onSavePreset = onSaveCustomPreset,
+            onRenamePreset = onRenameCustomPreset,
             onDeletePreset = onDeleteCustomPreset,
             onSelect = { w, h, title ->
                 showNewCanvasDialog = false
@@ -705,7 +719,9 @@ private fun QualitySettingsDialog(
 @Composable
 private fun NewCanvasPresetDialog(
     customPresets: List<Triple<String, Int, Int>> = emptyList(),
+    recentSizes: List<com.kastamonushop.app.viewmodel.RecentCanvasSize> = emptyList(),
     onSavePreset: (String, Int, Int) -> Unit = { _, _, _ -> },
+    onRenamePreset: (String, String) -> Unit = { _, _ -> },
     onDeletePreset: (String) -> Unit = {},
     onSelect: (Int, Int, String) -> Unit,
     onDismiss: () -> Unit
@@ -713,6 +729,8 @@ private fun NewCanvasPresetDialog(
     var customW by remember { mutableStateOf("1920") }
     var customH by remember { mutableStateOf("1080") }
     var presetName by remember { mutableStateOf("") }
+    var renamingPreset by remember { mutableStateOf<String?>(null) }
+    var renameText by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -730,6 +748,64 @@ private fun NewCanvasPresetDialog(
                 modifier = Modifier.heightIn(max = 420.dp).imePadding().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (recentSizes.isNotEmpty()) {
+                    Text(
+                        text = "Son Kullanılan Boyutlar",
+                        color = StudioDesignTokens.Accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        recentSizes.take(8).forEach { rc ->
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(StudioDesignTokens.RadiusSm))
+                                    .clickable { onSelect(rc.width, rc.height, "${rc.width}×${rc.height}") },
+                                shape = RoundedCornerShape(StudioDesignTokens.RadiusSm),
+                                color = StudioDesignTokens.Surface2,
+                                border = BorderStroke(1.dp, StudioDesignTokens.HairlineBorder)
+                            ) {
+                                Text(
+                                    text = "${rc.width}×${rc.height}",
+                                    color = StudioDesignTokens.TextPrimary,
+                                    fontSize = 11.5.sp,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = StudioDesignTokens.HairlineBorder)
+                }
+                if (renamingPreset != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = renameText,
+                            onValueChange = { renameText = it.take(32) },
+                            label = { Text("Yeni şablon adı", fontSize = 10.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                val old = renamingPreset
+                                val nw = renameText.trim()
+                                if (old != null && nw.isNotEmpty()) onRenamePreset(old, nw)
+                                renamingPreset = null
+                                renameText = ""
+                            },
+                            modifier = Modifier.heightIn(min = 44.dp)
+                        ) {
+                            Text("Kaydet", fontSize = 11.sp)
+                        }
+                    }
+                }
                 if (customPresets.isNotEmpty()) {
                     Text(
                         text = "Özel Şablonlarım",
@@ -755,6 +831,15 @@ private fun NewCanvasPresetDialog(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(pName, color = StudioDesignTokens.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("$pw × $ph px", color = StudioDesignTokens.TextMuted, fontSize = 11.sp)
+                                }
+                                IconButton(
+                                    onClick = {
+                                        renamingPreset = pName
+                                        renameText = pName
+                                    },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Yeniden Adlandır", tint = Color(0xFF93C5FD), modifier = Modifier.size(18.dp))
                                 }
                                 IconButton(
                                     onClick = { onDeletePreset(pName) },

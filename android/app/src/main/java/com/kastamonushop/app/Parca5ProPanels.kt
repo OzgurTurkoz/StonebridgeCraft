@@ -1086,20 +1086,44 @@ internal fun VisualHistoryDrawer(
                     )
                 }
 
+                var editingSnapId by remember { mutableStateOf<ULong?>(null) }
+                var editingSnapName by remember { mutableStateOf("") }
+
                 // Quick actions row
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Button(
                         onClick = { vm.createHistorySnapshot("") },
-                        modifier = Modifier.weight(1f).height(34.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(36.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
                     ) {
                         Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("+ Anlık Görüntü", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("+ Anlık", fontSize = 11.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            vm.newDocumentFromHistoryPro(null, "") { onDismiss() }
+                        },
+                        modifier = Modifier.height(36.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        border = BorderStroke(1.dp, Color(0xFF34D399))
+                    ) {
+                        Text("Yeni Sekme", fontSize = 11.sp, color = Color(0xFF6EE7B7), maxLines = 1)
+                    }
+                    if ((hData?.states?.size ?: 0) > 1) {
+                        OutlinedButton(
+                            onClick = { vm.clearHistoryStatesPro() },
+                            modifier = Modifier.height(36.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            border = BorderStroke(1.dp, Color(0x66FF8A8A))
+                        ) {
+                            Text("Temizle", fontSize = 11.sp, color = Color(0xFFFF8A8A), maxLines = 1)
+                        }
                     }
                     if (hData?.canFade == true) {
                         OutlinedButton(
@@ -1107,11 +1131,40 @@ internal fun VisualHistoryDrawer(
                                 onDismiss()
                                 onOpenFade()
                             },
-                            modifier = Modifier.height(34.dp),
+                            modifier = Modifier.height(36.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                             border = BorderStroke(1.dp, Color(0xFF4F9CFF))
                         ) {
                             Text("Fade", fontSize = 11.sp, color = Color(0xFF93C5FD))
+                        }
+                    }
+                }
+                if (editingSnapId != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = editingSnapName,
+                            onValueChange = { editingSnapName = it.take(32) },
+                            label = { Text("Yeni anlık görüntü adı", fontSize = 10.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                val id = editingSnapId
+                                val nm = editingSnapName.trim()
+                                if (id != null && nm.isNotEmpty()) {
+                                    vm.renameHistorySnapshotPro(id, nm)
+                                }
+                                editingSnapId = null
+                                editingSnapName = ""
+                            },
+                            modifier = Modifier.heightIn(min = 44.dp)
+                        ) {
+                            Text("Kaydet", fontSize = 11.sp)
                         }
                     }
                 }
@@ -1169,6 +1222,14 @@ internal fun VisualHistoryDrawer(
                                         if (item.isCurrent) {
                                             Text("Aktif", color = Color(0xFF93C5FD), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                                         }
+                                        if (item.index > 0u) {
+                                            IconButton(
+                                                onClick = { vm.deleteHistoryStatePro(item.index.toInt()) },
+                                                modifier = Modifier.size(44.dp)
+                                            ) {
+                                                Icon(Icons.Default.DeleteOutline, contentDescription = "Adımı Sil", tint = Color(0xFFFF8A8A), modifier = Modifier.size(16.dp))
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1209,6 +1270,15 @@ internal fun VisualHistoryDrawer(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
+                                        IconButton(
+                                            onClick = {
+                                                editingSnapId = snap.id
+                                                editingSnapName = snap.name
+                                            },
+                                            modifier = Modifier.size(44.dp)
+                                        ) {
+                                            Icon(Icons.Default.Edit, contentDescription = "Yeniden Adlandır", tint = Color(0xFF93C5FD), modifier = Modifier.size(16.dp))
+                                        }
                                         IconButton(
                                             onClick = { vm.deleteHistorySnapshot(snap.id) },
                                             modifier = Modifier.size(44.dp)
@@ -1281,6 +1351,15 @@ internal fun ExportProDialog(
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                var exportPresets by remember { mutableStateOf<List<com.kastamonushop.app.viewmodel.ExportPresetItem>>(emptyList()) }
+                var showSavePresetRow by remember { mutableStateOf(false) }
+                var newPresetName by remember { mutableStateOf("") }
+
+                fun reloadExportPresets() {
+                    vm.listExportPresetsAsync { exportPresets = it }
+                }
+                LaunchedEffect(Unit) { reloadExportPresets() }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1289,6 +1368,84 @@ internal fun ExportProDialog(
                     Text("Dışa Aktar Pro", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     IconButton(onClick = onDismiss, modifier = Modifier.size(44.dp)) {
                         Icon(Icons.Default.Close, contentDescription = "Kapat", tint = Color(0xFFB4BCD0), modifier = Modifier.size(18.dp))
+                    }
+                }
+
+                // Export Presets Strip (file.export.presets.*)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ProPill(
+                        selected = showSavePresetRow,
+                        onClick = { showSavePresetRow = !showSavePresetRow },
+                        label = { Text("+ Şablon Kaydet", fontSize = 10.sp) }
+                    )
+                    exportPresets.forEach { ep ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF1F2536),
+                            border = BorderStroke(1.dp, Color(0x334F9CFF))
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 10.dp, end = 2.dp)
+                            ) {
+                                Text(
+                                    text = "${ep.name} (${ep.format.uppercase()})",
+                                    color = Color.White,
+                                    fontSize = 10.5.sp,
+                                    modifier = Modifier
+                                        .clickable {
+                                            s.exportProFormat = ep.format
+                                            s.exportProQuality = ep.quality
+                                            s.exportProScalePct = when {
+                                                ep.scalePct >= 90 -> 100
+                                                ep.scalePct >= 65 -> 75
+                                                ep.scalePct >= 40 -> 50
+                                                else -> 25
+                                            }
+                                            vm.showStatus("Şablon uygulandı: ${ep.name}", 1800L)
+                                        }
+                                        .padding(vertical = 8.dp)
+                                )
+                                IconButton(
+                                    onClick = { vm.deleteExportPresetPro(ep.name) { reloadExportPresets() } },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Şablonu Sil", tint = Color(0xFFFF8A8A), modifier = Modifier.size(14.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+                if (showSavePresetRow) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newPresetName,
+                            onValueChange = { newPresetName = it.take(28) },
+                            label = { Text("Şablon adı (ör. Web JPEG)", fontSize = 10.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                val nm = newPresetName.trim().ifBlank { "${s.exportProFormat.uppercase()} %${s.exportProScalePct}" }
+                                vm.saveExportPresetPro(nm, s.exportProFormat, s.exportProQuality, s.exportProScalePct) {
+                                    newPresetName = ""
+                                    showSavePresetRow = false
+                                    reloadExportPresets()
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 44.dp)
+                        ) {
+                            Text("Kaydet", fontSize = 11.sp)
+                        }
                     }
                 }
 

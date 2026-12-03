@@ -1795,6 +1795,12 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text("İşleniyor...", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        TextButton(
+                            onClick = { vm.cancelActiveJobsPro() },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text("İptal", color = Color(0xFFFF8A8A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -2994,6 +3000,88 @@ val openDocLauncher = rememberLauncherForActivityResult(
             )
         }
 
+        LaunchedEffect(state.docInfo?.name, state.layers.size) {
+            vm.refreshOpenDocuments()
+        }
+
+        // v2.9.34 Parça 6: Multi-Document Tab Strip (visible automatically when 2+ documents are open)
+        if (state.openDocuments.size > 1) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 64.dp, start = 8.dp, end = 8.dp)
+                    .fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = StudioV2Colors.GlassBar,
+                border = androidx.compose.foundation.BorderStroke(1.dp, StudioV2Colors.GlassBorder)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    state.openDocuments.forEach { tab ->
+                        val active = tab.isActive
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) Color(0x334F9CFF) else Color(0xFF1A1E29),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (active) Color(0xFF4F9CFF) else Color(0x22FFFFFF)
+                            )
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 10.dp, end = 2.dp)
+                            ) {
+                                Text(
+                                    text = if (tab.dirty) "${tab.name} •" else tab.name,
+                                    color = if (active) Color(0xFF93C5FD) else Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .widthIn(max = 120.dp)
+                                        .clickable {
+                                            if (!active) {
+                                                dismissLivePanelIfActive()
+                                                vm.switchDocumentTabPro(tab.index)
+                                            }
+                                        }
+                                        .padding(vertical = 8.dp)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        dismissLivePanelIfActive()
+                                        vm.closeDocumentTabPro(tab.index)
+                                    },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Sekmeyi Kapat", tint = Color(0xFFB4BCD0), modifier = Modifier.size(14.dp))
+                                }
+                            }
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            dismissLivePanelIfActive()
+                            val w = state.docInfo?.width?.toInt()?.coerceIn(256, 4096) ?: 1920
+                            val h = state.docInfo?.height?.toInt()?.coerceIn(256, 4096) ?: 1080
+                            vm.newDocumentTabPro("Belge ${state.openDocuments.size + 1}", w, h)
+                        },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Yeni Sekme", tint = Color(0xFF93C5FD), modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+
         // Studio v2.0 Minimal Floating OLED Top Bar (with Tek El + Ortala built-in)
         Surface(
             modifier = Modifier
@@ -3396,6 +3484,18 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                     onClick = {
                                         s.showOpenMenu = false
                                         vm.repeatLastFilterPro()
+                                    }
+                                )
+                                MoreTile(
+                                    icon = Icons.Default.Tab,
+                                    label = "Yeni Sekme",
+                                    badge = if (state.openDocuments.size > 1) "${state.openDocuments.size}" else null,
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        dismissLivePanelIfActive()
+                                        val w = state.docInfo?.width?.toInt()?.coerceIn(256, 4096) ?: 1920
+                                        val h = state.docInfo?.height?.toInt()?.coerceIn(256, 4096) ?: 1080
+                                        vm.newDocumentTabPro("Belge ${state.openDocuments.size + 1}", w, h)
                                     }
                                 )
                             }
