@@ -20504,7 +20504,7 @@ LUT_3D_SIZE 2
         let _ = eng.delete_style_contour_pro("HalkaKontur".into()).unwrap();
 
         // 3) Smart Object Non-Destructive Warp + Warp Grid + Split Warp
-        eng.convert_active_to_smart_object().unwrap();
+        eng.smart_object_action("convert".into()).unwrap();
         let _ = eng.apply_smart_warp_pro("arc".into(), 35.0, 0.0, 0.0, false, "bicubic".into()).unwrap();
         let _ = eng.set_warp_grid_size_pro(3).unwrap();
         let _ = eng.split_warp_grid_pro("crosswise".into()).unwrap();
