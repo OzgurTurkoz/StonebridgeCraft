@@ -1894,8 +1894,7 @@ fn ks_b64_decode(input: &str) -> Result<Vec<u8>, EngineError> {
             b'+' => 62,
             b'/' => 63,
             b'=' => break,
-            b' ' | b'
-' | b'' | b'	' => continue,
+            b' ' | b'\n' | b'\r' | b'\t' => continue,
             _ => {
                 return Err(EngineError::InvalidParams {
                     detail: "Geçersiz base64 verisi".into(),
