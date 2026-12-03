@@ -65,12 +65,12 @@ private data class CanvasPresetSpec(
 )
 
 private val CANVAS_PRESETS = listOf(
-    CanvasPresetSpec("Instagram Gönderi", "1080 × 1080 · 1:1", 1080, 1080),
-    CanvasPresetSpec("Story / Reels", "1080 × 1920 · 9:16", 1080, 1920),
-    CanvasPresetSpec("YouTube Kapak", "1280 × 720 · 16:9", 1280, 720),
-    CanvasPresetSpec("Logo / Kare HD", "2048 × 2048 · 1:1", 2048, 2048),
-    CanvasPresetSpec("A4 Baskı", "2480 × 3508 · Dikey", 2480, 3508),
-    CanvasPresetSpec("Tam HD Tuval", "1920 × 1080 · Yatay", 1920, 1080)
+    CanvasPresetSpec("Instagram Post (4:5)", "1080 × 1350 · Dikey", 1080, 1350),
+    CanvasPresetSpec("Reels / Story (9:16)", "1080 × 1920 · Tam Ekran", 1080, 1920),
+    CanvasPresetSpec("YouTube Kapak (16:9)", "1280 × 720 · HD", 1280, 720),
+    CanvasPresetSpec("Logo / Kare HD (1:1)", "2048 × 2048 · Yüksek", 2048, 2048),
+    CanvasPresetSpec("A4 Baskı (300 DPI)", "2480 × 3508 · Baskı", 2480, 3508),
+    CanvasPresetSpec("Kartvizit (300 DPI)", "1050 × 600 · Baskı", 1050, 600)
 )
 
 @Composable

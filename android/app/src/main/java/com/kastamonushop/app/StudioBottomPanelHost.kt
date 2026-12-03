@@ -122,7 +122,12 @@ internal fun StudioBottomPanelHost(
     onExportGifRequest: () -> Unit = {},
     onExportArtboardsPdf: () -> Unit = {},
     onExportSvg: () -> Unit = {},
-    onPickFrameImage: () -> Unit = {}
+    onPickFrameImage: () -> Unit = {},
+    onImportSwatches: () -> Unit = {},
+    onExportSwatches: () -> Unit = {},
+    onImportGrd: () -> Unit = {},
+    onImportPat: () -> Unit = {},
+    onExportPat: () -> Unit = {}
 ) {
             val activeColor = remember(state.colorHex) {
                 runCatching { Color(AndroidColor.parseColor(state.colorHex)) }
@@ -551,6 +556,7 @@ internal fun StudioBottomPanelHost(
                         vm = vm,
                         state = state,
                         s = s,
+                        onImportGrd = onImportGrd,
                         onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
                         onCommitted = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null }
                     )
@@ -1967,7 +1973,9 @@ internal fun StudioBottomPanelHost(
                     vm = vm,
                     state = state,
                     s = s,
-                    onExportGifRequest = onExportGifRequest
+                    onExportGifRequest = onExportGifRequest,
+                    onImportPat = onImportPat,
+                    onExportPat = onExportPat
                 )
                 BottomPanel.ARTBOARD_SLICE_PRO_EDIT,
                 BottomPanel.OPENTYPE_PRO_EDIT,
@@ -1987,7 +1995,9 @@ internal fun StudioBottomPanelHost(
                     panel = panel,
                     vm = vm,
                     state = state,
-                    s = s
+                    s = s,
+                    onImportSwatches = onImportSwatches,
+                    onExportSwatches = onExportSwatches
                 )
                 BottomPanel.RENDER_STUDIO_PRO_EDIT,
                 BottomPanel.ART_GALLERY_PRO_EDIT -> Parca7ExtendedPanelHost(

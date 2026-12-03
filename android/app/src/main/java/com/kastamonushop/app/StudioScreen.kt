@@ -574,6 +574,51 @@ fun StonebridgeStudioScreen(
         }
     }
 
+    val importSwatchesLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            vm.importSwatchesFromUri(context, uri) { s.swatchRefreshTick++ }
+        }
+    }
+
+    val exportSwatchesLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            vm.exportSwatchesToUri(context, uri, "aco", "")
+        }
+    }
+
+    val importGrdLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            vm.importGradientGrdFromUri(context, uri)
+        }
+    }
+
+    val importPatLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            vm.importPatternPatFromUri(context, uri) {
+                vm.listPatternsAsync { items ->
+                    s.patList = items
+                    if (items.isNotEmpty() && s.patSelectedId.isBlank()) s.patSelectedId = items.first().first
+                }
+            }
+        }
+    }
+
+    val exportPatLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            vm.exportPatternPatToUri(context, uri)
+        }
+    }
+
     val frameImagePickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { res ->
@@ -3042,6 +3087,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                         fun MoreTile(
                             icon: ImageVector,
                             label: String,
+                            badge: String? = null,
                             active: Boolean = false,
                             accent: Boolean = false,
                             onClick: () -> Unit
@@ -3087,6 +3133,15 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         overflow = TextOverflow.Ellipsis,
                                         textAlign = TextAlign.Center
                                     )
+                                    if (!badge.isNullOrBlank()) {
+                                        Text(
+                                            text = badge,
+                                            color = if (active) Color(0xFF4ADE80) else Color(0xFF94A3B8),
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -3098,7 +3153,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 MoreTile(
                                     icon = Icons.Default.Pinch,
-                                    label = if (twoFingerActive) "2 Parmak: AÇIK" else "2 Parmak: KAPALI",
+                                    label = "2 Parmak",
+                                    badge = if (twoFingerActive) "AÇIK" else "KAPALI",
                                     active = twoFingerActive,
                                     onClick = {
                                         s.showOpenMenu = false
@@ -3181,6 +3237,35 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                     onClick = {
                                         s.showOpenMenu = false
                                         s.showExportProDialog = true
+                                    }
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MoreTile(
+                                    icon = Icons.Default.AspectRatio,
+                                    label = "Güvenli Alan",
+                                    badge = when (s.safeZoneMode) {
+                                        "reels" -> "REELS"
+                                        "youtube" -> "YOUTUBE"
+                                        "instagram" -> "POST 4:5"
+                                        else -> "KAPALI"
+                                    },
+                                    active = s.safeZoneMode != "off",
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        s.safeZoneMode = when (s.safeZoneMode) {
+                                            "off" -> "reels"
+                                            "reels" -> "youtube"
+                                            "youtube" -> "instagram"
+                                            else -> "off"
+                                        }
+                                        val msg = when (s.safeZoneMode) {
+                                            "reels" -> "Reels / Story güvenli alan kılavuzu AÇIK"
+                                            "youtube" -> "YouTube kapak güvenli alan kılavuzu AÇIK"
+                                            "instagram" -> "Instagram 4:5 güvenli alan kılavuzu AÇIK"
+                                            else -> "Güvenli alan kılavuzu kapatıldı"
+                                        }
+                                        vm.showStatus(msg, 2200L)
                                     }
                                 )
                             }
@@ -3920,6 +4005,54 @@ val openDocLauncher = rememberLauncherForActivityResult(
             }
         }
 
+        // v2.9.24 Safe Zone Guide Overlay (Reels 9:16, YouTube 16:9, Instagram 4:5)
+        if (s.safeZoneMode != "off" && s.canvasViewRef != null) {
+            val szDash = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
+            val dw = (state.docInfo?.width?.toInt() ?: 1080).toFloat().coerceAtLeast(1f)
+            val dh = (state.docInfo?.height?.toInt() ?: 1920).toFloat().coerceAtLeast(1f)
+            val cv = s.canvasViewRef
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                @Suppress("UNUSED_VARIABLE")
+                val tick = s.cameraTick
+                if (cv == null) return@Canvas
+                val (topFrac, botFrac, leftFrac, rightFrac) = when (s.safeZoneMode) {
+                    "reels" -> listOf(0.14f, 0.22f, 0.06f, 0.16f)
+                    "youtube" -> listOf(0.08f, 0.16f, 0.08f, 0.08f)
+                    else -> listOf(0.10f, 0.10f, 0.08f, 0.08f)
+                }
+                val x0 = dw * leftFrac
+                val y0 = dh * topFrac
+                val x1 = dw * (1f - rightFrac)
+                val y1 = dh * (1f - botFrac)
+                val p0 = cv.docToScreen(x0, y0)
+                val p1 = cv.docToScreen(x1, y0)
+                val p2 = cv.docToScreen(x1, y1)
+                val p3 = cv.docToScreen(x0, y1)
+                val col = Color(0xCC38BDF8)
+                drawLine(col, Offset(p0.first, p0.second), Offset(p1.first, p1.second), strokeWidth = 2.2f, pathEffect = szDash)
+                drawLine(col, Offset(p1.first, p1.second), Offset(p2.first, p2.second), strokeWidth = 2.2f, pathEffect = szDash)
+                drawLine(col, Offset(p2.first, p2.second), Offset(p3.first, p3.second), strokeWidth = 2.2f, pathEffect = szDash)
+                drawLine(col, Offset(p3.first, p3.second), Offset(p0.first, p0.second), strokeWidth = 2.2f, pathEffect = szDash)
+            }
+            val szLabel = when (s.safeZoneMode) {
+                "reels" -> "Güvenli Alan: Reels/Story  ✕"
+                "youtube" -> "Güvenli Alan: YouTube  ✕"
+                else -> "Güvenli Alan: Post 4:5  ✕"
+            }
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(end = 12.dp, top = 112.dp)
+                    .clickable { s.safeZoneMode = "off" },
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xDD0F172A),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xAA38BDF8))
+            ) {
+                Text(szLabel, color = Color(0xFFBAE6FD), fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+            }
+        }
+
         // v2.9.19 1-Tap Symmetry Quick-Dismiss Badge
         if (s.symMode != "off" && s.activePanel != BottomPanel.SYMMETRY_PRO_EDIT) {
             val symLabel = when (s.symMode) {
@@ -4203,7 +4336,12 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 onExportGifRequest = { gifExportLauncher.launch("StonebridgeCraft_anim.gif") },
                 onExportArtboardsPdf = { artboardPdfExportLauncher.launch("StonebridgeCraft_artboards.pdf") },
                 onExportSvg = { svgExportLauncher.launch("StonebridgeCraft_vector.svg") },
-                onPickFrameImage = { frameImagePickerLauncher.launch(buildDirectGalleryPickIntent(context)) }
+                onPickFrameImage = { frameImagePickerLauncher.launch(buildDirectGalleryPickIntent(context)) },
+                onImportSwatches = { importSwatchesLauncher.launch(arrayOf("*/*")) },
+                onExportSwatches = { exportSwatchesLauncher.launch("StonebridgeCraft_kartela.aco") },
+                onImportGrd = { importGrdLauncher.launch(arrayOf("*/*")) },
+                onImportPat = { importPatLauncher.launch(arrayOf("*/*")) },
+                onExportPat = { exportPatLauncher.launch("StonebridgeCraft_desenler.pat") }
             )
         }
         }

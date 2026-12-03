@@ -670,7 +670,7 @@ class VulkanCanvasView(
                             directDraggingLayer = true
                             val (curDx, curDy) = screenToDoc(event.x, event.y)
                             onDirectDragMove(curDx, curDy)
-                        } else {
+                        } else if (isHandPanOnly()) {
                             singlePanActive = true
                             lastSinglePanX = event.x
                             lastSinglePanY = event.y

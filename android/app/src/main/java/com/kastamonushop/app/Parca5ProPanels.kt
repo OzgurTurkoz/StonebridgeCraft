@@ -317,6 +317,7 @@ internal fun GradientProPanel(
     vm: EditorViewModel,
     state: EditorUiState,
     s: StudioSessionState,
+    onImportGrd: () -> Unit = {},
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
@@ -473,6 +474,11 @@ internal fun GradientProPanel(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            ProPill(
+                selected = false,
+                onClick = onImportGrd,
+                label = { Text("+ .grd Yükle", fontSize = 10.sp) }
+            )
             presets.forEach { (name, colors) ->
                 ProPill(
                     selected = s.gradStops == colors,

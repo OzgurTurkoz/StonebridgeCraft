@@ -47,7 +47,9 @@ internal fun Parca8ExtendedPanelHost(
     panel: BottomPanel,
     vm: EditorViewModel,
     state: EditorUiState,
-    s: StudioSessionState
+    s: StudioSessionState,
+    onImportSwatches: () -> Unit = {},
+    onExportSwatches: () -> Unit = {}
 ) {
     val closeToDock: () -> Unit = {
         vm.endProxyPreview()
@@ -61,7 +63,7 @@ internal fun Parca8ExtendedPanelHost(
         s.activeWorkspaceV2 = null
     }
     when (panel) {
-        BottomPanel.PALETTE_STUDIO_PRO_EDIT -> PaletteHarmonyProPanel(vm, state, closeToDock)
+        BottomPanel.PALETTE_STUDIO_PRO_EDIT -> PaletteHarmonyProPanel(vm, state, s, onImportSwatches, onExportSwatches, closeToDock)
         BottomPanel.BRUSH_DYNAMICS_PRO_EDIT -> BrushDynamicsProPanel(vm, state, s, closeToDock)
         BottomPanel.PEN_PATH_PRO_EDIT -> PenBezierPathProPanel(vm, state, s, closeToDock, commitToDock)
         BottomPanel.ACTIONS_GRID_PRO_EDIT -> ActionsAndGridProPanel(vm, s, closeToDock)
@@ -98,8 +100,15 @@ private fun computeColorHarmonies(baseHex: String, mode: Int): List<String> {
 private fun PaletteHarmonyProPanel(
     vm: EditorViewModel,
     state: EditorUiState,
+    s: StudioSessionState,
+    onImportSwatches: () -> Unit,
+    onExportSwatches: () -> Unit,
     onClose: () -> Unit
 ) {
+    var engineSwatchGroups by remember { mutableStateOf<List<Pair<String, List<Pair<String, String>>>>>(emptyList()) }
+    LaunchedEffect(s.swatchRefreshTick) {
+        vm.listSwatchesAsync { engineSwatchGroups = it }
+    }
     val ctx = LocalContext.current
     var extracted by remember { mutableStateOf<List<String>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
@@ -206,6 +215,66 @@ private fun PaletteHarmonyProPanel(
                 PaletteSwatchTile(hex = hex, selected = state.colorHex.equals(hex, true)) {
                     vm.updateBrush(colorHex = hex)
                     vm.showActionHud("Uyum rengi: $hex")
+                }
+            }
+        }
+
+        // v2.9.24 PhotoCraft Swatches Library (.aco / .ase)
+        HorizontalDivider(color = StudioDesignTokens.HairlineBorder)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ProPill(
+                selected = true,
+                onClick = {
+                    val cols = dominantColors.ifEmpty { harmonies }
+                    vm.addColorsToSwatchGroupPro("Fotoğraf Kartelası", cols) {
+                        s.swatchRefreshTick++
+                    }
+                },
+                label = { Text("+ Kartelaya Kaydet", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = onImportSwatches,
+                label = { Text(".aco/.ase Yükle", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = onExportSwatches,
+                label = { Text(".aco Dışa Aktar", fontSize = 10.sp) }
+            )
+        }
+        if (engineSwatchGroups.isNotEmpty()) {
+            engineSwatchGroups.take(4).forEach { (gName, swatches) ->
+                if (swatches.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(gName, color = StudioDesignTokens.TextSecondary, fontSize = 10.5.sp, modifier = Modifier.widthIn(max = 88.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(
+                            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            swatches.take(12).forEach { (nm, hex) ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(parseSafeHex(hex))
+                                        .border(1.dp, StudioDesignTokens.HairlineBorder, CircleShape)
+                                        .clickable {
+                                            vm.updateBrush(colorHex = hex)
+                                            vm.showActionHud("$nm ($hex)")
+                                        }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

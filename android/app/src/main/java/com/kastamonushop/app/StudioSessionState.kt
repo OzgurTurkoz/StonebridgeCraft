@@ -115,6 +115,9 @@ internal class StudioSessionState {
     var layerMultiSelectMode by mutableStateOf(false)
     var selectedLayerIds by mutableStateOf<Set<ULong>>(emptySet())
     var exportLayerTargetId by mutableStateOf<ULong?>(null)
+    // v2.9.24 Parça 2: Safe Zone overlay & Swatches refresh
+    var safeZoneMode by mutableStateOf("off")
+    var swatchRefreshTick by mutableIntStateOf(0)
     var activePanel by mutableStateOf(BottomPanel.DOCK)
     var showHsvPicker by mutableStateOf(false)
     var showOpenMenu by mutableStateOf(false)

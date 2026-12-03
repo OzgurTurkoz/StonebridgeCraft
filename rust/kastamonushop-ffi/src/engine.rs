@@ -1853,6 +1853,65 @@ fn render_layer_thumbnail_from_region(
     rgba
 }
 
+fn ks_b64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);
+    let mut i = 0;
+    while i + 3 <= input.len() {
+        let n = ((input[i] as u32) << 16) | ((input[i + 1] as u32) << 8) | (input[i + 2] as u32);
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        out.push(TABLE[(n & 63) as usize] as char);
+        i += 3;
+    }
+    let rem = input.len() - i;
+    if rem == 1 {
+        let n = (input[i] as u32) << 16;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push('=');
+        out.push('=');
+    } else if rem == 2 {
+        let n = ((input[i] as u32) << 16) | ((input[i + 1] as u32) << 8);
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        out.push('=');
+    }
+    out
+}
+
+fn ks_b64_decode(input: &str) -> Result<Vec<u8>, EngineError> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in input.bytes() {
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            b' ' | b'
+' | b'' | b'	' => continue,
+            _ => {
+                return Err(EngineError::InvalidParams {
+                    detail: "Geçersiz base64 verisi".into(),
+                })
+            }
+        };
+        buf = (buf << 6) | (val as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Ok(out)
+}
+
 fn find_primary_photo_raster_layer(doc: &Document, active: Option<LayerId>) -> Option<(LayerId, bool)> {
     let active_is_photo = active
         .and_then(|aid| doc.layers.iter().find(|l| l.id == aid))
@@ -15494,6 +15553,210 @@ impl KastamonuEngine {
         Ok(res.bytes)
     }
 
+
+    // =========================================================================
+    // v2.9.24 — PARÇA 2: Swatches (.aco/.ase), Document Presets, .grd & .pat Import/Export
+    // =========================================================================
+
+    pub fn list_swatches_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("swatches.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn add_swatch_pro(
+        &self,
+        name: String,
+        color_hex: String,
+        group: String,
+    ) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let mut params = json!({ "color": color_hex.trim() });
+        if !name.trim().is_empty() {
+            params["name"] = json!(name.trim());
+        }
+        if !group.trim().is_empty() {
+            params["group"] = json!(group.trim());
+        }
+        let val = guard
+            .session
+            .execute("swatches.add", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn new_swatch_group_pro(&self, name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let gname = if name.trim().is_empty() { "Özel Kartela" } else { name.trim() };
+        let val = guard
+            .session
+            .execute("swatches.newGroup", json!({ "name": gname }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn delete_swatch_group_pro(&self, group: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("swatches.deleteGroup", json!({ "group": group.trim(), "keepSwatches": false }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn import_swatches_bytes(&self, bytes: Vec<u8>, format: String) -> Result<String, EngineError> {
+        if bytes.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Kartela dosyası boş".into() });
+        }
+        let mut guard = self.core.lock();
+        let mut params = json!({
+            "data": ks_b64_encode(&bytes),
+            "mode": "append"
+        });
+        let fmt = format.trim().trim_start_matches('.').to_lowercase();
+        if matches!(fmt.as_str(), "aco" | "act" | "ase" | "gpl") {
+            params["format"] = json!(fmt);
+        }
+        let val = guard
+            .session
+            .execute("swatches.import", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn export_swatches_bytes(&self, format: String, group: String) -> Result<Vec<u8>, EngineError> {
+        let mut guard = self.core.lock();
+        let fmt = match format.trim().trim_start_matches('.').to_lowercase().as_str() {
+            "ase" => "ase",
+            "gpl" => "gpl",
+            "css" => "css",
+            "act" => "act",
+            _ => "aco",
+        };
+        let mut params = json!({ "format": fmt });
+        if !group.trim().is_empty() {
+            params["group"] = json!(group.trim());
+        }
+        let val = guard
+            .session
+            .execute("swatches.export", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let data_b64 = val
+            .get("data")
+            .and_then(Value::as_str)
+            .ok_or_else(|| EngineError::CommandFailed { detail: "Kartela dışa aktarım verisi alınamadı".into() })?;
+        ks_b64_decode(data_b64)
+    }
+
+    pub fn list_document_presets_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("document.presets.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn save_document_preset_pro(
+        &self,
+        name: String,
+        width: u32,
+        height: u32,
+        resolution_ppi: f32,
+    ) -> Result<String, EngineError> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Şablon adı boş olamaz".into() });
+        }
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute(
+                "document.presets.save",
+                json!({
+                    "name": trimmed,
+                    "settings": {
+                        "width": width.clamp(64, 8192),
+                        "height": height.clamp(64, 8192),
+                        "resolution": resolution_ppi.clamp(72.0, 600.0) as f64,
+                        "mode": "rgb"
+                    }
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn delete_document_preset_pro(&self, name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("document.presets.delete", json!({ "name": name.trim() }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn import_gradient_grd_bytes(&self, bytes: Vec<u8>, group_name: String) -> Result<String, EngineError> {
+        if bytes.is_empty() {
+            return Err(EngineError::InvalidParams { detail: ".grd degrade dosyası boş".into() });
+        }
+        let mut guard = self.core.lock();
+        let grp = if group_name.trim().is_empty() { "İçe Aktarılan Degrade" } else { group_name.trim() };
+        let val = guard
+            .session
+            .execute(
+                "gradient.presets.importGrd",
+                json!({
+                    "data": ks_b64_encode(&bytes),
+                    "group": grp,
+                    "replace": false
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn import_pattern_pat_bytes(&self, bytes: Vec<u8>) -> Result<String, EngineError> {
+        if bytes.is_empty() {
+            return Err(EngineError::InvalidParams { detail: ".pat desen dosyası boş".into() });
+        }
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("pattern.import", json!({ "data": ks_b64_encode(&bytes) }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn export_pattern_pat_bytes(&self) -> Result<Vec<u8>, EngineError> {
+        let mut guard = self.core.lock();
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp_path = std::env::temp_dir().join(format!("stonebridge_pat_{}_{}.pat", std::process::id(), nonce));
+        let path_str = tmp_path.to_string_lossy().to_string();
+        let res = guard
+            .session
+            .execute("pattern.export", json!({ "path": path_str }));
+        if let Err(e) = res {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        let bytes = std::fs::read(&tmp_path).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp_path);
+            EngineError::IoFailed { detail: e.to_string() }
+        })?;
+        let _ = std::fs::remove_file(&tmp_path);
+        if bytes.is_empty() {
+            return Err(EngineError::CommandFailed { detail: "Dışa aktarılacak desen bulunamadı".into() });
+        }
+        Ok(bytes)
+    }
+
     // ==================== v2.8.0 PARÇA 7: SMART OBJECTS & SMART FILTERS PRO ====================
 
     pub fn get_active_smart_filters(&self) -> Result<Vec<SmartFilterItem>, EngineError> {
@@ -18943,6 +19206,34 @@ LUT_3D_SIZE 2
         // Single Undo step must restore the exact initial layer count with zero orphan layers
         eng.undo().unwrap();
         assert_eq!(eng.get_layers().unwrap().len(), before_layers);
+    }
+
+    #[test]
+    fn test_v2924_parca2_swatches_doc_presets_and_pat_roundtrip() {
+        let eng = test_engine();
+        eng.new_document("parca2.png".into(), 128, 128).unwrap();
+
+        let g = eng.new_swatch_group_pro("Marka2924".into()).unwrap();
+        assert!(g.contains("Marka2924"));
+        eng.add_swatch_pro("Altın".into(), "#F59E0B".into(), "Marka2924".into()).unwrap();
+        let list_json = eng.list_swatches_json().unwrap();
+        assert!(list_json.contains("Marka2924"));
+        let aco_bytes = eng.export_swatches_bytes("aco".into(), "Marka2924".into()).unwrap();
+        assert!(!aco_bytes.is_empty(), "exported .aco must be non-empty");
+        let imp_res = eng.import_swatches_bytes(aco_bytes, "aco".into()).unwrap();
+        assert!(imp_res.contains("imported") || imp_res.contains("count"));
+        eng.delete_swatch_group_pro("Marka2924".into()).unwrap();
+
+        eng.save_document_preset_pro("Reels Özel".into(), 1080, 1920, 72.0).unwrap();
+        let dp_list = eng.list_document_presets_json().unwrap();
+        assert!(dp_list.contains("Reels Özel"));
+        eng.delete_document_preset_pro("Reels Özel".into()).unwrap();
+
+        let _ = eng.define_pattern_pro("TestDesen2924".into()).unwrap();
+        let pat_bytes = eng.export_pattern_pat_bytes().unwrap();
+        assert!(pat_bytes.len() > 16, "exported .pat must be valid");
+        let pat_imp = eng.import_pattern_pat_bytes(pat_bytes).unwrap();
+        assert!(pat_imp.contains("imported"));
     }
 
     #[test]

@@ -7626,6 +7626,210 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    // ==================== v2.9.24 PARÇA 2: SWATCHES, DOCUMENT PRESETS, .GRD / .PAT ====================
+
+    fun listSwatchesAsync(onResult: (List<Pair<String, List<Pair<String, String>>>>) -> Unit) {
+        paintExecutor.execute {
+            val groupsOut = mutableListOf<Pair<String, List<Pair<String, String>>>>()
+            runCatching {
+                val raw = engine.listSwatchesJson()
+                val root = org.json.JSONObject(raw)
+                val gArr = root.optJSONArray("groups")
+                if (gArr != null) {
+                    for (i in 0 until gArr.length()) {
+                        val gObj = gArr.optJSONObject(i) ?: continue
+                        val gName = gObj.optString("name", "Kartela")
+                        val sArr = gObj.optJSONArray("swatches")
+                        val swatches = mutableListOf<Pair<String, String>>()
+                        if (sArr != null) {
+                            for (j in 0 until sArr.length()) {
+                                val sObj = sArr.optJSONObject(j) ?: continue
+                                val hex = sObj.optString("hex", "")
+                                val nm = sObj.optString("name", hex)
+                                if (hex.startsWith("#")) swatches.add(nm to hex)
+                            }
+                        }
+                        groupsOut.add(gName to swatches)
+                    }
+                }
+            }
+            viewModelScope.launch(Dispatchers.Main) { onResult(groupsOut) }
+        }
+    }
+
+    fun addColorsToSwatchGroupPro(group: String, colors: List<String>, onDone: () -> Unit = {}) {
+        if (colors.isEmpty()) return
+        paintExecutor.execute {
+            runCatching {
+                runCatching { engine.newSwatchGroupPro(group) }
+                colors.forEachIndexed { idx, hex ->
+                    engine.addSwatchPro("Renk ${idx + 1}", hex, group)
+                }
+                showStatus("${colors.size} renk '$group' kartelasına kaydedildi", 2200L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Kartela grubu kaydedilemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun importSwatchesFromUri(context: Context, uri: Uri, formatHint: String = "", onDone: () -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error("Kartela dosyası okunamadı")
+                val fut = java.util.concurrent.CompletableFuture<String>()
+                paintExecutor.execute {
+                    try { fut.complete(engine.importSwatchesBytes(bytes, formatHint)) }
+                    catch (t: Throwable) { fut.completeExceptionally(t) }
+                }
+                try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Renk kartelası içe aktarıldı (.aco/.ase)", 2400L)
+                withContext(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Kartela içe aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun exportSwatchesToUri(context: Context, uri: Uri, formatExt: String = "aco", group: String = "") {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                val fut = java.util.concurrent.CompletableFuture<ByteArray>()
+                paintExecutor.execute {
+                    try { fut.complete(engine.exportSwatchesBytes(formatExt, group)) }
+                    catch (t: Throwable) { fut.completeExceptionally(t) }
+                }
+                val bytes = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: error("Hedef dosyaya yazılamadı")
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Renk kartelası kaydedildi (${bytes.size} B)", 2400L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Kartela dışa aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun listDocumentPresetsAsync(onResult: (List<Triple<String, Int, Int>>) -> Unit) {
+        paintExecutor.execute {
+            val out = mutableListOf<Triple<String, Int, Int>>()
+            runCatching {
+                val raw = engine.listDocumentPresetsJson()
+                val root = org.json.JSONObject(raw)
+                val arr = root.optJSONArray("presets")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val name = obj.optString("name", "")
+                        val settings = obj.optJSONObject("settings") ?: obj
+                        val w = settings.optInt("width", 0)
+                        val h = settings.optInt("height", 0)
+                        if (name.isNotBlank() && w >= 64 && h >= 64) {
+                            out.add(Triple(name, w, h))
+                        }
+                    }
+                }
+            }
+            viewModelScope.launch(Dispatchers.Main) { onResult(out) }
+        }
+    }
+
+    fun saveDocumentPresetPro(name: String, width: Int, height: Int, ppi: Float = 72f, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.saveDocumentPresetPro(name, width.toUInt(), height.toUInt(), ppi)
+                showStatus("'$name' tuval şablonu kaydedildi", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Şablon kaydedilemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun deleteDocumentPresetPro(name: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.deleteDocumentPresetPro(name)
+                showStatus("'$name' şablonu silindi", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Şablon silinemedi: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun importGradientGrdFromUri(context: Context, uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error(".grd dosyası okunamadı")
+                val fut = java.util.concurrent.CompletableFuture<String>()
+                paintExecutor.execute {
+                    try { fut.complete(engine.importGradientGrdBytes(bytes, "Özel Degrade")) }
+                    catch (t: Throwable) { fut.completeExceptionally(t) }
+                }
+                val raw = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                val count = runCatching { org.json.JSONObject(raw).optInt("count", 1) }.getOrDefault(1)
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus(".grd degrade paketi yüklendi ($count degrade)", 2600L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus(".grd yükleme hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun importPatternPatFromUri(context: Context, uri: Uri, onDone: () -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error(".pat dosyası okunamadı")
+                val fut = java.util.concurrent.CompletableFuture<String>()
+                paintExecutor.execute {
+                    try { fut.complete(engine.importPatternPatBytes(bytes)) }
+                    catch (t: Throwable) { fut.completeExceptionally(t) }
+                }
+                val raw = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                val count = runCatching { org.json.JSONObject(raw).optInt("count", 1) }.getOrDefault(1)
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus(".pat desen paketi yüklendi ($count desen)", 2600L)
+                withContext(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus(".pat yükleme hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
+    fun exportPatternPatToUri(context: Context, uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                val fut = java.util.concurrent.CompletableFuture<ByteArray>()
+                paintExecutor.execute {
+                    try { fut.complete(engine.exportPatternPatBytes()) }
+                    catch (t: Throwable) { fut.completeExceptionally(t) }
+                }
+                val bytes = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: error("Hedef dosyaya yazılamadı")
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Desen kütüphanesi .pat olarak kaydedildi (${bytes.size / 1024} KB)", 2600L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus(".pat dışa aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        }
+    }
+
     fun refreshActiveSmartFilters() {
         paintExecutor.execute {
             runCatching {

@@ -48,7 +48,9 @@ internal fun Parca12ExtendedPanelHost(
     vm: EditorViewModel,
     state: EditorUiState,
     s: StudioSessionState,
-    onExportGifRequest: () -> Unit
+    onExportGifRequest: () -> Unit,
+    onImportPat: () -> Unit = {},
+    onExportPat: () -> Unit = {}
 ) {
     val closeToDock = {
         s.tlPlaying = false
@@ -64,7 +66,7 @@ internal fun Parca12ExtendedPanelHost(
     when (panel) {
         BottomPanel.LOCAL_LIGHT_MASK_PRO_EDIT -> LocalLightMaskProPanel(vm, s, closeToDock, commitToDock)
         BottomPanel.FREQ_SEP_PRO_EDIT -> FrequencySeparationProPanel(vm, s, closeToDock, commitToDock)
-        BottomPanel.PATTERN_FILL_PRO_EDIT -> PatternFillProPanel(vm, s, closeToDock, commitToDock)
+        BottomPanel.PATTERN_FILL_PRO_EDIT -> PatternFillProPanel(vm, s, onImportPat, onExportPat, closeToDock, commitToDock)
         BottomPanel.TIMELINE_ANIM_PRO_EDIT -> TimelineAnimProPanel(vm, state, s, closeToDock, onExportGifRequest)
         else -> Unit
     }
@@ -277,6 +279,8 @@ private fun FrequencySeparationProPanel(
 private fun PatternFillProPanel(
     vm: EditorViewModel,
     s: StudioSessionState,
+    onImportPat: () -> Unit,
+    onExportPat: () -> Unit,
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
@@ -333,7 +337,7 @@ private fun PatternFillProPanel(
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -348,7 +352,17 @@ private fun PatternFillProPanel(
                         }
                     }
                 },
-                label = { Text("+ Aktiften Desen Tanımla", fontSize = 10.5.sp) }
+                label = { Text("+ Tanımla", fontSize = 10.5.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = onImportPat,
+                label = { Text(".pat Yükle", fontSize = 10.5.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = onExportPat,
+                label = { Text(".pat Aktar", fontSize = 10.5.sp) }
             )
             if (s.patSelectedId.isNotBlank()) {
                 ProPill(
