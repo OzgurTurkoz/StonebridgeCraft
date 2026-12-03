@@ -1045,7 +1045,7 @@ data class VectorKnotUi(
 )
 
 
-internal data class DetectedFaceUi(
+data class DetectedFaceUi(
     val score: Float,
     val x: Float,
     val y: Float,
@@ -1058,7 +1058,7 @@ internal data class DetectedFaceUi(
     val mouthLeft: Pair<Float, Float>
 )
 
-internal data class ColorSamplerPinUi(
+data class ColorSamplerPinUi(
     val index: Int,
     val number: Int,
     val x: Float,
@@ -1073,13 +1073,13 @@ internal data class ColorSamplerPinUi(
     val k: Int
 )
 
-internal data class ActionItemUi(
+data class ActionItemUi(
     val name: String,
     val steps: Int,
     val set: String?
 )
 
-internal data class ActionStepUi(
+data class ActionStepUi(
     val index: Int,
     val id: String,
     val enabled: Boolean
