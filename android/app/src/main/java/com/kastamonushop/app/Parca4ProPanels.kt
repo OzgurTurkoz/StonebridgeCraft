@@ -608,17 +608,7 @@ internal fun WarpProPanel(
             if (onSmartWarp != null) {
                 ProPill(selected = true, onClick = onSmartWarp, label = { Text("Akıllı Nesne Bük", fontSize = 10.sp) })
             }
-            if (onWarpGridSize != null) {
-                listOf(3, 4, 5).forEach { sz ->
-                    ProPill(selected = false, onClick = { onWarpGridSize(sz) }, label = { Text("Izgara ${sz}×${sz}", fontSize = 10.sp) })
-                }
-            }
-            if (onSplitWarp != null) {
-                ProPill(selected = false, onClick = { onSplitWarp("horizontal") }, label = { Text("Yatay Böl", fontSize = 10.sp) })
-                ProPill(selected = false, onClick = { onSplitWarp("vertical") }, label = { Text("Dikey Böl", fontSize = 10.sp) })
-                ProPill(selected = false, onClick = { onSplitWarp("crosswise") }, label = { Text("Çapraz Böl", fontSize = 10.sp) })
-                ProPill(selected = false, onClick = { onSplitWarp("remove") }, label = { Text("Bölmeyi Sil", fontSize = 10.sp) })
-            }
+            // Non-interactive mesh grid/split buttons removed in v2.9.33; interactive mesh lives in Kafes Bükme (Mesh)
             ProPill(selected = false, onClick = onReset, label = { Text("Sıfırla", fontSize = 10.5.sp) })
         }
     }

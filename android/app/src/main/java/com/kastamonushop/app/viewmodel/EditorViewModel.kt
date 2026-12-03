@@ -278,6 +278,18 @@ class EditorViewModel : ViewModel() {
             val cornerRadius: Float,
             val sides: UInt
         ) : ProxyJob()
+        data class ShapePreset(
+            val presetName: String,
+            val groupName: String,
+            val x0: Float,
+            val y0: Float,
+            val x1: Float,
+            val y1: Float,
+            val fillHex: String,
+            val strokeHex: String,
+            val strokeWidth: Float,
+            val keepAspect: Boolean
+        ) : ProxyJob()
         data class CinemaLook(
             val preset: String,
             val intensity: Float,
@@ -1656,6 +1668,10 @@ class EditorViewModel : ViewModel() {
                         job.kind, job.x0, job.y0, job.x1, job.y1,
                         job.fillHex, job.strokeHex, job.strokeWidth, job.cornerRadius, job.sides
                     )
+                    is ProxyJob.ShapePreset -> engine.updateProxyShapePreset(
+                        job.presetName, job.groupName, job.x0, job.y0, job.x1, job.y1,
+                        job.fillHex, job.strokeHex, job.strokeWidth, job.keepAspect
+                    )
                     is ProxyJob.CinemaLook -> engine.updateProxyCinemaLook(job.preset, job.intensity, job.vignette, job.grain)
                     is ProxyJob.MotionBlur -> engine.updateProxyMotionBlur(job.angle, job.distance)
                     is ProxyJob.RadialBlur -> engine.updateProxyRadialBlur(job.amount, job.method)
@@ -1880,6 +1896,24 @@ class EditorViewModel : ViewModel() {
     ) {
         enqueueProxyJob(
             ProxyJob.Shape(kind, x0, y0, x1, y1, fillHex, strokeHex, strokeWidth, cornerRadius, sides.coerceIn(3, 12).toUInt())
+        )
+    }
+
+    fun updateProxyShapePreset(
+        presetName: String,
+        groupName: String,
+        x0: Float,
+        y0: Float,
+        x1: Float,
+        y1: Float,
+        fillHex: String,
+        strokeHex: String,
+        strokeWidth: Float,
+        keepAspect: Boolean
+    ) {
+        if (presetName.isBlank()) return
+        enqueueProxyJob(
+            ProxyJob.ShapePreset(presetName, groupName, x0, y0, x1, y1, fillHex, strokeHex, strokeWidth, keepAspect)
         )
     }
 
@@ -2454,19 +2488,27 @@ class EditorViewModel : ViewModel() {
         sampleAllLayers: Boolean,
         onSuccess: () -> Unit = {}
     ) {
-        viewModelScope.launch(Dispatchers.IO) {
-            _uiState.update { it.copy(isBusy = true) }
-            runCatching { engine.removeBackgroundPro(refine, sampleAllLayers) }
-                .onSuccess { info ->
-                    val layers = runCatching { engine.getLayers() }.getOrNull()
-                    _uiState.update { it.copy(docInfo = info, layers = layers ?: it.layers, isBusy = false) }
-                    showActionHud("Arka plan kaldırıldı (Maske)")
-                    withContext(Dispatchers.Main) { onSuccess() }
-                }
-                .onFailure { err ->
-                    _uiState.update { it.copy(isBusy = false) }
-                    showStatus("Arka plan kaldırılamadı: ${translateEngineErrorTr(err)}", 3200L)
-                }
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching { engine.removeBackgroundPro(refine, sampleAllLayers) }
+                    .onSuccess { info ->
+                        val layers = runCatching { engine.getLayers() }.getOrNull()
+                        val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                        NativeSurfaceBridge.nativeRenderFrame()
+                        _uiState.update { it.copy(docInfo = info, layers = layers ?: it.layers, allLayerBounds = bounds, isBusy = false) }
+                        refreshLayerThumbnails(force = false)
+                        showActionHud("Arka plan kaldırıldı (Maske)")
+                        viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+                    }
+                    .onFailure { err ->
+                        _uiState.update { it.copy(isBusy = false) }
+                        showStatus("Arka plan kaldırılamadı: ${translateEngineErrorTr(err)}", 3600L)
+                    }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -2482,36 +2524,45 @@ class EditorViewModel : ViewModel() {
         val jsonCorners = corners.joinToString(prefix = "[", postfix = "]") { (x, y) ->
             String.format(java.util.Locale.US, "[%.2f,%.2f]", x, y)
         }
-        viewModelScope.launch(Dispatchers.IO) {
-            _uiState.update { it.copy(isBusy = true) }
-            runCatching {
-                engine.applyPerspectiveCropPro(
-                    jsonCorners,
-                    width?.toUInt(),
-                    height?.toUInt(),
-                    interpolation,
-                    flattenUnsupported
-                )
-            }.onSuccess { info ->
-                val layers = runCatching { engine.getLayers() }.getOrNull()
-                _uiState.update {
-                    it.copy(
-                        docInfo = info,
-                        layers = layers ?: it.layers,
-                        isBusy = false,
-                        fitCameraSignal = it.fitCameraSignal + 1
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    engine.applyPerspectiveCropPro(
+                        jsonCorners,
+                        width?.toUInt(),
+                        height?.toUInt(),
+                        interpolation,
+                        flattenUnsupported
                     )
+                }.onSuccess { info ->
+                    val layers = runCatching { engine.getLayers() }.getOrNull()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers ?: it.layers,
+                            allLayerBounds = bounds,
+                            isBusy = false,
+                            fitCameraSignal = it.fitCameraSignal + 1
+                        )
+                    }
+                    refreshLayerThumbnails(force = false)
+                    showActionHud("Perspektif kırpıldı (${info.width}×${info.height})")
+                    viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    val msg = err.message ?: ""
+                    if (msg.contains("unsupported layers", ignoreCase = true)) {
+                        showStatus("Metin/Akıllı Nesne katmanı var — 'Metin/SO Birleştir' seçeneğini açıp tekrar dene", 4200L)
+                    } else {
+                        showStatus("Perspektif kırpma hatası: ${translateEngineErrorTr(err)}", 3400L)
+                    }
                 }
-                showActionHud("Perspektif kırpıldı (${info.width}×${info.height})")
-                withContext(Dispatchers.Main) { onSuccess() }
-            }.onFailure { err ->
+            } finally {
                 _uiState.update { it.copy(isBusy = false) }
-                val msg = err.message ?: ""
-                if (msg.contains("unsupported layers", ignoreCase = true)) {
-                    showStatus("Metin/Akıllı Nesne katmanı var — 'Metin/SO Birleştir' seçeneğini açıp tekrar dene", 4200L)
-                } else {
-                    showStatus("Perspektif kırpma hatası: $msg", 3400L)
-                }
             }
         }
     }
@@ -3854,54 +3905,80 @@ class EditorViewModel : ViewModel() {
         val jsonPts = points.joinToString(prefix = "[", postfix = "]") { (x, y) ->
             String.format(java.util.Locale.US, "[%.2f,%.2f]", x, y)
         }
-        viewModelScope.launch(Dispatchers.IO) {
-            _uiState.update { it.copy(isBusy = true) }
-            val res = runCatching {
-                engine.applyBezierPathPro(jsonPts, closed, action, strokeWidth, colorHex)
-            }
-            res.onSuccess { info ->
-                val layers = runCatching { engine.getLayers() }.getOrNull()
-                _uiState.update { it.copy(docInfo = info, layers = layers ?: it.layers, isBusy = false) }
-                showActionHud(when (action) {
-                    "select" -> "Yol seçime çevrildi"
-                    "fill" -> "Yol dolduruldu"
-                    else -> "Yol çizildi"
-                })
-                withContext(Dispatchers.Main) { onSuccess() }
-            }.onFailure { err ->
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                val res = runCatching {
+                    engine.applyBezierPathPro(jsonPts, closed, action, strokeWidth, colorHex)
+                }
+                res.onSuccess { info ->
+                    val layers = runCatching { engine.getLayers() }.getOrNull()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers ?: it.layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showActionHud(when (action) {
+                        "select" -> "Yol seçime çevrildi"
+                        "fill" -> "Yol dolduruldu"
+                        else -> "Yol çizildi"
+                    })
+                    viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Yol uygulanamadı: ${translateEngineErrorTr(err)}", 2800L)
+                }
+            } finally {
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Yol uygulanamadı: ${translateEngineErrorTr(err)}", 2800L)
             }
         }
     }
 
     fun runMacroRecipe(recipe: MacroRecipe) {
-        viewModelScope.launch(Dispatchers.IO) {
-            _uiState.update { it.copy(isBusy = true) }
-            var lastInfo = _uiState.value.docInfo
-            var okCount = 0
-            for (step in recipe.steps) {
-                runCatching { engine.runMacroStep(step.cmdId, step.paramsJson) }
-                    .onSuccess { info ->
-                        lastInfo = info
-                        okCount++
-                    }
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                var lastInfo = _uiState.value.docInfo
+                var okCount = 0
+                var failCount = 0
+                var lastErr: String? = null
+                for (step in recipe.steps) {
+                    runCatching { engine.runMacroStep(step.cmdId, step.paramsJson) }
+                        .onSuccess { info ->
+                            lastInfo = info
+                            okCount++
+                        }
+                        .onFailure { err ->
+                            failCount++
+                            lastErr = translateEngineErrorTr(err)
+                        }
+                }
+                val layers = runCatching { engine.getLayers() }.getOrNull()
+                val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(docInfo = lastInfo, layers = layers ?: it.layers, allLayerBounds = bounds, isBusy = false) }
+                refreshLayerThumbnails(force = false)
+                if (failCount > 0) {
+                    showStatus("${recipe.name}: $okCount adım başarılı, $failCount adım başarısız (${lastErr ?: "Hata"})", 3800L)
+                } else {
+                    showActionHud("${recipe.name} uygulandı ($okCount adım)")
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
-            val layers = runCatching { engine.getLayers() }.getOrNull()
-            _uiState.update { it.copy(docInfo = lastInfo, layers = layers ?: it.layers, isBusy = false) }
-            showActionHud("${recipe.name} uygulandı ($okCount adım)")
         }
     }
 
     fun refreshAllLayerBounds() {
-        viewModelScope.launch(Dispatchers.IO) {
+        paintExecutor.execute {
             val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
             _uiState.update { it.copy(allLayerBounds = bounds) }
         }
     }
 
     fun hitTestAndSelectLayer(docX: Float, docY: Float, onResult: (LayerBoundsEntry?) -> Unit) {
-        viewModelScope.launch(Dispatchers.IO) {
+        paintExecutor.execute {
             val hitId = runCatching { engine.hitTestLayerAt(docX, docY) }.getOrNull()
             if (hitId != null) {
                 runCatching { engine.selectLayer(hitId) }
@@ -3914,11 +3991,11 @@ class EditorViewModel : ViewModel() {
                     )
                 }
                 val entry = bounds.firstOrNull { it.layerId == hitId }
-                withContext(Dispatchers.Main) { onResult(entry) }
+                viewModelScope.launch(Dispatchers.Main) { onResult(entry) }
             } else {
                 val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
                 _uiState.update { it.copy(allLayerBounds = bounds) }
-                withContext(Dispatchers.Main) { onResult(null) }
+                viewModelScope.launch(Dispatchers.Main) { onResult(null) }
             }
         }
     }
@@ -8722,24 +8799,29 @@ class EditorViewModel : ViewModel() {
     fun placeShapePresetPro(
         presetName: String,
         groupName: String = "",
+        x0: Float = 0f,
+        y0: Float = 0f,
+        x1: Float = 0f,
+        y1: Float = 0f,
         fillHex: String = _uiState.value.colorHex,
         strokeHex: String = "#FFFFFF",
         strokeWidth: Float = 0f,
         keepAspect: Boolean = true,
         onDone: () -> Unit = {}
     ) {
+        invalidateProxyQueue()
+        dismissCompareOriginal()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             try {
-                invalidateProxyQueue()
                 runCatching {
-                    val info = engine.placeShapePresetPro(presetName, groupName, fillHex, strokeHex, strokeWidth, keepAspect)
+                    val info = engine.placeShapePresetPro(presetName, groupName, x0, y0, x1, y1, fillHex, strokeHex, strokeWidth, keepAspect)
                     val layers = engine.getLayers()
                     val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
                     NativeSurfaceBridge.nativeRenderFrame()
                     _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
                     refreshLayerThumbnails(force = false)
-                    showStatus("Özel şekil yerleştirildi: '$presetName'", 2000L)
+                    showActionHud("Özel şekil eklendi")
                     viewModelScope.launch(Dispatchers.Main) { onDone() }
                 }.onFailure { err ->
                     _uiState.update { it.copy(isBusy = false) }

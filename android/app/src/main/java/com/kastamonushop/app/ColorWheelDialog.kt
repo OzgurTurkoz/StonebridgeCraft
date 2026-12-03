@@ -471,7 +471,8 @@ internal fun ProColorWheelDialog(
                                     colors = listOf(Color.White, Color.Black)
                                 )
                             )
-                            val thumbY = ((1f - value) * size.height).coerceIn(6.dp.toPx(), size.height - 6.dp.toPx())
+                            val thumbMinY = 6.dp.toPx()
+                            val thumbY = ((1f - value) * size.height).coerceIn(thumbMinY, (size.height - thumbMinY).coerceAtLeast(thumbMinY))
                             drawRoundRect(
                                 color = Color.White,
                                 topLeft = Offset(1.dp.toPx(), thumbY - 6.dp.toPx()),

@@ -1389,16 +1389,52 @@ internal object ToolRegistryV2 {
         },
         StudioToolSpec(
             id = "actions_grid_pro",
-            title = "Tarifler & Izgara",
+            title = "Izgara & Kılavuz",
             workspace = StudioWorkspace.STUDIO,
             group = "Kırp & Dönüşüm",
             icon = Icons.Default.GridOn,
-            keywords = listOf("tarif", "aksiyon", "makro", "ızgara", "grid", "kılavuz", "guide"),
+            keywords = listOf("ızgara", "grid", "kılavuz", "guide", "cetvel"),
             pipeline = EnginePipeline.INSTANT_OP
         ) {
             vm.setTool(ActiveTool.NONE)
             s.activePanel = BottomPanel.ACTIONS_GRID_PRO_EDIT
-        }        ,
+        },
+        StudioToolSpec(
+            id = "actions_recorder_pro",
+            title = "Aksiyon & Makro (.atn)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Otomasyon & İnceleme",
+            icon = Icons.Default.PlayCircleOutline,
+            keywords = listOf("aksiyon", "makro", "tarif", "kayıt", "atn", "otomasyon", "action", "macro", "record"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.ACTIONS_RECORDER_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "face_portrait_pro",
+            title = "Yüz & Portre (AI)",
+            workspace = StudioWorkspace.RETOUCH,
+            group = "Portre & Yüz",
+            icon = Icons.Default.FaceRetouchingNatural,
+            keywords = listOf("yüz", "portre", "cilt", "göz", "diş", "face", "portrait", "beauty", "yunet", "rötuş"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.FACE_PORTRAIT_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "color_samplers_pro",
+            title = "Renk İğneleri (Sampler)",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Pro Tonlama",
+            icon = Icons.Default.PushPin,
+            keywords = listOf("renk iğnesi", "damlalık", "sampler", "rgb", "cmyk", "iğne", "pin", "ölçüm"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.COLOR_SAMPLERS_PRO_EDIT
+        },
         StudioToolSpec(
             id = "remove_bg_pro",
             title = "Arka Planı Kaldır",

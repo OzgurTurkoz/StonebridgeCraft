@@ -3067,6 +3067,7 @@ impl KastamonuEngine {
         let orient_str = if vertical { "vertical" } else { "horizontal" };
         let chosen_font = font_family.trim().to_string();
 
+        let before_past = history_past_len(&guard.session);
         let can_edit_existing = edit_layer_id.and_then(|lid| {
             let ds = guard.session.active()?;
             let l = ds.doc().layers.iter().find(|l| l.id.0 == lid)?;
@@ -3102,10 +3103,10 @@ impl KastamonuEngine {
             if !chosen_font.is_empty() {
                 style_params["font"] = json!(chosen_font);
             }
-            guard
-                .session
-                .execute("type.setStyle", style_params)
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            if let Err(e) = guard.session.execute("type.setStyle", style_params) {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
             let orient_cmd = if vertical { "type.orientation.vertical" } else { "type.orientation.horizontal" };
             let _ = guard.session.execute(orient_cmd, json!({ "layer": lid }));
             Some(lid)
@@ -3133,10 +3134,13 @@ impl KastamonuEngine {
             if !chosen_font.is_empty() {
                 params["font"] = json!(chosen_font);
             }
-            let res = guard
-                .session
-                .execute("type.create", params)
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            let res = match guard.session.execute("type.create", params) {
+                Ok(v) => v,
+                Err(e) => {
+                    rollback_history_to(&mut guard.session, before_past);
+                    return Err(EngineError::CommandFailed { detail: e.to_string() });
+                }
+            };
             res.get("layer").and_then(Value::as_u64)
         };
 
@@ -3164,6 +3168,11 @@ impl KastamonuEngine {
             }
         }
 
+        collapse_history_since(
+            &mut guard.session,
+            before_past,
+            Some(if can_edit_existing.is_some() { "Metin Düzenle" } else { "Metin Ekle" }),
+        );
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -3183,6 +3192,7 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         guard.proxy_preview = None;
 
+        let before_past = history_past_len(&guard.session);
         let (aid, doc_w, doc_h, text_bounds) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let id = ds.active_layer().ok_or_else(|| EngineError::InvalidParams { detail: "Aktif katman bulunamadı".into() })?;
@@ -3344,6 +3354,7 @@ impl KastamonuEngine {
             }
         }
 
+        collapse_history_since(&mut guard.session, before_past, Some("Metin Stili"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -6048,17 +6059,34 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         guard.live_liquify = None;
         guard.dismiss_compare();
-        let target_id = {
+        let (target_id, is_default_bg, is_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            find_primary_photo_raster_layer(ds.doc(), ds.active_layer())
+            let doc = ds.doc();
+            let tid = find_primary_photo_raster_layer(doc, ds.active_layer())
                 .map(|(id, _)| id)
                 .ok_or_else(|| EngineError::CommandFailed {
                     detail: "Arka planı silinecek fotoğraf katmanı bulunamadı".into(),
-                })?
+                })?;
+            let is_bg = doc.background().map(|l| l.id) == Some(tid);
+            let locked = doc
+                .layer(tid)
+                .map(|l| l.locks.pixels || l.locks.all)
+                .unwrap_or(false);
+            (tid, is_bg, locked)
         };
+        if !is_default_bg && is_locked {
+            return Err(EngineError::CommandFailed {
+                detail: "Katman kilitli — arka planı kaldırmak için önce Katmanlar panelinden kilidi açın".into(),
+            });
+        }
         let before_past = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
-        let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false, "all": false } }));
+        if is_default_bg {
+            if let Err(e) = guard.session.execute("layer.new.layerFromBackground", json!({})) {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
+        }
         if let Err(e) = guard.session.execute("select.subject", json!({ "sampleAllLayers": true })) {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
@@ -6068,6 +6096,7 @@ impl KastamonuEngine {
             .and_then(|d| d.selection.as_ref().map(|s| !s.content_bounds().is_empty()))
             .unwrap_or(false);
         if !has_sel {
+            rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed {
                 detail: "Ana konu otomatik tespit edilemedi — Seçim araçlarıyla elle seçebilirsin".into(),
             });
@@ -6092,14 +6121,14 @@ impl KastamonuEngine {
         if !still_has_sel {
             let _ = guard.session.execute("select.subject", json!({ "sampleAllLayers": true }));
         }
-        guard
-            .session
-            .execute("select.inverse", json!({}))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        guard
-            .session
-            .execute("edit.clear", json!({}))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = guard.session.execute("select.inverse", json!({})) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if let Err(e) = guard.session.execute("edit.clear", json!({})) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
         let _ = guard.session.execute("select.deselect", json!({}));
         collapse_history_since(&mut guard.session, before_past, Some("Arka Planı Sil"));
         guard.mark_selection_dirty();
@@ -6122,33 +6151,36 @@ impl KastamonuEngine {
                     detail: "Portre bulanıklığı uygulanacak fotoğraf katmanı bulunamadı".into(),
                 })?
         };
+        let before_past = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
-        guard
-            .session
-            .execute("select.subject", json!({ "sampleAllLayers": true }))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = guard.session.execute("select.subject", json!({ "sampleAllLayers": true })) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
         let has_sel = guard
             .active_document()
             .and_then(|d| d.selection.as_ref().map(|s| !s.content_bounds().is_empty()))
             .unwrap_or(false);
         if !has_sel {
+            rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed {
                 detail: "Ana konu tespit edilemedi — manuel seçim yapıp Bulanıklaştır kullanabilirsin".into(),
             });
         }
-        guard
-            .session
-            .execute("select.inverse", json!({}))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = guard.session.execute("select.inverse", json!({})) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
         let _ = guard.session.execute("select.modify.feather", json!({ "radius": 3.0 }));
-        guard
-            .session
-            .edit("Portre Arka Plan Bulanıklığı", |doc, _| {
-                run_blur_on_doc(doc, target_id, r);
-                Ok(())
-            })
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = guard.session.edit("Portre Arka Plan Bulanıklığı", |doc, _| {
+            run_blur_on_doc(doc, target_id, r);
+            Ok(())
+        }) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
         let _ = guard.session.execute("select.deselect", json!({}));
+        collapse_history_since(&mut guard.session, before_past, Some("Portre Bulanıklığı"));
         guard.mark_selection_dirty();
         self.info_from_locked(&guard)
     }
@@ -6682,13 +6714,27 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
-        let before_past = history_past_len(&guard.session);
-        // Unlock active layer if locked so background removal succeeds cleanly
-        if let Some(ds) = guard.session.active() {
+        let (is_default_bg, is_locked) = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let doc = ds.doc();
             if let Some(aid) = ds.active_layer() {
-                if ds.doc().layer(aid).is_some_and(|l| l.locks.pixels || l.locks.all) {
-                    let _ = guard.session.execute("layer.setProps", json!({ "layer": aid.0, "locks": { "pixels": false, "all": false } }));
-                }
+                let is_bg = doc.background().map(|l| l.id) == Some(aid);
+                let locked = doc.layer(aid).is_some_and(|l| l.locks.pixels || l.locks.all);
+                (is_bg, locked)
+            } else {
+                (false, false)
+            }
+        };
+        if !is_default_bg && is_locked {
+            return Err(EngineError::CommandFailed {
+                detail: "Katman kilitli — arka planı kaldırmak için önce Katmanlar panelinden kilidi açın".into(),
+            });
+        }
+        let before_past = history_past_len(&guard.session);
+        if is_default_bg {
+            if let Err(e) = guard.session.execute("layer.new.layerFromBackground", json!({})) {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
             }
         }
         if let Err(e) = guard.session.execute(
@@ -7772,18 +7818,17 @@ impl KastamonuEngine {
     pub fn timeline_add_frame_layer_pro(&self, duplicate_current: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
+        let before_past = history_past_len(&guard.session);
         let layer_count = guard.session.active().map(|ds| ds.doc().layers.len()).unwrap_or(0);
         let frame_name = format!("Kare {}", layer_count + 1);
-        if duplicate_current {
-            guard
-                .session
-                .execute("layer.duplicate", json!({ "name": frame_name }))
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let add_res = if duplicate_current {
+            guard.session.execute("layer.duplicate", json!({ "name": frame_name }))
         } else {
-            guard
-                .session
-                .execute("layer.new.layer", json!({ "name": frame_name }))
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            guard.session.execute("layer.new.layer", json!({ "name": frame_name }))
+        };
+        if let Err(e) = add_res {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
         let new_count = guard.session.active().map(|ds| ds.doc().layers.len()).unwrap_or(1) as u64;
         let has_tl = guard.session.active().map(|ds| ds.doc().timeline.is_some()).unwrap_or(false);
@@ -7793,6 +7838,7 @@ impl KastamonuEngine {
         } else {
             let _ = guard.session.execute("timeline.create", json!({ "duration": new_count.max(1), "fps": 6.0 }));
         }
+        collapse_history_since(&mut guard.session, before_past, Some("Kare Ekle"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -7980,7 +8026,8 @@ impl KastamonuEngine {
         cols: u32,
     ) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
-        let val = match action.as_str() {
+        let before_past = history_past_len(&guard.session);
+        let res = match action.as_str() {
             "fromLayer" => guard.session.execute("layer.newLayerBasedSlice", json!({})),
             "fromGuides" => guard.session.execute("slice.fromGuides", json!({})),
             "divide" => {
@@ -7994,8 +8041,17 @@ impl KastamonuEngine {
             }
             "clear" => guard.session.execute("view.clearSlices", json!({})),
             _ => guard.session.execute("slice.list", json!({})),
+        };
+        let val = match res {
+            Ok(v) => v,
+            Err(e) => {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
+        };
+        if matches!(action.as_str(), "fromLayer" | "fromGuides" | "divide" | "clear") {
+            collapse_history_since(&mut guard.session, before_past, Some("Dilimleme"));
         }
-        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         Ok(val.to_string())
     }
@@ -16688,10 +16744,75 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_proxy_shape_preset(
+        &self,
+        preset_name: String,
+        group_name: String,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        fill_hex: String,
+        stroke_hex: String,
+        stroke_width: f32,
+        keep_aspect: bool,
+    ) -> Result<(), EngineError> {
+        let nm = preset_name.trim();
+        if nm.is_empty() {
+            return Ok(());
+        }
+        let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        guard.dismiss_compare();
+        ensure_proxy_preview_locked(&mut guard)?;
+        let Some(proxy) = guard.proxy_preview.as_mut() else {
+            return Ok(());
+        };
+        let mut ps = Session::new();
+        ps.add_document((*proxy.base_doc).clone(), None);
+        ps.set_active(0);
+        if active_id.is_some() {
+            ps.set_active_layer(active_id);
+        }
+        let sc = proxy.scale;
+        let lx = x0.min(x1) * sc;
+        let ty = y0.min(y1) * sc;
+        let rw = ((x1 - x0).abs() * sc).max(2.0);
+        let rh = ((y1 - y0).abs() * sc).max(2.0);
+        let mut params = serde_json::Map::new();
+        params.insert("preset".into(), json!(nm));
+        params.insert("keepAspect".into(), json!(keep_aspect));
+        params.insert("rect".into(), json!([lx as f64, ty as f64, rw as f64, rh as f64]));
+        if !group_name.trim().is_empty() {
+            params.insert("group".into(), json!(group_name.trim()));
+        }
+        if !fill_hex.trim().is_empty() {
+            params.insert("fill".into(), json!(fill_hex.trim()));
+        } else {
+            params.insert("fill".into(), Value::Null);
+        }
+        if stroke_width > 0.05 && !stroke_hex.trim().is_empty() {
+            params.insert(
+                "stroke".into(),
+                json!({ "color": stroke_hex.trim(), "width": (stroke_width * sc).clamp(0.5, 200.0) as f64 }),
+            );
+        }
+        let _ = ps.execute("shape.presets.place", Value::Object(params));
+        proxy.session = ps;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn place_shape_preset_pro(
         &self,
         preset_name: String,
         group_name: String,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
         fill_hex: String,
         stroke_hex: String,
         stroke_width: f32,
@@ -16702,16 +16823,26 @@ impl KastamonuEngine {
             return Err(EngineError::InvalidParams { detail: "Şekil şablonu adı boş".into() });
         }
         let mut guard = self.core.lock();
+        guard.live_stroke = None;
         guard.dismiss_compare();
         guard.proxy_preview = None;
         let mut params = serde_json::Map::new();
         params.insert("preset".into(), json!(nm));
         params.insert("keepAspect".into(), json!(keep_aspect));
+        let rw = (x1 - x0).abs();
+        let rh = (y1 - y0).abs();
+        if rw > 1.0 && rh > 1.0 {
+            let lx = x0.min(x1);
+            let ty = y0.min(y1);
+            params.insert("rect".into(), json!([lx as f64, ty as f64, rw as f64, rh as f64]));
+        }
         if !group_name.trim().is_empty() {
             params.insert("group".into(), json!(group_name.trim()));
         }
         if !fill_hex.trim().is_empty() {
             params.insert("fill".into(), json!(fill_hex.trim()));
+        } else {
+            params.insert("fill".into(), Value::Null);
         }
         if stroke_width > 0.05 && !stroke_hex.trim().is_empty() {
             params.insert(
@@ -20493,7 +20624,8 @@ LUT_3D_SIZE 2
         let sh_val: serde_json::Value = serde_json::from_str(&sh_list).unwrap();
         let first_shape = sh_val["groups"][0]["shapes"][0]["name"].as_str().unwrap().to_string();
         let layers_before = eng.get_layers().unwrap().len();
-        let _ = eng.place_shape_preset_pro(first_shape, String::new(), "#2563EB".into(), "#FFFFFF".into(), 2.0, true).unwrap();
+        let _ = eng.update_proxy_shape_preset(first_shape.clone(), String::new(), 30.0, 30.0, 150.0, 150.0, "#2563EB".into(), "#FFFFFF".into(), 2.0, true).unwrap();
+        let _ = eng.place_shape_preset_pro(first_shape, String::new(), 30.0, 30.0, 150.0, 150.0, "#2563EB".into(), "#FFFFFF".into(), 2.0, true).unwrap();
         assert_eq!(eng.get_layers().unwrap().len(), layers_before + 1);
         let saved_sh = eng.save_shape_preset_pro("BenimSeklim".into(), String::new()).unwrap();
         assert!(saved_sh.contains("BenimSeklim"));
@@ -20896,4 +21028,22 @@ LUT_3D_SIZE 2
         }
     }
 
+
+    #[test]
+    fn test_v2933_locked_layer_refuses_background_removal() {
+        let eng = test_engine();
+        eng.new_document("v2933_lock_test".into(), 160, 160).expect("new_document");
+        let layers = eng.add_layer("KilitliFoto".into()).expect("add_layer");
+        let top_id = layers.iter().find(|l| l.name == "KilitliFoto").expect("top").id;
+        let _ = eng.select_rect(40, 40, 80, 80, false, "replace".into()).expect("sel");
+        let _ = eng.fill_selection_pixels("#DC2626".into()).expect("fill");
+        let _ = eng.select_deselect().expect("desel");
+        let _ = eng.set_layer_locked(top_id, true).expect("lock");
+        let err1 = eng.remove_background_pro(true, false);
+        assert!(err1.is_err(), "Locked non-background layer must refuse remove_background_pro");
+        let err2 = eng.smart_remove_background();
+        assert!(err2.is_err(), "Locked non-background layer must refuse smart_remove_background");
+        let after = eng.get_layers().expect("layers");
+        assert!(after.iter().find(|l| l.id == top_id).expect("top").locked, "Layer lock must never be stripped");
+    }
 }

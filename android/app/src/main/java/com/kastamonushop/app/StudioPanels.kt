@@ -14,7 +14,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -194,19 +196,95 @@ internal fun GradientEditPanel(
     }
 }
 
+private fun translateShapeGroupTr(name: String): String = when (name) {
+    "Symbols" -> "Semboller"
+    "Arrows" -> "Oklar"
+    "Speech Bubbles" -> "Konuşma Balonları"
+    "Nature" -> "Doğa"
+    "Animals" -> "Hayvanlar"
+    else -> name
+}
+
+private fun translateShapePresetTr(name: String): String = when (name) {
+    "Heart" -> "Kalp"
+    "Star" -> "Yıldız"
+    "Six-Point Star" -> "6 Köşeli Yıldız"
+    "Burst" -> "Patlama"
+    "Check Mark" -> "Onay İşareti"
+    "Cross" -> "Çarpı"
+    "Plus" -> "Artı"
+    "Ring" -> "Halka"
+    "Lightning" -> "Şimşek"
+    "Diamond" -> "Elmas"
+    "Arrow Right" -> "Sağ Ok"
+    "Arrow Left" -> "Sol Ok"
+    "Arrow Up" -> "Yukarı Ok"
+    "Arrow Down" -> "Aşağı Ok"
+    "Double Arrow" -> "Çift Ok"
+    "Chevron" -> "Şevron"
+    "Curved Arrow" -> "Kıvrımlı Ok"
+    "Speech Bubble" -> "Konuşma Balonu"
+    "Round Bubble" -> "Yuvarlak Balon"
+    "Thought Bubble" -> "Düşünce Balonu"
+    "Shout Bubble" -> "Bağırma Balonu"
+    "Leaf" -> "Yaprak"
+    "Sun" -> "Güneş"
+    "Crescent Moon" -> "Hilal"
+    "Cloud" -> "Bulut"
+    "Raindrop" -> "Yağmur Damlası"
+    "Flower" -> "Çiçek"
+    "Tree" -> "Ağaç"
+    "Fish" -> "Balık"
+    "Cat" -> "Kedi"
+    "Bird" -> "Kuş"
+    "Butterfly" -> "Kelebek"
+    "Paw Print" -> "Pati İzi"
+    "Rabbit" -> "Tavşan"
+    else -> name
+}
+
 @Composable
 internal fun ShapeEditPanel(
+    vm: EditorViewModel,
     kind: String, onKind: (String) -> Unit,
     fillHex: String, onFillHex: (String) -> Unit,
     strokeWidth: Float, onStrokeWidth: (Float) -> Unit,
     cornerRadius: Float, onCornerRadius: (Float) -> Unit,
     sides: Int, onSides: (Int) -> Unit,
+    customPreset: String, onCustomPreset: (String, String) -> Unit,
+    customKeepAspect: Boolean, onCustomKeepAspect: (Boolean) -> Unit,
     showFine: Boolean, onToggleFine: () -> Unit,
     onPreview: () -> Unit,
     onClose: () -> Unit,
     onApply: () -> Unit
 ) {
     var showShapeWheel by remember { mutableStateOf(false) }
+    var customGroups by remember { mutableStateOf<List<Pair<String, List<String>>>>(emptyList()) }
+    var selectedGroupIdx by remember { mutableIntStateOf(0) }
+    var showSaveCustomRow by remember { mutableStateOf(false) }
+    var customSaveName by remember { mutableStateOf("") }
+
+    fun reloadCustomShapes(autoPick: Boolean = false) {
+        vm.listShapePresetsAsync { list ->
+            customGroups = list
+            if (selectedGroupIdx !in list.indices) selectedGroupIdx = 0
+            if (autoPick && customPreset.isBlank()) {
+                val g = list.firstOrNull()
+                val first = g?.second?.firstOrNull()
+                if (g != null && first != null) {
+                    onCustomPreset(first, g.first)
+                    onPreview()
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(kind) {
+        if (kind == "custom" && customGroups.isEmpty()) {
+            reloadCustomShapes(autoPick = true)
+        }
+    }
+
     if (showShapeWheel) {
         ProColorWheelDialog(
             initialHex = fillHex.ifBlank { "#4F9CFF" },
@@ -223,11 +301,143 @@ internal fun ShapeEditPanel(
         if (fillHex.isBlank()) Color(0xFF2A2C36)
         else runCatching { runCatching { Color(AndroidColor.parseColor(fillHex)) }.getOrDefault(Color.White) }.getOrDefault(Color(0xFF4F9CFF))
     }
-    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        BottomEditorHeader("Vektör Şekil", "", "Uygula", onClose, onApply)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 310.dp)
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        BottomEditorHeader("Vektör Şekil", if (kind == "custom") "Tuvalde sürükle & boyutlandır" else "", "Uygula", onClose, onApply)
         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("roundedRect" to "Yuvarlak", "rect" to "Kutu", "ellipse" to "Daire", "triangle" to "Üçgen", "polygon" to "Çokgen", "star" to "Yıldız", "line" to "Çizgi").forEach { (k, lbl) ->
-                ProPill(selected = kind == k, onClick = { onKind(k); onPreview() }, label = { Text(lbl, fontSize = 11.sp) })
+            listOf(
+                "roundedRect" to "Yuvarlak",
+                "rect" to "Kutu",
+                "ellipse" to "Daire",
+                "triangle" to "Üçgen",
+                "polygon" to "Çokgen",
+                "star" to "Yıldız",
+                "line" to "Çizgi",
+                "custom" to "Özel Şekil"
+            ).forEach { (k, lbl) ->
+                ProPill(
+                    selected = kind == k,
+                    onClick = {
+                        onKind(k)
+                        if (k == "custom") {
+                            if (customGroups.isEmpty()) {
+                                reloadCustomShapes(autoPick = true)
+                            } else if (customPreset.isBlank()) {
+                                val g = customGroups.firstOrNull()
+                                val first = g?.second?.firstOrNull()
+                                if (g != null && first != null) onCustomPreset(first, g.first)
+                                onPreview()
+                            } else {
+                                onPreview()
+                            }
+                        } else {
+                            onPreview()
+                        }
+                    },
+                    label = { Text(lbl, fontSize = 11.sp) }
+                )
+            }
+        }
+        if (kind == "custom") {
+            if (customGroups.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    customGroups.forEachIndexed { idx, (gName, items) ->
+                        ProPill(
+                            selected = idx == selectedGroupIdx,
+                            onClick = { selectedGroupIdx = idx },
+                            label = { Text("${translateShapeGroupTr(gName)} (${items.size})", fontSize = 10.sp) }
+                        )
+                    }
+                }
+                val curGroup = customGroups.getOrNull(selectedGroupIdx)
+                if (curGroup != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        curGroup.second.forEach { shapeName ->
+                            val isSel = customPreset == shapeName
+                            Surface(
+                                modifier = Modifier
+                                    .heightIn(min = 40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        onCustomPreset(shapeName, curGroup.first)
+                                        onPreview()
+                                    },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSel) Color(0x334F9CFF) else Color(0xFF1F222D),
+                                border = BorderStroke(1.dp, if (isSel) Color(0xFF4F9CFF) else Color(0x28FFFFFF))
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 11.dp)) {
+                                    Text(
+                                        translateShapePresetTr(shapeName),
+                                        color = if (isSel) Color(0xFF93C5FD) else Color.White,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ProPill(
+                    selected = customKeepAspect,
+                    onClick = { onCustomKeepAspect(!customKeepAspect); onPreview() },
+                    label = { Text(if (customKeepAspect) "Oran Kilitli ✓" else "Serbest Oran", fontSize = 10.sp) }
+                )
+                ProPill(
+                    selected = showSaveCustomRow,
+                    onClick = { showSaveCustomRow = !showSaveCustomRow },
+                    label = { Text("+ Yolu Kaydet", fontSize = 10.sp) }
+                )
+                ProPill(
+                    selected = false,
+                    onClick = { vm.resetShapePresetsPro { reloadCustomShapes(autoPick = true) } },
+                    label = { Text("Sıfırla", fontSize = 10.sp, color = Color(0xFFFF8A8A)) }
+                )
+            }
+            if (showSaveCustomRow) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = customSaveName,
+                        onValueChange = { customSaveName = it.take(28) },
+                        label = { Text("Yeni şekil adı", fontSize = 10.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            vm.saveShapePresetPro(customSaveName.trim().ifBlank { "Özel Şekil" }) {
+                                customSaveName = ""
+                                showSaveCustomRow = false
+                                reloadCustomShapes(autoPick = false)
+                            }
+                        },
+                        modifier = Modifier.heightIn(min = 44.dp)
+                    ) {
+                        Text("Kaydet", fontSize = 11.sp)
+                    }
+                }
             }
         }
         Row(

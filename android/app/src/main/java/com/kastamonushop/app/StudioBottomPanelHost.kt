@@ -569,28 +569,62 @@ internal fun StudioBottomPanelHost(
                     val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
                     val docH = (state.docInfo?.height?.toInt() ?: 2048).toFloat()
                     ShapeEditPanel(
+                        vm = vm,
                         kind = s.shapeKind, onKind = { s.shapeKind = it },
                         fillHex = s.shapeFillHex, onFillHex = { s.shapeFillHex = it },
                         strokeWidth = s.shapeStrokeWidth, onStrokeWidth = { s.shapeStrokeWidth = it },
                         cornerRadius = s.shapeCornerRadius, onCornerRadius = { s.shapeCornerRadius = it },
                         sides = s.shapeSides, onSides = { s.shapeSides = it },
+                        customPreset = s.customShapePreset,
+                        onCustomPreset = { preset, grp ->
+                            s.customShapePreset = preset
+                            s.customShapeGroup = grp
+                        },
+                        customKeepAspect = s.customShapeKeepAspect,
+                        onCustomKeepAspect = { s.customShapeKeepAspect = it },
                         showFine = s.showShapeFineTune, onToggleFine = { s.showShapeFineTune = !s.showShapeFineTune },
                         onPreview = {
-                            vm.updateProxyShape(
-                                s.shapeKind,
-                                docW * s.shapeX0Norm, docH * s.shapeY0Norm,
-                                docW * s.shapeX1Norm, docH * s.shapeY1Norm,
-                                s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides
-                            )
+                            if (s.shapeKind == "custom") {
+                                if (s.customShapePreset.isNotBlank()) {
+                                    vm.updateProxyShapePreset(
+                                        s.customShapePreset, s.customShapeGroup,
+                                        docW * s.shapeX0Norm, docH * s.shapeY0Norm,
+                                        docW * s.shapeX1Norm, docH * s.shapeY1Norm,
+                                        s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.customShapeKeepAspect
+                                    )
+                                }
+                            } else {
+                                vm.updateProxyShape(
+                                    s.shapeKind,
+                                    docW * s.shapeX0Norm, docH * s.shapeY0Norm,
+                                    docW * s.shapeX1Norm, docH * s.shapeY1Norm,
+                                    s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides
+                                )
+                            }
                         },
                         onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
                         onApply = {
-                            vm.createShapeLayer(
-                                s.shapeKind,
-                                docW * s.shapeX0Norm, docH * s.shapeY0Norm,
-                                docW * s.shapeX1Norm, docH * s.shapeY1Norm,
-                                s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides
-                            )
+                            if (s.shapeKind == "custom") {
+                                if (s.customShapePreset.isNotBlank()) {
+                                    vm.placeShapePresetPro(
+                                        presetName = s.customShapePreset,
+                                        groupName = s.customShapeGroup,
+                                        x0 = docW * s.shapeX0Norm, y0 = docH * s.shapeY0Norm,
+                                        x1 = docW * s.shapeX1Norm, y1 = docH * s.shapeY1Norm,
+                                        fillHex = s.shapeFillHex,
+                                        strokeHex = s.shapeStrokeHex,
+                                        strokeWidth = s.shapeStrokeWidth,
+                                        keepAspect = s.customShapeKeepAspect
+                                    )
+                                }
+                            } else {
+                                vm.createShapeLayer(
+                                    s.shapeKind,
+                                    docW * s.shapeX0Norm, docH * s.shapeY0Norm,
+                                    docW * s.shapeX1Norm, docH * s.shapeY1Norm,
+                                    s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides
+                                )
+                            }
                             s.activePanel = BottomPanel.DOCK
                             s.activeWorkspaceV2 = null
                         }
@@ -2072,11 +2106,6 @@ internal fun StudioBottomPanelHost(
                     vm = vm,
                     s = s,
                     onClose = { s.movingColorSamplerIdx = -1; s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-                )
-                BottomPanel.CUSTOM_SHAPE_PRO_EDIT -> CustomShapeLibraryProPanel(
-                    vm = vm,
-                    fillHexDefault = state.colorHex,
-                    onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 )
                 else -> Unit
             }

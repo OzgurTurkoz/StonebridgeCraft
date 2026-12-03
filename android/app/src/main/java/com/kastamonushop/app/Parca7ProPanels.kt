@@ -429,7 +429,7 @@ internal fun SmartObjectProStrip(
                         ) {
                             IconButton(
                                 onClick = { vm.setSmartFilterVisible(sf.index, !sf.visible) },
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     imageVector = if (sf.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
@@ -449,14 +449,14 @@ internal fun SmartObjectProStrip(
                             if (idxInt > 0) {
                                 IconButton(
                                     onClick = { vm.moveSmartFilter(sf.index, (idxInt - 1).toUInt()) },
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(44.dp)
                                 ) {
                                     Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Yukarı", tint = Color(0xFFB4BCD0), modifier = Modifier.size(14.dp))
                                 }
                             }
                             IconButton(
                                 onClick = { vm.deleteSmartFilter(sf.index) },
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(Icons.Default.Delete, contentDescription = "Sil", tint = Color(0xFFFF8A8A), modifier = Modifier.size(14.dp))
                             }

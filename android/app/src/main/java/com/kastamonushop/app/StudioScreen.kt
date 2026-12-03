@@ -2435,11 +2435,11 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 handPanEnabled = s.singleFingerPanMode,
                 onSelectPin = { s.puppetSelectedIdx = it },
                 onPushUndo = { snapshot ->
-                    s.puppetUndoStack = (s.puppetUndoStack + listOf(snapshot)).takeLast(state.historyLimit.coerceAtLeast(25))
+                    s.puppetUndoStack = (s.puppetUndoStack + listOf(snapshot)).takeLast(state.historyLimit.coerceAtLeast(40))
                     s.puppetRedoStack = emptyList()
                 },
                 onAddPin = { dx, dy ->
-                    s.puppetUndoStack = (s.puppetUndoStack + listOf(s.puppetPins)).takeLast(state.historyLimit.coerceAtLeast(25))
+                    s.puppetUndoStack = (s.puppetUndoStack + listOf(s.puppetPins)).takeLast(state.historyLimit.coerceAtLeast(40))
                     s.puppetRedoStack = emptyList()
                     val next = s.puppetPins + PuppetPinPoint(dx, dy, dx, dy, null, 0)
                     s.puppetPins = next
@@ -2447,7 +2447,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 },
                 onDeletePin = { idx ->
                     if (idx in s.puppetPins.indices) {
-                        s.puppetUndoStack = (s.puppetUndoStack + listOf(s.puppetPins)).takeLast(state.historyLimit.coerceAtLeast(25))
+                        s.puppetUndoStack = (s.puppetUndoStack + listOf(s.puppetPins)).takeLast(state.historyLimit.coerceAtLeast(40))
                         s.puppetRedoStack = emptyList()
                         val next = s.puppetPins.toMutableList().apply { removeAt(idx) }
                         s.puppetPins = next
@@ -2546,7 +2546,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 androidx.compose.foundation.Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(docW, docH, s.shapeKind, s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides) {
+                        .then(if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(docW, docH, s.shapeKind, s.customShapePreset, s.customShapeGroup, s.customShapeKeepAspect, s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides) {
                             var dragMode = 5 // 1=TL, 2=TR, 3=BR, 4=BL, 5=rigid move
                             var lastDocX = 0f
                             var lastDocY = 0f
@@ -2603,20 +2603,35 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                             val bx1 = kotlin.math.max(s.shapeX0Norm, s.shapeX1Norm)
                                             val by0 = min(s.shapeY0Norm, s.shapeY1Norm)
                                             val by1 = kotlin.math.max(s.shapeY0Norm, s.shapeY1Norm)
-                                            val cdx = dnx.coerceIn(-0.2f - bx0, 1.2f - bx1)
-                                            val cdy = dny.coerceIn(-0.2f - by0, 1.2f - by1)
+                                            val loX = -0.2f - bx0
+                                            val hiX = (1.2f - bx1).coerceAtLeast(loX)
+                                            val loY = -0.2f - by0
+                                            val hiY = (1.2f - by1).coerceAtLeast(loY)
+                                            val cdx = dnx.coerceIn(loX, hiX)
+                                            val cdy = dny.coerceIn(loY, hiY)
                                             s.shapeX0Norm += cdx
                                             s.shapeX1Norm += cdx
                                             s.shapeY0Norm += cdy
                                             s.shapeY1Norm += cdy
                                         }
                                     }
-                                    vm.updateProxyShape(
-                                        s.shapeKind,
-                                        docW * s.shapeX0Norm, docH * s.shapeY0Norm,
-                                        docW * s.shapeX1Norm, docH * s.shapeY1Norm,
-                                        s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides
-                                    )
+                                    if (s.shapeKind == "custom") {
+                                        if (s.customShapePreset.isNotBlank()) {
+                                            vm.updateProxyShapePreset(
+                                                s.customShapePreset, s.customShapeGroup,
+                                                docW * s.shapeX0Norm, docH * s.shapeY0Norm,
+                                                docW * s.shapeX1Norm, docH * s.shapeY1Norm,
+                                                s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.customShapeKeepAspect
+                                            )
+                                        }
+                                    } else {
+                                        vm.updateProxyShape(
+                                            s.shapeKind,
+                                            docW * s.shapeX0Norm, docH * s.shapeY0Norm,
+                                            docW * s.shapeX1Norm, docH * s.shapeY1Norm,
+                                            s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides
+                                        )
+                                    }
                                 }
                             )
                         })
@@ -2848,7 +2863,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                             uniffi.kastamonushop_ffi.StrokeSample(dx, dy, 1f, 0f, 0f)
                                         }
                                         val entry = uniffi.kastamonushop_ffi.CafSamplingStrokeInput(s.cafBrushAdd, s.cafBrushSize, docPts)
-                                        s.cafStrokes = (s.cafStrokes + entry).takeLast(state.historyLimit.coerceAtLeast(25))
+                                        s.cafStrokes = (s.cafStrokes + entry).takeLast(state.historyLimit.coerceAtLeast(32))
                                         if (s.cafBrushAdd && s.cafSampling != "custom") s.cafSampling = "custom"
                                         vm.updateProxyContentAwareFillPro(
                                             s.cafSampling, s.cafColorAdaptation, s.cafRotationAdaptation,
@@ -2890,7 +2905,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                             uniffi.kastamonushop_ffi.StrokeSample(dx, dy, 1f, 0f, 0f)
                                         }
                                         val entry = uniffi.kastamonushop_ffi.CafSamplingStrokeInput(s.casBrushAdd, s.casBrushSize, docPts)
-                                        s.casProtectStrokes = (s.casProtectStrokes + entry).takeLast(state.historyLimit.coerceAtLeast(25))
+                                        s.casProtectStrokes = (s.casProtectStrokes + entry).takeLast(state.historyLimit.coerceAtLeast(32))
                                         vm.updateProxyContentAwareScalePro(s.casScaleX, s.casScaleY, s.casAmount, s.casProtectSkinTones, s.casProtectStrokes)
                                     }
                                 },
@@ -3381,15 +3396,6 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                     onClick = {
                                         s.showOpenMenu = false
                                         vm.repeatLastFilterPro()
-                                    }
-                                )
-                                MoreTile(
-                                    icon = Icons.Default.Category,
-                                    label = "Özel Şekil",
-                                    active = s.activePanel == BottomPanel.CUSTOM_SHAPE_PRO_EDIT,
-                                    onClick = {
-                                        s.showOpenMenu = false
-                                        s.activePanel = BottomPanel.CUSTOM_SHAPE_PRO_EDIT
                                     }
                                 )
                             }
@@ -4026,7 +4032,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                 if (layer.isBackground) {
                                     IconButton(
                                         onClick = { vm.toggleLayerLocked(layer.id, !layer.locked) },
-                                        modifier = Modifier.size(36.dp)
+                                        modifier = Modifier.size(44.dp)
                                     ) {
                                         Icon(
                                             if (layer.locked) Icons.Default.Lock else Icons.Default.LockOpen,

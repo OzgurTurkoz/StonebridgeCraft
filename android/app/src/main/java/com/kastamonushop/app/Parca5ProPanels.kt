@@ -1211,7 +1211,7 @@ internal fun VisualHistoryDrawer(
                                         )
                                         IconButton(
                                             onClick = { vm.deleteHistorySnapshot(snap.id) },
-                                            modifier = Modifier.size(26.dp)
+                                            modifier = Modifier.size(44.dp)
                                         ) {
                                             Icon(Icons.Default.Delete, contentDescription = "Sil", tint = Color(0xFFFF8A8A), modifier = Modifier.size(15.dp))
                                         }

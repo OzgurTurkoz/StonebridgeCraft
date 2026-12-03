@@ -237,7 +237,7 @@ internal fun StudioWorkspaceSheetV2(
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(Color(0x18FFFFFF))
                 ) {
@@ -594,7 +594,7 @@ internal fun StudioCommandPaletteV2(
                         Spacer(modifier = Modifier.width(6.dp))
                         IconButton(
                             onClick = { onTogglePin(tool.id) },
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Icon(
                                 imageVector = if (isPinned) Icons.Default.Star else Icons.Default.StarBorder,

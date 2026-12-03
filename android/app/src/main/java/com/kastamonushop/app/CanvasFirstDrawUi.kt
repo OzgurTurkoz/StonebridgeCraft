@@ -279,7 +279,8 @@ private fun VerticalEdgeSlider(
             cornerRadius = r
         )
         // Thumb knob
-        val thumbY = (size.height - fillH).coerceIn(7.dp.toPx(), size.height - 7.dp.toPx())
+        val thumbMinY = 7.dp.toPx()
+        val thumbY = (size.height - fillH).coerceIn(thumbMinY, (size.height - thumbMinY).coerceAtLeast(thumbMinY))
         drawCircle(
             color = Color.White,
             radius = 7.dp.toPx(),
