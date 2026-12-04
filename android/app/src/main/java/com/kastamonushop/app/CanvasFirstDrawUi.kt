@@ -310,9 +310,12 @@ internal fun CompactDrawBottomBar(
         runCatching { Color(AndroidColor.parseColor(state.colorHex)) }.getOrDefault(Color.White)
     }
     var lastPaintTool by remember { mutableStateOf(ActiveTool.BRUSH) }
+    var lastEraserTool by remember { mutableStateOf(ActiveTool.ERASER) }
     val isEraser = state.activeTool == ActiveTool.ERASER || state.activeTool == ActiveTool.PAINT_ERASER || state.activeTool == ActiveTool.MAGIC_ERASER || state.activeTool == ActiveTool.BG_ERASER
     LaunchedEffect(state.activeTool) {
-        if (!isEraser && state.activeTool != ActiveTool.NONE) {
+        if (isEraser) {
+            lastEraserTool = state.activeTool
+        } else if (state.activeTool != ActiveTool.NONE) {
             lastPaintTool = state.activeTool
         }
     }
@@ -350,7 +353,7 @@ internal fun CompactDrawBottomBar(
             modifier = Modifier
                 .height(36.dp)
                 .clickable {
-                    if (isEraser) vm.setTool(lastPaintTool) else vm.setTool(ActiveTool.ERASER)
+                    if (isEraser) vm.setTool(lastPaintTool) else vm.setTool(lastEraserTool)
                 }
         ) {
             Row(

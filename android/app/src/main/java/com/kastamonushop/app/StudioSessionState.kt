@@ -353,6 +353,7 @@ internal class StudioSessionState {
     var panelHasUnsavedEdits by mutableStateOf(false)
     var pendingExitPanelConfirm by mutableStateOf<BottomPanel?>(null)
     var confirmDestructiveAction by mutableStateOf<Pair<String, () -> Unit>?>(null)
+    var requestCloseActivePanelAction: (() -> Unit)? = null
     var liquifyTool by mutableStateOf("forwardWarp")
     var liquifySize by mutableFloatStateOf(120f)
     var liquifyPressure by mutableFloatStateOf(75f)

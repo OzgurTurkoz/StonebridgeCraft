@@ -549,7 +549,7 @@ internal fun StudioBottomPanelHost(
                         resetCameraRawProState(s)
                         vm.resetProxyPreview()
                     },
-                    onClose = { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         vm.applyCameraRawJson(buildCameraRawProJson(s))
                         resetCameraRawProState(s)
@@ -562,7 +562,7 @@ internal fun StudioBottomPanelHost(
                         state = state,
                         s = s,
                         onImportGrd = onImportGrd,
-                        onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                        onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                         onCommitted = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null }
                     )
                 }
@@ -603,7 +603,7 @@ internal fun StudioBottomPanelHost(
                                 )
                             }
                         },
-                        onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                        onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                         onApply = {
                             if (s.shapeKind == "custom") {
                                 if (s.customShapePreset.isNotBlank()) {
@@ -642,7 +642,7 @@ internal fun StudioBottomPanelHost(
                         s.contrastVal = it
                         vm.updateProxyAdjustment("brightnessContrast", """{"brightness":${s.brightnessVal.roundToInt()},"contrast":${s.contrastVal.roundToInt()}}""")
                     },
-                    onClose = { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         if (s.brightnessVal.roundToInt() != 0 || s.contrastVal.roundToInt() != 0) {
                             vm.applyAdjustmentOnce("brightnessContrast", """{"brightness":${s.brightnessVal.roundToInt()},"contrast":${s.contrastVal.roundToInt()}}""", "Işık & Kontrast")
@@ -662,7 +662,7 @@ internal fun StudioBottomPanelHost(
                         s.hueVal = it
                         vm.updateProxyAdjustment("hueSaturation", """{"hue":${s.hueVal.roundToInt()},"saturation":${s.saturationVal.roundToInt()},"lightness":0}""")
                     },
-                    onClose = { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         if (s.saturationVal.roundToInt() != 0 || s.hueVal.roundToInt() != 0) {
                             vm.applyAdjustmentOnce("hueSaturation", """{"hue":${s.hueVal.roundToInt()},"saturation":${s.saturationVal.roundToInt()},"lightness":0}""", "Renk & Canlılık")
@@ -1035,7 +1035,7 @@ internal fun StudioBottomPanelHost(
                             title = "Kırp (${cropW}×${cropH})",
                             subtitle = if (kotlin.math.abs(s.cropAngleDeg) > 0.1f) "Ufuk: ${"%.1f".format(s.cropAngleDeg)}° • 4 köşeden ayarla" else "4 köşeden boyutlandır veya içinden tutup taşı",
                             applyLabel = "Uygula",
-                            onClose = { s.cropAngleDeg = 0f; vm.endProxyPreview(); s.singleFingerPanMode = false; s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                            onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { s.cropAngleDeg = 0f; vm.endProxyPreview(); s.singleFingerPanMode = false; s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                             onApply = {
                                 val angle = s.cropAngleDeg
                                 vm.cropCanvasWithAngle(cropX, cropY, cropW, cropH, angle) {
@@ -1165,7 +1165,7 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.BLUR_EDIT -> BlurEditPanel(
                     radius = s.blurRadiusVal,
                     onRadius = { s.blurRadiusVal = it; vm.updateProxyBlur(it) },
-                    onClose = { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         if (s.blurRadiusVal > 0.2f) {
                             vm.applyBlurFast(s.blurRadiusVal)
@@ -1178,7 +1178,7 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.SHARPEN_EDIT -> SharpenEditPanel(
                     amount = s.sharpenAmountVal,
                     onAmount = { s.sharpenAmountVal = it; vm.updateProxySharpen(it) },
-                    onClose = { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         if (s.sharpenAmountVal > 0.2f) {
                             vm.applySharpenFast(s.sharpenAmountVal)
@@ -1264,7 +1264,7 @@ internal fun StudioBottomPanelHost(
                         s.threshLevel = 128f
                         vm.resetProxyPreview()
                     },
-                    onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         if (s.posterTouched) {
                             if (s.posterMode) vm.applyAdjustmentOnce("posterize", """{"levels":${s.posterLevels.roundToInt()}}""", "Posterize")
@@ -1285,7 +1285,7 @@ internal fun StudioBottomPanelHost(
                     vignette = s.cinemaVignette, onVignette = { s.cinemaVignette = it },
                     grain = s.cinemaGrain, onGrain = { s.cinemaGrain = it },
                     onPreview = { vm.updateProxyCinemaLook(s.cinemaPreset, s.cinemaIntensity, s.cinemaVignette, s.cinemaGrain) },
-                    onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         vm.applyCinemaLook(s.cinemaPreset, s.cinemaIntensity, s.cinemaVignette, s.cinemaGrain)
                         vm.beginProxyPreview()
@@ -1308,7 +1308,7 @@ internal fun StudioBottomPanelHost(
                         s.galleryDetail = d
                         if (s.galleryKind != "none") vm.updateProxyGalleryFilter(s.galleryKind, s.galleryAmount, d)
                     },
-                    onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = { lbl ->
                         if (s.galleryKind != "none") {
                             vm.applyGalleryFilter(s.galleryKind, s.galleryAmount, s.galleryDetail, lbl)
@@ -1357,7 +1357,7 @@ internal fun StudioBottomPanelHost(
                         s.ldVariant = v
                         if (s.ldKind != "none") vm.updateProxyLightDistort(s.ldKind, s.ldAmount, s.ldDetail, s.ldX, s.ldY, v)
                     },
-                    onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = { lbl ->
                         if (s.ldKind != "none") {
                             vm.applyLightDistort(s.ldKind, s.ldAmount, s.ldDetail, s.ldX, s.ldY, s.ldVariant, lbl)
@@ -1524,7 +1524,7 @@ internal fun StudioBottomPanelHost(
                         val ch = s.resizeHeightText.toIntOrNull() ?: (state.docInfo?.height?.toInt() ?: 1080)
                         vm.updateProxyImageResize(cw, ch, it)
                     },
-                    onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         val tw = s.resizeWidthText.toIntOrNull()?.coerceIn(16, 8192) ?: (state.docInfo?.width?.toInt() ?: 1080)
                         val th = s.resizeHeightText.toIntOrNull()?.coerceIn(16, 8192) ?: (state.docInfo?.height?.toInt() ?: 1080)
@@ -1537,7 +1537,7 @@ internal fun StudioBottomPanelHost(
                     angle = s.motionBlurAngle, onAngle = { s.motionBlurAngle = it },
                     distance = s.motionBlurDistance, onDistance = { s.motionBlurDistance = it },
                     onPreview = { vm.updateProxyMotionBlur(s.motionBlurAngle, s.motionBlurDistance) },
-                    onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         if (s.motionBlurDistance >= 1f) {
                             vm.applyMotionBlur(s.motionBlurAngle, s.motionBlurDistance)
@@ -1550,7 +1550,7 @@ internal fun StudioBottomPanelHost(
                     amount = s.radialBlurAmount, onAmount = { s.radialBlurAmount = it },
                     method = s.radialBlurMethod, onMethod = { s.radialBlurMethod = it },
                     onPreview = { vm.updateProxyRadialBlur(s.radialBlurAmount, s.radialBlurMethod) },
-                    onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         if (s.radialBlurAmount >= 1f) {
                             vm.applyRadialBlur(s.radialBlurAmount, s.radialBlurMethod)
@@ -1784,7 +1784,7 @@ internal fun StudioBottomPanelHost(
                             s.blendIfUnderBlack = 0f; s.blendIfUnderWhite = 255f; s.blendIfFeather = 20f
                             vm.resetBlendIf()
                         },
-                        onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                        onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                         onApply = {
                             vm.applyBlendIf(
                                 s.blendIfThisBlack.roundToInt(),
@@ -1805,7 +1805,7 @@ internal fun StudioBottomPanelHost(
                         s.lensBlueYellow = 0f; s.lensVertical = 0f; s.lensHorizontal = 0f
                         vm.resetProxyPreview()
                     },
-                    onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         vm.applyLensCorrection(s.lensDistortion, s.lensVignette, s.lensRedCyan, s.lensBlueYellow, s.lensVertical, s.lensHorizontal) {
                             s.singleFingerPanMode = false
@@ -1843,7 +1843,7 @@ internal fun StudioBottomPanelHost(
                                 vm.updateProxyColorLookup(s.lutFileName, s.lutText, it)
                             }
                         },
-                        onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                        onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                         onApply = {
                             if (selectedBuiltinLookId.isNotBlank()) {
                                 vm.applyBuiltinColorLookupPro(selectedBuiltinLookId, (s.lutOpacity / 100f).coerceIn(0f, 1f)) {
@@ -1902,7 +1902,7 @@ internal fun StudioBottomPanelHost(
                         s.camMoveScale = 100f; s.camMoveRotate = 0f; s.camMoveSampleAll = false
                         vm.resetProxyPreview()
                     },
-                    onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         vm.applyContentAwareMove(
                             s.camMoveDx, s.camMoveDy, s.camMoveMode,
@@ -1938,7 +1938,7 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.SELECT_COLOR_RANGE_EDIT -> ColorRangePanel(
                     s = s,
                     onPreview = { vm.updateProxyColorRange(s.crPreset, s.crColorHex, s.crFuzziness, s.crInvert, s.crMode, s.crSampleAll) },
-                    onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         vm.applyColorRange(s.crPreset, s.crColorHex, s.crFuzziness, s.crInvert, s.crMode, s.crSampleAll)
                         s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
@@ -1947,7 +1947,7 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.SELECT_SKY_EDIT -> SelectSkyPanel(
                     s = s,
                     onPreview = { vm.updateProxySelectSky(s.skyThreshold, s.skySoftness, s.skyMode, s.skySampleAll) },
-                    onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         vm.applySelectSky(s.skyThreshold, s.skySoftness, s.skyMode, s.skySampleAll)
                         s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
@@ -1956,7 +1956,7 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.SELECT_FOCUS_AREA_EDIT -> FocusAreaPanel(
                     s = s,
                     onPreview = { vm.updateProxyFocusArea(s.focusRange, s.focusNoise, s.focusMode, s.focusSampleAll) },
-                    onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         vm.applyFocusArea(s.focusRange, s.focusNoise, s.focusMode, s.focusSampleAll)
                         s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null

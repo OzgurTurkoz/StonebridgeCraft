@@ -191,6 +191,7 @@ data class EditorUiState(
     val isBusy: Boolean = false,
     val openDocuments: List<OpenDocumentTab> = emptyList(),
     val paintRecoveryHint: String? = null,
+    val proxyEditTick: Long = 0L,
     val fitCameraSignal: Int = 0,
     val brushSpacing: Float = 0.15f,
     val brushScatter: Float = 0f,
@@ -530,6 +531,7 @@ class EditorViewModel : ViewModel() {
     private fun enqueueProxyJob(job: ProxyJob) {
         if (job == lastEnqueuedProxyJob) return
         lastEnqueuedProxyJob = job
+        _uiState.update { it.copy(proxyEditTick = it.proxyEditTick + 1L) }
         val gen = proxyGeneration.get()
         pendingProxyJob.set(StampedProxyJob(gen, job))
         if (proxyDrainScheduled.compareAndSet(false, true)) {

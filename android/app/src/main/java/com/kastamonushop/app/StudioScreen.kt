@@ -337,9 +337,21 @@ fun StonebridgeStudioScreen(
     LaunchedEffect(s.showToolPopover) {
         if (s.showToolPopover) s.activeWorkspaceV2 = null
     }
+    var panelOpenProxyTick by remember { mutableLongStateOf(0L) }
+    var panelOpenedAtMs by remember { mutableLongStateOf(0L) }
     LaunchedEffect(s.activePanel) {
         s.singleFingerPanMode = false
         s.panelHasUnsavedEdits = false
+        panelOpenProxyTick = state.proxyEditTick
+        panelOpenedAtMs = System.currentTimeMillis()
+    }
+    LaunchedEffect(state.proxyEditTick) {
+        if (s.activePanel != BottomPanel.DOCK &&
+            state.proxyEditTick > panelOpenProxyTick &&
+            (System.currentTimeMillis() - panelOpenedAtMs) > 350L
+        ) {
+            s.panelHasUnsavedEdits = true
+        }
     }
 
     fun performCloseActivePanel() {
@@ -363,16 +375,32 @@ fun StonebridgeStudioScreen(
                 if (s.pendingQuarterTurns != 0 || s.pendingFlipH || s.pendingFlipV) clearGpuPreview()
                 s.activePanel = BottomPanel.DOCK
             }
-            BottomPanel.CROP_RATIO_EDIT, BottomPanel.PERSPECTIVE_CROP_EDIT -> { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            BottomPanel.CROP_RATIO_EDIT -> {
+                s.cropAngleDeg = 0f; vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
+            BottomPanel.PERSPECTIVE_CROP_EDIT -> { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
             BottomPanel.IMAGE_RESIZE_EDIT, BottomPanel.PUPPET_WARP_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
             BottomPanel.LAYER_TRANSFORM -> { vm.clearActiveLayerPreview(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK }
-            BottomPanel.LAYER_FX_EDIT, BottomPanel.BLEND_IF_EDIT, BottomPanel.GRADIENT_EDIT, BottomPanel.SHAPE_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK }
-            BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.LUT_IMPORT_EDIT -> { s.curveOverlayExpanded = false; clearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            BottomPanel.LAYER_FX_EDIT, BottomPanel.BLEND_IF_EDIT, BottomPanel.GRADIENT_EDIT, BottomPanel.SHAPE_EDIT, BottomPanel.TEXT_EDIT -> {
+                vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK
+            }
+            BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.LUT_IMPORT_EDIT -> {
+                s.curveOverlayExpanded = false; clearAdjustGpuPreviewOnly(); vm.endProxyPreview()
+                s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
             BottomPanel.LIQUIFY_EDIT -> { vm.cancelLiquify(); s.liquifyCursorScreen = null; s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-            BottomPanel.AUTO_ENHANCE_MENU -> { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            BottomPanel.AUTO_ENHANCE_MENU, BottomPanel.QUICK_ACTIONS_MENU -> { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
             BottomPanel.CINEMA_LOOK_EDIT, BottomPanel.MOTION_BLUR_EDIT, BottomPanel.RADIAL_BLUR_EDIT, BottomPanel.FILTER_GALLERY_EDIT, BottomPanel.LIGHT_DISTORT_EDIT,
-            BottomPanel.HSL_MIXER_LIVE, BottomPanel.POSTER_THRESH_LIVE -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-            else -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            BottomPanel.HSL_MIXER_LIVE, BottomPanel.POSTER_THRESH_LIVE, BottomPanel.CONTENT_AWARE_FILL_EDIT, BottomPanel.CONTENT_AWARE_MOVE_EDIT, BottomPanel.CONTENT_AWARE_SCALE_EDIT,
+            BottomPanel.SELECT_COLOR_RANGE_EDIT, BottomPanel.SELECT_SKY_EDIT, BottomPanel.SELECT_FOCUS_AREA_EDIT, BottomPanel.SELECT_MODIFY_EDIT -> {
+                s.hslTatActive = false; vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
+            BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT -> {
+                vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK
+            }
+            else -> {
+                vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
         }
     }
 
@@ -382,6 +410,11 @@ fun StonebridgeStudioScreen(
             BottomPanel.LIQUIFY_EDIT -> state.liquifyCanUndo
             BottomPanel.PUPPET_WARP_EDIT -> s.puppetUndoStack.isNotEmpty()
             BottomPanel.CURVES_LIVE -> !s.isCurvesIdentity() || s.panelHasUnsavedEdits
+            BottomPanel.CROP_MENU -> s.pendingQuarterTurns != 0 || s.pendingFlipH || s.pendingFlipV || s.panelHasUnsavedEdits
+            BottomPanel.CROP_RATIO_EDIT -> s.cropNormL > 0.005f || s.cropNormT > 0.005f || s.cropNormR < 0.995f || s.cropNormB < 0.995f || kotlin.math.abs(s.cropAngleDeg) > 0.1f || s.panelHasUnsavedEdits
+            BottomPanel.CONTENT_AWARE_FILL_EDIT -> s.cafStrokes.isNotEmpty() || s.panelHasUnsavedEdits
+            BottomPanel.CONTENT_AWARE_SCALE_EDIT -> s.casProtectStrokes.isNotEmpty() || s.panelHasUnsavedEdits
+            BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT, BottomPanel.AUTO_ENHANCE_MENU, BottomPanel.QUICK_ACTIONS_MENU -> false
             else -> s.panelHasUnsavedEdits
         }
         if (hasEdits) {
@@ -390,6 +423,8 @@ fun StonebridgeStudioScreen(
             performCloseActivePanel()
         }
     }
+    SideEffect { s.requestCloseActivePanelAction = { requestCloseActivePanel() } }
+
     BackHandler(enabled = true) {
         if (s.showExportProDialog) {
             s.showExportProDialog = false
@@ -403,20 +438,6 @@ fun StonebridgeStudioScreen(
             s.showLayers = false
         } else if (s.activePanel != BottomPanel.DOCK) {
             requestCloseActivePanel()
-            if (false) when (s.activePanel) {
-                BottomPanel.CONTENT_AWARE_FILL_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-                BottomPanel.CONTENT_AWARE_MOVE_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-                BottomPanel.CONTENT_AWARE_SCALE_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-                BottomPanel.SELECT_COLOR_RANGE_EDIT, BottomPanel.SELECT_SKY_EDIT, BottomPanel.SELECT_FOCUS_AREA_EDIT -> {
-                    vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
-                }
-                BottomPanel.SELECT_MODIFY_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-                BottomPanel.TEXT_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK }
-                BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT -> {
-                    vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK
-                }
-                else -> { vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-            }
         } else {
             s.showExitSaveDialog = true
         }
@@ -4013,7 +4034,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                     ) {
                                         Text(
-                                            text = currentOpt?.labelTr ?: activeLayer.blendMode,
+                                            text = currentOpt?.labelTr ?: localizeEngineLabelTr(activeLayer.blendMode),
                                             fontSize = 10.5.sp,
                                             color = Color.White,
                                             maxLines = 1,
@@ -4129,7 +4150,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Text(
-                                            "${layer.blendMode} · ${(layer.opacity * 100).toInt()}%",
+                                            "${localizeEngineLabelTr(layer.blendMode)} · ${(layer.opacity * 100).toInt()}%",
                                             fontSize = 10.sp,
                                             color = Color(0xFFB8BCC8)
                                         )
@@ -4644,51 +4665,53 @@ val openDocLauncher = rememberLauncherForActivityResult(
             )
         }
 
-        // Parça A2: Hidden Active Layer Warning Banner
+        // Parça A2 + v2.9.40: Stacked Hidden Active Layer Banner & Paint Recovery Banner (never overlap!)
         val activeHiddenLayer = remember(state.layers) {
             state.layers.firstOrNull { it.isActive && !it.visible }
         }
-        if (!focusMode && !s.showLayers && !s.showHistoryDrawer && !s.showOpenMenu && activeHiddenLayer != null) {
-            HiddenActiveLayerBanner(
-                layerName = activeHiddenLayer.name,
-                onMakeVisible = { vm.toggleLayerVisibility(activeHiddenLayer.id, true) },
+        val canShowTopBanners = !focusMode && !s.showLayers && !s.showHistoryDrawer && !s.showOpenMenu && !s.showExportProDialog && s.activeWorkspaceV2 == null
+        if (canShowTopBanners && (activeHiddenLayer != null || state.paintRecoveryHint != null)) {
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = topHudOffset + 42.dp)
-            )
-        }
-
-        // v2.9.39: Non-raster / Locked layer brush recovery banner
-        state.paintRecoveryHint?.let { hintMsg ->
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = topHudOffset + 44.dp, start = 12.dp, end = 12.dp),
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xF01C2130),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF4F9CFF)),
-                tonalElevation = 8.dp
+                    .padding(top = topHudOffset + 42.dp, start = 12.dp, end = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(hintMsg, color = Color.White, fontSize = 11.5.sp, modifier = Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Button(
-                        onClick = {
-                            vm.addLayer()
-                            vm.dismissPaintRecoveryHint()
-                        },
-                        modifier = Modifier.heightIn(min = 44.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                if (activeHiddenLayer != null) {
+                    HiddenActiveLayerBanner(
+                        layerName = localizeEngineLabelTr(activeHiddenLayer.name),
+                        onMakeVisible = { vm.toggleLayerVisibility(activeHiddenLayer.id, true) }
+                    )
+                }
+                state.paintRecoveryHint?.let { hintMsg ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xF01C2130),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF4F9CFF)),
+                        tonalElevation = 8.dp
                     ) {
-                        Text("Üstüne Çizim Katmanı Aç", fontSize = 11.sp)
-                    }
-                    IconButton(onClick = { vm.dismissPaintRecoveryHint() }, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Kapat", tint = Color(0xFFB4BCD0), modifier = Modifier.size(16.dp))
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(hintMsg, color = Color.White, fontSize = 11.5.sp, modifier = Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Button(
+                                onClick = {
+                                    vm.addLayer()
+                                    vm.dismissPaintRecoveryHint()
+                                },
+                                modifier = Modifier.heightIn(min = 44.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text("Üstüne Çizim Katmanı Aç", fontSize = 11.sp)
+                            }
+                            IconButton(onClick = { vm.dismissPaintRecoveryHint() }, modifier = Modifier.size(44.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "Kapat", tint = Color(0xFFB4BCD0), modifier = Modifier.size(16.dp))
+                            }
+                        }
                     }
                 }
             }

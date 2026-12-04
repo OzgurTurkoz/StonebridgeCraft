@@ -1131,6 +1131,19 @@ internal fun VisualHistoryDrawer(
                             Text("Temizle", fontSize = 11.sp, color = Color(0xFFFF8A8A), maxLines = 1)
                         }
                     }
+                    if (hData?.canFade == true) {
+                        OutlinedButton(
+                            onClick = {
+                                onDismiss()
+                                onOpenFade()
+                            },
+                            modifier = Modifier.heightIn(min = 44.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            border = BorderStroke(1.dp, Color(0xFF4F9CFF))
+                        ) {
+                            Text("Fade", fontSize = 11.sp, color = Color(0xFF93C5FD))
+                        }
+                    }
                 }
                 if (showClearHistoryConfirm) {
                     AlertDialog(
@@ -1146,19 +1159,6 @@ internal fun VisualHistoryDrawer(
                             }) { Text("Onayla") }
                         }
                     )
-                    if (hData?.canFade == true) {
-                        OutlinedButton(
-                            onClick = {
-                                onDismiss()
-                                onOpenFade()
-                            },
-                            modifier = Modifier.heightIn(min = 44.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                            border = BorderStroke(1.dp, Color(0xFF4F9CFF))
-                        ) {
-                            Text("Fade", fontSize = 11.sp, color = Color(0xFF93C5FD))
-                        }
-                    }
                 }
                 if (editingSnapId != null) {
                     Row(
