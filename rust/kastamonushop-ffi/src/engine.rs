@@ -16970,7 +16970,7 @@ impl KastamonuEngine {
                     "width": d.size.width,
                     "height": d.size.height,
                     "layerCount": d.layers.len(),
-                    "dirty": tracked.dirty,
+                    "dirty": tracked.is_dirty(),
                     "isActive": active_idx == Some(i),
                 })
             })
