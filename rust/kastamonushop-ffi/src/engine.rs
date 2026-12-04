@@ -17742,10 +17742,22 @@ impl KastamonuEngine {
 
     pub fn split_channels_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
-        guard
+        let needs_flatten = guard
             .session
-            .execute("channel.split", json!({ "closeOriginal": false }))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            .active()
+            .map(|ds| ds.doc().layers.len() > 1)
+            .unwrap_or(false);
+        let before_past = history_past_len(&guard.session);
+        if needs_flatten {
+            if let Err(e) = guard.session.execute("layer.flattenImage", json!({})) {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
+        }
+        if let Err(e) = guard.session.execute("channel.split", json!({ "closeOriginal": false })) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
         clear_live_sessions_on_doc_switch(&mut guard);
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
