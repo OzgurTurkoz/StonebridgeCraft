@@ -22145,18 +22145,23 @@ LUT_3D_SIZE 2
     fn test_v2939_paint_eraser_restores_original_without_holes() {
         let eng = test_engine();
         eng.new_document("paint_eraser_test".into(), 120, 120).expect("new_doc");
-        // Paint a bright red stroke on the white background
+        // Paint a bright red patch over the white background
+        let _ = eng.select_rect(35, 35, 50, 50, false, "replace".into()).expect("sel");
+        let _ = eng.fill_selection_pixels("#FF0000".into()).expect("fill red");
+        let _ = eng.select_deselect().expect("desel");
+        // Erase painted area with Paint Eraser (eraseToHistory: true)
         let stroke = vec![
-            StrokeSample { x: 40.0, y: 60.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-            StrokeSample { x: 80.0, y: 60.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+            StrokeSample { x: 45.0, y: 60.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+            StrokeSample { x: 75.0, y: 60.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
         ];
-        let _ = eng.set_brush(24.0, 1.0, 1.0, 1.0, "#FF0000".into());
-        let _ = eng.apply_stroke(stroke.clone(), "#FF0000".into(), false).expect("paint red");
-        // Erase painted stroke with Paint Eraser (eraseToHistory: true)
-        let _ = eng.apply_paint_eraser_stroke(stroke, 30.0, 1.0, 1.0).expect("paint eraser");
-        // Center pixel (60, 60) must be restored to opaque white (alpha = 255, not transparent hole!)
-        let rgba = eng.sample_color_at(60.0, 60.0).expect("sample");
-        assert!(rgba.starts_with("#FF") || rgba.starts_with("#FE") || rgba.eq_ignore_ascii_case("#FFFFFF"),
-            "Paint eraser should restore original white background without holes, got: {rgba}");
+        let _ = eng.apply_paint_eraser_stroke(stroke, 36.0, 1.0, 1.0).expect("paint eraser");
+        // Center pixel (60, 60) must be restored to opaque white (alpha >= 0.99, no transparent hole!)
+        let guard = eng.core.lock();
+        let doc = guard.active_document().expect("doc");
+        let flat = photocraft_compose::flatten(&doc);
+        let idx = ((60 * doc.size.width + 60) * 4) as usize;
+        let (r, g, b, a) = (flat.px[idx], flat.px[idx + 1], flat.px[idx + 2], flat.px[idx + 3]);
+        assert!(a >= 250, "Paint eraser must not punch transparent holes (alpha={a})");
+        assert!(r >= 240 && g >= 240 && b >= 240, "Paint eraser must restore original white pixels, got ({r},{g},{b},{a})");
     }
 }
