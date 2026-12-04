@@ -16949,6 +16949,351 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
+    // =========================================================================
+    // v2.9.34 — PARÇA 6: Çoklu Belge Sekmeleri, Dışa Aktarma Şablonları,
+    // Son Tuval Boyutları, Gelişmiş Geçmiş/Anlık Görüntü & İptal Edilebilir İşler
+    // =========================================================================
+
+    pub fn list_open_documents_json(&self) -> Result<String, EngineError> {
+        let guard = self.core.lock();
+        let active_idx = guard.session.active_index();
+        let docs: Vec<Value> = guard
+            .session
+            .documents()
+            .iter()
+            .enumerate()
+            .map(|(i, tracked)| {
+                let d = tracked.doc();
+                json!({
+                    "index": i,
+                    "name": d.name,
+                    "width": d.size.width,
+                    "height": d.size.height,
+                    "layerCount": d.layers.len(),
+                    "dirty": tracked.dirty,
+                    "isActive": active_idx == Some(i),
+                })
+            })
+            .collect();
+        Ok(json!({ "activeIndex": active_idx, "documents": docs }).to_string())
+    }
+
+    pub fn switch_document_tab_pro(&self, index: u32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        let idx = index as usize;
+        if idx >= guard.session.documents().len() {
+            return Err(EngineError::InvalidParams { detail: "Geçersiz belge sekmesi".into() });
+        }
+        guard.live_stroke = None;
+        guard.live_dab = None;
+        guard.live_clone = None;
+        guard.live_liquify = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        if !guard.session.set_active(idx) {
+            return Err(EngineError::CommandFailed { detail: "Belge sekmesine geçilemedi".into() });
+        }
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn close_document_tab_pro(&self, index: u32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        let count = guard.session.documents().len();
+        if count <= 1 {
+            return Err(EngineError::InvalidParams { detail: "Son açık belge kapatılamaz".into() });
+        }
+        let idx = index as usize;
+        if idx >= count {
+            return Err(EngineError::InvalidParams { detail: "Geçersiz belge sekmesi".into() });
+        }
+        guard.live_stroke = None;
+        guard.live_dab = None;
+        guard.live_clone = None;
+        guard.live_liquify = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let _ = guard.session.close(idx);
+        if guard.session.active().is_none() && !guard.session.documents().is_empty() {
+            let next_idx = idx.min(guard.session.documents().len() - 1);
+            let _ = guard.session.set_active(next_idx);
+        }
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn new_document_tab_pro(
+        &self,
+        name: String,
+        width: u32,
+        height: u32,
+        bg_mode: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let w = width.clamp(16, 8192);
+        let h = height.clamp(16, 8192);
+        let bg = match bg_mode.as_str() {
+            "black" => "black",
+            "transparent" => "transparent",
+            _ => "white",
+        };
+        let title = if name.trim().is_empty() {
+            format!("Belge {}", self.core.lock().session.documents().len() + 1)
+        } else {
+            name.trim().to_string()
+        };
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.live_dab = None;
+        guard.live_clone = None;
+        guard.live_liquify = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        guard
+            .session
+            .execute(
+                "file.new",
+                json!({
+                    "name": title,
+                    "width": w,
+                    "height": h,
+                    "resolution": 72.0,
+                    "background": bg
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let _ = guard.session.execute(
+            "document.recent.add",
+            json!({
+                "settings": {
+                    "width": w,
+                    "height": h,
+                    "resolution": 72.0,
+                    "background": bg,
+                    "unit": "px"
+                }
+            }),
+        );
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn list_export_presets_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("file.export.presets.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn save_export_preset_pro(
+        &self,
+        name: String,
+        format: String,
+        quality: u32,
+        scale_pct: f32,
+    ) -> Result<String, EngineError> {
+        let nm = name.trim();
+        if nm.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Şablon adı boş olamaz".into() });
+        }
+        let fmt = match format.to_ascii_lowercase().as_str() {
+            "jpeg" | "jpg" => "jpg",
+            "png" => "png",
+            "webp" => "webp",
+            "tiff" | "tif" => "tif",
+            "tga" => "tga",
+            "ico" => "ico",
+            _ => "png",
+        };
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute(
+                "file.export.presets.save",
+                json!({
+                    "name": nm,
+                    "settings": {
+                        "format": fmt,
+                        "quality": quality.clamp(1, 100),
+                        "scale": (scale_pct.clamp(1.0, 1000.0)) as f64,
+                        "sizing": "scale",
+                        "metadata": "none",
+                        "profile": "srgb",
+                        "resample": "bicubicAutomatic"
+                    }
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn rename_export_preset_pro(&self, name: String, new_name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute(
+                "file.export.presets.rename",
+                json!({ "name": name.trim(), "newName": new_name.trim() }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn delete_export_preset_pro(&self, name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("file.export.presets.delete", json!({ "name": name.trim() }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn list_recent_canvas_sizes_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("document.recent.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn record_recent_canvas_size_pro(
+        &self,
+        width: u32,
+        height: u32,
+        dpi: f32,
+        bg_mode: String,
+    ) -> Result<String, EngineError> {
+        let bg = match bg_mode.as_str() {
+            "black" => "black",
+            "transparent" => "transparent",
+            _ => "white",
+        };
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute(
+                "document.recent.add",
+                json!({
+                    "settings": {
+                        "width": width.clamp(16, 16384),
+                        "height": height.clamp(16, 16384),
+                        "resolution": dpi.clamp(36.0, 1200.0) as f64,
+                        "background": bg,
+                        "unit": "px"
+                    }
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn rename_document_preset_pro(&self, name: String, new_name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute(
+                "document.presets.rename",
+                json!({ "name": name.trim(), "newName": new_name.trim() }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn rename_history_snapshot_pro(
+        &self,
+        snapshot_id: u64,
+        new_name: String,
+    ) -> Result<HistoryPanelData, EngineError> {
+        let trimmed = new_name.trim();
+        if trimmed.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Anlık görüntü adı boş olamaz".into() });
+        }
+        let mut guard = self.core.lock();
+        guard
+            .session
+            .execute(
+                "history.renameSnapshot",
+                json!({ "snapshot": snapshot_id, "name": trimmed }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Self::build_history_panel_data(&guard)
+    }
+
+    pub fn delete_history_state_pro(&self, state_index: Option<u32>) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let params = match state_index {
+            Some(idx) => json!({ "state": idx }),
+            None => json!({}),
+        };
+        guard
+            .session
+            .execute("history.deleteState", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn new_document_from_history_pro(
+        &self,
+        state_index: Option<u32>,
+        name: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let mut params = serde_json::Map::new();
+        if let Some(idx) = state_index {
+            params.insert("state".into(), json!(idx));
+        }
+        if !name.trim().is_empty() {
+            params.insert("name".into(), json!(name.trim()));
+        }
+        guard
+            .session
+            .execute("history.newDocument", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn clear_history_states_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard
+            .session
+            .execute("history.clear", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        self.info_from_locked(&guard)
+    }
+
+    pub fn list_active_jobs_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("jobs.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn cancel_active_jobs_pro(&self, job_id: Option<u64>) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        guard.proxy_preview = None;
+        let params = match job_id {
+            Some(id) => json!({ "job": id }),
+            None => json!({}),
+        };
+        let val = guard
+            .session
+            .execute("jobs.cancel", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        Ok(val.to_string())
+    }
+
+
     pub fn list_style_contours_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
@@ -17589,350 +17934,6 @@ fn paint_cas_protect_channel(sess: &mut Session, strokes: &[CafSamplingStrokeInp
         }
     }
     false
-
-    // =========================================================================
-    // v2.9.34 — PARÇA 6: Çoklu Belge Sekmeleri, Dışa Aktarma Şablonları,
-    // Son Tuval Boyutları, Gelişmiş Geçmiş/Anlık Görüntü & İptal Edilebilir İşler
-    // =========================================================================
-
-    pub fn list_open_documents_json(&self) -> Result<String, EngineError> {
-        let guard = self.core.lock();
-        let active_idx = guard.session.active_index();
-        let docs: Vec<Value> = guard
-            .session
-            .documents()
-            .iter()
-            .enumerate()
-            .map(|(i, tracked)| {
-                let d = tracked.doc();
-                json!({
-                    "index": i,
-                    "name": d.name,
-                    "width": d.size.width,
-                    "height": d.size.height,
-                    "layerCount": d.layers.len(),
-                    "dirty": tracked.dirty,
-                    "isActive": active_idx == Some(i),
-                })
-            })
-            .collect();
-        Ok(json!({ "activeIndex": active_idx, "documents": docs }).to_string())
-    }
-
-    pub fn switch_document_tab_pro(&self, index: u32) -> Result<DocumentInfo, EngineError> {
-        let mut guard = self.core.lock();
-        let idx = index as usize;
-        if idx >= guard.session.documents().len() {
-            return Err(EngineError::InvalidParams { detail: "Geçersiz belge sekmesi".into() });
-        }
-        guard.live_stroke = None;
-        guard.live_dab = None;
-        guard.live_clone = None;
-        guard.live_liquify = None;
-        guard.proxy_preview = None;
-        guard.dismiss_compare();
-        if !guard.session.set_active(idx) {
-            return Err(EngineError::CommandFailed { detail: "Belge sekmesine geçilemedi".into() });
-        }
-        guard.mark_full_dirty();
-        self.info_from_locked(&guard)
-    }
-
-    pub fn close_document_tab_pro(&self, index: u32) -> Result<DocumentInfo, EngineError> {
-        let mut guard = self.core.lock();
-        let count = guard.session.documents().len();
-        if count <= 1 {
-            return Err(EngineError::InvalidParams { detail: "Son açık belge kapatılamaz".into() });
-        }
-        let idx = index as usize;
-        if idx >= count {
-            return Err(EngineError::InvalidParams { detail: "Geçersiz belge sekmesi".into() });
-        }
-        guard.live_stroke = None;
-        guard.live_dab = None;
-        guard.live_clone = None;
-        guard.live_liquify = None;
-        guard.proxy_preview = None;
-        guard.dismiss_compare();
-        let _ = guard.session.close(idx);
-        if guard.session.active().is_none() && !guard.session.documents().is_empty() {
-            let next_idx = idx.min(guard.session.documents().len() - 1);
-            let _ = guard.session.set_active(next_idx);
-        }
-        guard.mark_full_dirty();
-        self.info_from_locked(&guard)
-    }
-
-    pub fn new_document_tab_pro(
-        &self,
-        name: String,
-        width: u32,
-        height: u32,
-        bg_mode: String,
-    ) -> Result<DocumentInfo, EngineError> {
-        let w = width.clamp(16, 8192);
-        let h = height.clamp(16, 8192);
-        let bg = match bg_mode.as_str() {
-            "black" => "black",
-            "transparent" => "transparent",
-            _ => "white",
-        };
-        let title = if name.trim().is_empty() {
-            format!("Belge {}", self.core.lock().session.documents().len() + 1)
-        } else {
-            name.trim().to_string()
-        };
-        let mut guard = self.core.lock();
-        guard.live_stroke = None;
-        guard.live_dab = None;
-        guard.live_clone = None;
-        guard.live_liquify = None;
-        guard.proxy_preview = None;
-        guard.dismiss_compare();
-        guard
-            .session
-            .execute(
-                "file.new",
-                json!({
-                    "name": title,
-                    "width": w,
-                    "height": h,
-                    "resolution": 72.0,
-                    "background": bg
-                }),
-            )
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        let _ = guard.session.execute(
-            "document.recent.add",
-            json!({
-                "settings": {
-                    "width": w,
-                    "height": h,
-                    "resolution": 72.0,
-                    "background": bg,
-                    "unit": "px"
-                }
-            }),
-        );
-        guard.mark_full_dirty();
-        self.info_from_locked(&guard)
-    }
-
-    pub fn list_export_presets_json(&self) -> Result<String, EngineError> {
-        let mut guard = self.core.lock();
-        let val = guard
-            .session
-            .execute("file.export.presets.list", json!({}))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        Ok(val.to_string())
-    }
-
-    pub fn save_export_preset_pro(
-        &self,
-        name: String,
-        format: String,
-        quality: u32,
-        scale_pct: f32,
-    ) -> Result<String, EngineError> {
-        let nm = name.trim();
-        if nm.is_empty() {
-            return Err(EngineError::InvalidParams { detail: "Şablon adı boş olamaz".into() });
-        }
-        let fmt = match format.to_ascii_lowercase().as_str() {
-            "jpeg" | "jpg" => "jpg",
-            "png" => "png",
-            "webp" => "webp",
-            "tiff" | "tif" => "tif",
-            "tga" => "tga",
-            "ico" => "ico",
-            _ => "png",
-        };
-        let mut guard = self.core.lock();
-        let val = guard
-            .session
-            .execute(
-                "file.export.presets.save",
-                json!({
-                    "name": nm,
-                    "settings": {
-                        "format": fmt,
-                        "quality": quality.clamp(1, 100),
-                        "scale": (scale_pct.clamp(1.0, 1000.0)) as f64,
-                        "sizing": "scale",
-                        "metadata": "none",
-                        "profile": "srgb",
-                        "resample": "bicubicAutomatic"
-                    }
-                }),
-            )
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        Ok(val.to_string())
-    }
-
-    pub fn rename_export_preset_pro(&self, name: String, new_name: String) -> Result<String, EngineError> {
-        let mut guard = self.core.lock();
-        let val = guard
-            .session
-            .execute(
-                "file.export.presets.rename",
-                json!({ "name": name.trim(), "newName": new_name.trim() }),
-            )
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        Ok(val.to_string())
-    }
-
-    pub fn delete_export_preset_pro(&self, name: String) -> Result<String, EngineError> {
-        let mut guard = self.core.lock();
-        let val = guard
-            .session
-            .execute("file.export.presets.delete", json!({ "name": name.trim() }))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        Ok(val.to_string())
-    }
-
-    pub fn list_recent_canvas_sizes_json(&self) -> Result<String, EngineError> {
-        let mut guard = self.core.lock();
-        let val = guard
-            .session
-            .execute("document.recent.list", json!({}))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        Ok(val.to_string())
-    }
-
-    pub fn record_recent_canvas_size_pro(
-        &self,
-        width: u32,
-        height: u32,
-        dpi: f32,
-        bg_mode: String,
-    ) -> Result<String, EngineError> {
-        let bg = match bg_mode.as_str() {
-            "black" => "black",
-            "transparent" => "transparent",
-            _ => "white",
-        };
-        let mut guard = self.core.lock();
-        let val = guard
-            .session
-            .execute(
-                "document.recent.add",
-                json!({
-                    "settings": {
-                        "width": width.clamp(16, 16384),
-                        "height": height.clamp(16, 16384),
-                        "resolution": dpi.clamp(36.0, 1200.0) as f64,
-                        "background": bg,
-                        "unit": "px"
-                    }
-                }),
-            )
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        Ok(val.to_string())
-    }
-
-    pub fn rename_document_preset_pro(&self, name: String, new_name: String) -> Result<String, EngineError> {
-        let mut guard = self.core.lock();
-        let val = guard
-            .session
-            .execute(
-                "document.presets.rename",
-                json!({ "name": name.trim(), "newName": new_name.trim() }),
-            )
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        Ok(val.to_string())
-    }
-
-    pub fn rename_history_snapshot_pro(
-        &self,
-        snapshot_id: u64,
-        new_name: String,
-    ) -> Result<HistoryPanelData, EngineError> {
-        let trimmed = new_name.trim();
-        if trimmed.is_empty() {
-            return Err(EngineError::InvalidParams { detail: "Anlık görüntü adı boş olamaz".into() });
-        }
-        let mut guard = self.core.lock();
-        guard
-            .session
-            .execute(
-                "history.renameSnapshot",
-                json!({ "snapshot": snapshot_id, "name": trimmed }),
-            )
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        Self::build_history_panel_data(&guard)
-    }
-
-    pub fn delete_history_state_pro(&self, state_index: Option<u32>) -> Result<DocumentInfo, EngineError> {
-        let mut guard = self.core.lock();
-        guard.dismiss_compare();
-        guard.proxy_preview = None;
-        let params = match state_index {
-            Some(idx) => json!({ "state": idx }),
-            None => json!({}),
-        };
-        guard
-            .session
-            .execute("history.deleteState", params)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        guard.mark_full_dirty();
-        self.info_from_locked(&guard)
-    }
-
-    pub fn new_document_from_history_pro(
-        &self,
-        state_index: Option<u32>,
-        name: String,
-    ) -> Result<DocumentInfo, EngineError> {
-        let mut guard = self.core.lock();
-        guard.dismiss_compare();
-        guard.proxy_preview = None;
-        let mut params = serde_json::Map::new();
-        if let Some(idx) = state_index {
-            params.insert("state".into(), json!(idx));
-        }
-        if !name.trim().is_empty() {
-            params.insert("name".into(), json!(name.trim()));
-        }
-        guard
-            .session
-            .execute("history.newDocument", Value::Object(params))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        guard.mark_full_dirty();
-        self.info_from_locked(&guard)
-    }
-
-    pub fn clear_history_states_pro(&self) -> Result<DocumentInfo, EngineError> {
-        let mut guard = self.core.lock();
-        guard
-            .session
-            .execute("history.clear", json!({}))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        self.info_from_locked(&guard)
-    }
-
-    pub fn list_active_jobs_json(&self) -> Result<String, EngineError> {
-        let mut guard = self.core.lock();
-        let val = guard
-            .session
-            .execute("jobs.list", json!({}))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        Ok(val.to_string())
-    }
-
-    pub fn cancel_active_jobs_pro(&self, job_id: Option<u64>) -> Result<String, EngineError> {
-        let mut guard = self.core.lock();
-        guard.proxy_preview = None;
-        let params = match job_id {
-            Some(id) => json!({ "job": id }),
-            None => json!({}),
-        };
-        let val = guard
-            .session
-            .execute("jobs.cancel", params)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        guard.mark_full_dirty();
-        Ok(val.to_string())
-    }
 }
 
 #[cfg(test)]
