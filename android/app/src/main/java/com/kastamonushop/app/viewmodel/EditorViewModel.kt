@@ -9538,7 +9538,7 @@ class EditorViewModel : ViewModel() {
         paintExecutor.execute {
             runCatching {
                 val hData = engine.renameHistorySnapshotPro(snapshotId, newName)
-                _uiState.update { it.copy(historyPanel = hData) }
+                _uiState.update { it.copy(historyData = hData) }
                 showActionHud("Anlık görüntü adı güncellendi")
             }.onFailure { err ->
                 showStatus("Anlık görüntü adlandırılamadı: ${translateEngineErrorTr(err)}", 3200L)
@@ -9562,7 +9562,7 @@ class EditorViewModel : ViewModel() {
                             docInfo = info,
                             layers = layers,
                             allLayerBounds = bounds,
-                            historyPanel = hData ?: it.historyPanel,
+                            historyData = hData ?: it.historyData,
                             isBusy = false
                         )
                     }
@@ -9622,7 +9622,7 @@ class EditorViewModel : ViewModel() {
                     _uiState.update {
                         it.copy(
                             docInfo = info,
-                            historyPanel = hData ?: it.historyPanel,
+                            historyData = hData ?: it.historyData,
                             isBusy = false
                         )
                     }
