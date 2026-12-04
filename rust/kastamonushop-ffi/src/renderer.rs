@@ -50,6 +50,7 @@ pub struct GpuPreviewState {
     pub curve_high: f32,
     pub curve_white: f32,
     pub curve_enabled: bool,
+    pub color_blindness_mode: u32,
 }
 
 impl Default for GpuPreviewState {
@@ -77,6 +78,7 @@ impl Default for GpuPreviewState {
             curve_high: 0.75,
             curve_white: 1.0,
             curve_enabled: false,
+            color_blindness_mode: 0,
         }
     }
 }
@@ -427,7 +429,7 @@ impl VulkanRenderer {
                 preview.curve_high,
                 if preview.curve_enabled { 1.0 } else { 0.0 },
             ],
-            curve_ends: [preview.curve_black, preview.curve_white, 0.0, 0.0],
+            curve_ends: [preview.curve_black, preview.curve_white, preview.color_blindness_mode as f32, 0.0],
         };
         self.queue
             .write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&uniforms));

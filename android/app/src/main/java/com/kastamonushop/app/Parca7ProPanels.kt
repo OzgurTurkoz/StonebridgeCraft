@@ -121,7 +121,22 @@ private fun buildRenderProJson(s: StudioSessionState): String {
             s.renderProP1.roundToInt().coerceIn(1, 64),
             s.renderProP2.roundToInt().coerceIn(1, 64)
         )
-        "filter.render.flame" -> """{"flameType":"candleLight"}"""
+        "filter.render.flame" -> {
+            val useCol = s.flameColorHex.isNotBlank()
+            val colPart = if (useCol) String.format(loc, ""","useCustomColor":true,"color":"%s" """, s.flameColorHex).trimEnd() else ""
+            String.format(
+                loc,
+                """{"flameType":"%s","flameStyle":"%s","length":%d,"width":%d,"turbulent":%d,"opacity":%d,"newLayer":%s%s}""",
+                s.flameType.ifBlank { "candleLight" },
+                s.flameStyle.ifBlank { "normal" },
+                s.flameLength.roundToInt().coerceIn(20, 450),
+                s.flameWidth.roundToInt().coerceIn(10, 200),
+                s.flameTurbulent.roundToInt().coerceIn(0, 100),
+                s.flameOpacity.roundToInt().coerceIn(10, 100),
+                if (s.flameNewLayer) "true" else "false",
+                colPart
+            )
+        }
         else -> "{}"
     }
 }
@@ -179,7 +194,66 @@ internal fun RenderLightingProPanel(
                         s.renderProCmd = spec.cmdId
                         when (spec.cmdId) {
                             "filter.render.tree" -> { s.renderProP1 = 1f; s.renderProP2 = 55f; s.renderProP3 = 100f }
-                            "filter.render.fibers" -> { s.renderProP1 = 16f; s.renderProP2 = 4f }
+                            "filter.render.flame" -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "candleLight" to "Mum Alevi",
+                        "oneFlameAlongPath" to "Tek Alev",
+                        "multipleFlamesAlongPath" to "Çoklu Alev",
+                        "multipleFlamesVariousLength" to "Değişken Boy",
+                        "multipleFlamesOneDirection" to "Tek Yön"
+                    ).forEach { (ftId, ftLbl) ->
+                        ProPill(
+                            selected = s.flameType == ftId,
+                            onClick = { s.flameType = ftId; triggerPreview() },
+                            label = { Text(ftLbl, fontSize = 10.sp) }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("normal" to "Normal", "violent" to "Şiddetli", "flat" to "Düz").forEach { (stId, stLbl) ->
+                        ProPill(
+                            selected = s.flameStyle == stId,
+                            onClick = { s.flameStyle = stId; triggerPreview() },
+                            label = { Text(stLbl, fontSize = 10.sp) }
+                        )
+                    }
+                    ProPill(
+                        selected = s.flameNewLayer,
+                        onClick = { s.flameNewLayer = !s.flameNewLayer; triggerPreview() },
+                        label = { Text(if (s.flameNewLayer) "Yeni Katman ✓" else "Aktif Katman", fontSize = 10.sp) }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "" to "Doğal Ateş",
+                        "#38BDF8" to "Mavi Plazma",
+                        "#22C55E" to "Zümrüt",
+                        "#A855F7" to "Mor Büyü",
+                        "#EF4444" to "Kızıl"
+                    ).forEach { (hex, cLbl) ->
+                        ProPill(
+                            selected = s.flameColorHex == hex,
+                            onClick = { s.flameColorHex = hex; triggerPreview() },
+                            label = { Text(cLbl, fontSize = 10.sp) }
+                        )
+                    }
+                }
+                CompactSliderRow("Uzunluk", "${s.flameLength.roundToInt()}px", s.flameLength, range = 20f..450f, defaultValue = 150f, onChange = { s.flameLength = it; triggerPreview() })
+                CompactSliderRow("Genişlik", "${s.flameWidth.roundToInt()}px", s.flameWidth, range = 10f..200f, defaultValue = 40f, onChange = { s.flameWidth = it; triggerPreview() })
+                CompactSliderRow("Türbülans", "%${s.flameTurbulent.roundToInt()}", s.flameTurbulent, range = 0f..100f, defaultValue = 25f, onChange = { s.flameTurbulent = it; triggerPreview() })
+                CompactSliderRow("Opaklık", "%${s.flameOpacity.roundToInt()}", s.flameOpacity, range = 10f..100f, defaultValue = 80f, onChange = { s.flameOpacity = it; triggerPreview() })
+            }
+            "filter.render.fibers" -> { s.renderProP1 = 16f; s.renderProP2 = 4f }
                             "filter.render.pictureFrame" -> { s.renderProMode = "vineWithFlowers" }
                         }
                         triggerPreview()
@@ -294,38 +368,83 @@ internal fun ArtFilterGalleryProPanel(
     val curItem = ART_GALLERY_ITEMS.find { it.cmdId == s.artGalleryCmd } ?: ART_GALLERY_ITEMS.first()
     val tabItems = remember(s.artGalleryTab) { ART_GALLERY_ITEMS.filter { it.tab == s.artGalleryTab } }
 
+    fun buildGalleryStackJson(stack: List<Pair<String, Boolean>>): String {
+        val entries = stack.joinToString(",") { (cmdId, vis) ->
+            val key = cmdId.removePrefix("filter.gallery.")
+            """{"filter":"$key","params":{},"visible":$vis}"""
+        }
+        return """{"effects":[$entries]}"""
+    }
+
+    fun triggerGalleryPreview(stack: List<Pair<String, Boolean>> = s.artGalleryStack, singleCmd: String = s.artGalleryCmd) {
+        val visibleStack = stack.filter { it.second }
+        if (visibleStack.isNotEmpty()) {
+            vm.updateProxyFilterPro("filter.filterGallery", buildGalleryStackJson(stack))
+        } else {
+            vm.updateProxyFilterPro(singleCmd, "{}")
+        }
+    }
+
     LaunchedEffect(Unit) {
-        vm.updateProxyFilterPro(s.artGalleryCmd, "{}")
+        triggerGalleryPreview()
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 260.dp)
+            .heightIn(max = 280.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        val activeStackCount = s.artGalleryStack.count { it.second }
         BottomEditorHeader(
             title = "Sanat Galerisi (47 Filtre)",
-            subtitle = curItem.labelTr,
-            applyLabel = "Uygula",
+            subtitle = if (activeStackCount > 0) "Efekt Yığını ($activeStackCount filtre)" else curItem.labelTr,
+            applyLabel = if (activeStackCount > 0) "Yığını Uygula" else "Uygula",
             onClose = onClose,
             onApply = {
-                vm.applyFilterPro(
-                    cmdId = s.artGalleryCmd,
-                    paramsJson = "{}",
-                    labelTr = curItem.labelTr,
-                    onSuccess = onCommitted
-                )
+                if (activeStackCount > 0) {
+                    vm.applyFilterPro(
+                        cmdId = "filter.filterGallery",
+                        paramsJson = buildGalleryStackJson(s.artGalleryStack),
+                        labelTr = "Sanat Galerisi Yığını ($activeStackCount)",
+                        onSuccess = {
+                            s.artGalleryStack = emptyList()
+                            onCommitted()
+                        }
+                    )
+                } else {
+                    vm.applyFilterPro(
+                        cmdId = s.artGalleryCmd,
+                        paramsJson = "{}",
+                        labelTr = curItem.labelTr,
+                        onSuccess = onCommitted
+                    )
+                }
             }
         )
 
-        // 6 Category Tabs
+        // 6 Category Tabs + Stack Action Pill
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            ProPill(
+                selected = true,
+                onClick = {
+                    if (s.artGalleryStack.size < 6) {
+                        val updated = s.artGalleryStack + (s.artGalleryCmd to true)
+                        s.artGalleryStack = updated
+                        s.panelHasUnsavedEdits = true
+                        triggerGalleryPreview(updated, s.artGalleryCmd)
+                    } else {
+                        vm.showStatus("En fazla 6 sanat efekti üst üste istiflenebilir", 2400L)
+                    }
+                },
+                label = { Text("+ Yığına Ekle (${s.artGalleryStack.size}/6)", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+            )
             ART_GALLERY_TABS.forEachIndexed { idx, lbl ->
                 ProPill(
                     selected = s.artGalleryTab == idx,
@@ -334,7 +453,9 @@ internal fun ArtFilterGalleryProPanel(
                         val first = ART_GALLERY_ITEMS.firstOrNull { it.tab == idx }
                         if (first != null) {
                             s.artGalleryCmd = first.cmdId
-                            vm.updateProxyFilterPro(first.cmdId, "{}")
+                            if (s.artGalleryStack.none { it.second }) {
+                                triggerGalleryPreview(s.artGalleryStack, first.cmdId)
+                            }
                         }
                     },
                     label = { Text(lbl, fontSize = 10.sp) }
@@ -355,13 +476,92 @@ internal fun ArtFilterGalleryProPanel(
                     selected = s.artGalleryCmd == item.cmdId,
                     onClick = {
                         s.artGalleryCmd = item.cmdId
-                        vm.updateProxyFilterPro(item.cmdId, "{}")
+                        if (s.artGalleryStack.none { it.second }) {
+                            triggerGalleryPreview(s.artGalleryStack, item.cmdId)
+                        }
                     }
                 )
             }
         }
 
-        Text("Canlı önizleme aktif — beğendiğin sanat filtresini Uygula ile katmana işle.", color = Color(0xFF9AA4BD), fontSize = 11.sp)
+        // Stacked Effects Strip (filter.filterGallery)
+        if (s.artGalleryStack.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Efekt Yığını (Üst Üste Uygulanır)", color = StudioV2Colors.Amber, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                TextButton(
+                    onClick = {
+                        s.artGalleryStack = emptyList()
+                        triggerGalleryPreview(emptyList(), s.artGalleryCmd)
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                ) {
+                    Text("Temizle", color = Color(0xFFFF8A8A), fontSize = 10.sp)
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                s.artGalleryStack.forEachIndexed { idx, (cmdId, visible) ->
+                    val lbl = ART_GALLERY_ITEMS.find { it.cmdId == cmdId }?.labelTr ?: cmdId.removePrefix("filter.gallery.")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF1A1E28))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "${idx + 1}. $lbl",
+                            color = if (visible) Color.White else Color(0xFF6B7280),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    val updated = s.artGalleryStack.toMutableList()
+                                    updated[idx] = cmdId to !visible
+                                    s.artGalleryStack = updated
+                                    triggerGalleryPreview(updated, s.artGalleryCmd)
+                                },
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Icon(
+                                    if (visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    contentDescription = "Efekt Görünürlüğü",
+                                    tint = if (visible) StudioV2Colors.Amber else Color(0xFF6B7280),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    val updated = s.artGalleryStack.toMutableList().apply { removeAt(idx) }
+                                    s.artGalleryStack = updated
+                                    triggerGalleryPreview(updated, s.artGalleryCmd)
+                                },
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Yığından Kaldır",
+                                    tint = Color(0xFFFF8A8A),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            Text("Tek efekt önizlemesi aktif — birden fazla efekti birleştirmek için + Yığına Ekle'ye dokun.", color = Color(0xFF9AA4BD), fontSize = 11.sp)
+        }
     }
 }
 

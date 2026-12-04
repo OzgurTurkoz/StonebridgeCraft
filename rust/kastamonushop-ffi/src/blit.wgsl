@@ -247,6 +247,38 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         );
     }
 
+    // 120 FPS GPU Color Blindness Simulation (Viénot et al. 1999, exact match to upstream proof_sim::dichromat)
+    if (u.curve_ends.z > 0.5) {
+        let lin = vec3<f32>(
+            select(pow((col.r + 0.055) / 1.055, 2.4), col.r / 12.92, col.r <= 0.04045),
+            select(pow((col.g + 0.055) / 1.055, 2.4), col.g / 12.92, col.g <= 0.04045),
+            select(pow((col.b + 0.055) / 1.055, 2.4), col.b / 12.92, col.b <= 0.04045)
+        );
+        let v = lin * 0.992052 + vec3<f32>(0.003974);
+        let l = 17.8824 * v.r + 43.5161 * v.g + 4.11935 * v.b;
+        let m = 3.45565 * v.r + 27.1554 * v.g + 3.86714 * v.b;
+        let s = 0.0299566 * v.r + 0.184309 * v.g + 1.46709 * v.b;
+        var l2 = l;
+        var m2 = m;
+        if (u.curve_ends.z < 1.5) {
+            // Protanopia (L-cone deficiency)
+            l2 = 2.02344 * m - 2.52581 * s;
+        } else {
+            // Deuteranopia (M-cone deficiency)
+            m2 = 0.494207 * l + 1.24827 * s;
+        }
+        let sim_lin = clamp(vec3<f32>(
+            0.08094445 * l2 - 0.13050441 * m2 + 0.11672107 * s,
+            -0.010248533 * l2 + 0.054019327 * m2 - 0.11361471 * s,
+            -0.000365297 * l2 - 0.0041216147 * m2 + 0.6935114 * s
+        ), vec3<f32>(0.0), vec3<f32>(1.0));
+        col = vec3<f32>(
+            select(1.055 * pow(sim_lin.r, 1.0 / 2.4) - 0.055, sim_lin.r * 12.92, sim_lin.r <= 0.0031308),
+            select(1.055 * pow(sim_lin.g, 1.0 / 2.4) - 0.055, sim_lin.g * 12.92, sim_lin.g <= 0.0031308),
+            select(1.055 * pow(sim_lin.b, 1.0 / 2.4) - 0.055, sim_lin.b * 12.92, sim_lin.b <= 0.0031308)
+        );
+    }
+
     var rgb = mix(checker, col, sampled.a);
 
     // 60 FPS GPU-native pixel-exact Selection Mask Overlay + Quick Mask Rubylith Overlay

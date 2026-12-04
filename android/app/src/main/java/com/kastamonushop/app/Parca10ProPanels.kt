@@ -462,6 +462,10 @@ private fun SymmetryProPanel(
 ) {
     val docW = (state.docInfo?.width ?: 2048u).toFloat()
     val docH = (state.docInfo?.height ?: 2048u).toFloat()
+    var savedPaths by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(state.docInfo?.name) {
+        vm.listSavedPathsAsync { savedPaths = it }
+    }
 
     val syncSymmetry: () -> Unit = {
         vm.applySymmetryPro(
@@ -546,6 +550,20 @@ private fun SymmetryProPanel(
                 },
                 label = { Text("Şekil Katmanından", fontSize = 10.5.sp) }
             )
+            savedPaths.forEach { pName ->
+                ProPill(
+                    selected = s.symMode == "path" && s.symPathLabel == pName,
+                    onClick = {
+                        vm.applySymmetryFromPath(pName) { ok ->
+                            if (ok) {
+                                s.symMode = "path"
+                                s.symPathLabel = pName
+                            }
+                        }
+                    },
+                    label = { Text("Yol: $pName", fontSize = 10.5.sp) }
+                )
+            }
             ProPill(
                 selected = s.symShowGuide,
                 onClick = { s.symShowGuide = !s.symShowGuide },

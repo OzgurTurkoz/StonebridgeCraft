@@ -999,6 +999,44 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.SELECT_MENU
         },
         StudioToolSpec(
+            id = "proof_protanopia_pro",
+            title = "Renk Körlüğü: Protanopi",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Erişilebilirlik & Önizleme",
+            icon = Icons.Default.Visibility,
+            keywords = listOf("renk körlüğü", "color blindness", "protanopia", "protanopi", "kırmızı", "soft proof", "erişilebilirlik"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setColorBlindnessProofPro(if (state.colorBlindnessMode == "protanopia") "off" else "protanopia")
+            s.activeWorkspaceV2 = null
+        },
+        StudioToolSpec(
+            id = "proof_deuteranopia_pro",
+            title = "Renk Körlüğü: Döteranopi",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Erişilebilirlik & Önizleme",
+            icon = Icons.Default.Visibility,
+            keywords = listOf("renk körlüğü", "color blindness", "deuteranopia", "döteranopi", "yeşil", "soft proof", "erişilebilirlik"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setColorBlindnessProofPro(if (state.colorBlindnessMode == "deuteranopia") "off" else "deuteranopia")
+            s.activeWorkspaceV2 = null
+        },
+        StudioToolSpec(
+            id = "flame_render_pro",
+            title = "Alev Oluşturucu (Flame)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Işık & Render",
+            icon = Icons.Default.Whatshot,
+            keywords = listOf("alev", "flame", "ateş", "fire", "render", "mum", "efekt"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.renderProCmd = "filter.render.flame"
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.RENDER_STUDIO_PRO_EDIT
+        },
+        StudioToolSpec(
             id = "reselect_pro",
             title = "Son Seçimi Geri Getir",
             workspace = StudioWorkspace.SELECT,

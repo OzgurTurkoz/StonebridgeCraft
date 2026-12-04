@@ -18369,6 +18369,67 @@ impl KastamonuEngine {
         Ok(clean_name)
     }
 
+    // ==================== v2.9.43 MOBILE PACK 2: COLOR BLINDNESS PROOF & SAVED PATHS ====================
+
+    /// Enables or disables non-destructive Color Blindness Soft Proofing (`protanopia`, `deuteranopia`, `off`)
+    /// in both the PhotoCraft engine session and the 120 FPS Vulkan GPU blit shader.
+    pub fn set_color_blindness_proof_pro(&self, mode: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let norm = mode.trim().to_ascii_lowercase();
+        let (canonical, gpu_code) = match norm.as_str() {
+            "protanopia" => {
+                guard
+                    .session
+                    .execute("view.proofSetup.colorBlindnessProtanopia", json!({}))
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                ("protanopia", 1u32)
+            }
+            "deuteranopia" => {
+                guard
+                    .session
+                    .execute("view.proofSetup.colorBlindnessDeuteranopia", json!({}))
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                ("deuteranopia", 2u32)
+            }
+            _ => {
+                guard
+                    .session
+                    .execute("view.proofColors", json!({ "on": false }))
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                ("off", 0u32)
+            }
+        };
+        #[cfg(target_os = "android")]
+        crate::surface_jni::set_color_blindness_mode(gpu_code);
+        #[cfg(not(target_os = "android"))]
+        let _ = gpu_code;
+        Ok(canonical.to_string())
+    }
+
+    /// Returns the active color blindness proof mode (`off`, `protanopia`, or `deuteranopia`).
+    pub fn get_color_blindness_proof_pro(&self) -> String {
+        let guard = self.core.lock();
+        let Some(ds) = guard.session.active() else {
+            return "off".to_string();
+        };
+        let pv = guard.session.colors.proof(ds.doc().id);
+        if !pv.enabled {
+            return "off".to_string();
+        }
+        match pv.setup.kind.id() {
+            "colorBlindnessProtanopia" => "protanopia".to_string(),
+            "colorBlindnessDeuteranopia" => "deuteranopia".to_string(),
+            _ => "off".to_string(),
+        }
+    }
+
+    /// Lists saved vector path names on the active document for Custom Path Symmetry.
+    pub fn list_saved_paths_pro(&self) -> Result<Vec<String>, EngineError> {
+        let guard = self.core.lock();
+        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+        Ok(ds.doc().paths.iter().map(|p| p.name.clone()).collect())
+    }
+
 }
 
 impl KastamonuEngine {
@@ -22374,5 +22435,52 @@ LUT_3D_SIZE 2
         // 6. Load luminosity selection -> returns non-empty selection bounds
         let lum = eng.load_luminosity_selection_pro().expect("luminosity");
         assert!(lum.is_some(), "luminosity selection should select bright pixels");
+    }
+
+    #[test]
+    fn test_v2943_mobile_pack2_gallery_stack_flame_proof() {
+        let eng = test_engine();
+        eng.new_document("mobile_pack2".into(), 96, 96).expect("new_doc");
+        // Paint a colorful rect so artistic filters have real edges & color contrast
+        let _ = eng.select_rect(16, 16, 64, 64, false, "replace".into()).expect("sel");
+        let _ = eng.fill_selection_pixels("#E11D48".into()).expect("fill");
+        let _ = eng.select_deselect().expect("desel");
+
+        // 1. Multi-effect stacked Filter Gallery (`filter.filterGallery`)
+        let stack_json = json!({
+            "effects": [
+                { "filter": "dryBrush", "params": {}, "visible": true },
+                { "filter": "filmGrain", "params": { "grain": 6, "intensity": 8 }, "visible": true }
+            ]
+        }).to_string();
+        let _ = eng.apply_filter_pro("filter.filterGallery".into(), stack_json).expect("gallery stack");
+
+        // 2. Flame generator with custom parameters on a new layer
+        let before_layers = eng.get_layers().expect("layers").len();
+        let flame_json = json!({
+            "flameType": "candleLight",
+            "flameStyle": "violent",
+            "length": 120,
+            "width": 36,
+            "turbulent": 40,
+            "opacity": 85,
+            "useCustomColor": true,
+            "color": "#38BDF8",
+            "newLayer": true
+        }).to_string();
+        let _ = eng.apply_filter_pro("filter.render.flame".into(), flame_json).expect("flame");
+        assert_eq!(eng.get_layers().expect("layers").len(), before_layers + 1);
+
+        // 3. Color Blindness Proofing (Protanopia -> Deuteranopia -> Off)
+        assert_eq!(eng.get_color_blindness_proof_pro(), "off");
+        assert_eq!(eng.set_color_blindness_proof_pro("protanopia".into()).expect("protan"), "protanopia");
+        assert_eq!(eng.get_color_blindness_proof_pro(), "protanopia");
+        assert_eq!(eng.set_color_blindness_proof_pro("deuteranopia".into()).expect("deutan"), "deuteranopia");
+        assert_eq!(eng.get_color_blindness_proof_pro(), "deuteranopia");
+        assert_eq!(eng.set_color_blindness_proof_pro("off".into()).expect("off"), "off");
+        assert_eq!(eng.get_color_blindness_proof_pro(), "off");
+
+        // 4. Saved paths list starts empty on fresh doc
+        assert!(eng.list_saved_paths_pro().expect("paths").is_empty());
     }
 }

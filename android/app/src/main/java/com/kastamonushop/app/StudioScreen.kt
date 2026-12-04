@@ -4718,7 +4718,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
             state.layers.firstOrNull { it.isActive && !it.visible }
         }
         val canShowTopBanners = !focusMode && !s.showLayers && !s.showHistoryDrawer && !s.showOpenMenu && !s.showExportProDialog && s.activeWorkspaceV2 == null
-        if (canShowTopBanners && (activeHiddenLayer != null || state.paintRecoveryHint != null)) {
+        if (canShowTopBanners && (activeHiddenLayer != null || state.paintRecoveryHint != null || state.colorBlindnessMode != "off")) {
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -4727,6 +4727,37 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (state.colorBlindnessMode != "off") {
+                    val modeLabel = if (state.colorBlindnessMode == "protanopia") "Protanopi (Kırmızı)" else "Döteranopi (Yeşil)"
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xF01C2130),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF59E0B)),
+                        tonalElevation = 8.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.Visibility, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(16.dp))
+                            Text(
+                                "Renk Körlüğü Önizleme: $modeLabel",
+                                color = Color.White,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            TextButton(
+                                onClick = { vm.setColorBlindnessProofPro("off") },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text("Kapat", color = Color(0xFFF59E0B), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
                 if (activeHiddenLayer != null) {
                     HiddenActiveLayerBanner(
                         layerName = localizeEngineLabelTr(activeHiddenLayer.name),

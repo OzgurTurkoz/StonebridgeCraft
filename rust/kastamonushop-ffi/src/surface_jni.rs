@@ -258,3 +258,9 @@ pub extern "system" fn Java_com_kastamonushop_app_bridge_NativeSurfaceBridge_nat
         }
     }
 }
+
+/// Updates the GPU blit shader's real-time color blindness proof mode (0=off, 1=protanopia, 2=deuteranopia).
+pub fn set_color_blindness_mode(mode: u32) {
+    let mut p = runtime().preview.lock();
+    p.color_blindness_mode = mode;
+}

@@ -192,6 +192,7 @@ data class EditorUiState(
     val openDocuments: List<OpenDocumentTab> = emptyList(),
     val paintRecoveryHint: String? = null,
     val proxyEditTick: Long = 0L,
+    val colorBlindnessMode: String = "off",
     val fitCameraSignal: Int = 0,
     val brushSpacing: Float = 0.15f,
     val brushScatter: Float = 0f,
@@ -10473,6 +10474,33 @@ class EditorViewModel : ViewModel() {
             } finally {
                 _uiState.update { it.copy(isBusy = false) }
             }
+        }
+    }
+
+    // ==================== v2.9.43 MOBILE PACK 2: COLOR BLINDNESS PROOF & SAVED PATHS ====================
+
+    fun setColorBlindnessProofPro(mode: String) {
+        paintExecutor.execute {
+            runCatching {
+                val active = engine.setColorBlindnessProofPro(mode)
+                _uiState.update { it.copy(colorBlindnessMode = active) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                val msg = when (active) {
+                    "protanopia" -> "Renk körlüğü önizleme: Protanopi (Kırmızı-Yeşil)"
+                    "deuteranopia" -> "Renk körlüğü önizleme: Döteranopi (Yeşil)"
+                    else -> "Renk körlüğü önizleme kapatıldı"
+                }
+                showActionHud(msg)
+            }.onFailure { err ->
+                showStatus("Renk körlüğü önizleme ayarlanamadı: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        }
+    }
+
+    fun listSavedPathsAsync(onResult: (List<String>) -> Unit) {
+        paintExecutor.execute {
+            val paths = runCatching { engine.listSavedPathsPro() }.getOrDefault(emptyList())
+            viewModelScope.launch(Dispatchers.Main) { onResult(paths) }
         }
     }
 }
