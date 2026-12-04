@@ -10337,4 +10337,135 @@ class EditorViewModel : ViewModel() {
             }
         }
     }
+
+    // ==================== v2.9.41 MOBILE PACK 1: RESELECT, LUMINOSITY, LAYER VIA CUT, COPY MERGED, DEFINE BRUSH ====================
+
+    fun reselectPro() {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val b = engine.reselectPro()
+                    val info = runCatching { engine.getDocumentInfo() }.getOrNull()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info ?: it.docInfo, selectionBounds = b, isBusy = false) }
+                    showActionHud("Son seçim geri getirildi")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Geri getirilecek önceki seçim bulunamadı: ${translateEngineErrorTr(err)}", 3000L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun loadLuminositySelectionPro() {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val b = engine.loadLuminositySelectionPro()
+                    val info = runCatching { engine.getDocumentInfo() }.getOrNull()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info ?: it.docInfo, selectionBounds = b, isBusy = false) }
+                    showActionHud("Işıklılık (parlak alanlar) seçildi")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Işıklılık seçimi alınamadı: ${translateEngineErrorTr(err)}", 3200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun layerViaCutPro() {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.layerViaCutPro()
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers,
+                            allLayerBounds = bounds,
+                            selectionBounds = null,
+                            isBusy = false
+                        )
+                    }
+                    refreshLayerThumbnails(force = false)
+                    showActionHud("Seçim yeni katmana kesildi")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Katmana kesilemedi: ${translateEngineErrorTr(err)}", 3400L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun copyMergedToNewLayerPro() {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.copyMergedToNewLayerPro()
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers,
+                            allLayerBounds = bounds,
+                            selectionBounds = null,
+                            isBusy = false
+                        )
+                    }
+                    refreshLayerThumbnails(force = false)
+                    showActionHud("Görünür katmanlar birleştirilip yeni katmana kopyalandı")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Birleştirip kopyalanamadı: ${translateEngineErrorTr(err)}", 3400L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun defineBrushFromSelectionPro(name: String, onDefined: (String) -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val savedName = engine.defineBrushFromSelectionPro(name)
+                    _uiState.update {
+                        it.copy(
+                            activeBrushPresetName = savedName,
+                            isBusy = false
+                        )
+                    }
+                    showActionHud("Fırça/damga oluşturuldu: $savedName")
+                    mainHandler.post { onDefined(savedName) }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Seçimden fırça oluşturulamadı: ${translateEngineErrorTr(err)}", 3400L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
 }

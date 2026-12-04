@@ -18207,6 +18207,153 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
+    // ==================== v2.9.41 MOBILE PACK 1: RESELECT, LUMINOSITY, LAYER VIA CUT, COPY MERGED, DEFINE BRUSH ====================
+
+    /// Restores the last deselected selection (`select.reselect`) in one tap.
+    pub fn reselect_pro(&self) -> Result<Option<SelectionBounds>, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        guard
+            .session
+            .execute("select.reselect", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_selection_dirty();
+        let b = guard
+            .active_document()
+            .and_then(|d| d.selection.as_ref().map(|s| s.content_bounds()))
+            .filter(|r| !r.is_empty())
+            .map(|r| SelectionBounds { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 });
+        Ok(b)
+    }
+
+    /// Loads composite image luminosity as a soft selection (`select.loadLuminosity`) for glow/highlight grading.
+    pub fn load_luminosity_selection_pro(&self) -> Result<Option<SelectionBounds>, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        guard
+            .session
+            .execute("select.loadLuminosity", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_selection_dirty();
+        let b = guard
+            .active_document()
+            .and_then(|d| d.selection.as_ref().map(|s| s.content_bounds()))
+            .filter(|r| !r.is_empty())
+            .map(|r| SelectionBounds { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 });
+        Ok(b)
+    }
+
+    /// Cuts the active selection onto a new layer (`layer.new.layerViaCut`), respecting non-background layer locks
+    /// and collapsing Background conversion + cut + deselect into a single Undo step.
+    pub fn layer_via_cut_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let has_sel = guard
+            .active_document()
+            .and_then(|d| d.selection.as_ref().map(|s| !s.content_bounds().is_empty()))
+            .unwrap_or(false);
+        if !has_sel {
+            return Err(EngineError::CommandFailed {
+                detail: "Önce yeni katmana kesilecek bir alan seç".into(),
+            });
+        }
+        let (target_id, is_default_bg, is_locked) = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let doc = ds.doc();
+            let active = ds.active_layer();
+            let active_has_px = active
+                .and_then(|id| doc.layers.iter().find(|l| l.id == id))
+                .is_some_and(|l| match &l.content {
+                    LayerContent::Raster(s) => !s.content_bounds().is_empty(),
+                    _ => true,
+                });
+            let tid = if active_has_px {
+                active
+            } else {
+                find_primary_photo_raster_layer(doc, active).map(|(id, _)| id)
+            }
+            .ok_or_else(|| EngineError::CommandFailed {
+                detail: "Kesilecek piksel katmanı bulunamadı".into(),
+            })?;
+            let is_bg = doc.background().map(|l| l.id) == Some(tid);
+            let locked = doc
+                .layer(tid)
+                .map(|l| l.locks.pixels || l.locks.all)
+                .unwrap_or(false);
+            (tid, is_bg, locked)
+        };
+        if !is_default_bg && is_locked {
+            return Err(EngineError::CommandFailed {
+                detail: "Katman kilitli — kesmek için önce Katmanlar panelinden kilidi açın".into(),
+            });
+        }
+        let before_past = history_past_len(&guard.session);
+        guard.session.set_active_layer(Some(target_id));
+        if is_default_bg {
+            if let Err(e) = guard.session.execute("layer.new.layerFromBackground", json!({})) {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
+        }
+        if let Err(e) = guard.session.execute("layer.new.layerViaCut", json!({})) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        let _ = guard.session.execute("select.deselect", json!({}));
+        collapse_history_since(&mut guard.session, before_past, Some("Katmana Kes"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// Copies the merged visible composite (`edit.copyMerged`) and pastes it as a new layer (`edit.paste`)
+    /// in a single Undo step, preserving all underlying layers untouched.
+    pub fn copy_merged_to_new_layer_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let before_past = history_past_len(&guard.session);
+        if let Err(e) = guard.session.execute("edit.copyMerged", json!({})) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if let Err(e) = guard.session.execute("edit.paste", json!({})) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        let _ = guard.session.execute("select.deselect", json!({}));
+        collapse_history_since(&mut guard.session, before_past, Some("Birleştirip Kopyala"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// Defines a reusable brush/signature/watermark stamp from the active selection (or canvas)
+    /// via `brush.defineFromSelection` and selects it immediately.
+    pub fn define_brush_from_selection_pro(&self, name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let clean_name = {
+            let t = name.trim();
+            if t.is_empty() { "Özel Damga Fırça".to_string() } else { t.to_string() }
+        };
+        guard
+            .session
+            .execute("brush.defineFromSelection", json!({ "name": clean_name }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let _ = guard
+            .session
+            .execute("brush.selectPreset", json!({ "name": clean_name }));
+        Ok(clean_name)
+    }
+
 }
 
 impl KastamonuEngine {
@@ -22162,5 +22309,47 @@ LUT_3D_SIZE 2
         let [r, g, b, a] = flat.px[(60 * doc.size.width + 60) as usize];
         assert!(a >= 0.98, "Paint eraser must not punch transparent holes (alpha={a})");
         assert!(r >= 0.94 && g >= 0.94 && b >= 0.94, "Paint eraser must restore original white pixels, got ({r},{g},{b},{a})");
+    }
+
+    #[test]
+    fn test_v2941_mobile_pack1_selection_cut_merged_brush() {
+        let eng = test_engine();
+        eng.new_document("mobile_pack1".into(), 96, 96).expect("new_doc");
+        // 1. Select rect -> deselect -> reselect_pro must restore bounds
+        let _ = eng.select_rect(16, 16, 40, 40, false, "replace".into()).expect("sel");
+        let _ = eng.fill_selection_pixels("#2255CC".into()).expect("fill");
+        let _ = eng.select_deselect().expect("deselect");
+        let restored = eng.reselect_pro().expect("reselect").expect("bounds");
+        assert_eq!((restored.x0, restored.y0, restored.x1, restored.y1), (16, 16, 56, 56));
+
+        // 2. Define brush from selection -> must succeed & appear in brush presets
+        let bname = eng.define_brush_from_selection_pro("İmza Damga".into()).expect("define brush");
+        assert_eq!(bname, "İmza Damga");
+        let presets_json = eng.list_brush_presets_json().expect("list presets");
+        assert!(presets_json.contains("İmza Damga"), "defined brush must be listed: {presets_json}");
+
+        // 3. Layer via cut on default background -> succeeds in 1 undo step, adds 1 layer
+        let before_layers = eng.get_layers().expect("layers").len();
+        let _ = eng.layer_via_cut_pro().expect("layer via cut");
+        let after_layers = eng.get_layers().expect("layers").len();
+        assert_eq!(after_layers, before_layers + 1);
+
+        // 4. Locked non-background layer must be refused cleanly by layer_via_cut_pro
+        let active_id = eng.get_layers().expect("layers").first().unwrap().id;
+        eng.set_layer_locks(active_id, false, true, false).expect("lock pixels");
+        let _ = eng.select_rect(20, 20, 20, 20, false, "replace".into()).expect("sel locked");
+        let locked_err = eng.layer_via_cut_pro();
+        assert!(locked_err.is_err(), "locked non-background layer must refuse layer_via_cut_pro");
+        eng.set_layer_locks(active_id, false, false, false).expect("unlock");
+
+        // 5. Copy merged to new layer -> adds 1 new merged layer
+        let before_merged = eng.get_layers().expect("layers").len();
+        let _ = eng.copy_merged_to_new_layer_pro().expect("copy merged");
+        let after_merged = eng.get_layers().expect("layers").len();
+        assert_eq!(after_merged, before_merged + 1);
+
+        // 6. Load luminosity selection -> returns non-empty selection bounds
+        let lum = eng.load_luminosity_selection_pro().expect("luminosity");
+        assert!(lum.is_some(), "luminosity selection should select bright pixels");
     }
 }

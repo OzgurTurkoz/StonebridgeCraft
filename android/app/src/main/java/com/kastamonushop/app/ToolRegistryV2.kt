@@ -999,6 +999,66 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.SELECT_MENU
         },
         StudioToolSpec(
+            id = "reselect_pro",
+            title = "Son Seçimi Geri Getir",
+            workspace = StudioWorkspace.SELECT,
+            group = "Hızlı Seçim",
+            icon = Icons.Default.Replay,
+            keywords = listOf("reselect", "son seçim", "geri getir", "seçimi kurtar"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.reselectPro()
+            s.activePanel = BottomPanel.SELECT_MENU
+        },
+        StudioToolSpec(
+            id = "luminosity_select_pro",
+            title = "Işıklılığı Seç",
+            workspace = StudioWorkspace.SELECT,
+            group = "Hızlı Seçim",
+            icon = Icons.Default.WbSunny,
+            keywords = listOf("luminosity", "ışıklılık", "parlaklık seç", "glow", "highlight"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.loadLuminositySelectionPro()
+            s.activePanel = BottomPanel.SELECT_MENU
+        },
+        StudioToolSpec(
+            id = "layer_via_cut_pro",
+            title = "Katmana Kes",
+            workspace = StudioWorkspace.SELECT,
+            group = "Seçimden Katman",
+            icon = Icons.Default.ContentCut,
+            keywords = listOf("katmana kes", "layer via cut", "kes", "ayır"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.layerViaCutPro()
+        },
+        StudioToolSpec(
+            id = "copy_merged_pro",
+            title = "Birleştirip Yeni Katmana Kopyala",
+            workspace = StudioWorkspace.SELECT,
+            group = "Seçimden Katman",
+            icon = Icons.Default.Layers,
+            keywords = listOf("birleştirip kopyala", "copy merged", "stamp visible", "tüm katmanlar"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.copyMergedToNewLayerPro()
+        },
+        StudioToolSpec(
+            id = "define_brush_selection_pro",
+            title = "Seçimden Fırça / İmza Yap",
+            workspace = StudioWorkspace.DRAW,
+            group = "Fırça Stüdyosu",
+            icon = Icons.Default.Brush,
+            keywords = listOf("seçimden fırça", "define brush", "imza", "filigran", "damga", "watermark"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.defineBrushFromSelectionPro("İmza Damga") {
+                s.brushPresetsRefreshTick++
+            }
+            s.activePanel = BottomPanel.BRUSH_DYNAMICS_PRO_EDIT
+        },
+        StudioToolSpec(
             id = "text_edit",
             title = "Metin Ekle",
             workspace = StudioWorkspace.STUDIO,

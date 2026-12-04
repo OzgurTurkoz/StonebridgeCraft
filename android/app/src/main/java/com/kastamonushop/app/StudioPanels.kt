@@ -2055,21 +2055,40 @@ internal fun SelectMenuPanel(
                 }
             }
         } else {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (state.quickMaskMode) StudioV2Colors.AmberSoft else Color(0xFF1F222C),
-                border = androidx.compose.foundation.BorderStroke(1.dp, if (state.quickMaskMode) StudioV2Colors.Amber else Color(0xFF333848)),
-                modifier = Modifier
-                    .height(36.dp)
-                    .clickable { vm.toggleQuickMaskMode() }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF1F222C),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF333848)),
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clickable { vm.reselectPro() }
                 ) {
-                    Icon(Icons.Default.Masks, contentDescription = "Hızlı Maske", tint = if (state.quickMaskMode) StudioV2Colors.Amber else Color(0xFFD5D9E4), modifier = Modifier.size(15.dp))
-                    Text("Maske", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(Icons.Default.Replay, contentDescription = "Son Seçimi Geri Getir", tint = StudioV2Colors.Amber, modifier = Modifier.size(14.dp))
+                        Text("Geri Al", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (state.quickMaskMode) StudioV2Colors.AmberSoft else Color(0xFF1F222C),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (state.quickMaskMode) StudioV2Colors.Amber else Color(0xFF333848)),
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clickable { vm.toggleQuickMaskMode() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Default.Masks, contentDescription = "Hızlı Maske", tint = if (state.quickMaskMode) StudioV2Colors.Amber else Color(0xFFD5D9E4), modifier = Modifier.size(15.dp))
+                        Text("Maske", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    }
                 }
             }
         }
@@ -2084,13 +2103,33 @@ internal fun SelectMenuPanel(
                 Text("Seçim İşlemleri", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         SelectActionTile(Icons.Default.Masks, "Maskele", Modifier.weight(1f)) {
                             showActionsSheet = false; vm.revealSelectionMask()
                         }
                         SelectActionTile(Icons.Default.ContentCopy, "Katmana Kopyala", Modifier.weight(1f)) {
                             showActionsSheet = false; vm.layerViaCopy()
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        SelectActionTile(Icons.Default.ContentCut, "Katmana Kes", Modifier.weight(1f)) {
+                            showActionsSheet = false; vm.layerViaCutPro()
+                        }
+                        SelectActionTile(Icons.Default.Layers, "Birleştirip Kopyala", Modifier.weight(1f)) {
+                            showActionsSheet = false; vm.copyMergedToNewLayerPro()
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        SelectActionTile(Icons.Default.WbSunny, "Işıklılığı Seç", Modifier.weight(1f)) {
+                            showActionsSheet = false; vm.loadLuminositySelectionPro()
+                        }
+                        SelectActionTile(Icons.Default.Brush, "Fırça / İmza Yap", Modifier.weight(1f)) {
+                            showActionsSheet = false
+                            vm.defineBrushFromSelectionPro("İmza Damga")
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

@@ -469,6 +469,8 @@ private fun BrushDynamicsProPanel(
     var savedBrushes by remember { mutableStateOf(Parca8Stores.loadBrushes(ctx)) }
     var showSaveDialog by remember { mutableStateOf(false) }
     var brushNameDraft by remember { mutableStateOf("Özel Fırçam") }
+    var showDefineFromSelDialog by remember { mutableStateOf(false) }
+    var stampBrushNameDraft by remember { mutableStateOf("İmza Damga") }
 
     val pushDynamics: () -> Unit = {
         vm.updateBrushDynamics(
@@ -518,6 +520,7 @@ private fun BrushDynamicsProPanel(
         ) {
             ProPill(selected = true, onClick = onImportAbr, label = { Text("+ .abr Fırça", fontSize = 10.sp) })
             ProPill(selected = false, onClick = onImportBrushImage, label = { Text("+ Görselden Uç", fontSize = 10.sp) })
+            ProPill(selected = false, onClick = { showDefineFromSelDialog = true }, label = { Text("+ Seçimden İmza", fontSize = 10.sp) })
             ProPill(selected = false, onClick = { vm.rotateBrushTipPro(-15f) }, label = { Text("↺ -15°", fontSize = 10.sp) })
             ProPill(selected = false, onClick = { vm.rotateBrushTipPro(15f) }, label = { Text("↻ +15°", fontSize = 10.sp) })
             ProPill(
@@ -770,6 +773,45 @@ private fun BrushDynamicsProPanel(
                 }
             }
         }
+    }
+
+    if (showDefineFromSelDialog) {
+        AlertDialog(
+            onDismissRequest = { showDefineFromSelDialog = false },
+            containerColor = StudioDesignTokens.Surface1,
+            title = { Text("Seçimden Fırça / İmza Oluştur", color = StudioDesignTokens.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Aktif seçim (veya tüm tuval) kalıcı damga/imza fırçasına dönüştürülür.",
+                        color = StudioDesignTokens.TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    OutlinedTextField(
+                        value = stampBrushNameDraft,
+                        onValueChange = { stampBrushNameDraft = it },
+                        singleLine = true,
+                        label = { Text("Fırça / İmza Adı", fontSize = 12.sp) }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val nm = stampBrushNameDraft.trim().ifBlank { "İmza Damga" }
+                    showDefineFromSelDialog = false
+                    vm.defineBrushFromSelectionPro(nm) {
+                        s.brushPresetsRefreshTick++
+                    }
+                }) {
+                    Text("Oluştur", color = StudioDesignTokens.Accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDefineFromSelDialog = false }) {
+                    Text("İptal", color = StudioDesignTokens.TextSecondary)
+                }
+            }
+        )
     }
 
     if (showSaveDialog) {
