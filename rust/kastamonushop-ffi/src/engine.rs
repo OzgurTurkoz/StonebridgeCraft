@@ -13329,7 +13329,7 @@ impl KastamonuEngine {
                     "points": pts,
                     "size": size.clamp(4.0, 400.0) as f64,
                     "hardness": hardness.clamp(0.0, 1.0) as f64,
-                    "opacity": opacity.clamp(0.05, 1.0) as f64,
+                    "opacity": (opacity.clamp(0.05, 1.0) * 100.0) as f64,
                     "eraseToHistory": true
                 }),
             )
