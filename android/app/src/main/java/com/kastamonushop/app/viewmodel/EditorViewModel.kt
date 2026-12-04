@@ -10458,7 +10458,7 @@ class EditorViewModel : ViewModel() {
                         )
                     }
                     showActionHud("Fırça/damga oluşturuldu: $savedName")
-                    mainHandler.post { onDefined(savedName) }
+                    viewModelScope.launch(Dispatchers.Main) { onDefined(savedName) }
                 }.onFailure { err ->
                     _uiState.update { it.copy(isBusy = false) }
                     showStatus("Seçimden fırça oluşturulamadı: ${translateEngineErrorTr(err)}", 3400L)
