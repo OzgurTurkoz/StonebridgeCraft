@@ -17079,7 +17079,7 @@ impl KastamonuEngine {
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         clear_live_sessions_on_doc_switch(&mut guard);
-        let _ = guard.session.execute(
+        if let Err(err) = guard.session.execute(
             "document.recent.add",
             json!({
                 "settings": {
@@ -17090,7 +17090,9 @@ impl KastamonuEngine {
                     "unit": "px"
                 }
             }),
-        );
+        ) {
+            eprintln!("[StonebridgeCraft] document.recent.add warning: {err}");
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }

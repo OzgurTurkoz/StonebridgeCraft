@@ -2775,15 +2775,18 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     shadowElevation = 6.dp
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
                             modifier = Modifier
+                                .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable { vm.deselect() }
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                                .padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -2791,38 +2794,49 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             Text("Seçimi Bırak", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
-                        Text(
-                            "Ters Çevir",
-                            color = Color(0xFFF59E0B),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
+                        Box(
                             modifier = Modifier
+                                .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable { vm.selectInverse() }
-                                .padding(horizontal = 6.dp, vertical = 3.dp)
-                        )
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Ters Çevir", color = Color(0xFFF59E0B), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        }
                         Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
-                        Text(
-                            "Yüzdür",
-                            color = Color(0xFF93C5FD),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
+                        Box(
                             modifier = Modifier
+                                .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable { vm.floatSelectionPro(copy = false) }
-                                .padding(horizontal = 6.dp, vertical = 3.dp)
-                        )
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Yüzdür", color = Color(0xFF93C5FD), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        }
                         Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
-                        Text(
-                            "Kopya",
-                            color = Color(0xFF6EE7B7),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
+                        Box(
                             modifier = Modifier
+                                .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable { vm.floatSelectionPro(copy = true) }
-                                .padding(horizontal = 6.dp, vertical = 3.dp)
-                        )
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Kopya", color = Color(0xFF6EE7B7), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        }
+                        Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { vm.dropFloatingSelectionPro() }
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Sabitle", color = Color(0xFFE2E8F0), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
             }
@@ -4594,7 +4608,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
         }
 
         // Parça A2: Interactive Zoom/Angle + Lock + Hold-to-Compare HUD Row
-        if (!focusMode && !s.showLayers && s.activeWorkspaceV2 == null) {
+        if (!focusMode && !s.showLayers && !s.showHistoryDrawer && !s.showOpenMenu && !s.showExportProDialog && s.activeWorkspaceV2 == null) {
             val zPct = remember(s.cameraTick, state.docInfo) {
                 ((s.canvasViewRef?.getCurrentZoom() ?: 1f) * 100f).roundToInt().coerceIn(5, 2400)
             }
@@ -4623,7 +4637,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
         val activeHiddenLayer = remember(state.layers) {
             state.layers.firstOrNull { it.isActive && !it.visible }
         }
-        if (!focusMode && activeHiddenLayer != null) {
+        if (!focusMode && !s.showLayers && !s.showHistoryDrawer && !s.showOpenMenu && activeHiddenLayer != null) {
             HiddenActiveLayerBanner(
                 layerName = activeHiddenLayer.name,
                 onMakeVisible = { vm.toggleLayerVisibility(activeHiddenLayer.id, true) },

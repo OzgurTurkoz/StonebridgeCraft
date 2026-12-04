@@ -1046,6 +1046,10 @@ internal fun ToolSettingsPopoverCard(
                     }
                 }
                 ActiveTool.CLONE_STAMP -> {
+                    var cloneSlots by remember { mutableStateOf<List<com.kastamonushop.app.viewmodel.CloneSourceSlotInfo>>(emptyList()) }
+                    LaunchedEffect(state.cloneSlot, state.cloneScale, state.cloneAngle, state.cloneFlipH, state.cloneFlipV, state.cloneSourceDoc) {
+                        vm.listCloneSourcesAsync { cloneSlots = it }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1054,17 +1058,19 @@ internal fun ToolSettingsPopoverCard(
                         OutlinedButton(
                             onClick = { vm.requestPickCloneSource(); onDismiss() },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier.height(30.dp)
+                            modifier = Modifier.heightIn(min = 44.dp)
                         ) {
                             Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Kaynak", fontSize = 10.5.sp)
                         }
                         for (slot in 0..4) {
+                            val slotInfo = cloneSlots.firstOrNull { it.index == slot }
+                            val badge = if (slotInfo?.hasOffset == true) "${slot + 1}•" else "${slot + 1}"
                             ProPill(
                                 selected = state.cloneSlot == slot,
                                 onClick = { vm.updateCloneSourcePro(slot = slot) },
-                                label = { Text("${slot + 1}", fontSize = 11.sp) }
+                                label = { Text(badge, fontSize = 11.sp) }
                             )
                         }
                         ProPill(selected = state.cloneAligned, onClick = { vm.updateCloneSourcePro(aligned = !state.cloneAligned) }, label = { Text(if (state.cloneAligned) "Hizalı ✓" else "Hizalı", fontSize = 10.5.sp) })

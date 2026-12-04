@@ -115,6 +115,14 @@ data class ToolPresetItem(
     val tool: String
 )
 
+data class CloneSourceSlotInfo(
+    val index: Int,
+    val hasOffset: Boolean,
+    val scaleX: Int,
+    val rotationDeg: Int,
+    val isActive: Boolean
+)
+
 data class RecentCanvasSize(
     val width: Int,
     val height: Int,
@@ -9775,6 +9783,38 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    fun listCloneSourcesAsync(onResult: (List<CloneSourceSlotInfo>) -> Unit) {
+        paintExecutor.execute {
+            val list = runCatching {
+                val raw = engine.listCloneSourcesJson()
+                val root = org.json.JSONObject(raw)
+                val activeIdx = root.optInt("active", _uiState.value.cloneSlot)
+                val arr = root.optJSONArray("sources") ?: return@runCatching emptyList()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val scArr = o.optJSONArray("scale")
+                        val scX = scArr?.optDouble(0, 100.0)?.toInt() ?: o.optDouble("width", 100.0).toInt()
+                        val rot = o.optDouble("rotation", 0.0).toInt()
+                        val hasOff = !o.isNull("offset") || scX != 100 || rot != 0 || o.optBoolean("flipH", false) || o.optBoolean("flipV", false)
+                        add(
+                            CloneSourceSlotInfo(
+                                index = i,
+                                hasOffset = hasOff,
+                                scaleX = scX.coerceIn(10, 400),
+                                rotationDeg = rot.coerceIn(-180, 180),
+                                isActive = i == activeIdx
+                            )
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                showStatus("Klon kaynakları okunamadı: ${translateEngineErrorTr(err)}", 3600L)
+            }.getOrDefault(emptyList())
+            viewModelScope.launch(Dispatchers.Main) { onResult(list) }
+        }
+    }
+
     fun listToolPresetsAsync(toolFilter: String = "", onResult: (List<ToolPresetItem>) -> Unit) {
         paintExecutor.execute {
             val list = runCatching {
@@ -9801,9 +9841,14 @@ class EditorViewModel : ViewModel() {
                 val opts = obj.optJSONObject("options")
                 val brush = opts?.optJSONObject("brush")
                 if (brush != null) {
-                    val sz = brush.optDouble("size", _uiState.value.brushSize.toDouble()).toFloat().coerceIn(2f, 500f)
-                    val hd = brush.optDouble("hardness", _uiState.value.brushHardness.toDouble()).toFloat().coerceIn(0f, 1f)
-                    _uiState.update { it.copy(brushSize = sz, brushHardness = hd) }
+                    val cur = _uiState.value
+                    val sz = brush.optDouble("size", cur.brushSize.toDouble()).toFloat().coerceIn(2f, 500f)
+                    val hd = brush.optDouble("hardness", cur.brushHardness.toDouble()).toFloat().coerceIn(0f, 1f)
+                    val rawOp = brush.optDouble("opacity", cur.brushOpacity.toDouble()).toFloat()
+                    val op = (if (rawOp > 1.0f) rawOp / 100f else rawOp).coerceIn(0.01f, 1f)
+                    val rawFl = brush.optDouble("flow", cur.brushFlow.toDouble()).toFloat()
+                    val fl = (if (rawFl > 1.0f) rawFl / 100f else rawFl).coerceIn(0.01f, 1f)
+                    _uiState.update { it.copy(brushSize = sz, brushHardness = hd, brushOpacity = op, brushFlow = fl) }
                 }
                 showActionHud("Araç şablonu: $presetName")
             }.onFailure { err ->
