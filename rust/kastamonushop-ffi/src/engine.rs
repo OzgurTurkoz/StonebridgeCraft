@@ -18467,6 +18467,76 @@ impl KastamonuEngine {
         Ok(ds.doc().paths.iter().map(|p| p.name.clone()).collect())
     }
 
+    // ==================== v2.9.45 MOBILE PACK 3: DUPLICATE DOC, ISOLATE LAYER, RAM PURGE ====================
+
+    /// Duplicates the active document into a new tab (`image.duplicate`) so the user can experiment
+    /// without touching the original document.
+    pub fn duplicate_document_pro(
+        &self,
+        name: String,
+        merged_only: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        let clean_name = {
+            let t = name.trim();
+            if t.is_empty() {
+                let base = guard
+                    .active_document()
+                    .map(|d| d.name.clone())
+                    .unwrap_or_else(|| "Belge".to_string());
+                format!("{base} Kopya")
+            } else {
+                t.to_string()
+            }
+        };
+        guard
+            .session
+            .execute(
+                "image.duplicate",
+                json!({ "name": clean_name, "mergedOnly": merged_only }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        clear_live_sessions_on_doc_switch(&mut guard);
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// Toggles Layers panel isolation (`select.isolateLayers`) for the currently selected layer(s)
+    /// and returns the list of isolated layer IDs (empty when isolation is turned off).
+    pub fn toggle_isolate_active_layer_pro(&self) -> Result<Vec<u64>, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("select.isolateLayers", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let ids: Vec<u64> = val
+            .get("layers")
+            .and_then(Value::as_array)
+            .map(|arr| arr.iter().filter_map(Value::as_u64).collect())
+            .unwrap_or_default();
+        Ok(ids)
+    }
+
+    /// Purges undo/history RAM caches (`edit.purge.histories`) to reclaim mobile memory on large documents.
+    pub fn purge_history_ram_pro(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        guard.proxy_preview = None;
+        guard.live_stroke = None;
+        guard.live_dab = None;
+        let val = guard
+            .session
+            .execute("edit.purge.histories", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let bytes = val.get("bytes").and_then(Value::as_u64).unwrap_or(0);
+        if bytes >= 1_048_576 {
+            Ok(format!("{:.1} MB geçmiş belleği temizlendi", bytes as f64 / 1_048_576.0))
+        } else if bytes >= 1024 {
+            Ok(format!("{} KB geçmiş belleği temizlendi", bytes / 1024))
+        } else {
+            Ok("Geçmiş önbelleği temizlendi".to_string())
+        }
+    }
+
 }
 
 impl KastamonuEngine {
@@ -22519,5 +22589,30 @@ LUT_3D_SIZE 2
 
         // 4. Saved paths list starts empty on fresh doc
         assert!(eng.list_saved_paths_pro().expect("paths").is_empty());
+    }
+
+    #[test]
+    fn test_v2945_mobile_pack3_duplicate_isolate_purge() {
+        let eng = test_engine();
+        eng.new_document("pack3_orig".into(), 64, 64).expect("new_doc");
+        let _ = eng.add_layer("Katman 2".into()).expect("add layer");
+
+        // 1. Toggle isolate active layer ON -> returns 1 isolated layer ID, toggle OFF -> empty
+        let iso_on = eng.toggle_isolate_active_layer_pro().expect("iso on");
+        assert_eq!(iso_on.len(), 1);
+        let iso_off = eng.toggle_isolate_active_layer_pro().expect("iso off");
+        assert!(iso_off.is_empty());
+
+        // 2. Duplicate document -> opens a 2nd tab with exact copy
+        let dup_info = eng.duplicate_document_pro("pack3_kopya".into(), false).expect("dup");
+        assert_eq!(dup_info.name, "pack3_kopya");
+        let docs_json = eng.list_open_documents_json().expect("docs");
+        assert!(docs_json.contains("pack3_orig") && docs_json.contains("pack3_kopya"));
+
+        // 3. Make an edit so history is non-empty, then purge history RAM
+        let _ = eng.select_rect(4, 4, 20, 20, false, "replace".into()).expect("sel");
+        let _ = eng.fill_selection_pixels("#10B981".into()).expect("fill");
+        let msg = eng.purge_history_ram_pro().expect("purge");
+        assert!(!msg.is_empty());
     }
 }

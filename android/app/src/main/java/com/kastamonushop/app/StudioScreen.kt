@@ -4004,6 +4004,11 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                     label = { Text(if (isActiveClipped) "↳ Kırp" else "Kırpma", fontSize = 10.sp) }
                                 )
                                 ProPill(
+                                    selected = state.isolatedLayerIds.isNotEmpty(),
+                                    onClick = { vm.toggleIsolateActiveLayerPro() },
+                                    label = { Text(if (state.isolatedLayerIds.isNotEmpty()) "İzole ✓" else "İzole Et", fontSize = 10.sp) }
+                                )
+                                ProPill(
                                     selected = isActiveGroup,
                                     onClick = { if (isActiveGroup) vm.ungroupActiveLayer() else vm.groupActiveLayer() },
                                     label = { Text(if (isActiveGroup) "Dağıt" else "Grupla", fontSize = 10.sp) }
@@ -4132,7 +4137,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        items(state.layers, key = { it.id.toLong() }) { layer ->
+                        val drawerLayers = if (state.isolatedLayerIds.isEmpty()) state.layers else state.layers.filter { it.id in state.isolatedLayerIds }
+                        items(drawerLayers, key = { it.id.toLong() }) { layer ->
                             val isMultiPicked = layer.id in s.selectedLayerIds
                             val bg = when {
                                 isMultiPicked -> StudioDesignTokens.Accent.copy(alpha = 0.28f)

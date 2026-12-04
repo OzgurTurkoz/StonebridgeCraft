@@ -1023,6 +1023,45 @@ internal object ToolRegistryV2 {
             s.activeWorkspaceV2 = null
         },
         StudioToolSpec(
+            id = "duplicate_doc_pro",
+            title = "Belgeyi Çoğalt (Yeni Sekme)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Belge & Bellek",
+            icon = Icons.Default.FileCopy,
+            keywords = listOf("belgeyi çoğalt", "duplicate document", "kopya sekme", "yedek", "yeni sekme"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.duplicateDocumentPro()
+            s.activeWorkspaceV2 = null
+        },
+        StudioToolSpec(
+            id = "isolate_layer_pro",
+            title = "Katmanı İzole Et / Göster",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Belge & Bellek",
+            icon = Icons.Default.FilterCenterFocus,
+            keywords = listOf("katmanı izole et", "isolate layer", "solo", "tek katman", "filtrele"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.toggleIsolateActiveLayerPro()
+            s.activeWorkspaceV2 = null
+            s.showLayers = true
+        },
+        StudioToolSpec(
+            id = "purge_history_ram_pro",
+            title = "RAM & Geçmiş Önbelleğini Boşalt",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Belge & Bellek",
+            icon = Icons.Default.CleaningServices,
+            keywords = listOf("ram temizle", "purge", "bellek boşalt", "geçmiş temizle", "hızlandır"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            s.activeWorkspaceV2 = null
+            s.confirmDestructiveAction = "Geçmiş önbelleğini temizleyip RAM boşaltmak istiyor musunuz? Önceki Geri Al adımları silinir." to {
+                vm.purgeHistoryRamPro()
+            }
+        },
+        StudioToolSpec(
             id = "flame_render_pro",
             title = "Alev Oluşturucu (Flame)",
             workspace = StudioWorkspace.STUDIO,

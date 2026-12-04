@@ -193,6 +193,7 @@ data class EditorUiState(
     val paintRecoveryHint: String? = null,
     val proxyEditTick: Long = 0L,
     val colorBlindnessMode: String = "off",
+    val isolatedLayerIds: Set<ULong> = emptySet(),
     val fitCameraSignal: Int = 0,
     val brushSpacing: Float = 0.15f,
     val brushScatter: Float = 0f,
@@ -2505,6 +2506,7 @@ class EditorViewModel : ViewModel() {
                         invertLayerId = null,
                         symmetryMode = "off",
                         colorBlindnessMode = engine.getColorBlindnessProofPro(),
+                            isolatedLayerIds = emptySet(),
                         rulerEnabled = false,
                         activeTool = ActiveTool.NONE,
                         fitCameraSignal = it.fitCameraSignal + 1
@@ -5204,6 +5206,7 @@ class EditorViewModel : ViewModel() {
                         invertLayerId = null,
                         symmetryMode = "off",
                         colorBlindnessMode = engine.getColorBlindnessProofPro(),
+                            isolatedLayerIds = emptySet(),
                         rulerEnabled = false,
                         activeTool = ActiveTool.NONE,
                         fitCameraSignal = it.fitCameraSignal + 1
@@ -5232,6 +5235,7 @@ class EditorViewModel : ViewModel() {
                         invertLayerId = null,
                         symmetryMode = "off",
                         colorBlindnessMode = engine.getColorBlindnessProofPro(),
+                            isolatedLayerIds = emptySet(),
                         rulerEnabled = false,
                         activeTool = ActiveTool.NONE,
                         fitCameraSignal = it.fitCameraSignal + 1
@@ -5334,7 +5338,14 @@ class EditorViewModel : ViewModel() {
                 val isComplexFormat = lower.endsWith(".psd") || lower.endsWith(".psb") ||
                     lower.endsWith(".pcraft") || lower.endsWith(".svg") ||
                     lower.endsWith(".pdf") || lower.endsWith(".exr") ||
-                    lower.endsWith(".tif") || lower.endsWith(".tiff")
+                    lower.endsWith(".tif") || lower.endsWith(".tiff") ||
+                    lower.endsWith(".dng") || lower.endsWith(".cr2") ||
+                    lower.endsWith(".nef") || lower.endsWith(".arw") ||
+                    lower.endsWith(".raf") || lower.endsWith(".orf") ||
+                    lower.endsWith(".rw2") || lower.endsWith(".pef") ||
+                    lower.endsWith(".srw") || lower.endsWith(".kra") ||
+                    lower.endsWith(".xcf") || lower.endsWith(".ora") ||
+                    lower.endsWith(".afphoto") || lower.endsWith(".afdesign")
 
                 var downscaledNote = false
                 val info = if (!asLayer && !isComplexFormat) {
@@ -9387,6 +9398,7 @@ class EditorViewModel : ViewModel() {
                             allLayerBounds = bounds,
                             openDocuments = docs,
                             colorBlindnessMode = engine.getColorBlindnessProofPro(),
+                            isolatedLayerIds = emptySet(),
                             fitCameraSignal = it.fitCameraSignal + 1,
                             isBusy = false
                         )
@@ -9422,6 +9434,7 @@ class EditorViewModel : ViewModel() {
                             allLayerBounds = bounds,
                             openDocuments = docs,
                             colorBlindnessMode = engine.getColorBlindnessProofPro(),
+                            isolatedLayerIds = emptySet(),
                             fitCameraSignal = it.fitCameraSignal + 1,
                             isBusy = false
                         )
@@ -9457,6 +9470,7 @@ class EditorViewModel : ViewModel() {
                             allLayerBounds = bounds,
                             openDocuments = docs,
                             colorBlindnessMode = engine.getColorBlindnessProofPro(),
+                            isolatedLayerIds = emptySet(),
                             fitCameraSignal = it.fitCameraSignal + 1,
                             isBusy = false
                         )
@@ -9650,6 +9664,7 @@ class EditorViewModel : ViewModel() {
                             allLayerBounds = bounds,
                             openDocuments = docs,
                             colorBlindnessMode = engine.getColorBlindnessProofPro(),
+                            isolatedLayerIds = emptySet(),
                             fitCameraSignal = it.fitCameraSignal + 1,
                             isBusy = false
                         )
@@ -10248,6 +10263,7 @@ class EditorViewModel : ViewModel() {
                             allLayerBounds = bounds,
                             openDocuments = docs,
                             colorBlindnessMode = engine.getColorBlindnessProofPro(),
+                            isolatedLayerIds = emptySet(),
                             fitCameraSignal = it.fitCameraSignal + 1,
                             isBusy = false
                         )
@@ -10510,6 +10526,77 @@ class EditorViewModel : ViewModel() {
         paintExecutor.execute {
             val paths = runCatching { engine.listSavedPathsPro() }.getOrDefault(emptyList())
             viewModelScope.launch(Dispatchers.Main) { onResult(paths) }
+        }
+    }
+
+    // ==================== v2.9.45 MOBILE PACK 3: DUPLICATE DOC, ISOLATE LAYER, RAM PURGE ====================
+
+    fun duplicateDocumentPro(name: String = "", mergedOnly: Boolean = false) {
+        invalidateProxyQueue()
+        dismissCompareOriginal()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.duplicateDocumentPro(name, mergedOnly)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
+                    val docs = parseOpenDocumentsLocked()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers,
+                            allLayerBounds = bounds,
+                            openDocuments = docs,
+                            colorBlindnessMode = engine.getColorBlindnessProofPro(),
+                            isolatedLayerIds = emptySet(),
+                            fitCameraSignal = it.fitCameraSignal + 1,
+                            isBusy = false
+                        )
+                    }
+                    refreshLayerThumbnails(force = true)
+                    showActionHud("Belge kopyalandı: ${info.name}")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Belge çoğaltılamadı: ${translateEngineErrorTr(err)}", 3200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun toggleIsolateActiveLayerPro() {
+        paintExecutor.execute {
+            runCatching {
+                val ids = engine.toggleIsolateActiveLayerPro().toSet()
+                _uiState.update { it.copy(isolatedLayerIds = ids) }
+                showActionHud(if (ids.isEmpty()) "Tüm katmanlar gösteriliyor" else "Aktif katman izole edildi (${ids.size})")
+            }.onFailure { err ->
+                showStatus("Katman izole edilemedi: ${translateEngineErrorTr(err)}", 3000L)
+            }
+        }
+    }
+
+    fun purgeHistoryRamPro() {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val msg = engine.purgeHistoryRamPro()
+                    val info = runCatching { engine.getDocumentInfo() }.getOrNull()
+                    _uiState.update { it.copy(docInfo = info ?: it.docInfo, isBusy = false) }
+                    refreshHistoryPanel()
+                    showActionHud(msg)
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("RAM önbelleği temizlenemedi: ${translateEngineErrorTr(err)}", 3200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 }
