@@ -2108,6 +2108,13 @@ internal fun StudioBottomPanelHost(
                     s = s,
                     onClose = { s.movingColorSamplerIdx = -1; s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 )
+                BottomPanel.NOTES_VARS_CHANNELS_PRO_EDIT -> Parca8NotesVarsChannelsPanel(
+                    vm = vm,
+                    state = state,
+                    initialTab = s.parca8Tab,
+                    onTabChange = { s.parca8Tab = it },
+                    onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+                )
                 else -> Unit
             }
 

@@ -1436,6 +1436,45 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.COLOR_SAMPLERS_PRO_EDIT
         },
         StudioToolSpec(
+            id = "notes_pro",
+            title = "Belge Notları",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Otomasyon & İnceleme",
+            icon = Icons.Default.StickyNote2,
+            keywords = listOf("not", "notes", "açıklama", "yorum", "psd not", "yapışkan"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.parca8Tab = 0
+            s.activePanel = BottomPanel.NOTES_VARS_CHANNELS_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "variables_pro",
+            title = "Değişkenler (Data Set)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Otomasyon & İnceleme",
+            icon = Icons.Default.DataObject,
+            keywords = listOf("değişken", "variables", "dataset", "veri kümesi", "toplu", "şablon"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.parca8Tab = 1
+            s.activePanel = BottomPanel.NOTES_VARS_CHANNELS_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "channels_print_pro",
+            title = "Kanallar & Baskı (Trap)",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Pro Tonlama",
+            icon = Icons.Default.Layers,
+            keywords = listOf("kanal", "channel", "alfa", "spot", "multichannel", "trap", "cmyk", "baskı"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.parca8Tab = 2
+            s.activePanel = BottomPanel.NOTES_VARS_CHANNELS_PRO_EDIT
+        },
+        StudioToolSpec(
             id = "remove_bg_pro",
             title = "Arka Planı Kaldır",
             workspace = StudioWorkspace.SELECT,

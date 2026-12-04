@@ -184,6 +184,7 @@ internal enum class BottomPanel {
     ACTIONS_RECORDER_PRO_EDIT,
     FACE_PORTRAIT_PRO_EDIT,
     COLOR_SAMPLERS_PRO_EDIT,
+    NOTES_VARS_CHANNELS_PRO_EDIT,
 }
 
 internal data class BlendModeOption(

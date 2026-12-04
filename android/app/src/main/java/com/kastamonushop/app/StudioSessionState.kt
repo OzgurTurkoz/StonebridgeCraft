@@ -349,6 +349,7 @@ internal class StudioSessionState {
     var customShapePreset by mutableStateOf("")
     var customShapeGroup by mutableStateOf("")
     var customShapeKeepAspect by mutableStateOf(true)
+    var parca8Tab by mutableIntStateOf(0)
     var liquifyTool by mutableStateOf("forwardWarp")
     var liquifySize by mutableFloatStateOf(120f)
     var liquifyPressure by mutableFloatStateOf(75f)

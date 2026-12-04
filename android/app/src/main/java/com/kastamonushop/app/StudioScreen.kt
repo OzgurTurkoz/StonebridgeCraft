@@ -3537,6 +3537,15 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         vm.newDocumentTabPro("Belge ${state.openDocuments.size + 1}", w, h)
                                     }
                                 )
+                                MoreTile(
+                                    icon = Icons.Default.StickyNote2,
+                                    label = "Not & Kanal",
+                                    active = s.activePanel == BottomPanel.NOTES_VARS_CHANNELS_PRO_EDIT,
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        s.activePanel = BottomPanel.NOTES_VARS_CHANNELS_PRO_EDIT
+                                    }
+                                )
                             }
                         }
                     }

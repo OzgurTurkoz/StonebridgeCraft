@@ -17470,6 +17470,311 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
+    // =========================================================================
+    // v2.9.38 — PARÇA 8: Belge Notları (notes.*), Veri Odaklı Değişkenler
+    // (image.variables.*), Gelişmiş Kanallar (channel.*), Çoklu Kanal & Trap
+    // =========================================================================
+
+    pub fn list_notes_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("notes.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn add_note_pro(
+        &self,
+        x: f32,
+        y: f32,
+        text: String,
+        author: String,
+        color_hex: String,
+    ) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let mut params = serde_json::Map::new();
+        params.insert("x".into(), json!(x as f64));
+        params.insert("y".into(), json!(y as f64));
+        params.insert("text".into(), json!(text));
+        params.insert("author".into(), json!(author.trim()));
+        if !color_hex.trim().is_empty() {
+            params.insert("color".into(), json!(color_hex.trim()));
+        }
+        let val = guard
+            .session
+            .execute("notes.add", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        Ok(val.to_string())
+    }
+
+    pub fn update_note_pro(
+        &self,
+        index: u32,
+        text: String,
+        author: String,
+        color_hex: String,
+    ) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let mut params = serde_json::Map::new();
+        params.insert("index".into(), json!(index));
+        params.insert("text".into(), json!(text));
+        if !author.trim().is_empty() {
+            params.insert("author".into(), json!(author.trim()));
+        }
+        if !color_hex.trim().is_empty() {
+            params.insert("color".into(), json!(color_hex.trim()));
+        }
+        let val = guard
+            .session
+            .execute("notes.set", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        Ok(val.to_string())
+    }
+
+    pub fn delete_note_pro(&self, index: Option<u32>) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let params = match index {
+            Some(i) => json!({ "index": i }),
+            None => json!({ "all": true }),
+        };
+        let val = guard
+            .session
+            .execute("notes.delete", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        Ok(val.to_string())
+    }
+
+    pub fn list_variables_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("variables.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn define_variable_pro(
+        &self,
+        var_name: String,
+        layer_id: u64,
+        var_type: String,
+    ) -> Result<String, EngineError> {
+        let nm = var_name.trim();
+        if nm.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Değişken adı boş olamaz".into() });
+        }
+        let vt = match var_type.as_str() {
+            "visibility" | "textReplacement" | "pixelReplacement" => var_type.as_str(),
+            _ => "textReplacement",
+        };
+        let mut guard = self.core.lock();
+        // Preserve existing defs and append/replace by name
+        let cur = guard
+            .session
+            .execute("variables.list", json!({}))
+            .unwrap_or_else(|_| json!({ "defs": [] }));
+        let mut defs: Vec<Value> = cur
+            .get("defs")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|d| d.get("name").and_then(Value::as_str) != Some(nm))
+            .collect();
+        defs.push(json!({ "name": nm, "layer": layer_id, "type": vt }));
+        let val = guard
+            .session
+            .execute("image.variables.define", json!({ "defs": defs }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn save_variable_dataset_pro(
+        &self,
+        dataset_name: String,
+        var_name: String,
+        kind: String,
+        value: String,
+    ) -> Result<String, EngineError> {
+        let ds_nm = dataset_name.trim();
+        let v_nm = var_name.trim();
+        if ds_nm.is_empty() || v_nm.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Veri kümesi ve değişken adı gerekli".into() });
+        }
+        let k = match kind.as_str() {
+            "visibility" => "visibility",
+            "pixels" => "pixels",
+            _ => "text",
+        };
+        let val_json: Value = if k == "visibility" {
+            json!(matches!(value.trim().to_ascii_lowercase().as_str(), "true" | "1" | "evet" | "acik"))
+        } else {
+            json!(value)
+        };
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute(
+                "image.variables.dataSets",
+                json!({
+                    "append": true,
+                    "dataSets": [{
+                        "name": ds_nm,
+                        "values": [{ "variable": v_nm, "kind": k, "value": val_json }]
+                    }]
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn apply_variable_dataset_pro(&self, dataset_name: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("image.applyDataSet", json!({ "name": dataset_name.trim() }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn list_channels_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("channel.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn new_alpha_channel_pro(&self, name: String, from_selection: bool) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let mut params = serde_json::Map::new();
+        if !name.trim().is_empty() {
+            params.insert("name".into(), json!(name.trim()));
+        }
+        params.insert("fill".into(), json!(if from_selection { "selection" } else { "black" }));
+        guard
+            .session
+            .execute("channel.new", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn new_spot_channel_pro(
+        &self,
+        name: String,
+        color_hex: String,
+        solidity: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let mut params = serde_json::Map::new();
+        if !name.trim().is_empty() {
+            params.insert("name".into(), json!(name.trim()));
+        }
+        params.insert("color".into(), json!(if color_hex.trim().is_empty() { "#FF0000" } else { color_hex.trim() }));
+        params.insert("solidity".into(), json!(solidity.clamp(0.0, 100.0) as f64));
+        params.insert("fromSelection".into(), json!(true));
+        guard
+            .session
+            .execute("channel.newSpot", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn delete_channel_pro(&self, channel_name: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard
+            .session
+            .execute("channel.delete", json!({ "channel": channel_name.trim() }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn toggle_channel_visible_pro(&self, channel_name: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard
+            .session
+            .execute("channel.setVisible", json!({ "channel": channel_name.trim() }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn save_selection_as_channel_pro(&self, name: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let mut params = serde_json::Map::new();
+        if !name.trim().is_empty() {
+            params.insert("name".into(), json!(name.trim()));
+        }
+        guard
+            .session
+            .execute("select.saveSelection", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn load_channel_as_selection_pro(&self, channel_name: String, invert: bool) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard
+            .session
+            .execute("select.loadSelection", json!({ "channel": channel_name.trim(), "invert": invert }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_selection_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn split_channels_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard
+            .session
+            .execute("channel.split", json!({ "closeOriginal": false }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        clear_live_sessions_on_doc_switch(&mut guard);
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn convert_multichannel_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("image.mode.multichannel", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn apply_trap_pro(&self, width_px: u32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("image.trap", json!({ "width": width_px.clamp(1, 20) }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
 
     pub fn list_style_contours_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
@@ -21685,5 +21990,50 @@ LUT_3D_SIZE 2
         assert!(tp_list2.contains("InceFirca"));
         let _ = eng.delete_tool_preset_pro("InceFirca".into()).expect("tp delete");
         let _ = eng.reset_tool_presets_pro().expect("tp reset");
+    }
+
+    #[test]
+    fn test_v2938_parca8_notes_variables_channels_trap() {
+        let eng = test_engine();
+        eng.new_document("parca8".into(), 160, 160).expect("new_doc");
+
+        // 1) Notes: add -> list -> update -> delete
+        let _ = eng.add_note_pro(20.0, 30.0, "Logo ortalanacak".into(), "Tasarimci".into(), "#FFF59D".into()).expect("add note");
+        let n_list = eng.list_notes_json().expect("list notes");
+        assert!(n_list.contains("Logo ortalanacak"));
+        let _ = eng.update_note_pro(0, "Logo ortalandi".into(), "Tasarimci".into(), "#A7F3D0".into()).expect("update note");
+        let n_list2 = eng.list_notes_json().expect("list notes 2");
+        assert!(n_list2.contains("Logo ortalandi"));
+        let _ = eng.delete_note_pro(Some(0)).expect("delete note");
+
+        // 2) Variables & Data Sets: define -> save dataset -> apply dataset
+        let _ = eng.add_or_edit_text_layer(
+            None, "Merhaba".into(), 80.0, 80.0, 32.0, "#111111".into(), "center".into(),
+            String::new(), false, false, false, false, "normal".into(), 100.0, 100.0, 0.0, 1.2,
+            false, "none".into(), 0.0, 0.0, 0.0
+        ).expect("text layer");
+        let layers = eng.get_layers().expect("layers");
+        let txt_id = layers.iter().find(|l| l.is_text).expect("text").id;
+        let _ = eng.define_variable_pro("Baslik".into(), txt_id, "textReplacement".into()).expect("define var");
+        let _ = eng.save_variable_dataset_pro("Set1".into(), "Baslik".into(), "text".into(), "Kampanya 2026".into()).expect("save ds");
+        let v_list = eng.list_variables_json().expect("list vars");
+        assert!(v_list.contains("Baslik") && v_list.contains("Set1"));
+        let _ = eng.apply_variable_dataset_pro("Set1".into()).expect("apply ds");
+
+        // 3) Channels: list -> new alpha -> new spot -> load selection -> delete -> split -> multichannel
+        let ch_list = eng.list_channels_json().expect("ch list");
+        assert!(ch_list.contains("Red") || ch_list.contains("channels"));
+        let _ = eng.new_alpha_channel_pro("Alfa1".into(), false).expect("new alpha");
+        let _ = eng.new_spot_channel_pro("PantoneKirmizi".into(), "#E11D48".into(), 50.0).expect("new spot");
+        let _ = eng.load_channel_as_selection_pro("Alfa1".into(), false).expect("load sel");
+        let _ = eng.delete_channel_pro("Alfa1".into()).expect("del alpha");
+        let _ = eng.split_channels_pro().expect("split channels");
+
+        // 4) Multichannel conversion & CMYK Trap
+        let eng2 = test_engine();
+        eng2.new_document("parca8_cmyk".into(), 64, 64).expect("cmyk doc");
+        let _ = eng2.convert_color_mode("cmyk".into()).expect("to cmyk");
+        let _ = eng2.apply_trap_pro(2).expect("trap cmyk");
+        let _ = eng2.convert_multichannel_pro().expect("multichannel");
     }
 }

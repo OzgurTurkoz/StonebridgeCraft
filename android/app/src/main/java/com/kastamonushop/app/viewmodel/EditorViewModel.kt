@@ -115,6 +115,24 @@ data class ToolPresetItem(
     val tool: String
 )
 
+data class NoteItem(
+    val index: Int,
+    val text: String,
+    val author: String
+)
+
+data class VariableDefItem(
+    val name: String,
+    val type: String
+)
+
+data class ChannelItem(
+    val name: String,
+    val kind: String,
+    val visible: Boolean,
+    val deletable: Boolean
+)
+
 data class CloneSourceSlotInfo(
     val index: Int,
     val hasOffset: Boolean,
@@ -9901,6 +9919,371 @@ class EditorViewModel : ViewModel() {
                 viewModelScope.launch(Dispatchers.Main) { onDone() }
             }.onFailure { err ->
                 showStatus("Araç şablonları sıfırlanamadı: ${translateEngineErrorTr(err)}", 3800L)
+            }
+        }
+    }
+
+    // =========================================================================
+    // v2.9.38 — PARÇA 8: Belge Notları, Değişkenler & Gelişmiş Kanallar / Trap
+    // =========================================================================
+
+    fun listNotesAsync(onResult: (List<NoteItem>) -> Unit) {
+        paintExecutor.execute {
+            val list = runCatching {
+                val raw = engine.listNotesJson()
+                val arr = org.json.JSONObject(raw).optJSONArray("notes") ?: return@runCatching emptyList()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        add(NoteItem(o.optInt("index", i), o.optString("text", ""), o.optString("author", "")))
+                    }
+                }
+            }.onFailure { err ->
+                showStatus("Notlar yüklenemedi: ${translateEngineErrorTr(err)}", 3600L)
+            }.getOrDefault(emptyList())
+            viewModelScope.launch(Dispatchers.Main) { onResult(list) }
+        }
+    }
+
+    fun addNotePro(x: Float, y: Float, text: String, author: String, colorHex: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.addNotePro(x, y, text, author, colorHex)
+                NativeSurfaceBridge.nativeRenderFrame()
+                showActionHud("Belge notu eklendi")
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Not eklenemedi: ${translateEngineErrorTr(err)}", 3600L)
+            }
+        }
+    }
+
+    fun updateNotePro(index: Int, text: String, author: String, colorHex: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.updateNotePro(index.toUInt(), text, author, colorHex)
+                NativeSurfaceBridge.nativeRenderFrame()
+                showActionHud("Not güncellendi")
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Not güncellenemedi: ${translateEngineErrorTr(err)}", 3600L)
+            }
+        }
+    }
+
+    fun deleteNotePro(index: Int?, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.deleteNotePro(index?.toUInt())
+                NativeSurfaceBridge.nativeRenderFrame()
+                showActionHud(if (index == null) "Tüm notlar temizlendi" else "Not silindi")
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Not silinemedi: ${translateEngineErrorTr(err)}", 3600L)
+            }
+        }
+    }
+
+    fun listVariablesAsync(onResult: (List<VariableDefItem>, List<String>) -> Unit) {
+        paintExecutor.execute {
+            var defs = emptyList<VariableDefItem>()
+            var sets = emptyList<String>()
+            runCatching {
+                val root = org.json.JSONObject(engine.listVariablesJson())
+                val dArr = root.optJSONArray("defs")
+                if (dArr != null) {
+                    defs = buildList {
+                        for (i in 0 until dArr.length()) {
+                            val o = dArr.optJSONObject(i) ?: continue
+                            add(VariableDefItem(o.optString("name", ""), o.optString("type", "textReplacement")))
+                        }
+                    }
+                }
+                val sArr = root.optJSONArray("dataSets")
+                if (sArr != null) {
+                    sets = buildList {
+                        for (i in 0 until sArr.length()) {
+                            val o = sArr.optJSONObject(i) ?: continue
+                            val nm = o.optString("name", "")
+                            if (nm.isNotEmpty()) add(nm)
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                showStatus("Değişkenler yüklenemedi: ${translateEngineErrorTr(err)}", 3600L)
+            }
+            viewModelScope.launch(Dispatchers.Main) { onResult(defs, sets) }
+        }
+    }
+
+    fun defineVariablePro(varName: String, layerId: ULong, varType: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.defineVariablePro(varName, layerId, varType)
+                showActionHud("Değişken tanımlandı: $varName")
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Değişken tanımlanamadı: ${translateEngineErrorTr(err)}", 3600L)
+            }
+        }
+    }
+
+    fun saveVariableDatasetPro(datasetName: String, varName: String, kind: String, value: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.saveVariableDatasetPro(datasetName, varName, kind, value)
+                showActionHud("Veri kümesi kaydedildi: $datasetName")
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Veri kümesi kaydedilemedi: ${translateEngineErrorTr(err)}", 3600L)
+            }
+        }
+    }
+
+    fun applyVariableDatasetPro(datasetName: String) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.applyVariableDatasetPro(datasetName)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showActionHud("Veri kümesi uygulandı: $datasetName")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Veri kümesi uygulanamadı: ${translateEngineErrorTr(err)}", 3600L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun listChannelsAsync(onResult: (List<ChannelItem>) -> Unit) {
+        paintExecutor.execute {
+            val list = runCatching {
+                val root = org.json.JSONObject(engine.listChannelsJson())
+                buildList {
+                    val comps = root.optJSONArray("components") ?: root.optJSONArray("channels")
+                    if (comps != null) {
+                        for (i in 0 until comps.length()) {
+                            val o = comps.optJSONObject(i) ?: continue
+                            val nm = o.optString("name", "")
+                            if (nm.isBlank()) continue
+                            val kind = o.optString("kind", "Renk Kanalı")
+                            val del = kind.equals("alpha", true) || kind.equals("spot", true) || o.optBoolean("alpha", false)
+                            add(ChannelItem(nm, kind, o.optBoolean("visible", true), del))
+                        }
+                    }
+                    val alphas = root.optJSONArray("alpha") ?: root.optJSONArray("extra")
+                    if (alphas != null) {
+                        for (i in 0 until alphas.length()) {
+                            val o = alphas.optJSONObject(i) ?: continue
+                            val nm = o.optString("name", "")
+                            if (nm.isBlank()) continue
+                            val k = o.optString("indicates", "alpha")
+                            add(ChannelItem(nm, k, o.optBoolean("visible", false), true))
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                showStatus("Kanallar yüklenemedi: ${translateEngineErrorTr(err)}", 3600L)
+            }.getOrDefault(emptyList())
+            viewModelScope.launch(Dispatchers.Main) { onResult(list) }
+        }
+    }
+
+    fun newAlphaChannelPro(name: String, fromSelection: Boolean, onDone: () -> Unit = {}) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.newAlphaChannelPro(name, fromSelection)
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, isBusy = false) }
+                    showActionHud("Alfa kanalı oluşturuldu")
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Alfa kanalı oluşturulamadı: ${translateEngineErrorTr(err)}", 3600L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun newSpotChannelPro(name: String, colorHex: String, solidity: Float, onDone: () -> Unit = {}) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.newSpotChannelPro(name, colorHex, solidity)
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, isBusy = false) }
+                    showActionHud("Spot kanal oluşturuldu")
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Spot kanal oluşturulamadı: ${translateEngineErrorTr(err)}", 3600L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun deleteChannelPro(name: String, onDone: () -> Unit = {}) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.deleteChannelPro(name)
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, isBusy = false) }
+                    showActionHud("Kanal silindi: $name")
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Kanal silinemedi: ${translateEngineErrorTr(err)}", 3600L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun toggleChannelVisiblePro(name: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.toggleChannelVisiblePro(name)
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(docInfo = info) }
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Kanal görünürlüğü değiştirilemedi: ${translateEngineErrorTr(err)}", 3600L)
+            }
+        }
+    }
+
+    fun saveSelectionAsChannelPro(name: String, onDone: () -> Unit = {}) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.saveSelectionAsChannelPro(name)
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, isBusy = false) }
+                    showActionHud("Seçim kanala kaydedildi")
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Seçim kaydedilemedi: ${translateEngineErrorTr(err)}", 3600L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun loadChannelAsSelectionPro(name: String, invert: Boolean) {
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.loadChannelAsSelectionPro(name, invert)
+                    val selBounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, selectionBounds = selBounds, isBusy = false) }
+                    showActionHud("Kanal seçim olarak yüklendi: $name")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Kanal yüklenemedi: ${translateEngineErrorTr(err)}", 3600L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun splitChannelsPro(onDone: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.splitChannelsPro()
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
+                    val docs = parseOpenDocumentsLocked()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers,
+                            allLayerBounds = bounds,
+                            openDocuments = docs,
+                            fitCameraSignal = it.fitCameraSignal + 1,
+                            isBusy = false
+                        )
+                    }
+                    refreshLayerThumbnails(force = true)
+                    showActionHud("Kanallar ayrı sekmelere bölündü")
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Kanallar bölünemedi: ${translateEngineErrorTr(err)}", 3800L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun convertMultichannelPro(onDone: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.convertMultichannelPro()
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = true)
+                    showActionHud("Çoklu Kanal (Multichannel) moduna geçildi")
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Çoklu Kanal dönüşümü başarısız: ${translateEngineErrorTr(err)}", 3800L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun applyTrapPro(widthPx: Int) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.applyTrapPro(widthPx.coerceIn(1, 20).toUInt())
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, isBusy = false) }
+                    showActionHud("CMYK Trap uygulandı (${widthPx}px)")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Trap uygulanamadı (CMYK modu gerekli): ${translateEngineErrorTr(err)}", 4200L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
