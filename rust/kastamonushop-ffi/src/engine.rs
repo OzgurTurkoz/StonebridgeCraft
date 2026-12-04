@@ -22032,7 +22032,7 @@ LUT_3D_SIZE 2
         // 4) Multichannel conversion & CMYK Trap
         let eng2 = test_engine();
         eng2.new_document("parca8_cmyk".into(), 64, 64).expect("cmyk doc");
-        let _ = eng2.convert_color_mode("cmyk".into()).expect("to cmyk");
+        let _ = eng2.core.lock().session.execute("image.mode.cmyk", json!({})).expect("to cmyk");
         let _ = eng2.apply_trap_pro(2).expect("trap cmyk");
         let _ = eng2.convert_multichannel_pro().expect("multichannel");
     }
