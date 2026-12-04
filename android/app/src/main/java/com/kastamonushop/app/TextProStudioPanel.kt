@@ -54,6 +54,7 @@ private val TEXT_WARP_STYLES = listOf(
 
 @Composable
 internal fun TextProStudioPanel(
+    vm: EditorViewModel,
     s: StudioSessionState,
     docW: Float,
     studioFonts: List<EditorViewModel.StudioFontOption>,

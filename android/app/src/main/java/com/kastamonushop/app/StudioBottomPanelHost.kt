@@ -280,6 +280,7 @@ internal fun StudioBottomPanelHost(
                     val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
                     val docH = (state.docInfo?.height?.toInt() ?: 2048).toFloat()
                     TextProStudioPanel(
+                        vm = vm,
                         s = s,
                         docW = docW,
                         studioFonts = studioFonts,
