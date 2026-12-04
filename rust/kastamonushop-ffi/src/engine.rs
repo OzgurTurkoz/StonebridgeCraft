@@ -22624,12 +22624,13 @@ LUT_3D_SIZE 2
             .unwrap_or_else(|e| panic!("Failed to read ToolRegistryV2.kt at {:?}: {e}", reg_path));
 
         // 1. Collect all StudioToolSpec id = "..." values and assert uniqueness
+        let needle = "id = \"";
         let mut ids = std::collections::HashSet::new();
         let mut cursor = src.as_str();
         while let Some(pos) = cursor.find("StudioToolSpec(") {
             cursor = &cursor[pos + "StudioToolSpec(".len()..];
-            let id_pos = cursor.find("id = "").expect("StudioToolSpec missing id");
-            let after_id = &cursor[id_pos + "id = "".len()..];
+            let id_pos = cursor.find(needle).expect("StudioToolSpec missing id");
+            let after_id = &cursor[id_pos + needle.len()..];
             let end_q = after_id.find('"').expect("unterminated id string");
             let id = &after_id[..end_q];
             assert!(!id.is_empty(), "ToolRegistryV2 contains an empty tool id");
@@ -22646,20 +22647,20 @@ LUT_3D_SIZE 2
             "PATTERN_STAMP",
             "PERSPECTIVE_CROP_EDIT",
             "smartPortraitBlur",
-            "id = "light_distort"",
-            "id = "filter_gallery"",
-            "id = "smart_portrait_blur"",
-            "id = "remove_bg_pro"",
-            "id = "paint_eraser"",
-            "id = "proof_protanopia_pro"",
-            "id = "proof_deuteranopia_pro"",
-            "id = "duplicate_doc_pro"",
-            "id = "isolate_layer_pro"",
-            "id = "purge_history_ram_pro"",
-            "id = "reselect_pro"",
-            "id = "layer_via_cut_pro"",
-            "id = "copy_merged_pro"",
-            "id = "define_brush_selection_pro"",
+            r#"id = "light_distort""#,
+            r#"id = "filter_gallery""#,
+            r#"id = "smart_portrait_blur""#,
+            r#"id = "remove_bg_pro""#,
+            r#"id = "paint_eraser""#,
+            r#"id = "proof_protanopia_pro""#,
+            r#"id = "proof_deuteranopia_pro""#,
+            r#"id = "duplicate_doc_pro""#,
+            r#"id = "isolate_layer_pro""#,
+            r#"id = "purge_history_ram_pro""#,
+            r#"id = "reselect_pro""#,
+            r#"id = "layer_via_cut_pro""#,
+            r#"id = "copy_merged_pro""#,
+            r#"id = "define_brush_selection_pro""#,
         ] {
             assert!(
                 src.contains(required),
