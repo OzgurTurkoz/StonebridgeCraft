@@ -463,7 +463,7 @@ private fun SymmetryProPanel(
     val docW = (state.docInfo?.width ?: 2048u).toFloat()
     val docH = (state.docInfo?.height ?: 2048u).toFloat()
     var savedPaths by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(state.docInfo?.name) {
+    LaunchedEffect(state.docInfo?.name, state.docInfo?.width, state.docInfo?.height, state.layers.size) {
         vm.listSavedPathsAsync { savedPaths = it }
     }
 

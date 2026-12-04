@@ -422,6 +422,10 @@ fun StonebridgeStudioScreen(
             BottomPanel.SELECT_COLOR_RANGE_EDIT, BottomPanel.SELECT_SKY_EDIT, BottomPanel.SELECT_FOCUS_AREA_EDIT, BottomPanel.SELECT_MODIFY_EDIT -> {
                 s.hslTatActive = false; vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
+            BottomPanel.ART_GALLERY_PRO_EDIT -> {
+                s.artGalleryStack = emptyList(); vm.endProxyPreview()
+                s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
             BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT -> {
                 if (state.maskViewMode != "off") vm.setMaskViewMode("off")
                 vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
@@ -462,6 +466,7 @@ fun StonebridgeStudioScreen(
             })
             BottomPanel.CONTENT_AWARE_FILL_EDIT -> s.cafStrokes.isNotEmpty() || s.panelHasUnsavedEdits
             BottomPanel.CONTENT_AWARE_SCALE_EDIT -> s.casProtectStrokes.isNotEmpty() || s.panelHasUnsavedEdits
+            BottomPanel.ART_GALLERY_PRO_EDIT -> s.artGalleryStack.isNotEmpty() || s.panelHasUnsavedEdits
             BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT, BottomPanel.AUTO_ENHANCE_MENU, BottomPanel.QUICK_ACTIONS_MENU -> false
             else -> s.panelHasUnsavedEdits
         }
@@ -4747,7 +4752,10 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                 "Renk Körlüğü Önizleme: $modeLabel",
                                 color = Color.White,
                                 fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             TextButton(
                                 onClick = { vm.setColorBlindnessProofPro("off") },

@@ -196,6 +196,12 @@ internal fun RenderLightingProPanel(
                             "filter.render.tree" -> { s.renderProP1 = 1f; s.renderProP2 = 55f; s.renderProP3 = 100f }
                             "filter.render.fibers" -> { s.renderProP1 = 16f; s.renderProP2 = 4f }
                             "filter.render.pictureFrame" -> { s.renderProMode = "vineWithFlowers" }
+                            "filter.render.flame" -> {
+                                s.flameType = "candleLight"; s.flameStyle = "normal"
+                                s.flameLength = 150f; s.flameWidth = 40f
+                                s.flameTurbulent = 25f; s.flameOpacity = 80f
+                                s.flameColorHex = ""; s.flameNewLayer = true
+                            }
                         }
                         triggerPreview()
                     }
@@ -495,6 +501,7 @@ internal fun ArtFilterGalleryProPanel(
                 TextButton(
                     onClick = {
                         s.artGalleryStack = emptyList()
+                        s.panelHasUnsavedEdits = false
                         triggerGalleryPreview(emptyList(), s.artGalleryCmd)
                     },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
@@ -544,6 +551,7 @@ internal fun ArtFilterGalleryProPanel(
                                 onClick = {
                                     val updated = s.artGalleryStack.toMutableList().apply { removeAt(idx) }
                                     s.artGalleryStack = updated
+                                    if (updated.isEmpty()) s.panelHasUnsavedEdits = false
                                     triggerGalleryPreview(updated, s.artGalleryCmd)
                                 },
                                 modifier = Modifier.size(44.dp)

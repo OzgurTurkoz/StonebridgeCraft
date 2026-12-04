@@ -1692,6 +1692,29 @@ impl KastamonuEngine {
     }
 }
 
+fn sync_color_blindness_gpu_locked(guard: &EngineCore) {
+    let gpu_code = guard
+        .session
+        .active()
+        .map(|ds| {
+            let pv = guard.session.color.proof(ds.doc().id);
+            if !pv.enabled {
+                0u32
+            } else {
+                match pv.setup.kind.id() {
+                    "colorBlindnessProtanopia" => 1u32,
+                    "colorBlindnessDeuteranopia" => 2u32,
+                    _ => 0u32,
+                }
+            }
+        })
+        .unwrap_or(0u32);
+    #[cfg(target_os = "android")]
+    crate::surface_jni::set_color_blindness_mode(gpu_code);
+    #[cfg(not(target_os = "android"))]
+    let _ = gpu_code;
+}
+
 fn clear_live_sessions_on_doc_switch(guard: &mut EngineCore) {
     guard.live_stroke = None;
     guard.live_dab = None;
@@ -1704,6 +1727,7 @@ fn clear_live_sessions_on_doc_switch(guard: &mut EngineCore) {
     guard.transform_hidden_layer = None;
     guard.dismiss_compare();
     guard.original_snapshot = guard.session.active().map(|ds| Arc::clone(ds.doc()));
+    sync_color_blindness_gpu_locked(guard);
 }
 
 fn sample_to_json(pt: &StrokeSample) -> Value {
@@ -2733,6 +2757,7 @@ impl KastamonuEngine {
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.capture_original_snapshot();
+        sync_color_blindness_gpu_locked(&guard);
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -2759,6 +2784,7 @@ impl KastamonuEngine {
             guard.session.set_active_layer(Some(tid));
         }
         guard.capture_original_snapshot();
+        sync_color_blindness_gpu_locked(&guard);
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -2799,6 +2825,7 @@ impl KastamonuEngine {
         guard.session.set_active(idx);
         guard.session.set_active_layer(Some(bg_id));
         guard.capture_original_snapshot();
+        sync_color_blindness_gpu_locked(&guard);
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -15146,6 +15173,13 @@ impl KastamonuEngine {
             "filter.noise.median" | "filter.noise.dustAndScratches"
         );
         if let Some(obj) = params.as_object_mut() {
+            if cmd_id == "filter.render.flame" {
+                for k in ["length", "width"] {
+                    if let Some(v) = obj.get(k).and_then(Value::as_f64) {
+                        obj.insert(k.to_string(), json!((v * scale).round().max(1.0) as i64));
+                    }
+                }
+            }
             for k in ["radius", "distance", "horizontal", "vertical"] {
                 if let Some(v) = obj.get(k).and_then(Value::as_f64) {
                     if k == "horizontal" || k == "vertical" || (k == "radius" && int_radius_cmd) {
@@ -18330,11 +18364,14 @@ impl KastamonuEngine {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
-        // Ensure composite pixel target so paste always creates a new layer instead of pasting into a targeted channel/mask
-        if let Err(e) = guard.session.execute("channel.target.composite", json!({})) {
-            let msg = e.to_string();
-            if !msg.contains("composite") && !msg.contains("single") {
-                // Single-channel docs may not have a composite slot; continue safely
+        // Ensure composite pixel target on multi-channel docs so paste always creates a new layer instead of targeting a channel/mask
+        let is_multichannel = guard
+            .active_document()
+            .is_some_and(|d| !matches!(d.mode, ColorMode::Grayscale | ColorMode::Bitmap));
+        if is_multichannel {
+            if let Err(e) = guard.session.execute("channel.target.composite", json!({})) {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
             }
         }
         if let Err(e) = guard.session.execute("edit.pasteSpecial.pasteInPlace", json!({})) {

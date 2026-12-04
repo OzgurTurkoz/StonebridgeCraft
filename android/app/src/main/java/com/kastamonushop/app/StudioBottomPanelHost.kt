@@ -216,6 +216,7 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.SELECT_MENU -> SelectMenuPanel(
                     vm = vm,
                     state = state,
+                    onBrushDefined = { s.brushPresetsRefreshTick++ },
                     onOpenToolPicker = {
                         s.showToolPopover = false
                         s.activeWorkspaceV2 = StudioWorkspace.SELECT

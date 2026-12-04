@@ -2504,6 +2504,7 @@ class EditorViewModel : ViewModel() {
                         bwLayerId = null,
                         invertLayerId = null,
                         symmetryMode = "off",
+                        colorBlindnessMode = engine.getColorBlindnessProofPro(),
                         rulerEnabled = false,
                         activeTool = ActiveTool.NONE,
                         fitCameraSignal = it.fitCameraSignal + 1
@@ -5202,6 +5203,7 @@ class EditorViewModel : ViewModel() {
                         bwLayerId = null,
                         invertLayerId = null,
                         symmetryMode = "off",
+                        colorBlindnessMode = engine.getColorBlindnessProofPro(),
                         rulerEnabled = false,
                         activeTool = ActiveTool.NONE,
                         fitCameraSignal = it.fitCameraSignal + 1
@@ -5229,6 +5231,7 @@ class EditorViewModel : ViewModel() {
                         bwLayerId = null,
                         invertLayerId = null,
                         symmetryMode = "off",
+                        colorBlindnessMode = engine.getColorBlindnessProofPro(),
                         rulerEnabled = false,
                         activeTool = ActiveTool.NONE,
                         fitCameraSignal = it.fitCameraSignal + 1
@@ -9383,6 +9386,7 @@ class EditorViewModel : ViewModel() {
                             layers = layers,
                             allLayerBounds = bounds,
                             openDocuments = docs,
+                            colorBlindnessMode = engine.getColorBlindnessProofPro(),
                             fitCameraSignal = it.fitCameraSignal + 1,
                             isBusy = false
                         )
@@ -9417,6 +9421,7 @@ class EditorViewModel : ViewModel() {
                             layers = layers,
                             allLayerBounds = bounds,
                             openDocuments = docs,
+                            colorBlindnessMode = engine.getColorBlindnessProofPro(),
                             fitCameraSignal = it.fitCameraSignal + 1,
                             isBusy = false
                         )
@@ -9451,6 +9456,7 @@ class EditorViewModel : ViewModel() {
                             layers = layers,
                             allLayerBounds = bounds,
                             openDocuments = docs,
+                            colorBlindnessMode = engine.getColorBlindnessProofPro(),
                             fitCameraSignal = it.fitCameraSignal + 1,
                             isBusy = false
                         )
@@ -9643,6 +9649,7 @@ class EditorViewModel : ViewModel() {
                             layers = layers,
                             allLayerBounds = bounds,
                             openDocuments = docs,
+                            colorBlindnessMode = engine.getColorBlindnessProofPro(),
                             fitCameraSignal = it.fitCameraSignal + 1,
                             isBusy = false
                         )
@@ -10240,6 +10247,7 @@ class EditorViewModel : ViewModel() {
                             layers = layers,
                             allLayerBounds = bounds,
                             openDocuments = docs,
+                            colorBlindnessMode = engine.getColorBlindnessProofPro(),
                             fitCameraSignal = it.fitCameraSignal + 1,
                             isBusy = false
                         )
@@ -10449,7 +10457,8 @@ class EditorViewModel : ViewModel() {
 
     fun nextUniqueStampBrushName(base: String = "İmza Damga"): String {
         stampBrushSeq += 1
-        return "$base $stampBrushSeq"
+        val ts = java.text.SimpleDateFormat("HHmmss", java.util.Locale.US).format(java.util.Date())
+        return "$base $ts-$stampBrushSeq"
     }
 
     fun defineBrushFromSelectionPro(name: String, onDefined: (String) -> Unit = {}) {

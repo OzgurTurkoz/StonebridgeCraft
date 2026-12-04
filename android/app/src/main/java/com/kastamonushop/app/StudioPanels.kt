@@ -1930,6 +1930,7 @@ internal fun SelectMenuPanel(
     onOpenSelectModify: () -> Unit = {},
     onOpenRefineEdge: () -> Unit = {},
     onOpenTransformSelection: () -> Unit = {},
+    onBrushDefined: () -> Unit = {},
     onClose: () -> Unit
 ) {
     var showActionsSheet by remember { mutableStateOf(false) }
@@ -2130,6 +2131,7 @@ internal fun SelectMenuPanel(
                         SelectActionTile(Icons.Default.Brush, "Fırça / İmza Yap", Modifier.weight(1f)) {
                             showActionsSheet = false
                             vm.defineBrushFromSelectionPro(vm.nextUniqueStampBrushName()) {
+                                onBrushDefined()
                                 vm.setTool(ActiveTool.BRUSH)
                             }
                         }
