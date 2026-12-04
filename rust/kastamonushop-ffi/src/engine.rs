@@ -18412,7 +18412,7 @@ impl KastamonuEngine {
         let Some(ds) = guard.session.active() else {
             return "off".to_string();
         };
-        let pv = guard.session.colors.proof(ds.doc().id);
+        let pv = guard.session.color.proof(ds.doc().id);
         if !pv.enabled {
             return "off".to_string();
         }
