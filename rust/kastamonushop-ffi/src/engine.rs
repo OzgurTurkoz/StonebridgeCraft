@@ -22680,7 +22680,7 @@ LUT_3D_SIZE 2
 
         // 1. Vector Pen "stroke" must use real `paint.stroke` and actually paint red pixels
         let pts_json = json!([[16.0, 48.0], [80.0, 48.0]]).to_string();
-        eng.apply_bezier_path_pro(pts_json, false, "stroke".into(), "#FF0000".into(), 10.0)
+        eng.apply_bezier_path_pro(pts_json, false, "stroke".into(), 10.0, "#FF0000".into())
             .expect("pen stroke must succeed via paint.stroke");
         {
             let guard = eng.core.lock();
