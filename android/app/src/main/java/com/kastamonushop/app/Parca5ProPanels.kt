@@ -777,8 +777,6 @@ private val FILTER_PRO_SPECS = listOf(
     FilterProSpec("filter.blur.surfaceBlur", "Yüzey Bulanıklığı", 0, d1 = 8f, d2 = 20f),
     FilterProSpec("filter.blur.boxBlur", "Kutu Bulanıklığı", 0, d1 = 6f),
     FilterProSpec("filter.blur.smartBlur", "Akıllı Bulanıklık", 0, d1 = 5f, d2 = 25f),
-    FilterProSpec("filter.blurGallery.tiltShift", "Tilt-Shift", 0, d1 = 15f, d2 = 30f),
-    FilterProSpec("filter.blurGallery.irisBlur", "İris Bulanıklığı", 0, d1 = 15f, d2 = 35f),
     FilterProSpec("filter.blurGallery.fieldBlur", "Alan Bulanıklığı", 0),
     FilterProSpec("filter.blurGallery.spinBlur", "Döndürme Bulanıklığı", 0),
     FilterProSpec("filter.blurGallery.pathBlur", "Yol Bulanıklığı", 0),
@@ -794,7 +792,6 @@ private val FILTER_PRO_SPECS = listOf(
     FilterProSpec("filter.noise.median", "Medyan", 2, d1 = 2f),
     // Tab 3: Stilize & Özel
     FilterProSpec("image.adjustments.hdrToning", "HDR Tonlama", 3, d1 = 1.2f, d2 = 30f, d3 = 20f),
-    FilterProSpec("filter.other.colorToAlpha", "Rengi Şeffaf Yap", 3, d1 = 25f),
     FilterProSpec("filter.stylize.wind", "Rüzgar", 3, dMode = "wind"),
     FilterProSpec("filter.stylize.findEdges", "Kenarları Bul", 3),
     FilterProSpec("filter.stylize.solarize", "Solarize", 3),
@@ -818,8 +815,6 @@ private fun buildFilterProJson(s: StudioSessionState): String {
         "filter.blur.surfaceBlur" -> String.format(loc, """{"radius":%.1f,"threshold":%d}""", s.filterProP1.coerceIn(1f, 100f), s.filterProP2.roundToInt().coerceIn(2, 255))
         "filter.blur.boxBlur" -> String.format(loc, """{"radius":%.1f}""", s.filterProP1.coerceIn(1f, 200f))
         "filter.blur.smartBlur" -> String.format(loc, """{"radius":%.1f,"threshold":%.1f}""", s.filterProP1.coerceIn(0.5f, 100f), s.filterProP2.coerceIn(1f, 100f))
-        "filter.blurGallery.tiltShift" -> String.format(loc, """{"blur":%.1f}""", s.filterProP1.coerceIn(1f, 100f))
-        "filter.blurGallery.irisBlur" -> String.format(loc, """{"blur":%.1f}""", s.filterProP1.coerceIn(1f, 100f))
         "filter.sharpen.unsharpMask" -> String.format(loc, """{"amount":%.1f,"radius":%.2f,"threshold":%d}""", s.filterProP1.coerceIn(1f, 500f), s.filterProP2.coerceIn(0.1f, 64f), s.filterProP3.roundToInt().coerceIn(0, 255))
         "filter.sharpen.smartSharpen" -> String.format(loc, """{"amount":%.1f,"radius":%.2f,"reduceNoise":%.1f}""", s.filterProP1.coerceIn(1f, 500f), s.filterProP2.coerceIn(0.1f, 64f), s.filterProP3.coerceIn(0f, 100f))
         "filter.other.highPass" -> String.format(loc, """{"radius":%.2f}""", s.filterProP1.coerceIn(0.1f, 250f))
@@ -828,7 +823,6 @@ private fun buildFilterProJson(s: StudioSessionState): String {
         "filter.noise.dustAndScratches" -> String.format(loc, """{"radius":%d,"threshold":%d}""", s.filterProP1.roundToInt().coerceIn(1, 50), s.filterProP2.roundToInt().coerceIn(0, 255))
         "filter.noise.median" -> String.format(loc, """{"radius":%d}""", s.filterProP1.roundToInt().coerceIn(1, 50))
         "image.adjustments.hdrToning" -> String.format(loc, """{"strength":%.2f,"detail":%.1f,"saturation":%.1f}""", s.filterProP1.coerceIn(0.1f, 4.0f), s.filterProP2.coerceIn(-100f, 300f), s.filterProP3.coerceIn(-100f, 100f))
-        "filter.other.colorToAlpha" -> String.format(loc, """{"color":"%s","transparencyThreshold":%.2f}""", s.filterProColorHex, (s.filterProP1 / 100f).coerceIn(0f, 0.95f))
         "filter.stylize.wind" -> String.format(loc, """{"method":"%s","direction":"%s"}""", if (s.filterProMode in listOf("wind", "blast", "stagger")) s.filterProMode else "wind", if (s.filterProFlag) "fromLeft" else "fromRight")
         "filter.other.offset" -> String.format(loc, """{"horizontal":%d,"vertical":%d,"undefinedAreas":"%s"}""", s.filterProP1.roundToInt(), s.filterProP2.roundToInt(), if (s.filterProMode in listOf("wrap", "repeat", "transparent")) s.filterProMode else "wrap")
         "filter.distort.pinch" -> String.format(loc, """{"amount":%.1f}""", s.filterProP1.coerceIn(-100f, 100f))

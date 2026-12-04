@@ -442,108 +442,6 @@ internal fun StudioBottomPanelHost(
                     )
                 }
 
-                BottomPanel.ADJUST_MENU -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        IconButton(onClick = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }, modifier = Modifier.size(44.dp)) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White, modifier = Modifier.size(20.dp))
-                        }
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .horizontalScroll(adjustScrollState),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SlimToolChip(Icons.Default.AutoFixHigh, "Oto", false, onClick = { s.activePanel = BottomPanel.AUTO_ENHANCE_MENU }
-                            )
-                            SlimToolChip(Icons.Default.Camera, "Lens", false, onClick = {
-                                    s.lensDistortion = 0f; s.lensVignette = 0f
-                                    s.lensRedCyan = 0f; s.lensBlueYellow = 0f
-                                    s.lensVertical = 0f; s.lensHorizontal = 0f
-                                    vm.beginProxyPreview()
-                                    s.activePanel = BottomPanel.LENS_CORRECTION_EDIT
-                                }
-                            )
-                            SlimToolChip(Icons.Default.ColorLens, "3D LUT", false, onClick = {
-                                    vm.beginProxyPreview()
-                                    s.activePanel = BottomPanel.LUT_IMPORT_EDIT
-                                }
-                            )
-                            SlimToolChip(Icons.Default.WbSunny, "Kamera", false, onClick = {
-                                    s.camExposureVal = 0f; s.camShadowsVal = 0f; s.camHighlightsVal = 0f; s.camVibranceVal = 0f
-                                    s.camTempVal = 0f; s.camTintVal = 0f; s.camClarityVal = 0f; s.camDehazeVal = 0f
-                                    s.showCamFineTune = false
-                                    vm.beginProxyPreview()
-                                    s.activePanel = BottomPanel.CAMERA_LIGHT_LIVE
-                                }
-                            )
-                            SlimToolChip(Icons.Default.Brightness6, "Işık", false, onClick = {
-                                    s.brightnessVal = 0f
-                                    s.contrastVal = 0f
-                                    vm.beginProxyPreview()
-                                    s.activePanel = BottomPanel.LIGHT_LIVE
-                                }
-                            )
-                            SlimToolChip(Icons.Default.Palette, "Renk", false, onClick = {
-                                    s.hueVal = 0f
-                                    s.saturationVal = 0f
-                                    vm.beginProxyPreview()
-                                    s.activePanel = BottomPanel.COLOR_LIVE
-                                }
-                            )
-                            SlimToolChip(Icons.Default.Equalizer, "Düzeyler", false, onClick = {
-                                    s.levelsBlackVal = 0f
-                                    s.levelsGammaVal = 1f
-                                    s.levelsWhiteVal = 255f
-                                    vm.beginProxyPreview()
-                                    s.activePanel = BottomPanel.LEVELS_LIVE
-                                }
-                            )
-                            SlimToolChip(Icons.Default.ColorLens, "Denge", false, onClick = {
-                                    s.cbCyanRedVal = 0f
-                                    s.cbMagentaGreenVal = 0f
-                                    s.cbYellowBlueVal = 0f
-                                    vm.beginProxyPreview()
-                                    s.activePanel = BottomPanel.COLOR_BAL_LIVE
-                                }
-                            )
-                            SlimToolChip(Icons.Default.ShowChart, "Eğriler", false, onClick = {
-                                    s.curveBlackVal = 0.0f
-                                    s.curveShadowVal = 0.25f
-                                    s.curveMidVal = 0.50f
-                                    s.curveHighVal = 0.75f
-                                    s.curveWhiteVal = 1.0f
-                                    s.curveOverlayExpanded = false
-                                    vm.beginProxyPreview()
-                                    s.activePanel = BottomPanel.CURVES_LIVE
-                                }
-                            )
-                            SlimToolChip(Icons.Default.Gradient, "HSL", false, onClick = {
-                                    s.hslBandIdx = 0
-                                    s.hslHue = List(8) { 0f }
-                                    s.hslSat = List(8) { 0f }
-                                    s.hslLum = List(8) { 0f }
-                                    vm.beginProxyPreview()
-                                    s.activePanel = BottomPanel.HSL_MIXER_LIVE
-                                }
-                            )
-                            SlimToolChip(Icons.Default.FilterFrames, "Poster", false, onClick = {
-                                    s.posterMode = true
-                                    s.posterLevels = 6f
-                                    s.threshLevel = 128f
-                                    s.posterTouched = false
-                                    vm.beginProxyPreview()
-                                    s.activePanel = BottomPanel.POSTER_THRESH_LIVE
-                                }
-                            )
-                        }
-                    }
-                }
-
                 BottomPanel.CAMERA_LIGHT_LIVE -> CameraRawProPanel(
                     s = s,
                     onPreview = { vm.updateProxyCameraRawJson(buildCameraRawProJson(s)) },
@@ -1146,32 +1044,6 @@ internal fun StudioBottomPanelHost(
                         }
                     }
                 }
-
-                BottomPanel.FILTER_MENU -> FilterMenuPanel(
-                    onClose = { vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
-                    onBlur = { s.blurRadiusVal = 0f; vm.beginProxyPreview(); s.activePanel = BottomPanel.BLUR_EDIT },
-                    onSharpen = { s.sharpenAmountVal = 0f; vm.beginProxyPreview(); s.activePanel = BottomPanel.SHARPEN_EDIT },
-                    onMotion = {
-                        s.motionBlurAngle = 0f; s.motionBlurDistance = 24f
-                        vm.beginProxyPreview(); vm.updateProxyMotionBlur(s.motionBlurAngle, s.motionBlurDistance)
-                        s.activePanel = BottomPanel.MOTION_BLUR_EDIT
-                    },
-                    onRadial = {
-                        s.radialBlurAmount = 14f; s.radialBlurMethod = "zoom"
-                        vm.beginProxyPreview(); vm.updateProxyRadialBlur(s.radialBlurAmount, s.radialBlurMethod)
-                        s.activePanel = BottomPanel.RADIAL_BLUR_EDIT
-                    },
-                    onGallery = {
-                        s.galleryKind = "none"; s.galleryAmount = 45f; s.galleryDetail = 50f
-                        vm.loadGalleryThumbs(); vm.beginProxyPreview()
-                        s.activePanel = BottomPanel.FILTER_GALLERY_EDIT
-                    },
-                    onLightDistort = {
-                        s.ldKind = "none"; s.ldAmount = 50f; s.ldDetail = 45f; s.ldX = 35f; s.ldY = 30f; s.ldVariant = "moviePrime"
-                        vm.loadLightDistortThumbs(); vm.beginProxyPreview()
-                        s.activePanel = BottomPanel.LIGHT_DISTORT_EDIT
-                    }
-                )
 
                 BottomPanel.BLUR_EDIT -> BlurEditPanel(
                     radius = s.blurRadiusVal,
@@ -2041,7 +1913,6 @@ internal fun StudioBottomPanelHost(
                     onPickFrameImage = onPickFrameImage
                 )
                 BottomPanel.REMOVE_BG_PRO_EDIT,
-                BottomPanel.PERSPECTIVE_CROP_PRO_EDIT,
                 BottomPanel.VANISHING_POINT_EDIT -> Parca9ExtendedPanelHost(
                     panel = panel,
                     vm = vm,

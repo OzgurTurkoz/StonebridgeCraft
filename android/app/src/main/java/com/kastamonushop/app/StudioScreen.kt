@@ -1283,7 +1283,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
 
         // Parça 9: Interactive 4-Corner Perspective Crop & 3D Vanishing Point Overlay
         AnimatedVisibility(
-            visible = s.activePanel == BottomPanel.PERSPECTIVE_CROP_PRO_EDIT || s.activePanel == BottomPanel.VANISHING_POINT_EDIT,
+            visible = s.activePanel == BottomPanel.VANISHING_POINT_EDIT,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(140))
         ) {

@@ -63,7 +63,6 @@ internal fun Parca9ExtendedPanelHost(
     }
     when (panel) {
         BottomPanel.REMOVE_BG_PRO_EDIT -> RemoveBackgroundProPanel(vm, state, s, closeToDock, commitToDock)
-        BottomPanel.PERSPECTIVE_CROP_PRO_EDIT -> PerspectiveCropProPanel(vm, state, s, closeToDock, commitToDock)
         BottomPanel.VANISHING_POINT_EDIT -> VanishingPointProPanel(vm, state, s, onPickVpPasteImage, closeToDock, commitToDock)
         else -> Unit
     }
