@@ -59,6 +59,7 @@ enum class ActiveTool {
     NONE,
     BRUSH,
     ERASER,
+    PAINT_ERASER,
     EYEDROPPER,
     SPOT_HEAL,
     SMUDGE,
@@ -189,6 +190,7 @@ data class EditorUiState(
     val statusMessage: String? = null,
     val isBusy: Boolean = false,
     val openDocuments: List<OpenDocumentTab> = emptyList(),
+    val paintRecoveryHint: String? = null,
     val fitCameraSignal: Int = 0,
     val brushSpacing: Float = 0.15f,
     val brushScatter: Float = 0f,
@@ -4242,7 +4244,13 @@ class EditorViewModel : ViewModel() {
         if (isBrushOrEraser) {
             val activeLayer = s.layers.firstOrNull { it.isActive }
             if (activeLayer?.locked == true) {
-                showStatus("Orijinal fotoğraf kilitli — düzenlemek için Katman panelinden kilidi açabilirsin", 3200L)
+                triggerPaintRecoveryHint("Aktif katman kilitli — üstüne yeni çizim katmanı ekleyebilirsin")
+                showStatus("Aktif katman kilitli — üstüne çizim katmanı açabilir veya kilidi kaldırabilirsin", 3200L)
+                return
+            }
+            if (activeLayer != null && (activeLayer.isText || activeLayer.isGroup || activeLayer.isSmartObject)) {
+                triggerPaintRecoveryHint("Aktif katman raster değil (${activeLayer.name}) — üstüne çizim katmanı aç")
+                showStatus("Bu katman türüne doğrudan çizilemez — üstüne yeni çizim katmanı aç", 3200L)
                 return
             }
         }
@@ -10068,13 +10076,14 @@ class EditorViewModel : ViewModel() {
             val list = runCatching {
                 val root = org.json.JSONObject(engine.listChannelsJson())
                 buildList {
-                    val comps = root.optJSONArray("components") ?: root.optJSONArray("channels")
+                    val comps = root.optJSONArray("colors") ?: root.optJSONArray("components") ?: root.optJSONArray("channels")
                     if (comps != null) {
                         for (i in 0 until comps.length()) {
                             val o = comps.optJSONObject(i) ?: continue
                             val nm = o.optString("name", "")
                             if (nm.isBlank()) continue
-                            val kind = o.optString("kind", "Renk Kanalı")
+                            val rawKind = o.optString("kind", "")
+                            val kind = if (rawKind.isBlank()) "Renk Kanalı" else rawKind
                             val del = kind.equals("alpha", true) || kind.equals("spot", true) || o.optBoolean("alpha", false)
                             add(ChannelItem(nm, kind, o.optBoolean("visible", true), del))
                         }
@@ -10085,7 +10094,8 @@ class EditorViewModel : ViewModel() {
                             val o = alphas.optJSONObject(i) ?: continue
                             val nm = o.optString("name", "")
                             if (nm.isBlank()) continue
-                            val k = o.optString("indicates", "alpha")
+                            val isSpot = !o.isNull("spot")
+                            val k = if (isSpot) "Spot Kanal" else "Alfa Kanalı"
                             add(ChannelItem(nm, k, o.optBoolean("visible", false), true))
                         }
                     }
@@ -10261,6 +10271,44 @@ class EditorViewModel : ViewModel() {
                 }.onFailure { err ->
                     _uiState.update { it.copy(isBusy = false) }
                     showStatus("Çoklu Kanal dönüşümü başarısız: ${translateEngineErrorTr(err)}", 3800L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun dismissPaintRecoveryHint() {
+        _uiState.update { it.copy(paintRecoveryHint = null) }
+    }
+
+    fun triggerPaintRecoveryHint(reason: String) {
+        _uiState.update { it.copy(paintRecoveryHint = reason) }
+    }
+
+    fun applyPaintEraserStroke(samples: List<StrokeSample>) {
+        if (samples.isEmpty()) return
+        invalidateProxyQueue()
+        val s = _uiState.value
+        _uiState.update { it.copy(isBusy = true, paintRecoveryHint = null) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.applyPaintEraserStroke(samples, s.brushSize, s.brushHardness, s.brushOpacity)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                }.onFailure { err ->
+                    val msg = translateEngineErrorTr(err)
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            paintRecoveryHint = if (msg.contains("kilitli", true) || msg.contains("raster", true)) msg else it.paintRecoveryHint
+                        )
+                    }
+                    showStatus("Boya silgisi uygulanamadı: $msg", 3600L)
                 }
             } finally {
                 _uiState.update { it.copy(isBusy = false) }

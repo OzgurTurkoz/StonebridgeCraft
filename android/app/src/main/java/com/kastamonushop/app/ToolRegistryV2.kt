@@ -404,6 +404,19 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.DRAW_MENU
         },
         StudioToolSpec(
+            id = "paint_eraser",
+            title = "Boya Silgisi (Resmi Koru)",
+            workspace = StudioWorkspace.DRAW,
+            group = "Temel Çizim",
+            icon = Icons.Default.History,
+            keywords = listOf("boya silgisi", "resmi koru", "silgi", "fırça sil", "erase to history"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.PAINT_ERASER)
+            s.showToolPopover = false
+            s.activePanel = BottomPanel.DRAW_MENU
+        },
+        StudioToolSpec(
             id = "bucket",
             title = "Boya Kovası",
             workspace = StudioWorkspace.DRAW,

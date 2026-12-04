@@ -460,6 +460,12 @@ internal fun FacePortraitProPanel(
             )
         }
 
+        Text(
+            "Ayarları seçip 'Uygula'ya dokunun (tek Geri Al ile geri alınabilir)",
+            color = StudioDesignTokens.TextMuted,
+            fontSize = 10.5.sp
+        )
+
         // 4 Landmark-Guided Portrait Sliders
         CompactSliderRow(
             label = "Cilt Yumuşatma (Göz/Ağız Korumalı)",

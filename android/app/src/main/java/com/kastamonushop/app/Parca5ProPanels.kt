@@ -509,7 +509,11 @@ internal fun GradientProPanel(
             )
             ProPill(
                 selected = false,
-                onClick = { vm.resetGradientPresetsPro { s.gradRefreshTick++ } },
+                onClick = {
+                    s.confirmDestructiveAction = "Özel degrade şablonları varsayılana sıfırlansın mı?" to {
+                        vm.resetGradientPresetsPro { s.gradRefreshTick++ }
+                    }
+                },
                 label = { Text("Sıfırla", fontSize = 10.sp, color = Color(0xFFFF8A8A)) }
             )
             engineGradPresets.forEach { (name, colors) ->
@@ -1088,6 +1092,7 @@ internal fun VisualHistoryDrawer(
                 }
 
                 var editingSnapId by remember { mutableStateOf<ULong?>(null) }
+                var showClearHistoryConfirm by remember { mutableStateOf(false) }
                 var editingSnapName by remember { mutableStateOf("") }
 
                 // Quick actions row
@@ -1118,7 +1123,7 @@ internal fun VisualHistoryDrawer(
                     }
                     if ((hData?.states?.size ?: 0) > 1) {
                         OutlinedButton(
-                            onClick = { vm.clearHistoryStatesPro() },
+                            onClick = { showClearHistoryConfirm = true },
                             modifier = Modifier.heightIn(min = 44.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                             border = BorderStroke(1.dp, Color(0x66FF8A8A))
@@ -1126,6 +1131,21 @@ internal fun VisualHistoryDrawer(
                             Text("Temizle", fontSize = 11.sp, color = Color(0xFFFF8A8A), maxLines = 1)
                         }
                     }
+                }
+                if (showClearHistoryConfirm) {
+                    AlertDialog(
+                        onDismissRequest = { showClearHistoryConfirm = false },
+                        containerColor = Color(0xFF1A1E29),
+                        title = { Text("Onay", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+                        text = { Text("Tüm geri alma geçmişi temizlenecek. Devam edilsin mi?", color = Color(0xFFB4BCD0), fontSize = 13.sp) },
+                        dismissButton = { TextButton(onClick = { showClearHistoryConfirm = false }) { Text("İptal") } },
+                        confirmButton = {
+                            Button(onClick = {
+                                showClearHistoryConfirm = false
+                                vm.clearHistoryStatesPro()
+                            }) { Text("Onayla") }
+                        }
+                    )
                     if (hData?.canFade == true) {
                         OutlinedButton(
                             onClick = {
@@ -1212,7 +1232,7 @@ internal fun VisualHistoryDrawer(
                                             Text("${item.index}", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                         }
                                         Text(
-                                            text = item.label,
+                                            text = localizeEngineLabelTr(item.label),
                                             color = if (item.isRedo) Color(0xFF7D869C) else Color.White,
                                             fontSize = 12.sp,
                                             fontWeight = if (item.isCurrent) FontWeight.Bold else FontWeight.Normal,

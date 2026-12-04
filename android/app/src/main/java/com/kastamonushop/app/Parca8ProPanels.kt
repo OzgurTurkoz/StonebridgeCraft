@@ -258,7 +258,11 @@ private fun PaletteHarmonyProPanel(
             )
             ProPill(
                 selected = false,
-                onClick = { vm.resetSwatchesPro { s.swatchRefreshTick++ } },
+                onClick = {
+                    s.confirmDestructiveAction = "Özel renk kartelaları varsayılana sıfırlansın mı?" to {
+                        vm.resetSwatchesPro { s.swatchRefreshTick++ }
+                    }
+                },
                 label = { Text("Kartela Sıfırla", fontSize = 10.sp, color = Color(0xFFFF8A8A)) }
             )
         }
@@ -665,7 +669,11 @@ private fun BrushDynamicsProPanel(
             )
             ProPill(
                 selected = false,
-                onClick = { vm.resetToolPresetsPro { reloadToolPresets() } },
+                onClick = {
+                    s.confirmDestructiveAction = "Özel araç şablonları varsayılana sıfırlansın mı?" to {
+                        vm.resetToolPresetsPro { reloadToolPresets() }
+                    }
+                },
                 label = { Text("Sıfırla", fontSize = 10.sp, color = Color(0xFFFF8A8A)) }
             )
             engineToolPresets.forEach { tp ->

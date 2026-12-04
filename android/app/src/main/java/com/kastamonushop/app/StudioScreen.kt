@@ -337,7 +337,59 @@ fun StonebridgeStudioScreen(
     LaunchedEffect(s.showToolPopover) {
         if (s.showToolPopover) s.activeWorkspaceV2 = null
     }
-    LaunchedEffect(s.activePanel) { s.singleFingerPanMode = false }
+    LaunchedEffect(s.activePanel) {
+        s.singleFingerPanMode = false
+        s.panelHasUnsavedEdits = false
+    }
+
+    fun performCloseActivePanel() {
+        s.singleFingerPanMode = false
+        s.panelHasUnsavedEdits = false
+        when (s.activePanel) {
+            BottomPanel.LIGHT_LIVE, BottomPanel.COLOR_LIVE, BottomPanel.LEVELS_LIVE, BottomPanel.COLOR_BAL_LIVE, BottomPanel.CURVES_LIVE,
+            BottomPanel.BW_PRO_EDIT, BottomPanel.PHOTO_FILTER_EDIT, BottomPanel.SELECTIVE_COLOR_EDIT, BottomPanel.CHANNEL_MIXER_EDIT, BottomPanel.GRADIENT_MAP_EDIT -> {
+                s.curveOverlayExpanded = false; clearAdjustGpuPreviewOnly(); vm.endProxyPreview()
+                s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
+            BottomPanel.BLUR_EDIT, BottomPanel.SHARPEN_EDIT -> {
+                s.curveOverlayExpanded = false; clearAdjustGpuPreviewOnly(); vm.endProxyPreview()
+                s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
+            BottomPanel.MIRROR_EDIT -> {
+                clearGpuPreview()
+                s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
+            BottomPanel.CROP_MENU -> {
+                if (s.pendingQuarterTurns != 0 || s.pendingFlipH || s.pendingFlipV) clearGpuPreview()
+                s.activePanel = BottomPanel.DOCK
+            }
+            BottomPanel.CROP_RATIO_EDIT, BottomPanel.PERSPECTIVE_CROP_EDIT -> { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            BottomPanel.IMAGE_RESIZE_EDIT, BottomPanel.PUPPET_WARP_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            BottomPanel.LAYER_TRANSFORM -> { vm.clearActiveLayerPreview(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK }
+            BottomPanel.LAYER_FX_EDIT, BottomPanel.BLEND_IF_EDIT, BottomPanel.GRADIENT_EDIT, BottomPanel.SHAPE_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK }
+            BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.LUT_IMPORT_EDIT -> { s.curveOverlayExpanded = false; clearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            BottomPanel.LIQUIFY_EDIT -> { vm.cancelLiquify(); s.liquifyCursorScreen = null; s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            BottomPanel.AUTO_ENHANCE_MENU -> { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            BottomPanel.CINEMA_LOOK_EDIT, BottomPanel.MOTION_BLUR_EDIT, BottomPanel.RADIAL_BLUR_EDIT, BottomPanel.FILTER_GALLERY_EDIT, BottomPanel.LIGHT_DISTORT_EDIT,
+            BottomPanel.HSL_MIXER_LIVE, BottomPanel.POSTER_THRESH_LIVE -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            else -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+        }
+    }
+
+    fun requestCloseActivePanel() {
+        val p = s.activePanel
+        val hasEdits = when (p) {
+            BottomPanel.LIQUIFY_EDIT -> state.liquifyCanUndo
+            BottomPanel.PUPPET_WARP_EDIT -> s.puppetUndoStack.isNotEmpty()
+            BottomPanel.CURVES_LIVE -> s.curveNodesRgb.size > 2 || s.curveNodesR.size > 2 || s.curveNodesG.size > 2 || s.curveNodesB.size > 2 || s.panelHasUnsavedEdits
+            else -> s.panelHasUnsavedEdits
+        }
+        if (hasEdits) {
+            s.pendingExitPanelConfirm = p
+        } else {
+            performCloseActivePanel()
+        }
+    }
     BackHandler(enabled = true) {
         if (s.showExportProDialog) {
             s.showExportProDialog = false
@@ -350,39 +402,8 @@ fun StonebridgeStudioScreen(
         } else if (s.showLayers) {
             s.showLayers = false
         } else if (s.activePanel != BottomPanel.DOCK) {
-            s.singleFingerPanMode = false
-            when (s.activePanel) {
-                BottomPanel.LIGHT_LIVE, BottomPanel.COLOR_LIVE, BottomPanel.LEVELS_LIVE, BottomPanel.COLOR_BAL_LIVE, BottomPanel.CURVES_LIVE,
-                BottomPanel.BW_PRO_EDIT, BottomPanel.PHOTO_FILTER_EDIT, BottomPanel.SELECTIVE_COLOR_EDIT, BottomPanel.CHANNEL_MIXER_EDIT, BottomPanel.GRADIENT_MAP_EDIT -> {
-                    s.curveOverlayExpanded = false; clearAdjustGpuPreviewOnly(); vm.endProxyPreview()
-                    s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
-                }
-                BottomPanel.BLUR_EDIT, BottomPanel.SHARPEN_EDIT -> {
-                    s.curveOverlayExpanded = false; clearAdjustGpuPreviewOnly(); vm.endProxyPreview()
-                    s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
-                }
-                BottomPanel.MIRROR_EDIT -> {
-                    clearGpuPreview()
-                    s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
-                }
-                BottomPanel.CROP_MENU -> {
-                    if (s.pendingQuarterTurns != 0 || s.pendingFlipH || s.pendingFlipV) {
-                        clearGpuPreview()
-                    }
-                    s.activePanel = BottomPanel.DOCK
-                }
-                BottomPanel.CROP_RATIO_EDIT, BottomPanel.PERSPECTIVE_CROP_EDIT -> { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-                BottomPanel.IMAGE_RESIZE_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-                BottomPanel.PUPPET_WARP_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-                BottomPanel.LAYER_TRANSFORM -> { vm.clearActiveLayerPreview(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK }
-                BottomPanel.LAYER_FX_EDIT, BottomPanel.BLEND_IF_EDIT, BottomPanel.GRADIENT_EDIT, BottomPanel.SHAPE_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK }
-                BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.LUT_IMPORT_EDIT -> { s.curveOverlayExpanded = false; clearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-                BottomPanel.LIQUIFY_EDIT -> { vm.cancelLiquify(); s.liquifyCursorScreen = null; s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-                BottomPanel.AUTO_ENHANCE_MENU -> { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-                BottomPanel.CINEMA_LOOK_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-                BottomPanel.MOTION_BLUR_EDIT, BottomPanel.RADIAL_BLUR_EDIT, BottomPanel.FILTER_GALLERY_EDIT, BottomPanel.LIGHT_DISTORT_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-                BottomPanel.QUICK_ACTIONS_MENU -> s.activePanel = BottomPanel.DOCK
-                BottomPanel.HSL_MIXER_LIVE, BottomPanel.POSTER_THRESH_LIVE -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            requestCloseActivePanel()
+            if (false) when (s.activePanel) {
                 BottomPanel.CONTENT_AWARE_FILL_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 BottomPanel.CONTENT_AWARE_MOVE_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 BottomPanel.CONTENT_AWARE_SCALE_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
@@ -846,6 +867,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             t == ActiveTool.SELECT_MAGNETIC_LASSO ||
                             t == ActiveTool.ADJUST_BRUSH ||
                             t == ActiveTool.HISTORY_BRUSH ||
+                            t == ActiveTool.PAINT_ERASER ||
                             t == ActiveTool.ART_HISTORY_BRUSH ||
                             t == ActiveTool.PATTERN_STAMP ||
                             (t == ActiveTool.HEALING_BRUSH && !vm.uiState.value.pickingCloneSource)
@@ -892,6 +914,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             vm.applyAdjustmentBrush(samples)
                         } else if (t == ActiveTool.HISTORY_BRUSH) {
                             vm.applyHistoryBrush(samples)
+                        } else if (t == ActiveTool.PAINT_ERASER) {
+                            vm.applyPaintEraserStroke(samples)
                         } else if (t == ActiveTool.ART_HISTORY_BRUSH) {
                             vm.applyArtHistoryBrush(samples)
                         } else if (t == ActiveTool.HEALING_BRUSH) {
@@ -3096,8 +3120,15 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                 )
                                 IconButton(
                                     onClick = {
-                                        dismissLivePanelIfActive()
-                                        vm.closeDocumentTabPro(tab.index)
+                                        if (tab.dirty) {
+                                            s.confirmDestructiveAction = "${tab.name} sekmesinde kaydedilmemiş değişiklikler var. Kapatılsın mı?" to {
+                                                dismissLivePanelIfActive()
+                                                vm.closeDocumentTabPro(tab.index)
+                                            }
+                                        } else {
+                                            dismissLivePanelIfActive()
+                                            vm.closeDocumentTabPro(tab.index)
+                                        }
                                     },
                                     modifier = Modifier.size(44.dp)
                                 ) {
@@ -3486,37 +3517,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         vm.showStatus(msg, 2200L)
                                     }
                                 )
-                                MoreTile(
-                                    icon = Icons.Default.MovieFilter,
-                                    label = "Makro",
-                                    badge = if (s.actionsRecordingName != null) "KAYIT" else ".ATN",
-                                    active = s.actionsRecordingName != null || s.activePanel == BottomPanel.ACTIONS_RECORDER_PRO_EDIT,
-                                    onClick = {
-                                        s.showOpenMenu = false
-                                        s.activePanel = BottomPanel.ACTIONS_RECORDER_PRO_EDIT
-                                    }
-                                )
-                                MoreTile(
-                                    icon = Icons.Default.Face,
-                                    label = "Portre AI",
-                                    active = s.activePanel == BottomPanel.FACE_PORTRAIT_PRO_EDIT,
-                                    onClick = {
-                                        s.showOpenMenu = false
-                                        s.activePanel = BottomPanel.FACE_PORTRAIT_PRO_EDIT
-                                    }
-                                )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MoreTile(
-                                    icon = Icons.Default.Colorize,
-                                    label = "Renk Pini",
-                                    badge = if (s.colorSamplers.isNotEmpty()) "${s.colorSamplers.size}/10" else null,
-                                    active = s.colorSamplers.isNotEmpty() || s.activePanel == BottomPanel.COLOR_SAMPLERS_PRO_EDIT,
-                                    onClick = {
-                                        s.showOpenMenu = false
-                                        s.activePanel = BottomPanel.COLOR_SAMPLERS_PRO_EDIT
-                                    }
-                                )
                                 MoreTile(
                                     icon = Icons.Default.Replay,
                                     label = "Son Filtre",
@@ -4108,7 +4110,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         labelColorToCompose(layer.labelColor)?.let { dotCol ->
                                             Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(dotCol))
                                         }
-                                        Text(layer.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(localizeEngineLabelTr(layer.name), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         if (layer.isSmartObject) {
                                             Text("SO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF38BDF8))
                                         }
@@ -4657,6 +4659,88 @@ val openDocLauncher = rememberLauncherForActivityResult(
             )
         }
 
+        // v2.9.39: Non-raster / Locked layer brush recovery banner
+        state.paintRecoveryHint?.let { hintMsg ->
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = topHudOffset + 44.dp, start = 12.dp, end = 12.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xF01C2130),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF4F9CFF)),
+                tonalElevation = 8.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(hintMsg, color = Color.White, fontSize = 11.5.sp, modifier = Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Button(
+                        onClick = {
+                            vm.addLayer("Çizim")
+                            vm.dismissPaintRecoveryHint()
+                        },
+                        modifier = Modifier.heightIn(min = 44.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text("Üstüne Çizim Katmanı Aç", fontSize = 11.sp)
+                    }
+                    IconButton(onClick = { vm.dismissPaintRecoveryHint() }, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Kapat", tint = Color(0xFFB4BCD0), modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+
+        // v2.9.39: Unsaved edits panel exit confirmation dialog
+        s.pendingExitPanelConfirm?.let { panel ->
+            AlertDialog(
+                onDismissRequest = { s.pendingExitPanelConfirm = null },
+                containerColor = StudioDesignTokens.Surface1,
+                title = {
+                    Text(
+                        "${panelDisplayNameTr(panel)} özelliğinden çıkmak istiyor musunuz?",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Text("Uygulanmamış değişiklikleriniz kaybolacak.", color = StudioDesignTokens.TextSecondary, fontSize = 13.sp)
+                },
+                dismissButton = {
+                    TextButton(onClick = { s.pendingExitPanelConfirm = null }) { Text("Devam Et") }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        s.pendingExitPanelConfirm = null
+                        performCloseActivePanel()
+                    }) { Text("Çık") }
+                }
+            )
+        }
+
+        // v2.9.39: Single reusable confirmation dialog for irreversible actions
+        s.confirmDestructiveAction?.let { (message, action) ->
+            AlertDialog(
+                onDismissRequest = { s.confirmDestructiveAction = null },
+                containerColor = StudioDesignTokens.Surface1,
+                title = { Text("Onay", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+                text = { Text(message, color = StudioDesignTokens.TextSecondary, fontSize = 13.sp) },
+                dismissButton = {
+                    TextButton(onClick = { s.confirmDestructiveAction = null }) { Text("İptal") }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        s.confirmDestructiveAction = null
+                        action()
+                    }) { Text("Onayla") }
+                }
+            )
+        }
+
         // Parça A2: Undo/Redo & Camera Action HUD Toast
         ActionHudToast(
             message = state.actionHudMessage,
@@ -4797,6 +4881,7 @@ private fun RetouchTrailOverlay(
         ActiveTool.ADJUST_BRUSH -> Color(0x88FFA502)
         ActiveTool.HEALING_BRUSH -> Color(0x882ED573)
         ActiveTool.HISTORY_BRUSH -> Color(0x8870A1FF)
+        ActiveTool.PAINT_ERASER -> Color(0x886EE7B7)
         ActiveTool.ART_HISTORY_BRUSH -> Color(0x88C56CF0)
         else -> Color(0x884F9CFF)
     }

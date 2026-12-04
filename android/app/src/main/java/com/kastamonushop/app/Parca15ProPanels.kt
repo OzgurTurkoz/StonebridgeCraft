@@ -55,6 +55,8 @@ internal fun Parca8NotesVarsChannelsPanel(
     var varTypeDraft by remember { mutableStateOf("textReplacement") }
     var datasetNameDraft by remember { mutableStateOf("Set 1") }
     var datasetValueDraft by remember { mutableStateOf("") }
+    var selectedVarIdx by remember { mutableIntStateOf(0) }
+    var showDeleteAllNotesConfirm by remember { mutableStateOf(false) }
 
     // Tab 2: Channels & Print state
     var channels by remember { mutableStateOf<List<ChannelItem>>(emptyList()) }
@@ -65,7 +67,7 @@ internal fun Parca8NotesVarsChannelsPanel(
     fun reloadVariables() { vm.listVariablesAsync { defs, sets -> varDefs = defs; dataSets = sets } }
     fun reloadChannels() { vm.listChannelsAsync { channels = it } }
 
-    LaunchedEffect(tab) {
+    LaunchedEffect(tab, state.docInfo?.name, state.docInfo?.width, state.docInfo?.height) {
         when (tab) {
             0 -> reloadNotes()
             1 -> reloadVariables()
@@ -73,10 +75,28 @@ internal fun Parca8NotesVarsChannelsPanel(
         }
     }
 
+    if (showDeleteAllNotesConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAllNotesConfirm = false },
+            containerColor = StudioDesignTokens.Surface1,
+            title = { Text("Onay", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+            text = { Text("Belgedeki tüm notlar silinsin mi?", color = StudioDesignTokens.TextSecondary, fontSize = 13.sp) },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAllNotesConfirm = false }) { Text("İptal") }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showDeleteAllNotesConfirm = false
+                    vm.deleteNotePro(null) { reloadNotes() }
+                }) { Text("Onayla") }
+            }
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 320.dp)
+            .heightIn(max = 280.dp)
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -186,7 +206,7 @@ internal fun Parca8NotesVarsChannelsPanel(
                         }
                     }
                     OutlinedButton(
-                        onClick = { vm.deleteNotePro(null) { reloadNotes() } },
+                        onClick = { showDeleteAllNotesConfirm = true },
                         modifier = Modifier.heightIn(min = 44.dp)
                     ) {
                         Text("Tüm Notları Temizle", fontSize = 11.sp, color = Color(0xFFFF8A8A))
@@ -234,6 +254,19 @@ internal fun Parca8NotesVarsChannelsPanel(
                     }
                 }
                 if (varDefs.isNotEmpty()) {
+                    if (selectedVarIdx !in varDefs.indices) selectedVarIdx = 0
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        varDefs.forEachIndexed { idx, def ->
+                            ProPill(
+                                selected = selectedVarIdx == idx,
+                                onClick = { selectedVarIdx = idx },
+                                label = { Text(def.name, fontSize = 10.5.sp) }
+                            )
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -255,11 +288,11 @@ internal fun Parca8NotesVarsChannelsPanel(
                         )
                         Button(
                             onClick = {
-                                val firstDef = varDefs.firstOrNull() ?: return@Button
-                                val kind = if (firstDef.type == "visibility") "visibility" else "text"
+                                val chosenDef = varDefs.getOrNull(selectedVarIdx) ?: return@Button
+                                val kind = if (chosenDef.type == "visibility") "visibility" else "text"
                                 vm.saveVariableDatasetPro(
                                     datasetNameDraft.trim().ifBlank { "Set ${dataSets.size + 1}" },
-                                    firstDef.name,
+                                    chosenDef.name,
                                     kind,
                                     datasetValueDraft
                                 ) { reloadVariables() }
@@ -367,7 +400,7 @@ internal fun Parca8NotesVarsChannelsPanel(
                                 )
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(ch.name, color = Color.White, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(localizeEngineLabelTr(ch.name), color = Color.White, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(ch.kind, color = StudioDesignTokens.TextMuted, fontSize = 9.5.sp)
                             }
                             IconButton(
@@ -403,8 +436,15 @@ internal fun Parca8NotesVarsChannelsPanel(
                             onChange = { trapWidth = it }
                         )
                     }
+                    val isCmykDoc = channels.any { it.name.equals("Cyan", true) || it.name.equals("Magenta", true) }
                     Button(
-                        onClick = { vm.applyTrapPro(trapWidth.roundToInt()) },
+                        onClick = {
+                            if (!isCmykDoc) {
+                                vm.showStatus("CMYK Trap yalnızca CMYK renk modundaki belgelerde çalışır", 3600L)
+                            } else {
+                                vm.applyTrapPro(trapWidth.roundToInt())
+                            }
+                        },
                         modifier = Modifier.heightIn(min = 44.dp)
                     ) {
                         Text("Trap", fontSize = 11.sp)

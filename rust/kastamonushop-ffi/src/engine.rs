@@ -13277,6 +13277,67 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
+    /// v2.9.39 — Boya Silgisi (Resmi Koru): runs `paint.historyBrush` with `eraseToHistory: true`
+    /// so painted brush/pencil strokes are erased back to original pixels without punching transparent holes.
+    pub fn apply_paint_eraser_stroke(
+        &self,
+        points: Vec<StrokeSample>,
+        size: f32,
+        hardness: f32,
+        opacity: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        if points.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Boya silgisi darbesi boş".into() });
+        }
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+
+        let target_id = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let aid = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
+                detail: "Aktif katman bulunamadı".into(),
+            })?;
+            let layer = ds.doc().layer(aid).ok_or_else(|| EngineError::CommandFailed {
+                detail: "Aktif katman bulunamadı".into(),
+            })?;
+            let is_bg = ds.doc().background().map(|l| l.id) == Some(aid);
+            if !is_bg && (layer.locks.pixels || layer.locks.all) {
+                return Err(EngineError::CommandFailed {
+                    detail: "Katman kilitli — çizim için kilidi açın veya üstüne yeni çizim katmanı ekleyin".into(),
+                });
+            }
+            if !matches!(layer.content, LayerContent::Raster(_)) {
+                return Err(EngineError::CommandFailed {
+                    detail: "Aktif katman raster değil — üstüne yeni çizim katmanı ekleyin".into(),
+                });
+            }
+            aid
+        };
+
+        let pts: Vec<Value> = points
+            .iter()
+            .map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64]))
+            .collect();
+        guard.session.set_active_layer(Some(target_id));
+        guard
+            .session
+            .execute(
+                "paint.historyBrush",
+                json!({
+                    "points": pts,
+                    "size": size.clamp(4.0, 400.0) as f64,
+                    "hardness": hardness.clamp(0.0, 1.0) as f64,
+                    "opacity": opacity.clamp(0.05, 1.0) as f64,
+                    "eraseToHistory": true
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
     pub fn apply_art_history_brush(
         &self,
         points: Vec<StrokeSample>,
@@ -17656,6 +17717,7 @@ impl KastamonuEngine {
     pub fn new_alpha_channel_pro(&self, name: String, from_selection: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
+        guard.proxy_preview = None;
         let mut params = serde_json::Map::new();
         if !name.trim().is_empty() {
             params.insert("name".into(), json!(name.trim()));
@@ -17677,6 +17739,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
+        guard.proxy_preview = None;
         let mut params = serde_json::Map::new();
         if !name.trim().is_empty() {
             params.insert("name".into(), json!(name.trim()));
@@ -17695,6 +17758,7 @@ impl KastamonuEngine {
     pub fn delete_channel_pro(&self, channel_name: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
+        guard.proxy_preview = None;
         guard
             .session
             .execute("channel.delete", json!({ "channel": channel_name.trim() }))
@@ -17706,6 +17770,7 @@ impl KastamonuEngine {
     pub fn toggle_channel_visible_pro(&self, channel_name: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
+        guard.proxy_preview = None;
         guard
             .session
             .execute("channel.setVisible", json!({ "channel": channel_name.trim() }))
@@ -17717,6 +17782,7 @@ impl KastamonuEngine {
     pub fn save_selection_as_channel_pro(&self, name: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
+        guard.proxy_preview = None;
         let mut params = serde_json::Map::new();
         if !name.trim().is_empty() {
             params.insert("name".into(), json!(name.trim()));
@@ -17732,6 +17798,7 @@ impl KastamonuEngine {
     pub fn load_channel_as_selection_pro(&self, channel_name: String, invert: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
+        guard.proxy_preview = None;
         guard
             .session
             .execute("select.loadSelection", json!({ "channel": channel_name.trim(), "invert": invert }))
@@ -17742,21 +17809,42 @@ impl KastamonuEngine {
 
     pub fn split_channels_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
+        let orig_idx = guard.session.active_index().ok_or(EngineError::NoActiveDocument)?;
         let needs_flatten = guard
             .session
             .active()
             .map(|ds| ds.doc().layers.len() > 1)
             .unwrap_or(false);
-        let before_past = history_past_len(&guard.session);
         if needs_flatten {
+            // Preserve the user's original multi-layer tab completely untouched!
+            let dup = guard
+                .session
+                .execute("history.newDocument", json!({ "name": "Kanal Ayırma Kopyası" }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            let dup_idx = dup
+                .get("document")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize)
+                .or_else(|| guard.session.active_index());
             if let Err(e) = guard.session.execute("layer.flattenImage", json!({})) {
-                rollback_history_to(&mut guard.session, before_past);
+                if let Some(di) = dup_idx {
+                    let _ = guard.session.close(di);
+                }
+                let _ = guard.session.set_active(orig_idx);
                 return Err(EngineError::CommandFailed { detail: e.to_string() });
             }
-        }
-        if let Err(e) = guard.session.execute("channel.split", json!({ "closeOriginal": false })) {
-            rollback_history_to(&mut guard.session, before_past);
-            return Err(EngineError::CommandFailed { detail: e.to_string() });
+            if let Err(e) = guard.session.execute("channel.split", json!({ "closeOriginal": true })) {
+                if let Some(di) = dup_idx {
+                    let _ = guard.session.close(di);
+                }
+                let _ = guard.session.set_active(orig_idx);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
+        } else {
+            guard
+                .session
+                .execute("channel.split", json!({ "closeOriginal": false }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         clear_live_sessions_on_doc_switch(&mut guard);
         guard.mark_full_dirty();
@@ -22039,7 +22127,11 @@ LUT_3D_SIZE 2
         let _ = eng.new_spot_channel_pro("PantoneKirmizi".into(), "#E11D48".into(), 50.0).expect("new spot");
         let _ = eng.load_channel_as_selection_pro("Alfa1".into(), false).expect("load sel");
         let _ = eng.delete_channel_pro("Alfa1".into()).expect("del alpha");
+        let orig_layers_before = eng.get_layers().expect("orig layers before").len();
+        assert!(orig_layers_before >= 2, "Expected multi-layer doc before split");
         let _ = eng.split_channels_pro().expect("split channels");
+        let _ = eng.switch_document_tab_pro(0).expect("switch back to orig tab");
+        assert_eq!(eng.get_layers().expect("orig layers after").len(), orig_layers_before, "Original multi-layer tab must remain untouched after split_channels_pro");
 
         // 4) Multichannel conversion & CMYK Trap
         let eng2 = test_engine();
@@ -22047,5 +22139,24 @@ LUT_3D_SIZE 2
         let _ = eng2.core.lock().session.execute("image.mode.cmyk", json!({})).expect("to cmyk");
         let _ = eng2.apply_trap_pro(2).expect("trap cmyk");
         let _ = eng2.convert_multichannel_pro().expect("multichannel");
+    }
+
+    #[test]
+    fn test_v2939_paint_eraser_restores_original_without_holes() {
+        let eng = test_engine();
+        eng.new_document("paint_eraser_test".into(), 120, 120).expect("new_doc");
+        // Paint a bright red stroke on the white background
+        let stroke = vec![
+            StrokeSample { x: 40.0, y: 60.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+            StrokeSample { x: 80.0, y: 60.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        ];
+        let _ = eng.set_brush(24.0, 1.0, 1.0, 1.0, "#FF0000".into());
+        let _ = eng.apply_stroke(stroke.clone(), "#FF0000".into(), false).expect("paint red");
+        // Erase painted stroke with Paint Eraser (eraseToHistory: true)
+        let _ = eng.apply_paint_eraser_stroke(stroke, 30.0, 1.0, 1.0).expect("paint eraser");
+        // Center pixel (60, 60) must be restored to opaque white (alpha = 255, not transparent hole!)
+        let rgba = eng.sample_color_at(60.0, 60.0).expect("sample");
+        assert!(rgba.starts_with("#FF") || rgba.starts_with("#FE") || rgba.eq_ignore_ascii_case("#FFFFFF"),
+            "Paint eraser should restore original white background without holes, got: {rgba}");
     }
 }

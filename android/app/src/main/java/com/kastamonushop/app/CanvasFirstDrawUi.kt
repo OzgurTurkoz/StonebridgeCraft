@@ -71,7 +71,7 @@ internal fun LeftBrushSidebar(
         tool != ActiveTool.SELECT_OBJECT
 
     val (secondaryLabel, secondaryNorm, secondaryReadout) = when (tool) {
-        ActiveTool.BRUSH, ActiveTool.ERASER, ActiveTool.CLONE_STAMP, ActiveTool.PENCIL, ActiveTool.ADJUST_BRUSH, ActiveTool.HISTORY_BRUSH, ActiveTool.ART_HISTORY_BRUSH, ActiveTool.HEALING_BRUSH ->
+        ActiveTool.BRUSH, ActiveTool.ERASER, ActiveTool.PAINT_ERASER, ActiveTool.CLONE_STAMP, ActiveTool.PENCIL, ActiveTool.ADJUST_BRUSH, ActiveTool.HISTORY_BRUSH, ActiveTool.ART_HISTORY_BRUSH, ActiveTool.HEALING_BRUSH ->
             Triple("Opaklık", ((state.brushOpacity - 0.05f) / 0.95f).coerceIn(0f, 1f), "%${(state.brushOpacity * 100f).roundToInt()}")
         ActiveTool.MIXER_BRUSH ->
             Triple("Islaklık", (state.mixerWet / 100f).coerceIn(0f, 1f), "%${state.mixerWet.roundToInt()}")
@@ -157,7 +157,7 @@ internal fun LeftBrushSidebar(
                             .height(92.dp),
                         onChange = { f ->
                             when (tool) {
-                                ActiveTool.BRUSH, ActiveTool.ERASER, ActiveTool.CLONE_STAMP, ActiveTool.PENCIL, ActiveTool.ADJUST_BRUSH, ActiveTool.HISTORY_BRUSH, ActiveTool.ART_HISTORY_BRUSH, ActiveTool.HEALING_BRUSH -> {
+                                ActiveTool.BRUSH, ActiveTool.ERASER, ActiveTool.PAINT_ERASER, ActiveTool.CLONE_STAMP, ActiveTool.PENCIL, ActiveTool.ADJUST_BRUSH, ActiveTool.HISTORY_BRUSH, ActiveTool.ART_HISTORY_BRUSH, ActiveTool.HEALING_BRUSH -> {
                                     val op = (0.05f + f * 0.95f).coerceIn(0.05f, 1f)
                                     vm.updateBrush(opacity = op)
                                     activeDragBadge = "Opaklık: %${(op * 100f).roundToInt()}"
@@ -310,7 +310,7 @@ internal fun CompactDrawBottomBar(
         runCatching { Color(AndroidColor.parseColor(state.colorHex)) }.getOrDefault(Color.White)
     }
     var lastPaintTool by remember { mutableStateOf(ActiveTool.BRUSH) }
-    val isEraser = state.activeTool == ActiveTool.ERASER || state.activeTool == ActiveTool.MAGIC_ERASER || state.activeTool == ActiveTool.BG_ERASER
+    val isEraser = state.activeTool == ActiveTool.ERASER || state.activeTool == ActiveTool.PAINT_ERASER || state.activeTool == ActiveTool.MAGIC_ERASER || state.activeTool == ActiveTool.BG_ERASER
     LaunchedEffect(state.activeTool) {
         if (!isEraser && state.activeTool != ActiveTool.NONE) {
             lastPaintTool = state.activeTool
@@ -319,6 +319,7 @@ internal fun CompactDrawBottomBar(
     val (toolIcon, toolLabel) = when (state.activeTool) {
         ActiveTool.PENCIL -> Icons.Default.Edit to "Kalem"
         ActiveTool.ERASER -> Icons.Default.AutoFixNormal to "Silgi"
+        ActiveTool.PAINT_ERASER -> Icons.Default.History to "Boya Silgisi"
         ActiveTool.MAGIC_ERASER -> Icons.Default.AutoFixHigh to "Sihirli Silgi"
         ActiveTool.BG_ERASER -> Icons.Default.CleaningServices to "Arka Silgi"
         ActiveTool.ADJUST_BRUSH -> Icons.Default.Tune to "Ayar Fırçası"
@@ -627,7 +628,8 @@ internal fun ToolSettingsPopoverCard(
                 Text(
                     text = when (state.activeTool) {
                         ActiveTool.BRUSH -> "Fırça Stüdyosu"
-                        ActiveTool.ERASER -> "Silgi Ayarları"
+                        ActiveTool.ERASER -> "Silgi (Resmi Sil)"
+                        ActiveTool.PAINT_ERASER -> "Boya Silgisi (Resmi Koru)"
                         ActiveTool.MIXER_BRUSH -> "Karıştırıcı Fırça"
                         ActiveTool.COLOR_REPLACE -> "Renk Değiştirici"
                         ActiveTool.BUCKET -> "Boya Kovası"
@@ -655,7 +657,7 @@ internal fun ToolSettingsPopoverCard(
 
             // Quick Drawing Guides: Cetvel (Düz Çizgi) + Ayna Çizimi (Simetri)
             if (state.activeTool in setOf(
-                    ActiveTool.BRUSH, ActiveTool.PENCIL, ActiveTool.ERASER,
+                    ActiveTool.BRUSH, ActiveTool.PENCIL, ActiveTool.ERASER, ActiveTool.PAINT_ERASER,
                     ActiveTool.MIXER_BRUSH, ActiveTool.COLOR_REPLACE,
                     ActiveTool.ADJUST_BRUSH, ActiveTool.HISTORY_BRUSH, ActiveTool.ART_HISTORY_BRUSH
                 )
