@@ -2801,6 +2801,28 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                 .clickable { vm.selectInverse() }
                                 .padding(horizontal = 6.dp, vertical = 3.dp)
                         )
+                        Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
+                        Text(
+                            "Yüzdür",
+                            color = Color(0xFF93C5FD),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { vm.floatSelectionPro(copy = false) }
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                        Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
+                        Text(
+                            "Kopya",
+                            color = Color(0xFF6EE7B7),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { vm.floatSelectionPro(copy = true) }
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
                     }
                 }
             }

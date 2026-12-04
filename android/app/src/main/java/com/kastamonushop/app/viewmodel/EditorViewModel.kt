@@ -110,6 +110,11 @@ data class ExportPresetItem(
     val scalePct: Int
 )
 
+data class ToolPresetItem(
+    val name: String,
+    val tool: String
+)
+
 data class RecentCanvasSize(
     val width: Int,
     val height: Int,
@@ -9656,6 +9661,201 @@ class EditorViewModel : ViewModel() {
             }.getOrDefault(0)
             if (wasBusy || cancelledCount > 0) {
                 showActionHud("İşlem iptal edildi")
+            }
+        }
+    }
+
+    // =========================================================================
+    // v2.9.36 — PARÇA 7: Font Favorileri, Yüzen Seçim (Float/Drop) & Motor Araç Şablonları
+    // =========================================================================
+
+    fun listFavoriteFontsAsync(onResult: (Set<String>) -> Unit) {
+        paintExecutor.execute {
+            val favs = runCatching {
+                val raw = engine.listFavoriteFontsJson()
+                val arr = org.json.JSONObject(raw).optJSONArray("favorites") ?: return@runCatching emptySet()
+                buildSet {
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optString(i, "").trim()
+                        if (s.isNotEmpty()) add(s)
+                    }
+                }
+            }.onFailure { err ->
+                showStatus("Favori yazı tipleri yüklenemedi: ${translateEngineErrorTr(err)}", 3800L)
+            }.getOrDefault(emptySet())
+            viewModelScope.launch(Dispatchers.Main) { onResult(favs) }
+        }
+    }
+
+    fun toggleFavoriteFontPro(family: String, onUpdated: (Set<String>) -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                val raw = engine.toggleFavoriteFontPro(family)
+                val obj = org.json.JSONObject(raw)
+                val isFav = obj.optBoolean("favorite", false)
+                val arr = obj.optJSONArray("favorites")
+                val favs = buildSet {
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val s = arr.optString(i, "").trim()
+                            if (s.isNotEmpty()) add(s)
+                        }
+                    }
+                }
+                showActionHud(if (isFav) "★ Favorilere eklendi: $family" else "Favorilerden çıkarıldı: $family")
+                viewModelScope.launch(Dispatchers.Main) { onUpdated(favs) }
+            }.onFailure { err ->
+                showStatus("Favori güncellenemedi: ${translateEngineErrorTr(err)}", 3800L)
+            }
+        }
+    }
+
+    fun floatSelectionPro(copy: Boolean, dx: Int = 24, dy: Int = 24) {
+        invalidateProxyQueue()
+        dismissCompareOriginal()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.floatSelectionPro(copy, dx, dy)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    val selBounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers,
+                            allLayerBounds = bounds,
+                            selectionBounds = selBounds,
+                            isBusy = false
+                        )
+                    }
+                    refreshLayerThumbnails(force = false)
+                    showActionHud(if (copy) "Seçim kopyalanıp yüzdürüldü" else "Seçim yüzdürüldü")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Seçim yüzdürülemedi: ${translateEngineErrorTr(err)}", 3800L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun dropFloatingSelectionPro() {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.dropFloatingSelectionPro()
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    val selBounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers,
+                            allLayerBounds = bounds,
+                            selectionBounds = selBounds,
+                            isBusy = false
+                        )
+                    }
+                    refreshLayerThumbnails(force = false)
+                    showActionHud("Yüzen seçim sabitlendi")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Yüzen seçim sabitlenemedi: ${translateEngineErrorTr(err)}", 3800L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun listToolPresetsAsync(toolFilter: String = "", onResult: (List<ToolPresetItem>) -> Unit) {
+        paintExecutor.execute {
+            val list = runCatching {
+                val raw = engine.listToolPresetsJson(toolFilter)
+                val arr = org.json.JSONObject(raw).optJSONArray("presets") ?: return@runCatching emptyList()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        add(ToolPresetItem(o.optString("name", "Şablon"), o.optString("tool", "brush")))
+                    }
+                }
+            }.onFailure { err ->
+                showStatus("Araç şablonları yüklenemedi: ${translateEngineErrorTr(err)}", 3800L)
+            }.getOrDefault(emptyList())
+            viewModelScope.launch(Dispatchers.Main) { onResult(list) }
+        }
+    }
+
+    fun selectToolPresetPro(presetName: String) {
+        paintExecutor.execute {
+            runCatching {
+                val raw = engine.selectToolPresetPro(presetName)
+                val obj = org.json.JSONObject(raw)
+                val opts = obj.optJSONObject("options")
+                val brush = opts?.optJSONObject("brush")
+                if (brush != null) {
+                    val sz = brush.optDouble("size", _uiState.value.brushSize.toDouble()).toFloat().coerceIn(2f, 500f)
+                    val hd = brush.optDouble("hardness", _uiState.value.brushHardness.toDouble()).toFloat().coerceIn(0f, 1f)
+                    _uiState.update { it.copy(brushSize = sz, brushHardness = hd) }
+                }
+                showActionHud("Araç şablonu: $presetName")
+            }.onFailure { err ->
+                showStatus("Araç şablonu uygulanamadı: ${translateEngineErrorTr(err)}", 3800L)
+            }
+        }
+    }
+
+    fun saveToolPresetPro(name: String, tool: String = "brush", onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.saveToolPresetPro(name, tool)
+                showActionHud("Araç şablonu kaydedildi: $name")
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Araç şablonu kaydedilemedi: ${translateEngineErrorTr(err)}", 3800L)
+            }
+        }
+    }
+
+    fun renameToolPresetPro(name: String, newName: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.renameToolPresetPro(name, newName)
+                showActionHud("Araç şablonu güncellendi: $newName")
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Araç şablonu adlandırılamadı: ${translateEngineErrorTr(err)}", 3800L)
+            }
+        }
+    }
+
+    fun deleteToolPresetPro(name: String, onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.deleteToolPresetPro(name)
+                showActionHud("Araç şablonu silindi: $name")
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Araç şablonu silinemedi: ${translateEngineErrorTr(err)}", 3800L)
+            }
+        }
+    }
+
+    fun resetToolPresetsPro(onDone: () -> Unit = {}) {
+        paintExecutor.execute {
+            runCatching {
+                engine.resetToolPresetsPro()
+                showActionHud("Araç şablonları sıfırlandı")
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Araç şablonları sıfırlanamadı: ${translateEngineErrorTr(err)}", 3800L)
             }
         }
     }

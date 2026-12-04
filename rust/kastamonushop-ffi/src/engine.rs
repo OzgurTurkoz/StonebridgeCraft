@@ -17330,6 +17330,144 @@ impl KastamonuEngine {
         }
     }
 
+    // =========================================================================
+    // v2.9.36 — PARÇA 7: Font Favorileri/Kütüphanesi, Yüzen Seçim (Float/Drop),
+    // 5 Yuvalı Klon Kaynağı Listeleme & Motor Araç Şablonları (tool.presets.*)
+    // =========================================================================
+
+    pub fn list_favorite_fonts_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("type.font.library", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn toggle_favorite_font_pro(&self, family: String) -> Result<String, EngineError> {
+        let fam = family.trim();
+        if fam.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Yazı tipi adı boş olamaz".into() });
+        }
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("type.font.favorite", json!({ "family": fam }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn float_selection_pro(&self, copy: bool, dx: i32, dy: i32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("select.float", json!({ "copy": copy, "dx": dx, "dy": dy }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_selection_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn drop_floating_selection_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("select.drop", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_selection_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn list_clone_sources_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("cloneSource.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn list_tool_presets_json(&self, tool_filter: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let params = if tool_filter.trim().is_empty() {
+            json!({})
+        } else {
+            json!({ "tool": tool_filter.trim() })
+        };
+        let val = guard
+            .session
+            .execute("tool.presets.list", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn select_tool_preset_pro(&self, preset_name: String) -> Result<String, EngineError> {
+        let nm = preset_name.trim();
+        if nm.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Araç şablonu adı boş olamaz".into() });
+        }
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("tool.presets.select", json!({ "preset": nm }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn save_tool_preset_pro(&self, name: String, tool: String) -> Result<String, EngineError> {
+        let nm = name.trim();
+        if nm.is_empty() {
+            return Err(EngineError::InvalidParams { detail: "Araç şablonu adı boş olamaz".into() });
+        }
+        let mut guard = self.core.lock();
+        let mut params = serde_json::Map::new();
+        params.insert("name".into(), json!(nm));
+        if !tool.trim().is_empty() {
+            params.insert("tool".into(), json!(tool.trim()));
+        }
+        let val = guard
+            .session
+            .execute("tool.presets.new", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn rename_tool_preset_pro(&self, name: String, new_name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute(
+                "tool.presets.edit",
+                json!({ "action": "rename", "preset": name.trim(), "name": new_name.trim() }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn delete_tool_preset_pro(&self, name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute(
+                "tool.presets.edit",
+                json!({ "action": "delete", "preset": name.trim() }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn reset_tool_presets_pro(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("tool.presets.reset", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
 
     pub fn list_style_contours_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
@@ -21508,5 +21646,42 @@ LUT_3D_SIZE 2
         let guard = eng.core.lock();
         let snap1 = guard.original_snapshot.as_ref().expect("snapshot on tab1");
         assert_eq!(snap1.size.width, 120, "original_snapshot must refresh to Tab 1 on switch");
+    }
+
+    #[test]
+    fn test_v2936_parca7_fonts_float_clone_tool_presets() {
+        let eng = test_engine();
+        eng.new_document("parca7".into(), 160, 160).expect("new_doc");
+
+        // 1) Font Favorites & Library
+        let fav1 = eng.toggle_favorite_font_pro("Montserrat".into()).expect("fav toggle on");
+        assert!(fav1.contains("Montserrat"));
+        let lib = eng.list_favorite_fonts_json().expect("font library");
+        assert!(lib.contains("Montserrat"));
+        let _ = eng.toggle_favorite_font_pro("Montserrat".into()).expect("fav toggle off");
+
+        // 2) Float Selection & Drop
+        let _ = eng.add_layer("Boyama".into()).expect("layer");
+        let _ = eng.select_rect(20, 20, 50, 50, false, "replace".into()).expect("sel");
+        let _ = eng.fill_selection_pixels("#2563EB".into()).expect("fill");
+        let _ = eng.float_selection_pro(true, 10, 10).expect("float copy");
+        let _ = eng.drop_floating_selection_pro().expect("drop float");
+
+        // 3) 5-Slot Clone Source list
+        let _ = eng.configure_clone_source(2, 120.0, 120.0, 15.0, true, false, true, 60.0).expect("clone cfg");
+        let cs_list = eng.list_clone_sources_json().expect("clone list");
+        assert!(cs_list.contains("sources") || cs_list.contains("active"));
+
+        // 4) Tool Presets: list -> save -> select -> rename -> delete -> reset
+        let tp_list = eng.list_tool_presets_json(String::new()).expect("tp list");
+        assert!(tp_list.contains("presets"));
+        let _ = eng.save_tool_preset_pro("BenimFircam".into(), "brush".into()).expect("tp save");
+        let sel = eng.select_tool_preset_pro("BenimFircam".into()).expect("tp select");
+        assert!(sel.contains("BenimFircam"));
+        let _ = eng.rename_tool_preset_pro("BenimFircam".into(), "InceFirca".into()).expect("tp rename");
+        let tp_list2 = eng.list_tool_presets_json(String::new()).expect("tp list2");
+        assert!(tp_list2.contains("InceFirca"));
+        let _ = eng.delete_tool_preset_pro("InceFirca".into()).expect("tp delete");
+        let _ = eng.reset_tool_presets_pro().expect("tp reset");
     }
 }

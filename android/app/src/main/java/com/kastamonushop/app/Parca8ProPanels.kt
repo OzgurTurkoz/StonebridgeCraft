@@ -629,12 +629,135 @@ private fun BrushDynamicsProPanel(
                                     Parca8Stores.saveBrushes(ctx, next)
                                     savedBrushes = next
                                 },
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = "Sil", tint = StudioDesignTokens.TextMuted, modifier = Modifier.size(13.dp))
+                                Icon(Icons.Default.Close, contentDescription = "Sil", tint = StudioDesignTokens.TextMuted, modifier = Modifier.size(15.dp))
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // v2.9.36 Parça 7: Engine Tool Presets (tool.presets.list/select/new/edit/reset)
+        var engineToolPresets by remember { mutableStateOf<List<com.kastamonushop.app.viewmodel.ToolPresetItem>>(emptyList()) }
+        var showSaveToolPreset by remember { mutableStateOf(false) }
+        var toolPresetDraft by remember { mutableStateOf("") }
+        var renamingToolPreset by remember { mutableStateOf<String?>(null) }
+        var renameToolDraft by remember { mutableStateOf("") }
+
+        fun reloadToolPresets() {
+            vm.listToolPresetsAsync("") { engineToolPresets = it }
+        }
+        LaunchedEffect(Unit) { reloadToolPresets() }
+
+        Text("Motor Araç Şablonları (${engineToolPresets.size})", color = StudioDesignTokens.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ProPill(
+                selected = showSaveToolPreset,
+                onClick = { showSaveToolPreset = !showSaveToolPreset },
+                label = { Text("+ Şablon", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = { vm.resetToolPresetsPro { reloadToolPresets() } },
+                label = { Text("Sıfırla", fontSize = 10.sp, color = Color(0xFFFF8A8A)) }
+            )
+            engineToolPresets.forEach { tp ->
+                Surface(
+                    shape = RoundedCornerShape(StudioDesignTokens.RadiusPill),
+                    color = StudioDesignTokens.Surface2,
+                    border = BorderStroke(1.dp, StudioDesignTokens.HairlineBorder)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 10.dp, end = 2.dp)
+                    ) {
+                        Text(
+                            text = tp.name,
+                            color = StudioDesignTokens.TextPrimary,
+                            fontSize = 11.sp,
+                            modifier = Modifier
+                                .clickable { vm.selectToolPresetPro(tp.name) }
+                                .padding(vertical = 8.dp)
+                        )
+                        IconButton(
+                            onClick = {
+                                renamingToolPreset = tp.name
+                                renameToolDraft = tp.name
+                            },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = "Yeniden Adlandır", tint = Color(0xFF93C5FD), modifier = Modifier.size(15.dp))
+                        }
+                        IconButton(
+                            onClick = { vm.deleteToolPresetPro(tp.name) { reloadToolPresets() } },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Sil", tint = Color(0xFFFF8A8A), modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
+        }
+        if (showSaveToolPreset) {
+            Row(
+                modifier = Modifier.fillMaxWidth().imePadding(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = toolPresetDraft,
+                    onValueChange = { toolPresetDraft = it.take(28) },
+                    label = { Text("Yeni araç şablonu adı", fontSize = 10.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        val nm = toolPresetDraft.trim().ifBlank { "Fırça Şablonu" }
+                        vm.saveToolPresetPro(nm, "brush") {
+                            toolPresetDraft = ""
+                            showSaveToolPreset = false
+                            reloadToolPresets()
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 44.dp)
+                ) {
+                    Text("Kaydet", fontSize = 11.sp)
+                }
+            }
+        }
+        if (renamingToolPreset != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().imePadding(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = renameToolDraft,
+                    onValueChange = { renameToolDraft = it.take(28) },
+                    label = { Text("Yeni şablon adı", fontSize = 10.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        val old = renamingToolPreset
+                        val nw = renameToolDraft.trim()
+                        if (old != null && nw.isNotEmpty()) {
+                            vm.renameToolPresetPro(old, nw) { reloadToolPresets() }
+                        }
+                        renamingToolPreset = null
+                        renameToolDraft = ""
+                    },
+                    modifier = Modifier.heightIn(min = 44.dp)
+                ) {
+                    Text("Kaydet", fontSize = 11.sp)
                 }
             }
         }

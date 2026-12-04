@@ -175,7 +175,21 @@ internal fun TextProStudioPanel(
                     }, label = { Text("Sinema", fontSize = 10.5.sp) })
                 }
 
-                // Font Strip + Import .ttf/.otf
+                // Font Strip + Favorites (type.font.favorite / type.font.library) + Import .ttf/.otf
+                var favoriteFonts by remember { mutableStateOf<Set<String>>(emptySet()) }
+                var onlyFavFonts by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    vm.listFavoriteFontsAsync { favoriteFonts = it }
+                }
+                val activeIsFav = favoriteFonts.any { it.equals(s.textFontFamily, ignoreCase = true) }
+                val sortedFonts = remember(studioFonts, favoriteFonts, onlyFavFonts) {
+                    val base = if (onlyFavFonts) {
+                        studioFonts.filter { f -> favoriteFonts.any { it.equals(f.family, ignoreCase = true) } }
+                    } else {
+                        studioFonts
+                    }
+                    base.sortedByDescending { f -> favoriteFonts.any { it.equals(f.family, ignoreCase = true) } }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -186,11 +200,24 @@ internal fun TextProStudioPanel(
                     ProPill(selected = false, onClick = onImportFont, label = {
                         Text("+ Font", fontSize = 11.sp, color = StudioV2Colors.Amber, fontWeight = FontWeight.Bold)
                     })
-                    studioFonts.forEach { f ->
+                    ProPill(
+                        selected = activeIsFav,
+                        onClick = { vm.toggleFavoriteFontPro(s.textFontFamily) { favoriteFonts = it } },
+                        label = { Text(if (activeIsFav) "★ Favori" else "☆ Favori", fontSize = 10.5.sp) }
+                    )
+                    if (favoriteFonts.isNotEmpty()) {
+                        ProPill(
+                            selected = onlyFavFonts,
+                            onClick = { onlyFavFonts = !onlyFavFonts },
+                            label = { Text("★ (${favoriteFonts.size})", fontSize = 10.5.sp) }
+                        )
+                    }
+                    sortedFonts.forEach { f ->
+                        val isFav = favoriteFonts.any { it.equals(f.family, ignoreCase = true) }
                         ProPill(
                             selected = s.textFontFamily.equals(f.family, true),
                             onClick = { s.textFontFamily = f.family },
-                            label = { Text(f.displayName, fontSize = 11.sp, fontFamily = f.composeFont) }
+                            label = { Text(if (isFav) "★ ${f.displayName}" else f.displayName, fontSize = 11.sp, fontFamily = f.composeFont) }
                         )
                     }
                 }
