@@ -22336,11 +22336,11 @@ LUT_3D_SIZE 2
 
         // 4. Locked non-background layer must be refused cleanly by layer_via_cut_pro
         let active_id = eng.get_layers().expect("layers").first().unwrap().id;
-        eng.set_layer_locks(active_id, false, true, false).expect("lock pixels");
+        let _ = eng.set_layer_locked(active_id, true).expect("lock pixels");
         let _ = eng.select_rect(20, 20, 20, 20, false, "replace".into()).expect("sel locked");
         let locked_err = eng.layer_via_cut_pro();
         assert!(locked_err.is_err(), "locked non-background layer must refuse layer_via_cut_pro");
-        eng.set_layer_locks(active_id, false, false, false).expect("unlock");
+        let _ = eng.set_layer_locked(active_id, false).expect("unlock");
 
         // 5. Copy merged to new layer -> adds 1 new merged layer
         let before_merged = eng.get_layers().expect("layers").len();
