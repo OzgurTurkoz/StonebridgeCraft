@@ -767,10 +767,12 @@ internal fun Parca4ExtendedPanelHost(
                         interp = s.layerInterp, onInterp = { s.layerInterp = it; pushTx() },
                         onReset = { s.resetTransformPro(); vm.resetProxyPreview() },
                         onClose = {
-                            vm.clearActiveLayerPreview()
-                            vm.endProxyPreview()
-                            s.activePanel = BottomPanel.DOCK
-                            s.activeWorkspaceV2 = s.lastWorkspaceV2
+                            s.requestCloseActivePanelAction?.invoke() ?: run {
+                                vm.clearActiveLayerPreview()
+                                vm.endProxyPreview()
+                                s.activePanel = BottomPanel.DOCK
+                                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                            }
                         },
                         onApply = {
                             vm.applyTransformPro(
@@ -861,7 +863,7 @@ internal fun Parca4ExtendedPanelHost(
                         s.resetBwPro()
                         vm.updateProxyAdjustment("blackWhite", s.buildBwProJson())
                     },
-                    onClose = { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = { vm.applyAdjustmentOnce("blackWhite", s.buildBwProJson(), "Siyah-Beyaz Pro"); s.resetBwPro(); vm.beginProxyPreview() }
                 )
                 BottomPanel.PHOTO_FILTER_EDIT -> PhotoFilterProPanel(
@@ -871,7 +873,7 @@ internal fun Parca4ExtendedPanelHost(
                         s.resetPhotoFilterPro()
                         vm.updateProxyAdjustment("photoFilter", s.buildPhotoFilterJson())
                     },
-                    onClose = { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = { vm.applyAdjustmentOnce("photoFilter", s.buildPhotoFilterJson(), "Fotoğraf Filtresi"); s.resetPhotoFilterPro(); vm.beginProxyPreview() }
                 )
                 BottomPanel.SELECTIVE_COLOR_EDIT -> SelectiveColorProPanel(
@@ -881,7 +883,7 @@ internal fun Parca4ExtendedPanelHost(
                         s.resetSelectiveColorPro()
                         vm.resetProxyPreview()
                     },
-                    onClose = { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = { vm.applyAdjustmentOnce("selectiveColor", s.buildSelectiveColorJson(), "Seçici Renk"); s.resetSelectiveColorPro(); vm.beginProxyPreview() }
                 )
                 BottomPanel.CHANNEL_MIXER_EDIT -> ChannelMixerProPanel(
@@ -891,7 +893,7 @@ internal fun Parca4ExtendedPanelHost(
                         s.resetChannelMixerPro()
                         vm.resetProxyPreview()
                     },
-                    onClose = { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = { vm.applyAdjustmentOnce("channelMixer", s.buildChannelMixerJson(), "Kanal Karıştırıcı"); s.resetChannelMixerPro(); vm.beginProxyPreview() }
                 )
                 BottomPanel.GRADIENT_MAP_EDIT -> GradientMapProPanel(
@@ -901,7 +903,7 @@ internal fun Parca4ExtendedPanelHost(
                         s.resetGradientMapPro()
                         vm.updateProxyAdjustment("gradientMap", s.buildGradientMapJson())
                     },
-                    onClose = { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = { vm.applyAdjustmentOnce("gradientMap", s.buildGradientMapJson(), "Degrade Eşleme"); s.resetGradientMapPro(); vm.beginProxyPreview() }
                 )
                 BottomPanel.WARP_PRO_EDIT -> {
@@ -918,7 +920,7 @@ internal fun Parca4ExtendedPanelHost(
                         onWarpGridSize = { sz -> vm.setWarpGridSizePro(sz) },
                         onSplitWarp = { mode -> vm.splitWarpGridPro(mode) },
                         onReset = { s.resetWarpPro(); pushWarp() },
-                        onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                        onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                         onApply = {
                             vm.applyWarpPro(
                                 s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp,
@@ -961,7 +963,7 @@ internal fun Parca4ExtendedPanelHost(
                         decontamAmount = s.reDecontamAmount, onDecontamAmount = { s.reDecontamAmount = it; pushRe() },
                         output = s.reOutput, onOutput = { s.reOutput = it; pushRe() },
                         onReset = { s.resetRefineEdgePro(); pushRe() },
-                        onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                        onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                         onApply = {
                             vm.applyRefineEdgePro(
                                 s.reRadius, s.reSmartRadius, s.reSmooth, s.reFeather,
@@ -995,7 +997,7 @@ internal fun Parca4ExtendedPanelHost(
                         pivot = s.selTxPivot, onPivot = { s.selTxPivot = it; pushSelTx() },
                         interp = null, onInterp = null,
                         onReset = { s.resetTransformSelectionPro(); vm.resetProxyPreview() },
-                        onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                        onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                         onApply = {
                             vm.applyTransformSelection(
                                 s.selTxDx, s.selTxDy, s.selTxScaleX, s.selTxScaleY,
@@ -1013,7 +1015,7 @@ internal fun Parca4ExtendedPanelHost(
                     onRemoveBlackMatte = { vm.layerMattingAction("removeBlackMatte") { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null } },
                     onRemoveWhiteMatte = { vm.layerMattingAction("removeWhiteMatte") { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null } },
                     onDecontaminate = { vm.layerMattingAction("colorDecontaminate", s.mattingAmount, s.mattingRadius) { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null } },
-                    onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
                 )
 
         else -> Unit

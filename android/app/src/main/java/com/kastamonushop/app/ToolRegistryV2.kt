@@ -1053,8 +1053,9 @@ internal object ToolRegistryV2 {
             keywords = listOf("seçimden fırça", "define brush", "imza", "filigran", "damga", "watermark"),
             pipeline = EnginePipeline.INSTANT_OP
         ) {
-            vm.defineBrushFromSelectionPro("İmza Damga") {
+            vm.defineBrushFromSelectionPro(vm.nextUniqueStampBrushName()) {
                 s.brushPresetsRefreshTick++
+                vm.setTool(ActiveTool.BRUSH)
             }
             s.activePanel = BottomPanel.BRUSH_DYNAMICS_PRO_EDIT
         },

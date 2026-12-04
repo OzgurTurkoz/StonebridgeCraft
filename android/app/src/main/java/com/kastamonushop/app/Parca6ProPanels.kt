@@ -41,9 +41,11 @@ internal fun Parca6ExtendedPanelHost(
             vm = vm,
             state = state,
             onClose = {
-                s.singleFingerPanMode = false
-                s.activePanel = BottomPanel.DOCK
-                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                s.requestCloseActivePanelAction?.invoke() ?: run {
+                    s.singleFingerPanMode = false
+                    s.activePanel = BottomPanel.DOCK
+                    s.activeWorkspaceV2 = s.lastWorkspaceV2
+                }
             },
             onCommitted = {
                 s.singleFingerPanMode = false
@@ -55,10 +57,12 @@ internal fun Parca6ExtendedPanelHost(
             vm = vm,
             s = s,
             onClose = {
-                vm.endProxyPreview()
-                s.singleFingerPanMode = false
-                s.activePanel = BottomPanel.DOCK
-                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                s.requestCloseActivePanelAction?.invoke() ?: run {
+                    vm.endProxyPreview()
+                    s.singleFingerPanMode = false
+                    s.activePanel = BottomPanel.DOCK
+                    s.activeWorkspaceV2 = s.lastWorkspaceV2
+                }
             },
             onCommitted = {
                 s.singleFingerPanMode = false
@@ -71,10 +75,12 @@ internal fun Parca6ExtendedPanelHost(
             state = state,
             s = s,
             onClose = {
-                vm.endProxyPreview()
-                s.singleFingerPanMode = false
-                s.activePanel = BottomPanel.DOCK
-                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                s.requestCloseActivePanelAction?.invoke() ?: run {
+                    vm.endProxyPreview()
+                    s.singleFingerPanMode = false
+                    s.activePanel = BottomPanel.DOCK
+                    s.activeWorkspaceV2 = s.lastWorkspaceV2
+                }
             },
             onCommitted = {
                 s.singleFingerPanMode = false
@@ -86,10 +92,12 @@ internal fun Parca6ExtendedPanelHost(
             vm = vm,
             s = s,
             onClose = {
-                vm.endProxyPreview()
-                s.singleFingerPanMode = false
-                s.activePanel = BottomPanel.DOCK
-                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                s.requestCloseActivePanelAction?.invoke() ?: run {
+                    vm.endProxyPreview()
+                    s.singleFingerPanMode = false
+                    s.activePanel = BottomPanel.DOCK
+                    s.activeWorkspaceV2 = s.lastWorkspaceV2
+                }
             },
             onCommitted = {
                 s.singleFingerPanMode = false

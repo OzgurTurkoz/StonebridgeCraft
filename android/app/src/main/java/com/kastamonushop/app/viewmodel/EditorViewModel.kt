@@ -10444,6 +10444,13 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    private var stampBrushSeq = 0
+
+    fun nextUniqueStampBrushName(base: String = "İmza Damga"): String {
+        stampBrushSeq += 1
+        return "$base $stampBrushSeq"
+    }
+
     fun defineBrushFromSelectionPro(name: String, onDefined: (String) -> Unit = {}) {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }

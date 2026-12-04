@@ -338,17 +338,20 @@ fun StonebridgeStudioScreen(
         if (s.showToolPopover) s.activeWorkspaceV2 = null
     }
     var panelOpenProxyTick by remember { mutableLongStateOf(0L) }
-    var panelOpenedAtMs by remember { mutableLongStateOf(0L) }
+    var panelListeningForProxy by remember { mutableStateOf(false) }
     LaunchedEffect(s.activePanel) {
         s.singleFingerPanMode = false
         s.panelHasUnsavedEdits = false
+        panelListeningForProxy = false
+        androidx.compose.runtime.withFrameNanos { }
+        androidx.compose.runtime.withFrameNanos { }
         panelOpenProxyTick = state.proxyEditTick
-        panelOpenedAtMs = System.currentTimeMillis()
+        panelListeningForProxy = s.activePanel != BottomPanel.DOCK
     }
     LaunchedEffect(state.proxyEditTick) {
-        if (s.activePanel != BottomPanel.DOCK &&
-            state.proxyEditTick > panelOpenProxyTick &&
-            (System.currentTimeMillis() - panelOpenedAtMs) > 350L
+        if (panelListeningForProxy &&
+            s.activePanel != BottomPanel.DOCK &&
+            state.proxyEditTick > panelOpenProxyTick
         ) {
             s.panelHasUnsavedEdits = true
         }
@@ -358,7 +361,12 @@ fun StonebridgeStudioScreen(
         s.singleFingerPanMode = false
         s.panelHasUnsavedEdits = false
         when (s.activePanel) {
-            BottomPanel.LIGHT_LIVE, BottomPanel.COLOR_LIVE, BottomPanel.LEVELS_LIVE, BottomPanel.COLOR_BAL_LIVE, BottomPanel.CURVES_LIVE,
+            BottomPanel.LEVELS_LIVE, BottomPanel.CURVES_LIVE -> {
+                s.curveOverlayExpanded = false; s.curveEyedropperMode = 0; vm.clearHistogram()
+                clearAdjustGpuPreviewOnly(); vm.endProxyPreview()
+                s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
+            BottomPanel.LIGHT_LIVE, BottomPanel.COLOR_LIVE, BottomPanel.COLOR_BAL_LIVE,
             BottomPanel.BW_PRO_EDIT, BottomPanel.PHOTO_FILTER_EDIT, BottomPanel.SELECTIVE_COLOR_EDIT, BottomPanel.CHANNEL_MIXER_EDIT, BottomPanel.GRADIENT_MAP_EDIT -> {
                 s.curveOverlayExpanded = false; clearAdjustGpuPreviewOnly(); vm.endProxyPreview()
                 s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
@@ -379,27 +387,47 @@ fun StonebridgeStudioScreen(
                 s.cropAngleDeg = 0f; vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
             BottomPanel.PERSPECTIVE_CROP_EDIT -> { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-            BottomPanel.IMAGE_RESIZE_EDIT, BottomPanel.PUPPET_WARP_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-            BottomPanel.LAYER_TRANSFORM -> { vm.clearActiveLayerPreview(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK }
-            BottomPanel.LAYER_FX_EDIT, BottomPanel.BLEND_IF_EDIT, BottomPanel.GRADIENT_EDIT, BottomPanel.SHAPE_EDIT, BottomPanel.TEXT_EDIT -> {
-                vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK
+            BottomPanel.PUPPET_WARP_EDIT -> {
+                s.puppetPins = emptyList(); s.puppetSelectedIdx = -1; s.puppetShowMesh = false; s.puppetMeshSegments = emptyList()
+                vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
+            BottomPanel.IMAGE_RESIZE_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            BottomPanel.LAYER_TRANSFORM -> { vm.clearActiveLayerPreview(); vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            BottomPanel.TEXT_EDIT -> {
+                s.resetTextProDefaults(state.docInfo?.width?.toFloat() ?: 1080f)
+                vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
+            BottomPanel.LAYER_FX_EDIT, BottomPanel.BLEND_IF_EDIT, BottomPanel.GRADIENT_EDIT, BottomPanel.SHAPE_EDIT -> {
+                vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
             BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.LUT_IMPORT_EDIT -> {
                 s.curveOverlayExpanded = false; clearAdjustGpuPreviewOnly(); vm.endProxyPreview()
                 s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
-            BottomPanel.LIQUIFY_EDIT -> { vm.cancelLiquify(); s.liquifyCursorScreen = null; s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            BottomPanel.LIQUIFY_EDIT -> {
+                vm.cancelLiquify(); s.liquifyCursorScreen = null; s.liquifyLassoPoints = emptyList(); s.liquifyReconstructPct = 0f
+                s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
             BottomPanel.AUTO_ENHANCE_MENU, BottomPanel.QUICK_ACTIONS_MENU -> { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            BottomPanel.CONTENT_AWARE_FILL_EDIT -> {
+                s.cafBrushActive = false; s.cafStrokes = emptyList(); s.cafActiveScreenStroke = emptyList()
+                vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
+            BottomPanel.CONTENT_AWARE_SCALE_EDIT -> {
+                s.casBrushActive = false; s.casProtectStrokes = emptyList(); s.casActiveScreenStroke = emptyList()
+                vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
             BottomPanel.CINEMA_LOOK_EDIT, BottomPanel.MOTION_BLUR_EDIT, BottomPanel.RADIAL_BLUR_EDIT, BottomPanel.FILTER_GALLERY_EDIT, BottomPanel.LIGHT_DISTORT_EDIT,
-            BottomPanel.HSL_MIXER_LIVE, BottomPanel.POSTER_THRESH_LIVE, BottomPanel.CONTENT_AWARE_FILL_EDIT, BottomPanel.CONTENT_AWARE_MOVE_EDIT, BottomPanel.CONTENT_AWARE_SCALE_EDIT,
+            BottomPanel.HSL_MIXER_LIVE, BottomPanel.POSTER_THRESH_LIVE, BottomPanel.CONTENT_AWARE_MOVE_EDIT,
             BottomPanel.SELECT_COLOR_RANGE_EDIT, BottomPanel.SELECT_SKY_EDIT, BottomPanel.SELECT_FOCUS_AREA_EDIT, BottomPanel.SELECT_MODIFY_EDIT -> {
                 s.hslTatActive = false; vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
             BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT -> {
-                vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK
+                if (state.maskViewMode != "off") vm.setMaskViewMode("off")
+                vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
             else -> {
-                vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+                s.tlPlaying = false; vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
         }
     }
@@ -407,11 +435,31 @@ fun StonebridgeStudioScreen(
     fun requestCloseActivePanel() {
         val p = s.activePanel
         val hasEdits = when (p) {
-            BottomPanel.LIQUIFY_EDIT -> state.liquifyCanUndo
-            BottomPanel.PUPPET_WARP_EDIT -> s.puppetUndoStack.isNotEmpty()
+            BottomPanel.LIQUIFY_EDIT -> state.liquifyCanUndo || s.liquifyLassoPoints.isNotEmpty()
+            BottomPanel.PUPPET_WARP_EDIT -> s.puppetUndoStack.isNotEmpty() || s.puppetPins.isNotEmpty()
             BottomPanel.CURVES_LIVE -> !s.isCurvesIdentity() || s.panelHasUnsavedEdits
             BottomPanel.CROP_MENU -> s.pendingQuarterTurns != 0 || s.pendingFlipH || s.pendingFlipV || s.panelHasUnsavedEdits
             BottomPanel.CROP_RATIO_EDIT -> s.cropNormL > 0.005f || s.cropNormT > 0.005f || s.cropNormR < 0.995f || s.cropNormB < 0.995f || kotlin.math.abs(s.cropAngleDeg) > 0.1f || s.panelHasUnsavedEdits
+            BottomPanel.PERSPECTIVE_CROP_EDIT -> s.pTl != Offset(0.12f, 0.12f) || s.pTr != Offset(0.88f, 0.12f) || s.pBr != Offset(0.88f, 0.88f) || s.pBl != Offset(0.12f, 0.88f) || s.panelHasUnsavedEdits
+            BottomPanel.MIRROR_EDIT -> kotlin.math.abs(s.mirrorAxisRatio - 0.5f) > 0.005f || s.selectedMirrorMode != MIRROR_MODES.first() || s.panelHasUnsavedEdits
+            BottomPanel.TEXT_EDIT -> s.textDraft.isNotBlank() || s.panelHasUnsavedEdits
+            BottomPanel.LAYER_TRANSFORM -> kotlin.math.abs(s.layerDx) > 0.5f || kotlin.math.abs(s.layerDy) > 0.5f || kotlin.math.abs(s.layerScaleXPct - 100f) > 0.5f || kotlin.math.abs(s.layerScaleYPct - 100f) > 0.5f || kotlin.math.abs(s.layerRotDeg) > 0.2f || kotlin.math.abs(s.layerSkewX) > 0.2f || kotlin.math.abs(s.layerSkewY) > 0.2f || kotlin.math.abs(s.layerPerspX) > 0.2f || kotlin.math.abs(s.layerPerspY) > 0.2f || s.layerFlipH || s.layerFlipV || s.panelHasUnsavedEdits
+            BottomPanel.SHAPE_EDIT -> s.shapeX0Norm != 0.25f || s.shapeY0Norm != 0.25f || s.shapeX1Norm != 0.75f || s.shapeY1Norm != 0.75f || s.shapeStrokeWidth != 6f || s.shapeCornerRadius != 24f || s.panelHasUnsavedEdits
+            BottomPanel.GRADIENT_EDIT -> s.gradStartHex != "#4F9CFF" || s.gradEndHex != "#FF4D4F" || s.panelHasUnsavedEdits
+            BottomPanel.MESH_WARP_PRO_EDIT -> s.panelHasUnsavedEdits || (s.meshWarpRect.size == 4 && s.meshWarpPoints.isNotEmpty() && run {
+                val x0 = s.meshWarpRect[0]; val y0 = s.meshWarpRect[1]; val x1 = s.meshWarpRect[2]; val y1 = s.meshWarpRect[3]
+                val c = s.meshWarpCols.coerceAtLeast(1); val r = s.meshWarpRows.coerceAtLeast(1)
+                s.meshWarpPoints.indices.any { idx ->
+                    val rr = idx / (c + 1); val cc = idx % (c + 1)
+                    val ex = x0 + (x1 - x0) * cc / c; val ey = y0 + (y1 - y0) * rr / r
+                    kotlin.math.abs(s.meshWarpPoints[idx].first - ex) > 1f || kotlin.math.abs(s.meshWarpPoints[idx].second - ey) > 1f
+                }
+            })
+            BottomPanel.FREE_DISTORT_PRO_EDIT -> s.panelHasUnsavedEdits || (s.freeDistortRect.size == 4 && s.freeDistortQuad.size == 4 && run {
+                val x0 = s.freeDistortRect[0]; val y0 = s.freeDistortRect[1]; val x1 = s.freeDistortRect[2]; val y1 = s.freeDistortRect[3]
+                val exp = listOf(x0 to y0, x1 to y0, x1 to y1, x0 to y1)
+                (0..3).any { i -> kotlin.math.abs(s.freeDistortQuad[i].first - exp[i].first) > 1f || kotlin.math.abs(s.freeDistortQuad[i].second - exp[i].second) > 1f }
+            })
             BottomPanel.CONTENT_AWARE_FILL_EDIT -> s.cafStrokes.isNotEmpty() || s.panelHasUnsavedEdits
             BottomPanel.CONTENT_AWARE_SCALE_EDIT -> s.casProtectStrokes.isNotEmpty() || s.panelHasUnsavedEdits
             BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT, BottomPanel.AUTO_ENHANCE_MENU, BottomPanel.QUICK_ACTIONS_MENU -> false

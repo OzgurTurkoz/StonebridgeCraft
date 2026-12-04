@@ -47,9 +47,11 @@ internal fun Parca10ExtendedPanelHost(
     onPickHdrPhotos: () -> Unit = {}
 ) {
     val closeToDock: () -> Unit = {
-        s.singleFingerPanMode = false
-        s.activePanel = BottomPanel.DOCK
-        s.activeWorkspaceV2 = s.lastWorkspaceV2
+        s.requestCloseActivePanelAction?.invoke() ?: run {
+            s.singleFingerPanMode = false
+            s.activePanel = BottomPanel.DOCK
+            s.activeWorkspaceV2 = s.lastWorkspaceV2
+        }
     }
     val commitToDock: () -> Unit = {
         s.singleFingerPanMode = false

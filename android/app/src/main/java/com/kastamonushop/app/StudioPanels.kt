@@ -2061,7 +2061,7 @@ internal fun SelectMenuPanel(
                     color = Color(0xFF1F222C),
                     border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF333848)),
                     modifier = Modifier
-                        .height(36.dp)
+                        .heightIn(min = 44.dp)
                         .clickable { vm.reselectPro() }
                 ) {
                     Row(
@@ -2070,7 +2070,7 @@ internal fun SelectMenuPanel(
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Icon(Icons.Default.Replay, contentDescription = "Son Seçimi Geri Getir", tint = StudioV2Colors.Amber, modifier = Modifier.size(14.dp))
-                        Text("Geri Al", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                        Text("Son Seçim", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                     }
                 }
                 Surface(
@@ -2078,7 +2078,7 @@ internal fun SelectMenuPanel(
                     color = if (state.quickMaskMode) StudioV2Colors.AmberSoft else Color(0xFF1F222C),
                     border = androidx.compose.foundation.BorderStroke(1.dp, if (state.quickMaskMode) StudioV2Colors.Amber else Color(0xFF333848)),
                     modifier = Modifier
-                        .height(36.dp)
+                        .heightIn(min = 44.dp)
                         .clickable { vm.toggleQuickMaskMode() }
                 ) {
                     Row(
@@ -2129,7 +2129,9 @@ internal fun SelectMenuPanel(
                         }
                         SelectActionTile(Icons.Default.Brush, "Fırça / İmza Yap", Modifier.weight(1f)) {
                             showActionsSheet = false
-                            vm.defineBrushFromSelectionPro("İmza Damga")
+                            vm.defineBrushFromSelectionPro(vm.nextUniqueStampBrushName()) {
+                                vm.setTool(ActiveTool.BRUSH)
+                            }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

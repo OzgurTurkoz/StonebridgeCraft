@@ -18267,11 +18267,18 @@ impl KastamonuEngine {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let doc = ds.doc();
             let active = ds.active_layer();
-            let active_has_px = active
-                .and_then(|id| doc.layers.iter().find(|l| l.id == id))
+            let active_layer_ref = active.and_then(|id| doc.layers.iter().find(|l| l.id == id));
+            if let Some(l) = active_layer_ref {
+                if !matches!(l.content, LayerContent::Raster(_)) {
+                    return Err(EngineError::CommandFailed {
+                        detail: "Metin, Şekil veya Akıllı katman doğrudan kesilemez — önce katmanı rasterleştirin veya piksel katmanı seçin".into(),
+                    });
+                }
+            }
+            let active_has_px = active_layer_ref
                 .is_some_and(|l| match &l.content {
                     LayerContent::Raster(s) => !s.content_bounds().is_empty(),
-                    _ => true,
+                    _ => false,
                 });
             let tid = if active_has_px {
                 active
@@ -18323,7 +18330,14 @@ impl KastamonuEngine {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
-        if let Err(e) = guard.session.execute("edit.paste", json!({})) {
+        // Ensure composite pixel target so paste always creates a new layer instead of pasting into a targeted channel/mask
+        if let Err(e) = guard.session.execute("channel.target.composite", json!({})) {
+            let msg = e.to_string();
+            if !msg.contains("composite") && !msg.contains("single") {
+                // Single-channel docs may not have a composite slot; continue safely
+            }
+        }
+        if let Err(e) = guard.session.execute("edit.pasteSpecial.pasteInPlace", json!({})) {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
@@ -18348,9 +18362,10 @@ impl KastamonuEngine {
             .session
             .execute("brush.defineFromSelection", json!({ "name": clean_name }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        let _ = guard
+        guard
             .session
-            .execute("brush.selectPreset", json!({ "name": clean_name }));
+            .execute("brush.presets.setCurrent", json!({ "name": clean_name }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         Ok(clean_name)
     }
 
@@ -22322,11 +22337,19 @@ LUT_3D_SIZE 2
         let restored = eng.reselect_pro().expect("reselect").expect("bounds");
         assert_eq!((restored.x0, restored.y0, restored.x1, restored.y1), (16, 16, 56, 56));
 
-        // 2. Define brush from selection -> must succeed & appear in brush presets
+        // 2. Define brush from selection -> must succeed, appear in presets, AND be the active current preset
         let bname = eng.define_brush_from_selection_pro("İmza Damga".into()).expect("define brush");
         assert_eq!(bname, "İmza Damga");
         let presets_json = eng.list_brush_presets_json().expect("list presets");
         assert!(presets_json.contains("İmza Damga"), "defined brush must be listed: {presets_json}");
+        {
+            let guard = eng.core.lock();
+            assert_eq!(
+                guard.session.tools.current_preset.as_deref(),
+                Some("İmza Damga"),
+                "defined brush must be set as active current_preset"
+            );
+        }
 
         // 3. Layer via cut on default background -> succeeds in 1 undo step, adds 1 layer
         let before_layers = eng.get_layers().expect("layers").len();

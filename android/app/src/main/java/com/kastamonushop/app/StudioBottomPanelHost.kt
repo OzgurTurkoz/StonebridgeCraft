@@ -371,10 +371,12 @@ internal fun StudioBottomPanelHost(
                             )
                         },
                         onClose = {
-                            s.resetTextProDefaults(docW)
-                            vm.endProxyPreview()
-                            s.activePanel = BottomPanel.DOCK
-                            s.activeWorkspaceV2 = s.lastWorkspaceV2
+                            s.requestCloseActivePanelAction?.invoke() ?: run {
+                                s.resetTextProDefaults(docW)
+                                vm.endProxyPreview()
+                                s.activePanel = BottomPanel.DOCK
+                                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                            }
                         },
                         onApply = {
                             s.textSnapX = false; s.textSnapY = false
@@ -696,10 +698,12 @@ internal fun StudioBottomPanelHost(
                         vm.refreshHistogram(force = true)
                     },
                     onClose = {
-                        vm.clearHistogram()
-                        onClearAdjustGpuPreviewOnly()
-                        s.activePanel = BottomPanel.DOCK
-                        s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        s.requestCloseActivePanelAction?.invoke() ?: run {
+                            vm.clearHistogram()
+                            onClearAdjustGpuPreviewOnly()
+                            s.activePanel = BottomPanel.DOCK
+                            s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        }
                     },
                     onApply = {
                         vm.applyAdjustmentOnce("levels", s.buildLevelsProJson(), "Seviyeler")
@@ -724,10 +728,12 @@ internal fun StudioBottomPanelHost(
                             subtitle = "Gölgeler, Orta Tonlar ve Aydınlıklar",
                             applyLabel = "Uygula",
                             onClose = {
-                                onClearAdjustGpuPreviewOnly()
-                                vm.endProxyPreview()
-                                s.activePanel = BottomPanel.DOCK
-                                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                                s.requestCloseActivePanelAction?.invoke() ?: run {
+                                    onClearAdjustGpuPreviewOnly()
+                                    vm.endProxyPreview()
+                                    s.activePanel = BottomPanel.DOCK
+                                    s.activeWorkspaceV2 = s.lastWorkspaceV2
+                                }
                             },
                             onApply = {
                                 vm.applyAdjustmentOnce("colorBalance", buildCbJson(), "Renk dengesi")
@@ -795,13 +801,15 @@ internal fun StudioBottomPanelHost(
                             },
                             applyLabel = "Uygula",
                             onClose = {
-                                s.curveOverlayExpanded = false
-                                s.curveEyedropperMode = 0
-                                vm.clearHistogram()
-                                onClearAdjustGpuPreviewOnly()
-                                vm.endProxyPreview()
-                                s.activePanel = BottomPanel.DOCK
-                                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                                s.requestCloseActivePanelAction?.invoke() ?: run {
+                                    s.curveOverlayExpanded = false
+                                    s.curveEyedropperMode = 0
+                                    vm.clearHistogram()
+                                    onClearAdjustGpuPreviewOnly()
+                                    vm.endProxyPreview()
+                                    s.activePanel = BottomPanel.DOCK
+                                    s.activeWorkspaceV2 = s.lastWorkspaceV2
+                                }
                             },
                             onApply = {
                                 s.curveEyedropperMode = 0
@@ -910,10 +918,12 @@ internal fun StudioBottomPanelHost(
                     ) {
                         IconButton(
                             onClick = {
-                                if (hasPendingTransform) onClearGpuPreview()
-                                s.activePanel = BottomPanel.DOCK
+                                s.requestCloseActivePanelAction?.invoke() ?: run {
+                                    if (hasPendingTransform) onClearGpuPreview()
+                                    s.activePanel = BottomPanel.DOCK
+                                }
                             },
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
@@ -1102,7 +1112,7 @@ internal fun StudioBottomPanelHost(
                             title = "Perspektif Kırpma",
                             subtitle = "4 mavi köşeyi belge/nesne köşelerine sürükle, Uygula de",
                             applyLabel = "Uygula",
-                            onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                            onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                             onApply = {
                                 vm.perspectiveCrop(
                                     s.pTl.x * docW, s.pTl.y * docH,
@@ -1217,7 +1227,7 @@ internal fun StudioBottomPanelHost(
                         s.hslHue = h; s.hslSat = sat; s.hslLum = l
                         vm.updateProxyHslMixer(h, sat, l)
                     },
-                    onClose = { s.hslTatActive = false; vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { s.hslTatActive = false; vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         vm.applyHslMixer(s.hslHue, s.hslSat, s.hslLum)
                         val keepTat = s.hslTatActive
@@ -1450,12 +1460,14 @@ internal fun StudioBottomPanelHost(
                             if (s.puppetShowMesh) vm.fetchPuppetMeshSegments(emptyList(), s.puppetMode, s.puppetDensity, s.puppetExpansion) { s.puppetMeshSegments = it }
                         },
                         onClose = {
-                            s.puppetPins = emptyList()
-                            s.puppetSelectedIdx = -1
-                            s.puppetShowMesh = false
-                            s.puppetMeshSegments = emptyList()
-                            vm.endProxyPreview()
-                            s.activePanel = BottomPanel.DOCK
+                            s.requestCloseActivePanelAction?.invoke() ?: run {
+                                s.puppetPins = emptyList()
+                                s.puppetSelectedIdx = -1
+                                s.puppetShowMesh = false
+                                s.puppetMeshSegments = emptyList()
+                                vm.endProxyPreview()
+                                s.activePanel = BottomPanel.DOCK
+                            }
                         },
                         onApply = {
                             if (s.puppetPins.isNotEmpty()) {
@@ -1569,7 +1581,7 @@ internal fun StudioBottomPanelHost(
                     reconstructPct = s.liquifyReconstructPct, onReconstructAll = { s.liquifyReconstructPct = it; vm.liquifyReconstructAll(it) },
                     onMaskAction = { vm.liquifyMaskAction(it) },
                     onReset = { s.liquifyReconstructPct = 0f; s.liquifyLassoPoints = emptyList(); vm.resetLiquify() },
-                    onClose = { vm.cancelLiquify(); s.liquifyCursorScreen = null; s.liquifyLassoPoints = emptyList(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.cancelLiquify(); s.liquifyCursorScreen = null; s.liquifyLassoPoints = emptyList(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         s.liquifyCursorScreen = null
                         s.liquifyLassoPoints = emptyList()
@@ -1650,8 +1662,10 @@ internal fun StudioBottomPanelHost(
                             subtitle = "Fotoğraf üzerinde parmağınla çizgiyi sürükle",
                             applyLabel = "Uygula",
                             onClose = {
-                                onClearGpuPreview()
-                                s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+                                s.requestCloseActivePanelAction?.invoke() ?: run {
+                                    onClearGpuPreview()
+                                    s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+                                }
                             },
                             onApply = {
                                 val modeId = s.selectedMirrorMode.id
@@ -1751,8 +1765,10 @@ internal fun StudioBottomPanelHost(
                             s.activePanel = BottomPanel.DOCK
                         },
                         onClose = {
-                            vm.endProxyPreview()
-                            s.activePanel = BottomPanel.DOCK
+                            s.requestCloseActivePanelAction?.invoke() ?: run {
+                                vm.endProxyPreview()
+                                s.activePanel = BottomPanel.DOCK
+                            }
                         },
                         onApply = { json ->
                             vm.applyLayerStyleStack(json)
@@ -1873,8 +1889,10 @@ internal fun StudioBottomPanelHost(
                         vm.resetProxyPreview()
                     },
                     onClose = {
-                        s.cafBrushActive = false; s.cafStrokes = emptyList(); s.cafActiveScreenStroke = emptyList()
-                        vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        s.requestCloseActivePanelAction?.invoke() ?: run {
+                            s.cafBrushActive = false; s.cafStrokes = emptyList(); s.cafActiveScreenStroke = emptyList()
+                            vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        }
                     },
                     onApply = {
                         val strokes = s.cafStrokes
@@ -1924,8 +1942,10 @@ internal fun StudioBottomPanelHost(
                         vm.resetProxyPreview()
                     },
                     onClose = {
-                        s.casBrushActive = false; s.casProtectStrokes = emptyList(); s.casActiveScreenStroke = emptyList()
-                        vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        s.requestCloseActivePanelAction?.invoke() ?: run {
+                            s.casBrushActive = false; s.casProtectStrokes = emptyList(); s.casActiveScreenStroke = emptyList()
+                            vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+                        }
                     },
                     onApply = {
                         val strokes = s.casProtectStrokes
@@ -1981,7 +2001,7 @@ internal fun StudioBottomPanelHost(
                         vm.applyGrowOrSimilarSelection(similar = true, tolerance = s.selGrowTolerance)
                         s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
                     },
-                    onClose = { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
                 )
                 BottomPanel.LAYER_TRANSFORM,
                 BottomPanel.LAYER_MASK_EDIT,

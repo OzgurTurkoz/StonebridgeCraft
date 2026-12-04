@@ -49,9 +49,11 @@ internal fun Parca13ExtendedPanelHost(
     onExportSvg: () -> Unit
 ) {
     val closeToDock = {
-        vm.endProxyPreview()
-        s.activePanel = BottomPanel.DOCK
-        s.activeWorkspaceV2 = s.lastWorkspaceV2
+        s.requestCloseActivePanelAction?.invoke() ?: run {
+            vm.endProxyPreview()
+            s.activePanel = BottomPanel.DOCK
+            s.activeWorkspaceV2 = s.lastWorkspaceV2
+        }
     }
     val commitToDock = {
         s.activePanel = BottomPanel.DOCK

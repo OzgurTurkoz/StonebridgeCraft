@@ -53,10 +53,12 @@ internal fun Parca12ExtendedPanelHost(
     onExportPat: () -> Unit = {}
 ) {
     val closeToDock = {
-        s.tlPlaying = false
-        vm.endProxyPreview()
-        s.activePanel = BottomPanel.DOCK
-        s.activeWorkspaceV2 = s.lastWorkspaceV2
+        s.requestCloseActivePanelAction?.invoke() ?: run {
+            s.tlPlaying = false
+            vm.endProxyPreview()
+            s.activePanel = BottomPanel.DOCK
+            s.activeWorkspaceV2 = s.lastWorkspaceV2
+        }
     }
     val commitToDock = {
         s.tlPlaying = false

@@ -51,10 +51,12 @@ internal fun Parca5ExtendedPanelHost(
             state = state,
             s = s,
             onClose = {
-                vm.endProxyPreview()
-                s.singleFingerPanMode = false
-                s.activePanel = BottomPanel.DOCK
-                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                s.requestCloseActivePanelAction?.invoke() ?: run {
+                    vm.endProxyPreview()
+                    s.singleFingerPanMode = false
+                    s.activePanel = BottomPanel.DOCK
+                    s.activeWorkspaceV2 = s.lastWorkspaceV2
+                }
             },
             onCommitted = {
                 s.singleFingerPanMode = false
@@ -66,10 +68,12 @@ internal fun Parca5ExtendedPanelHost(
             vm = vm,
             s = s,
             onClose = {
-                vm.endProxyPreview()
-                s.singleFingerPanMode = false
-                s.activePanel = BottomPanel.DOCK
-                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                s.requestCloseActivePanelAction?.invoke() ?: run {
+                    vm.endProxyPreview()
+                    s.singleFingerPanMode = false
+                    s.activePanel = BottomPanel.DOCK
+                    s.activeWorkspaceV2 = s.lastWorkspaceV2
+                }
             },
             onCommitted = {
                 s.singleFingerPanMode = false
@@ -81,10 +85,12 @@ internal fun Parca5ExtendedPanelHost(
             vm = vm,
             s = s,
             onClose = {
-                vm.endProxyPreview()
-                s.singleFingerPanMode = false
-                s.activePanel = BottomPanel.DOCK
-                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                s.requestCloseActivePanelAction?.invoke() ?: run {
+                    vm.endProxyPreview()
+                    s.singleFingerPanMode = false
+                    s.activePanel = BottomPanel.DOCK
+                    s.activeWorkspaceV2 = s.lastWorkspaceV2
+                }
             },
             onCommitted = {
                 s.singleFingerPanMode = false
@@ -96,9 +102,11 @@ internal fun Parca5ExtendedPanelHost(
             vm = vm,
             s = s,
             onClose = {
-                vm.endProxyPreview()
-                s.activePanel = BottomPanel.DOCK
-                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                s.requestCloseActivePanelAction?.invoke() ?: run {
+                    vm.endProxyPreview()
+                    s.activePanel = BottomPanel.DOCK
+                    s.activeWorkspaceV2 = s.lastWorkspaceV2
+                }
             },
             onCommitted = {
                 s.activePanel = BottomPanel.DOCK

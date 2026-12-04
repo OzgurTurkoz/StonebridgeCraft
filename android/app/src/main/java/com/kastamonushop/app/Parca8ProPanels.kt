@@ -35,6 +35,7 @@ import com.kastamonushop.app.data.MacroStep
 import com.kastamonushop.app.data.Parca8Stores
 import com.kastamonushop.app.data.SavedColorPalette
 import com.kastamonushop.app.ui.canvas.VulkanCanvasView
+import com.kastamonushop.app.viewmodel.ActiveTool
 import com.kastamonushop.app.viewmodel.EditorUiState
 import com.kastamonushop.app.viewmodel.EditorViewModel
 import kotlin.math.roundToInt
@@ -54,10 +55,12 @@ internal fun Parca8ExtendedPanelHost(
     onImportBrushImage: () -> Unit = {}
 ) {
     val closeToDock: () -> Unit = {
-        vm.endProxyPreview()
-        s.singleFingerPanMode = false
-        s.activePanel = BottomPanel.DOCK
-        s.activeWorkspaceV2 = s.lastWorkspaceV2
+        s.requestCloseActivePanelAction?.invoke() ?: run {
+            vm.endProxyPreview()
+            s.singleFingerPanMode = false
+            s.activePanel = BottomPanel.DOCK
+            s.activeWorkspaceV2 = s.lastWorkspaceV2
+        }
     }
     val commitToDock: () -> Unit = {
         s.singleFingerPanMode = false
@@ -781,7 +784,10 @@ private fun BrushDynamicsProPanel(
             containerColor = StudioDesignTokens.Surface1,
             title = { Text("Seçimden Fırça / İmza Oluştur", color = StudioDesignTokens.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.imePadding(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
                         "Aktif seçim (veya tüm tuval) kalıcı damga/imza fırçasına dönüştürülür.",
                         color = StudioDesignTokens.TextSecondary,
@@ -797,10 +803,11 @@ private fun BrushDynamicsProPanel(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val nm = stampBrushNameDraft.trim().ifBlank { "İmza Damga" }
+                    val nm = stampBrushNameDraft.trim().ifBlank { vm.nextUniqueStampBrushName() }
                     showDefineFromSelDialog = false
                     vm.defineBrushFromSelectionPro(nm) {
                         s.brushPresetsRefreshTick++
+                        vm.setTool(ActiveTool.BRUSH)
                     }
                 }) {
                     Text("Oluştur", color = StudioDesignTokens.Accent, fontWeight = FontWeight.Bold)
