@@ -194,7 +194,36 @@ internal fun RenderLightingProPanel(
                         s.renderProCmd = spec.cmdId
                         when (spec.cmdId) {
                             "filter.render.tree" -> { s.renderProP1 = 1f; s.renderProP2 = 55f; s.renderProP3 = 100f }
-                            "filter.render.flame" -> {
+                            "filter.render.fibers" -> { s.renderProP1 = 16f; s.renderProP2 = 4f }
+                            "filter.render.pictureFrame" -> { s.renderProMode = "vineWithFlowers" }
+                        }
+                        triggerPreview()
+                    }
+                )
+            }
+        }
+
+        when (s.renderProCmd) {
+            "filter.render.tree" -> {
+                CompactSliderRow("Ağaç Türü", "#${s.renderProP1.roundToInt()}", s.renderProP1, range = 1f..34f, defaultValue = 1f, onChange = { s.renderProP1 = it; triggerPreview() })
+                CompactSliderRow("Yaprak Yoğunluğu", "%${s.renderProP2.roundToInt()}", s.renderProP2, range = 0f..100f, defaultValue = 55f, onChange = { s.renderProP2 = it; triggerPreview() })
+                CompactSliderRow("Dal Yüksekliği", "%${s.renderProP3.roundToInt()}", s.renderProP3, range = 50f..200f, defaultValue = 100f, onChange = { s.renderProP3 = it; triggerPreview() })
+            }
+            "filter.render.pictureFrame" -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PICTURE_FRAMES.forEach { (id, lbl) ->
+                        ProPill(
+                            selected = s.renderProMode == id,
+                            onClick = { s.renderProMode = id; triggerPreview() },
+                            label = { Text(lbl, fontSize = 10.sp) }
+                        )
+                    }
+                }
+            }
+            "filter.render.flame" -> {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -252,35 +281,6 @@ internal fun RenderLightingProPanel(
                 CompactSliderRow("Genişlik", "${s.flameWidth.roundToInt()}px", s.flameWidth, range = 10f..200f, defaultValue = 40f, onChange = { s.flameWidth = it; triggerPreview() })
                 CompactSliderRow("Türbülans", "%${s.flameTurbulent.roundToInt()}", s.flameTurbulent, range = 0f..100f, defaultValue = 25f, onChange = { s.flameTurbulent = it; triggerPreview() })
                 CompactSliderRow("Opaklık", "%${s.flameOpacity.roundToInt()}", s.flameOpacity, range = 10f..100f, defaultValue = 80f, onChange = { s.flameOpacity = it; triggerPreview() })
-            }
-            "filter.render.fibers" -> { s.renderProP1 = 16f; s.renderProP2 = 4f }
-                            "filter.render.pictureFrame" -> { s.renderProMode = "vineWithFlowers" }
-                        }
-                        triggerPreview()
-                    }
-                )
-            }
-        }
-
-        when (s.renderProCmd) {
-            "filter.render.tree" -> {
-                CompactSliderRow("Ağaç Türü", "#${s.renderProP1.roundToInt()}", s.renderProP1, range = 1f..34f, defaultValue = 1f, onChange = { s.renderProP1 = it; triggerPreview() })
-                CompactSliderRow("Yaprak Yoğunluğu", "%${s.renderProP2.roundToInt()}", s.renderProP2, range = 0f..100f, defaultValue = 55f, onChange = { s.renderProP2 = it; triggerPreview() })
-                CompactSliderRow("Dal Yüksekliği", "%${s.renderProP3.roundToInt()}", s.renderProP3, range = 50f..200f, defaultValue = 100f, onChange = { s.renderProP3 = it; triggerPreview() })
-            }
-            "filter.render.pictureFrame" -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    PICTURE_FRAMES.forEach { (id, lbl) ->
-                        ProPill(
-                            selected = s.renderProMode == id,
-                            onClick = { s.renderProMode = id; triggerPreview() },
-                            label = { Text(lbl, fontSize = 10.sp) }
-                        )
-                    }
-                }
             }
             "filter.render.fibers" -> {
                 CompactSliderRow("Varyans", "${s.renderProP1.roundToInt()}", s.renderProP1, range = 1f..64f, defaultValue = 16f, onChange = { s.renderProP1 = it; triggerPreview() })
