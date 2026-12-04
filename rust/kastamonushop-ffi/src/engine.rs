@@ -12814,7 +12814,22 @@ impl KastamonuEngine {
         sample_all_layers: bool,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let (active_id, is_default_bg, is_locked) = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let doc = ds.doc();
+            let aid = ds.active_layer();
+            let is_bg = aid.is_some() && doc.background().map(|l| l.id) == aid;
+            let locked = aid
+                .and_then(|id| doc.layer(id))
+                .map(|l| l.locks.pixels || l.locks.all)
+                .unwrap_or(false);
+            (aid, is_bg, locked)
+        };
+        if !is_default_bg && is_locked {
+            return Err(EngineError::CommandFailed {
+                detail: "Katman kilitli — boyamak için kilidi açın veya üstüne yeni çizim katmanı ekleyin".into(),
+            });
+        }
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
