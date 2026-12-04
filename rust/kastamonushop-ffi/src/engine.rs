@@ -22626,7 +22626,8 @@ LUT_3D_SIZE 2
         // 1. Collect all StudioToolSpec id = "..." values and assert uniqueness
         let needle = "id = \"";
         let mut ids = std::collections::HashSet::new();
-        let mut cursor = src.as_str();
+        let list_start = src.find("val allTools: List<StudioToolSpec> = listOf(").expect("allTools list missing");
+        let mut cursor = &src[list_start..];
         while let Some(pos) = cursor.find("StudioToolSpec(") {
             cursor = &cursor[pos + "StudioToolSpec(".len()..];
             let id_pos = cursor.find(needle).expect("StudioToolSpec missing id");
