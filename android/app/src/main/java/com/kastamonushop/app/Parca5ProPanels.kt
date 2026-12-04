@@ -1055,6 +1055,7 @@ internal fun VisualHistoryDrawer(
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
+                    .imePadding()
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1097,7 +1098,7 @@ internal fun VisualHistoryDrawer(
                 ) {
                     Button(
                         onClick = { vm.createHistorySnapshot("") },
-                        modifier = Modifier.height(36.dp),
+                        modifier = Modifier.heightIn(min = 44.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
                     ) {
@@ -1109,7 +1110,7 @@ internal fun VisualHistoryDrawer(
                         onClick = {
                             vm.newDocumentFromHistoryPro(null, "") { onDismiss() }
                         },
-                        modifier = Modifier.height(36.dp),
+                        modifier = Modifier.heightIn(min = 44.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         border = BorderStroke(1.dp, Color(0xFF34D399))
                     ) {
@@ -1118,7 +1119,7 @@ internal fun VisualHistoryDrawer(
                     if ((hData?.states?.size ?: 0) > 1) {
                         OutlinedButton(
                             onClick = { vm.clearHistoryStatesPro() },
-                            modifier = Modifier.height(36.dp),
+                            modifier = Modifier.heightIn(min = 44.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                             border = BorderStroke(1.dp, Color(0x66FF8A8A))
                         ) {
@@ -1131,7 +1132,7 @@ internal fun VisualHistoryDrawer(
                                 onDismiss()
                                 onOpenFade()
                             },
-                            modifier = Modifier.height(36.dp),
+                            modifier = Modifier.heightIn(min = 44.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                             border = BorderStroke(1.dp, Color(0xFF4F9CFF))
                         ) {
@@ -1341,6 +1342,7 @@ internal fun ExportProDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
+            modifier = Modifier.imePadding(),
             shape = RoundedCornerShape(20.dp),
             color = Color(0xFF161A24),
             border = BorderStroke(1.dp, Color(0x33FFFFFF))
@@ -1348,12 +1350,15 @@ internal fun ExportProDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 var exportPresets by remember { mutableStateOf<List<com.kastamonushop.app.viewmodel.ExportPresetItem>>(emptyList()) }
                 var showSavePresetRow by remember { mutableStateOf(false) }
                 var newPresetName by remember { mutableStateOf("") }
+                var renamingExportPreset by remember { mutableStateOf<String?>(null) }
+                var renameExportName by remember { mutableStateOf("") }
 
                 fun reloadExportPresets() {
                     vm.listExportPresetsAsync { exportPresets = it }
@@ -1411,12 +1416,50 @@ internal fun ExportProDialog(
                                         .padding(vertical = 8.dp)
                                 )
                                 IconButton(
+                                    onClick = {
+                                        renamingExportPreset = ep.name
+                                        renameExportName = ep.name
+                                    },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Şablonu Yeniden Adlandır", tint = Color(0xFF93C5FD), modifier = Modifier.size(15.dp))
+                                }
+                                IconButton(
                                     onClick = { vm.deleteExportPresetPro(ep.name) { reloadExportPresets() } },
                                     modifier = Modifier.size(44.dp)
                                 ) {
                                     Icon(Icons.Default.Close, contentDescription = "Şablonu Sil", tint = Color(0xFFFF8A8A), modifier = Modifier.size(14.dp))
                                 }
                             }
+                        }
+                    }
+                }
+                if (renamingExportPreset != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = renameExportName,
+                            onValueChange = { renameExportName = it.take(28) },
+                            label = { Text("Yeni şablon adı", fontSize = 10.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                val old = renamingExportPreset
+                                val nw = renameExportName.trim()
+                                if (old != null && nw.isNotEmpty()) {
+                                    vm.renameExportPresetPro(old, nw) { reloadExportPresets() }
+                                }
+                                renamingExportPreset = null
+                                renameExportName = ""
+                            },
+                            modifier = Modifier.heightIn(min = 44.dp)
+                        ) {
+                            Text("Kaydet", fontSize = 11.sp)
                         }
                     }
                 }

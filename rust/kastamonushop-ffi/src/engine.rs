@@ -1680,12 +1680,30 @@ impl EngineCore {
 #[derive(uniffi::Object)]
 pub struct KastamonuEngine {
     core: Arc<Mutex<EngineCore>>,
+    cancel_requested: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl KastamonuEngine {
     pub(crate) fn from_shared(core: Arc<Mutex<EngineCore>>) -> Self {
-        Self { core }
+        Self {
+            core,
+            cancel_requested: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        }
     }
+}
+
+fn clear_live_sessions_on_doc_switch(guard: &mut EngineCore) {
+    guard.live_stroke = None;
+    guard.live_dab = None;
+    guard.live_clone = None;
+    guard.live_mixer = None;
+    guard.live_liquify = None;
+    guard.live_adjustment = None;
+    guard.live_filter = None;
+    guard.proxy_preview = None;
+    guard.transform_hidden_layer = None;
+    guard.dismiss_compare();
+    guard.original_snapshot = guard.session.active().map(|ds| Arc::clone(ds.doc()));
 }
 
 fn sample_to_json(pt: &StrokeSample) -> Value {
@@ -6207,8 +6225,12 @@ impl KastamonuEngine {
             ps.active().map(|d| Arc::clone(d.doc())).ok_or(EngineError::NoActiveDocument)?
         };
 
+        self.cancel_requested.store(false, std::sync::atomic::Ordering::SeqCst);
         let mut results = Vec::with_capacity(presets.len());
         for preset in presets {
+            if self.cancel_requested.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(EngineError::CommandFailed { detail: "İşlem kullanıcı tarafından iptal edildi".into() });
+            }
             let mut ps = Session::new();
             ps.add_document((*base_doc).clone(), None);
             ps.set_active(0);
@@ -7867,8 +7889,12 @@ impl KastamonuEngine {
         };
 
         let mut frames_rgba: Vec<Vec<u8>> = Vec::new();
+        self.cancel_requested.store(false, std::sync::atomic::Ordering::SeqCst);
         if use_layers_as_frames && base_doc.layers.len() >= 1 {
             for target_idx in 0..base_doc.layers.len() {
+                if self.cancel_requested.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err(EngineError::CommandFailed { detail: "İşlem kullanıcı tarafından iptal edildi".into() });
+                }
                 let mut frame_doc = base_doc.clone();
                 for (i, l) in frame_doc.layers.iter_mut().enumerate() {
                     l.visible = i == target_idx;
@@ -7883,6 +7909,9 @@ impl KastamonuEngine {
             sim.add_document(base_doc, None);
             sim.set_active(0);
             for f in 0..duration {
+                if self.cancel_requested.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err(EngineError::CommandFailed { detail: "İşlem kullanıcı tarafından iptal edildi".into() });
+                }
                 let _ = sim.execute("timeline.setFrame", json!({ "frame": f as u64 }));
                 if let Some(sds) = sim.active() {
                     let flat = photocraft_compose::flatten(sds.doc());
@@ -16984,15 +17013,10 @@ impl KastamonuEngine {
         if idx >= guard.session.documents().len() {
             return Err(EngineError::InvalidParams { detail: "Geçersiz belge sekmesi".into() });
         }
-        guard.live_stroke = None;
-        guard.live_dab = None;
-        guard.live_clone = None;
-        guard.live_liquify = None;
-        guard.proxy_preview = None;
-        guard.dismiss_compare();
         if !guard.session.set_active(idx) {
             return Err(EngineError::CommandFailed { detail: "Belge sekmesine geçilemedi".into() });
         }
+        clear_live_sessions_on_doc_switch(&mut guard);
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -17007,17 +17031,16 @@ impl KastamonuEngine {
         if idx >= count {
             return Err(EngineError::InvalidParams { detail: "Geçersiz belge sekmesi".into() });
         }
-        guard.live_stroke = None;
-        guard.live_dab = None;
-        guard.live_clone = None;
-        guard.live_liquify = None;
-        guard.proxy_preview = None;
-        guard.dismiss_compare();
-        let _ = guard.session.close(idx);
+        if guard.session.close(idx).is_none() {
+            return Err(EngineError::CommandFailed { detail: "Belge sekmesi kapatılamadı".into() });
+        }
         if guard.session.active().is_none() && !guard.session.documents().is_empty() {
             let next_idx = idx.min(guard.session.documents().len() - 1);
-            let _ = guard.session.set_active(next_idx);
+            if !guard.session.set_active(next_idx) {
+                return Err(EngineError::CommandFailed { detail: "Kalan belge sekmesi etkinleştirilemedi".into() });
+            }
         }
+        clear_live_sessions_on_doc_switch(&mut guard);
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -17036,18 +17059,12 @@ impl KastamonuEngine {
             "transparent" => "transparent",
             _ => "white",
         };
+        let mut guard = self.core.lock();
         let title = if name.trim().is_empty() {
-            format!("Belge {}", self.core.lock().session.documents().len() + 1)
+            format!("Belge {}", guard.session.documents().len() + 1)
         } else {
             name.trim().to_string()
         };
-        let mut guard = self.core.lock();
-        guard.live_stroke = None;
-        guard.live_dab = None;
-        guard.live_clone = None;
-        guard.live_liquify = None;
-        guard.proxy_preview = None;
-        guard.dismiss_compare();
         guard
             .session
             .execute(
@@ -17061,6 +17078,7 @@ impl KastamonuEngine {
                 }),
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        clear_live_sessions_on_doc_switch(&mut guard);
         let _ = guard.session.execute(
             "document.recent.add",
             json!({
@@ -17243,8 +17261,6 @@ impl KastamonuEngine {
         name: String,
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
-        guard.dismiss_compare();
-        guard.proxy_preview = None;
         let mut params = serde_json::Map::new();
         if let Some(idx) = state_index {
             params.insert("state".into(), json!(idx));
@@ -17256,6 +17272,7 @@ impl KastamonuEngine {
             .session
             .execute("history.newDocument", Value::Object(params))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        clear_live_sessions_on_doc_switch(&mut guard);
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -17278,19 +17295,39 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
+    /// Lock-free cancellation trigger — never blocks on `self.core.lock()` even during heavy CPU ops.
+    pub fn request_cancel_pro(&self) {
+        self.cancel_requested.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn reset_cancel_pro(&self) {
+        self.cancel_requested.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
     pub fn cancel_active_jobs_pro(&self, job_id: Option<u64>) -> Result<String, EngineError> {
-        let mut guard = self.core.lock();
-        guard.proxy_preview = None;
-        let params = match job_id {
-            Some(id) => json!({ "job": id }),
-            None => json!({}),
-        };
-        let val = guard
-            .session
-            .execute("jobs.cancel", params)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        guard.mark_full_dirty();
-        Ok(val.to_string())
+        // Always set the lock-free cancel flag first so any running heavy loop aborts immediately.
+        self.cancel_requested.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(mut guard) = self.core.try_lock() {
+            let had_proxy = guard.proxy_preview.take().is_some();
+            let params = match job_id {
+                Some(id) => json!({ "job": id }),
+                None => json!({}),
+            };
+            let mut val = guard
+                .session
+                .execute("jobs.cancel", params)
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            let existing = val.get("cancelled").and_then(Value::as_u64).unwrap_or(0);
+            if had_proxy {
+                val["cancelled"] = json!(existing + 1);
+            }
+            val["cancelFlagSet"] = json!(true);
+            guard.mark_full_dirty();
+            Ok(val.to_string())
+        } else {
+            // Core mutex is currently held by a heavy operation; lock-free cancel flag was set.
+            Ok(json!({ "cancelled": 1, "cancelFlagSet": true, "deferred": true }).to_string())
+        }
     }
 
 
@@ -21448,5 +21485,28 @@ LUT_3D_SIZE 2
         assert!(jobs_raw.contains("jobs"));
         let cancel_raw = eng.cancel_active_jobs_pro(None).expect("jobs cancel");
         assert!(cancel_raw.contains("cancelled"));
+    }
+
+    #[test]
+    fn test_v2935_lockfree_cancel_and_tab_snapshot_isolation() {
+        let eng = test_engine();
+        eng.new_document("Sekme1".into(), 120, 120).expect("tab1");
+        let _ = eng.new_document_tab_pro("Sekme2".into(), 200, 140, "white".into()).expect("tab2");
+        {
+            let guard = eng.core.lock();
+            let snap = guard.original_snapshot.as_ref().expect("snapshot on tab2");
+            assert_eq!(snap.size.width, 200, "original_snapshot must match active Tab 2, not Tab 1");
+            assert_eq!(snap.size.height, 140);
+            // Prove cancel_active_jobs_pro is lock-free and never deadlocks while core mutex is held!
+            let res = eng.cancel_active_jobs_pro(None).expect("lock-free cancel while busy");
+            assert!(res.contains("\"deferred\":true"));
+            assert!(eng.cancel_requested.load(std::sync::atomic::Ordering::SeqCst));
+        }
+        eng.reset_cancel_pro();
+        assert!(!eng.cancel_requested.load(std::sync::atomic::Ordering::SeqCst));
+        let _ = eng.switch_document_tab_pro(0).expect("switch back to tab1");
+        let guard = eng.core.lock();
+        let snap1 = guard.original_snapshot.as_ref().expect("snapshot on tab1");
+        assert_eq!(snap1.size.width, 120, "original_snapshot must refresh to Tab 1 on switch");
     }
 }

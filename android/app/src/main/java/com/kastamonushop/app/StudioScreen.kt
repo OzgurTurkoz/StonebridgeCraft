@@ -107,6 +107,9 @@ fun StonebridgeStudioScreen(
     onGoHome: () -> Unit = {}
 ) {
     val state by vm.uiState.collectAsState()
+    val hasMultiTabs = state.openDocuments.size > 1
+    val topHudOffset = if (hasMultiTabs) 122.dp else 70.dp
+    val topDrawerOffset = if (hasMultiTabs) 124.dp else 74.dp
     val layerThumbs by vm.layerThumbnails.collectAsState()
     val loupeBitmap by vm.loupeBitmap.collectAsState()
     val cinemaThumbs by vm.cinemaThumbs.collectAsState()
@@ -1506,7 +1509,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 68.dp),
+                    .padding(top = topHudOffset),
                 shape = RoundedCornerShape(14.dp),
                 color = if (line.isSnapped) Color(0xDD1E462F) else Color(0xDD1A2333)
             ) {
@@ -1574,7 +1577,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
-                    .padding(top = 60.dp),
+                    .padding(top = topHudOffset),
                 contentAlignment = Alignment.TopCenter
             ) {
                 Surface(
@@ -2762,7 +2765,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
-                    .padding(top = 60.dp, end = 12.dp),
+                    .padding(top = topHudOffset, end = 12.dp),
                 contentAlignment = Alignment.TopEnd
             ) {
                 Surface(
@@ -3568,7 +3571,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 74.dp),
+                    .padding(top = topDrawerOffset),
                 shape = RoundedCornerShape(18.dp),
                 color = Color(0xEE2B1620),
                 tonalElevation = 8.dp
@@ -3602,7 +3605,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 74.dp),
+                    .padding(top = topDrawerOffset),
                 shape = RoundedCornerShape(18.dp),
                 color = Color(0xEE1E2636),
                 tonalElevation = 8.dp
@@ -3636,7 +3639,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 74.dp)
+                    .padding(top = topDrawerOffset)
                     .clickable {
                         val target = state.layers.lastOrNull { it.isBackground } ?: state.layers.last()
                         vm.toggleLayerVisibility(target.id, true)
@@ -3727,7 +3730,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
-                    .padding(end = 10.dp, top = 74.dp, bottom = 104.dp)
+                    .padding(end = 10.dp, top = topDrawerOffset, bottom = 104.dp)
                     .width(276.dp)
                     .fillMaxHeight(0.72f),
                 shape = RoundedCornerShape(16.dp),
@@ -4284,7 +4287,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .statusBarsPadding()
-                        .padding(start = 12.dp, top = 70.dp)
+                        .padding(start = 12.dp, top = topHudOffset)
                         .heightIn(min = 44.dp)
                         .clickable { s.safeZoneMode = "off" },
                     shape = RoundedCornerShape(16.dp),
@@ -4386,7 +4389,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .statusBarsPadding()
-                    .padding(start = 12.dp, top = if (s.safeZoneMode != "off") 120.dp else 70.dp)
+                    .padding(start = 12.dp, top = if (s.safeZoneMode != "off") topHudOffset + 50.dp else topHudOffset)
                     .heightIn(min = 44.dp)
                     .clickable {
                         vm.actionsRecordStopPro {
@@ -4419,7 +4422,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 66.dp)
+                    .padding(top = topHudOffset)
                     .clickable {
                         s.symMode = "off"
                         vm.applySymmetryPro("off", 0f, 0f, 0f, s.symSegments)
@@ -4590,7 +4593,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
-                    .padding(top = 70.dp, end = 12.dp)
+                    .padding(top = topHudOffset, end = 12.dp)
             )
         }
 
@@ -4605,7 +4608,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 112.dp)
+                    .padding(top = topHudOffset + 42.dp)
             )
         }
 
@@ -4615,7 +4618,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .statusBarsPadding()
-                .padding(top = 70.dp, start = 12.dp)
+                .padding(top = topHudOffset, start = 12.dp)
         )
 
         // Parça A2: Focus Mode Exit Pill

@@ -9446,6 +9446,8 @@ class EditorViewModel : ViewModel() {
                         )
                     }
                 }
+            }.onFailure { err ->
+                showStatus("Dışa aktarma şablonları yüklenemedi: ${translateEngineErrorTr(err)}", 4200L)
             }.getOrDefault(emptyList())
             viewModelScope.launch(Dispatchers.Main) { onResult(list) }
         }
@@ -9509,6 +9511,8 @@ class EditorViewModel : ViewModel() {
                         }
                     }
                 }
+            }.onFailure { err ->
+                showStatus("Son tuval boyutları yüklenemedi: ${translateEngineErrorTr(err)}", 4200L)
             }.getOrDefault(emptyList())
             viewModelScope.launch(Dispatchers.Main) { onResult(list) }
         }
@@ -9518,6 +9522,8 @@ class EditorViewModel : ViewModel() {
         paintExecutor.execute {
             runCatching {
                 engine.recordRecentCanvasSizePro(width.toUInt(), height.toUInt(), dpi, bgMode)
+            }.onFailure { err ->
+                showStatus("Son tuval boyutu kaydedilemedi: ${translateEngineErrorTr(err)}", 4200L)
             }
         }
     }
@@ -9638,14 +9644,19 @@ class EditorViewModel : ViewModel() {
     }
 
     fun cancelActiveJobsPro() {
+        val wasBusy = _uiState.value.isBusy || pendingProxyJob.get() != null
         invalidateProxyQueue()
-        paintExecutor.execute {
-            runCatching {
-                engine.cancelActiveJobsPro(null)
-                NativeSurfaceBridge.nativeRenderFrame()
+        // Lock-free instant cancel — NEVER queues behind paintExecutor or waits for engine mutex!
+        runCatching { engine.requestCancelPro() }
+        _uiState.update { it.copy(isBusy = false) }
+        viewModelScope.launch(Dispatchers.Default) {
+            val raw = runCatching { engine.cancelActiveJobsPro(null) }.getOrNull()
+            val cancelledCount = runCatching {
+                raw?.let { org.json.JSONObject(it).optInt("cancelled", 0) } ?: 0
+            }.getOrDefault(0)
+            if (wasBusy || cancelledCount > 0) {
+                showActionHud("İşlem iptal edildi")
             }
-            _uiState.update { it.copy(isBusy = false) }
-            showActionHud("İşlem iptal edildi")
         }
     }
 }
