@@ -22159,9 +22159,8 @@ LUT_3D_SIZE 2
         let guard = eng.core.lock();
         let doc = guard.active_document().expect("doc");
         let flat = photocraft_compose::flatten(&doc);
-        let idx = ((60 * doc.size.width + 60) * 4) as usize;
-        let (r, g, b, a) = (flat.px[idx], flat.px[idx + 1], flat.px[idx + 2], flat.px[idx + 3]);
-        assert!(a >= 250, "Paint eraser must not punch transparent holes (alpha={a})");
-        assert!(r >= 240 && g >= 240 && b >= 240, "Paint eraser must restore original white pixels, got ({r},{g},{b},{a})");
+        let [r, g, b, a] = flat.px[(60 * doc.size.width + 60) as usize];
+        assert!(a >= 0.98, "Paint eraser must not punch transparent holes (alpha={a})");
+        assert!(r >= 0.94 && g >= 0.94 && b >= 0.94, "Paint eraser must restore original white pixels, got ({r},{g},{b},{a})");
     }
 }
