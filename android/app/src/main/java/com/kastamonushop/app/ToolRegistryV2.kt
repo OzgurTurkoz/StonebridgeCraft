@@ -1446,6 +1446,53 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.RADIAL_BLUR_EDIT
         },
         StudioToolSpec(
+            id = "smart_portrait_blur",
+            title = "Portre Bulanıklık (AI)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.BlurOn,
+            keywords = listOf("portre", "bulanıklık", "bokeh", "arka plan bulanık", "portrait blur"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.smartPortraitBlur()
+            s.activePanel = BottomPanel.DOCK
+            s.activeWorkspaceV2 = null
+        },
+        StudioToolSpec(
+            id = "light_distort",
+            title = "Işık & Bükme (Girdap/Bokeh)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.Flare,
+            keywords = listOf("ışık", "distorsiyon", "mercek", "lens flare", "bokeh", "dalga", "wave", "küre", "spherize", "girdap", "twirl"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.ldKind = "none"
+            s.ldAmount = 50f
+            s.ldDetail = 50f
+            vm.loadLightDistortThumbs()
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.LIGHT_DISTORT_EDIT
+        },
+        StudioToolSpec(
+            id = "filter_gallery",
+            title = "Yağlı Boya & Mozaik",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.Apps,
+            keywords = listOf("yağlı boya", "oil paint", "mozaik", "mosaic", "kristal", "crystallize", "noktalama", "pointillize", "kabartma", "emboss", "renkli tram", "halftone", "pikselleştir", "filtre galerisi"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.galleryKind = "none"
+            s.galleryAmount = 45f
+            s.galleryDetail = 50f
+            vm.loadGalleryThumbs()
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.FILTER_GALLERY_EDIT
+        },
+        StudioToolSpec(
             id = "art_gallery_pro",
             title = "Sanat Galerisi (47)",
             workspace = StudioWorkspace.STUDIO,

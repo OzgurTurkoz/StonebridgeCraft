@@ -417,7 +417,13 @@ fun StonebridgeStudioScreen(
                 s.casBrushActive = false; s.casProtectStrokes = emptyList(); s.casActiveScreenStroke = emptyList()
                 vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
-            BottomPanel.CINEMA_LOOK_EDIT, BottomPanel.MOTION_BLUR_EDIT, BottomPanel.RADIAL_BLUR_EDIT, BottomPanel.FILTER_GALLERY_EDIT, BottomPanel.LIGHT_DISTORT_EDIT,
+            BottomPanel.FILTER_GALLERY_EDIT -> {
+                s.galleryKind = "none"; vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
+            BottomPanel.LIGHT_DISTORT_EDIT -> {
+                s.ldKind = "none"; vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
+            BottomPanel.CINEMA_LOOK_EDIT, BottomPanel.MOTION_BLUR_EDIT, BottomPanel.RADIAL_BLUR_EDIT,
             BottomPanel.HSL_MIXER_LIVE, BottomPanel.POSTER_THRESH_LIVE, BottomPanel.CONTENT_AWARE_MOVE_EDIT,
             BottomPanel.SELECT_COLOR_RANGE_EDIT, BottomPanel.SELECT_SKY_EDIT, BottomPanel.SELECT_FOCUS_AREA_EDIT, BottomPanel.SELECT_MODIFY_EDIT -> {
                 s.hslTatActive = false; vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
@@ -467,6 +473,8 @@ fun StonebridgeStudioScreen(
             BottomPanel.CONTENT_AWARE_FILL_EDIT -> s.cafStrokes.isNotEmpty() || s.panelHasUnsavedEdits
             BottomPanel.CONTENT_AWARE_SCALE_EDIT -> s.casProtectStrokes.isNotEmpty() || s.panelHasUnsavedEdits
             BottomPanel.ART_GALLERY_PRO_EDIT -> s.artGalleryStack.isNotEmpty() || s.panelHasUnsavedEdits
+            BottomPanel.FILTER_GALLERY_EDIT -> s.galleryKind != "none" || s.panelHasUnsavedEdits
+            BottomPanel.LIGHT_DISTORT_EDIT -> s.ldKind != "none" || s.panelHasUnsavedEdits
             BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT, BottomPanel.AUTO_ENHANCE_MENU, BottomPanel.QUICK_ACTIONS_MENU -> false
             else -> s.panelHasUnsavedEdits
         }

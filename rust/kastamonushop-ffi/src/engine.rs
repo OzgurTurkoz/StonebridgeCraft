@@ -22615,4 +22615,56 @@ LUT_3D_SIZE 2
         let msg = eng.purge_history_ram_pro().expect("purge");
         assert!(!msg.is_empty());
     }
+
+    #[test]
+    fn test_v2947_tool_registry_reachability_and_no_orphans() {
+        let reg_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../android/app/src/main/java/com/kastamonushop/app/ToolRegistryV2.kt");
+        let src = std::fs::read_to_string(&reg_path)
+            .unwrap_or_else(|e| panic!("Failed to read ToolRegistryV2.kt at {:?}: {e}", reg_path));
+
+        // 1. Collect all StudioToolSpec id = "..." values and assert uniqueness
+        let mut ids = std::collections::HashSet::new();
+        let mut cursor = src.as_str();
+        while let Some(pos) = cursor.find("StudioToolSpec(") {
+            cursor = &cursor[pos + "StudioToolSpec(".len()..];
+            let id_pos = cursor.find("id = "").expect("StudioToolSpec missing id");
+            let after_id = &cursor[id_pos + "id = "".len()..];
+            let end_q = after_id.find('"').expect("unterminated id string");
+            let id = &after_id[..end_q];
+            assert!(!id.is_empty(), "ToolRegistryV2 contains an empty tool id");
+            assert!(ids.insert(id.to_string()), "Duplicate ToolRegistryV2 tool id: {id}");
+        }
+        assert!(ids.len() >= 130, "Expected at least 130 registered tools, found {}", ids.len());
+
+        // 2. Assert critical panels & tools can never be silently dropped from ToolRegistryV2
+        for required in [
+            "LIGHT_DISTORT_EDIT",
+            "FILTER_GALLERY_EDIT",
+            "ART_GALLERY_PRO_EDIT",
+            "RENDER_STUDIO_PRO_EDIT",
+            "PATTERN_STAMP",
+            "PERSPECTIVE_CROP_EDIT",
+            "smartPortraitBlur",
+            "id = "light_distort"",
+            "id = "filter_gallery"",
+            "id = "smart_portrait_blur"",
+            "id = "remove_bg_pro"",
+            "id = "paint_eraser"",
+            "id = "proof_protanopia_pro"",
+            "id = "proof_deuteranopia_pro"",
+            "id = "duplicate_doc_pro"",
+            "id = "isolate_layer_pro"",
+            "id = "purge_history_ram_pro"",
+            "id = "reselect_pro"",
+            "id = "layer_via_cut_pro"",
+            "id = "copy_merged_pro"",
+            "id = "define_brush_selection_pro"",
+        ] {
+            assert!(
+                src.contains(required),
+                "REGRESSION: Required feature `{required}` is missing from ToolRegistryV2.kt!"
+            );
+        }
+    }
 }
