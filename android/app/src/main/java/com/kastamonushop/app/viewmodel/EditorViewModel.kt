@@ -2450,11 +2450,27 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    private fun <T> runOnEngineBlocking(block: () -> T): T {
+        val future = java.util.concurrent.CompletableFuture<T>()
+        paintExecutor.execute {
+            try {
+                future.complete(block())
+            } catch (t: Throwable) {
+                future.completeExceptionally(t)
+            }
+        }
+        return try {
+            future.get()
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw (e.cause ?: e)
+        }
+    }
+
     fun initQualityProfile(context: Context) {
         val loaded = QualitySettingsStore.load(context)
         val histLimit = QualitySettingsStore.loadHistoryLimit(context)
         _uiState.update { it.copy(qualityProfile = loaded, historyLimit = histLimit) }
-        viewModelScope.launch(Dispatchers.IO) {
+        paintExecutor.execute {
             runCatching {
                 engine.setProxyQuality(loaded.proxyMaxDim.toUInt())
                 engine.setHistoryLimit(histLimit.toUInt())
@@ -2491,46 +2507,64 @@ class EditorViewModel : ViewModel() {
         currentSavedDisplayName = file.nameWithoutExtension
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(isBusy = true) }
-            runCatching {
-                val bytes = file.readBytes()
-                val info = engine.openDocumentBytes(file.name, bytes)
-                val layers = engine.getLayers()
-                val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
-                _uiState.update {
-                    it.copy(
-                        docInfo = info,
-                        layers = layers,
-                        allLayerBounds = bounds,
-                        isBusy = false,
-                        bwLayerId = null,
-                        invertLayerId = null,
-                        symmetryMode = "off",
-                        colorBlindnessMode = engine.getColorBlindnessProofPro(),
+            try {
+                runCatching {
+                    val bytes = file.readBytes()
+                    val (info, layers, bounds, proof) = runOnEngineBlocking {
+                        val i = engine.openDocumentBytes(file.name, bytes)
+                        val l = engine.getLayers()
+                        val b = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
+                        val p = engine.getColorBlindnessProofPro()
+                        NativeSurfaceBridge.nativeRenderFrame()
+                        Tuple4(i, l, b, p)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers,
+                            allLayerBounds = bounds,
+                            isBusy = false,
+                            bwLayerId = null,
+                            invertLayerId = null,
+                            symmetryMode = "off",
+                            colorBlindnessMode = proof,
                             isolatedLayerIds = emptySet(),
-                        rulerEnabled = false,
-                        activeTool = ActiveTool.NONE,
-                        fitCameraSignal = it.fitCameraSignal + 1
-                    )
+                            rulerEnabled = false,
+                            activeTool = ActiveTool.NONE,
+                            fitCameraSignal = it.fitCameraSignal + 1
+                        )
+                    }
+                }.onFailure { err ->
+                    showStatus("Proje açılamadı: ${translateEngineErrorTr(err)}", 3200L)
                 }
-            }.onFailure { err ->
+            } finally {
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Proje açılamadı: ${translateEngineErrorTr(err)}", 3200L)
             }
         }
     }
 
+    private data class Tuple4<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
     fun saveProjectDraft(context: Context, title: String? = null, onDone: (Boolean) -> Unit = {}) {
         val docName = title ?: currentSavedDisplayName ?: _uiState.value.docInfo?.name ?: "Proje"
         viewModelScope.launch(Dispatchers.IO) {
-            val ok = runCatching {
-                val pcraftBytes = engine.exportDocumentBytes("pcraft")
-                val thumbPng = runCatching { engine.exportDocumentBytes("png") }.getOrNull()
-                val saved = ProjectDraftStore.saveProject(context, docName, pcraftBytes, thumbPng)
-                if (saved != null) {
-                    ProjectDraftStore.clearAutosave(context)
-                }
-                saved != null
-            }.getOrDefault(false)
+            _uiState.update { it.copy(isBusy = true) }
+            val ok = try {
+                runCatching {
+                    val (pcraftBytes, thumbPng) = runOnEngineBlocking {
+                        val pc = engine.exportDocumentBytes("pcraft")
+                        val th = runCatching { engine.exportDocumentBytes("png") }.getOrNull()
+                        pc to th
+                    }
+                    val saved = ProjectDraftStore.saveProject(context, docName, pcraftBytes, thumbPng)
+                    if (saved != null) {
+                        ProjectDraftStore.clearAutosave(context)
+                    }
+                    saved != null
+                }.getOrDefault(false)
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
             if (ok) showStatus("Katmanlı proje kaydedildi (.pcraft)", 2200L)
             else showStatus("Proje kaydedilemedi", 2600L)
             withContext(Dispatchers.Main) { onDone(ok) }
@@ -2541,7 +2575,7 @@ class EditorViewModel : ViewModel() {
         if (_uiState.value.docInfo == null) return
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                val pcraftBytes = engine.exportDocumentBytes("pcraft")
+                val pcraftBytes = runOnEngineBlocking { engine.exportDocumentBytes("pcraft") }
                 ProjectDraftStore.writeAutosave(context, pcraftBytes, null)
             }
         }
@@ -3935,19 +3969,22 @@ class EditorViewModel : ViewModel() {
         }
         val paramsJson = body.toString()
 
-        viewModelScope.launch(Dispatchers.IO) {
-            _uiState.update { it.copy(isBusy = true) }
-            runCatching { engine.applyVanishingPointPro(paramsJson) }
-                .onSuccess { info ->
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.applyVanishingPointPro(paramsJson)
                     val layers = runCatching { engine.getLayers() }.getOrNull()
+                    NativeSurfaceBridge.nativeRenderFrame()
                     _uiState.update { it.copy(docInfo = info, layers = layers ?: it.layers, isBusy = false) }
                     showActionHud(if (mode == "paste") "3D Perspektife yapıştırıldı" else "3D Klonlama uygulandı")
-                    withContext(Dispatchers.Main) { onSuccess() }
-                }
-                .onFailure { err ->
-                    _uiState.update { it.copy(isBusy = false) }
+                    viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+                }.onFailure { err ->
                     showStatus("3D Perspektif hatası: ${translateEngineErrorTr(err)}", 3400L)
                 }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -4517,28 +4554,33 @@ class EditorViewModel : ViewModel() {
     fun quickSaveToGallery(context: Context, onSaved: () -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(isBusy = true) }
-            runCatching {
-                val pcraftBytes = runCatching { engine.exportDocumentBytes("pcraft") }.getOrNull()
-                val previewBytes = runCatching { engine.exportDocumentBytes("jpg") }.getOrNull()
-                val usePcraft = pcraftBytes != null && pcraftBytes.isNotEmpty()
-                val bytes = if (usePcraft) pcraftBytes!! else engine.exportDocumentBytes("png")
-                val ext = if (usePcraft) "pcraft" else "png"
-                val doc = _uiState.value.docInfo
-                val (savedId, updated) = SavedGalleryStore.recordSavedPhoto(
-                    context = context,
-                    displayName = currentSavedDisplayName ?: doc?.name ?: "StonebridgeCraft",
-                    formatExt = ext,
-                    exportedBytes = bytes,
-                    previewPngBytes = if (usePcraft) previewBytes else null,
-                    width = doc?.width?.toInt() ?: 0,
-                    height = doc?.height?.toInt() ?: 0,
-                    existingId = currentSavedPhotoId
-                )
-                currentSavedPhotoId = savedId
-                _uiState.update { it.copy(isBusy = false, savedPhotos = updated) }
-            }.onFailure { err ->
+            try {
+                runCatching {
+                    val (bytes, previewBytes, ext) = runOnEngineBlocking {
+                        val pcraftBytes = runCatching { engine.exportDocumentBytes("pcraft") }.getOrNull()
+                        val prevBytes = runCatching { engine.exportDocumentBytes("jpg") }.getOrNull()
+                        val usePcraft = pcraftBytes != null && pcraftBytes.isNotEmpty()
+                        val outBytes = if (usePcraft) pcraftBytes!! else engine.exportDocumentBytes("png")
+                        Triple(outBytes, if (usePcraft) prevBytes else null, if (usePcraft) "pcraft" else "png")
+                    }
+                    val doc = _uiState.value.docInfo
+                    val (savedId, updated) = SavedGalleryStore.recordSavedPhoto(
+                        context = context,
+                        displayName = currentSavedDisplayName ?: doc?.name ?: "StonebridgeCraft",
+                        formatExt = ext,
+                        exportedBytes = bytes,
+                        previewPngBytes = previewBytes,
+                        width = doc?.width?.toInt() ?: 0,
+                        height = doc?.height?.toInt() ?: 0,
+                        existingId = currentSavedPhotoId
+                    )
+                    currentSavedPhotoId = savedId
+                    _uiState.update { it.copy(isBusy = false, savedPhotos = updated) }
+                }.onFailure { err ->
+                    showStatus("Kaydetme hatası: ${translateEngineErrorTr(err)}", 3500L)
+                }
+            } finally {
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Kaydetme hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
             kotlinx.coroutines.withContext(Dispatchers.Main) {
                 onSaved()
@@ -5083,28 +5125,30 @@ class EditorViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(isBusy = true) }
             showStatus("Galeriye kaydediliyor...", 0L)
-            runCatching {
-                val bytes = engine.exportDocumentBytes("png")
-                val fileName = "StonebridgeCraft_${System.currentTimeMillis()}.png"
-                val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/StonebridgeCraft")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
+            try {
+                runCatching {
+                    val bytes = runOnEngineBlocking { engine.exportDocumentBytes("png") }
+                    val fileName = "StonebridgeCraft_${System.currentTimeMillis()}.png"
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/StonebridgeCraft")
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                    val resolver = context.contentResolver
+                    val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: error("Galeri kaydı oluşturulamadı")
+                    resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                        ?: error("Galeri dosyasına yazılamadı")
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    showStatus("Cihaz galerisine kaydedildi (Pictures/StonebridgeCraft)", 3000L)
+                }.onFailure { err ->
+                    showStatus("Galeri kayıt hatası: ${translateEngineErrorTr(err)}", 4500L)
                 }
-                val resolver = context.contentResolver
-                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: error("Galeri kaydı oluşturulamadı")
-                resolver.openOutputStream(uri)?.use { it.write(bytes) }
-                    ?: error("Galeri dosyasına yazılamadı")
-                values.clear()
-                values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
+            } finally {
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Cihaz galerisine kaydedildi (Pictures/StonebridgeCraft)", 3000L)
-            }.onFailure { err ->
-                _uiState.update { it.copy(isBusy = false) }
-                showStatus("Galeri kayıt hatası: ${translateEngineErrorTr(err)}", 4500L)
             }
         }
     }
@@ -5221,30 +5265,38 @@ class EditorViewModel : ViewModel() {
         currentSavedDisplayName = item.displayName
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(isBusy = true) }
-            runCatching {
-                val f = File(item.filePath)
-                val bytes = f.readBytes()
-                val info = engine.openDocumentBytes(f.name, bytes)
-                val layers = engine.getLayers()
-                _uiState.update {
-                    it.copy(
-                        docInfo = info,
-                        layers = layers,
-                        isBusy = false,
-                        bwLayerId = null,
-                        invertLayerId = null,
-                        symmetryMode = "off",
-                        colorBlindnessMode = engine.getColorBlindnessProofPro(),
+            try {
+                runCatching {
+                    val f = File(item.filePath)
+                    val bytes = f.readBytes()
+                    val (info, layers, proof) = runOnEngineBlocking {
+                        val i = engine.openDocumentBytes(f.name, bytes)
+                        val l = engine.getLayers()
+                        val p = engine.getColorBlindnessProofPro()
+                        NativeSurfaceBridge.nativeRenderFrame()
+                        Triple(i, l, p)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            docInfo = info,
+                            layers = layers,
+                            isBusy = false,
+                            bwLayerId = null,
+                            invertLayerId = null,
+                            symmetryMode = "off",
+                            colorBlindnessMode = proof,
                             isolatedLayerIds = emptySet(),
-                        rulerEnabled = false,
-                        activeTool = ActiveTool.NONE,
-                        fitCameraSignal = it.fitCameraSignal + 1
-                    )
+                            rulerEnabled = false,
+                            activeTool = ActiveTool.NONE,
+                            fitCameraSignal = it.fitCameraSignal + 1
+                        )
+                    }
+                    showStatus("Açıldı: ${item.displayName}", 2000L)
+                }.onFailure { err ->
+                    showStatus("Açma hatası: ${translateEngineErrorTr(err)}", 4500L)
                 }
-                showStatus("Açıldı: ${item.displayName}", 2000L)
-            }.onFailure { err ->
+            } finally {
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Açma hatası: ${translateEngineErrorTr(err)}", 4500L)
             }
         }
     }
@@ -5896,17 +5948,20 @@ class EditorViewModel : ViewModel() {
             return
         }
         if (dx == 0 && dy == 0) return
-        viewModelScope.launch(Dispatchers.IO) {
-            _uiState.update { it.copy(isBusy = true) }
-            runCatching {
-                val info = engine.applyPatchToolPro(dx, dy, s.patchMode, s.patchContentAware, s.patchStructure.toUInt(), s.patchColor.toUInt(), s.patchSampleAll)
-                val layers = engine.getLayers()
-                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
-                NativeSurfaceBridge.nativeRenderFrame()
-                showStatus("Yama uygulandı")
-            }.onFailure { err ->
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.applyPatchToolPro(dx, dy, s.patchMode, s.patchContentAware, s.patchStructure.toUInt(), s.patchColor.toUInt(), s.patchSampleAll)
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    showStatus("Yama uygulandı")
+                }.onFailure { err ->
+                    showStatus("Yama hatası: ${translateEngineErrorTr(err)}")
+                }
+            } finally {
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Yama hatası: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -7374,20 +7429,24 @@ class EditorViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(isBusy = true) }
             showStatus("Dışa aktarılıyor ($formatExt, %$scalePct)...", 0L)
+            try {
             runCatching {
-                val bytes = engine.exportDocumentPro(
-                    formatExt,
-                    quality.coerceIn(10, 100).toUByte(),
-                    scalePct.coerceIn(10, 100).toUInt()
-                )
+                val (bytes, previewBytes) = runOnEngineBlocking {
+                    val b = engine.exportDocumentPro(
+                        formatExt,
+                        quality.coerceIn(10, 100).toUByte(),
+                        scalePct.coerceIn(10, 100).toUInt()
+                    )
+                    val pb = if (formatExt.equals("png", true) || formatExt.equals("jpg", true) || formatExt.equals("webp", true)) {
+                        null
+                    } else {
+                        runCatching { engine.exportDocumentBytes("jpg") }.getOrNull()
+                    }
+                    b to pb
+                }
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                     ?: error("Hedef dosyaya yazılamadı")
                 val doc = _uiState.value.docInfo
-                val previewBytes = if (formatExt.equals("png", true) || formatExt.equals("jpg", true) || formatExt.equals("webp", true)) {
-                    null
-                } else {
-                    runCatching { engine.exportDocumentBytes("jpg") }.getOrNull()
-                }
                 val outW = (((doc?.width?.toInt() ?: 0) * scalePct) / 100).coerceAtLeast(1)
                 val outH = (((doc?.height?.toInt() ?: 0) * scalePct) / 100).coerceAtLeast(1)
                 val (savedId, updatedGallery) = SavedGalleryStore.recordSavedPhoto(
@@ -7407,8 +7466,10 @@ class EditorViewModel : ViewModel() {
                 showStatus("Dışa aktarıldı ($sizeStr)")
                 withContext(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
-                _uiState.update { it.copy(isBusy = false) }
                 showStatus("Dışa aktarma hatası: ${translateEngineErrorTr(err)}", 5000L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -9254,32 +9315,31 @@ class EditorViewModel : ViewModel() {
     fun replaceSmartObjectContentsFromUri(context: Context, uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(isBusy = true) }
-            runCatching {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: error("Görsel okunamadı")
-                val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
-                val ext = when {
-                    mime.contains("jpeg") || mime.contains("jpg") -> "jpg"
-                    mime.contains("webp") -> "webp"
-                    else -> "png"
-                }
-                paintExecutor.execute {
-                    runCatching {
-                        val info = engine.replaceSmartObjectContentsBytes(bytes, ext)
-                        val layers = engine.getLayers()
-                        val sfs = engine.getActiveSmartFilters()
-                        _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs, isBusy = false) }
-                        NativeSurfaceBridge.nativeRenderFrame()
-                        refreshLayerThumbnails(force = false)
-                        showStatus("Akıllı Nesne içeriği değiştirildi", 1800L)
-                    }.onFailure { err ->
-                        _uiState.update { it.copy(isBusy = false) }
-                        showStatus("İçerik değiştirme hatası: ${translateEngineErrorTr(err)}", 2800L)
+            try {
+                runCatching {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("Görsel okunamadı")
+                    val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+                    val ext = when {
+                        mime.contains("jpeg") || mime.contains("jpg") -> "jpg"
+                        mime.contains("webp") -> "webp"
+                        else -> "png"
                     }
+                    val (info, layers, sfs) = runOnEngineBlocking {
+                        val i = engine.replaceSmartObjectContentsBytes(bytes, ext)
+                        val l = engine.getLayers()
+                        val sf = engine.getActiveSmartFilters()
+                        NativeSurfaceBridge.nativeRenderFrame()
+                        Triple(i, l, sf)
+                    }
+                    _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Akıllı Nesne içeriği değiştirildi", 1800L)
+                }.onFailure { err ->
+                    showStatus("İçerik değiştirme hatası: ${translateEngineErrorTr(err)}", 2800L)
                 }
-            }.onFailure { err ->
+            } finally {
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Görsel okunamadı: ${translateEngineErrorTr(err)}", 2600L)
             }
         }
     }

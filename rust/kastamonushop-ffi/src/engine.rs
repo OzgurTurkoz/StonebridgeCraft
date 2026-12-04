@@ -1730,6 +1730,36 @@ fn clear_live_sessions_on_doc_switch(guard: &mut EngineCore) {
     sync_color_blindness_gpu_locked(guard);
 }
 
+fn ensure_paint_target_unlocked_locked(
+    session: &mut Session,
+    target_id: LayerId,
+    before_past: usize,
+) -> Result<(), EngineError> {
+    let (is_default_bg, is_locked) = {
+        let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        let is_bg = doc.background().map(|l| l.id) == Some(target_id);
+        let locked = doc
+            .layer(target_id)
+            .map(|l| l.locks.pixels || l.locks.all)
+            .unwrap_or(false);
+        (is_bg, locked)
+    };
+    if !is_default_bg && is_locked {
+        return Err(EngineError::CommandFailed {
+            detail: "Katman kilitli — boyamak için kilidi açın veya üstüne yeni çizim katmanı ekleyin".into(),
+        });
+    }
+    session.set_active_layer(Some(target_id));
+    if is_default_bg {
+        if let Err(e) = session.execute("layer.new.layerFromBackground", json!({})) {
+            rollback_history_to(session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+    }
+    Ok(())
+}
+
 fn sample_to_json(pt: &StrokeSample) -> Value {
     json!({
         "x": pt.x,
@@ -7384,7 +7414,7 @@ impl KastamonuEngine {
                 base_px.resize(w * h, [0.0f32; 4]);
                 proxy.tilt_base_rgba = Some((w, h, base_px));
             }
-            let (doc_w, doc_h, ref work) = *proxy.tilt_base_rgba.as_ref().unwrap();
+            let (doc_w, doc_h, ref work) = *proxy.tilt_base_rgba.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() })?;
             let n = doc_w * doc_h;
             let clarity_amt = clarity.clamp(-1.0, 1.0);
             let rad = ((doc_w.min(doc_h) as f32 * 0.015).round() as usize).clamp(2, 16);
@@ -7533,7 +7563,7 @@ impl KastamonuEngine {
                 base_px.resize(w * h, [0.0f32; 4]);
                 proxy.tilt_base_rgba = Some((w, h, base_px));
             }
-            let (doc_w, doc_h, ref orig) = *proxy.tilt_base_rgba.as_ref().unwrap();
+            let (doc_w, doc_h, ref orig) = *proxy.tilt_base_rgba.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() })?;
             let rad = (radius_px * scale).round().clamp(1.0, 32.0) as usize;
             let need_blur = match &proxy.fs_blur_cache {
                 Some((cr, _)) => *cr != rad,
@@ -7545,7 +7575,7 @@ impl KastamonuEngine {
                 box_blur_rgba_f32(&mut low, doc_w, doc_h, (rad / 2).max(1));
                 proxy.fs_blur_cache = Some((rad, low));
             }
-            let (_, ref low) = *proxy.fs_blur_cache.as_ref().unwrap();
+            let (_, ref low) = *proxy.fs_blur_cache.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() })?;
             let n = doc_w * doc_h;
             let mut out_u8 = vec![0u8; n * 4];
             match preview_mode.as_str() {
@@ -8755,7 +8785,7 @@ impl KastamonuEngine {
                 base_px.resize(w * h, [0.0f32; 4]);
                 proxy.tilt_base_rgba = Some((w, h, base_px));
             }
-            let (w, h, ref sharp) = *proxy.tilt_base_rgba.as_ref().unwrap();
+            let (w, h, ref sharp) = *proxy.tilt_base_rgba.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() })?;
             let rad = ((blur_px * scale).round() as usize).clamp(1, 32);
             let need_reblur = match &proxy.tilt_blur_cache {
                 Some((cached_rad, _)) => *cached_rad != rad,
@@ -8767,7 +8797,7 @@ impl KastamonuEngine {
                 box_blur_rgba_f32(&mut blurred, w, h, (rad / 2).max(1));
                 proxy.tilt_blur_cache = Some((rad, blurred));
             }
-            let (_, ref blurred) = *proxy.tilt_blur_cache.as_ref().unwrap();
+            let (_, ref blurred) = *proxy.tilt_blur_cache.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() })?;
 
             let scx = cx * scale;
             let scy = cy * scale;
@@ -9022,7 +9052,7 @@ impl KastamonuEngine {
                 guard
                     .session
                     .execute(
-                        "tool.brush",
+                        "paint.stroke",
                         json!({
                             "points": stroke_pts,
                             "size": stroke_width.clamp(1.0, 200.0),
@@ -12794,33 +12824,32 @@ impl KastamonuEngine {
         let mut ps = Session::new();
         ps.add_document((*proxy.base_doc).clone(), None);
         ps.set_active(0);
-        if let Some(ds) = ps.active_mut() {
-            let tid = active_id.or_else(|| ds.active_layer());
-            if let Some(id) = tid {
-                let _ = ds.set_active_layer(Some(id));
-                let doc = Arc::make_mut(ds.doc_mut());
-                if let Some(l) = doc.layers.iter_mut().find(|l| l.id == id) {
-                    l.locks.pixels = false;
-                    l.locks.position = false;
-                    l.locks.all = false;
-                }
-            }
+        let target_tid = ps.active().and_then(|ds| active_id.or_else(|| ds.active_layer()));
+        if let Some(id) = target_tid {
+            ensure_paint_target_unlocked_locked(&mut ps, id, 0)?;
         }
         let valid_mode = if mode == "extend" { "extend" } else { "move" };
-        let _ = ps.execute(
-            "edit.contentAwareMove",
-            json!({
-                "dx": (dx * p_scale) as f64,
-                "dy": (dy * p_scale) as f64,
-                "mode": valid_mode,
-                "structure": structure.clamp(1, 7),
-                "color": color.clamp(0, 10),
-                "scaleX": scale_x.clamp(25.0, 250.0) as f64,
-                "scaleY": scale_y.clamp(25.0, 250.0) as f64,
-                "rotation": rotate_deg.clamp(-180.0, 180.0) as f64,
-                "sampleAllLayers": sample_all_layers
-            }),
-        );
+        let eff_dx = (dx * p_scale) as f64;
+        let eff_dy = (dy * p_scale) as f64;
+        let sx = scale_x.clamp(25.0, 250.0) as f64;
+        let sy = scale_y.clamp(25.0, 250.0) as f64;
+        let rot = rotate_deg.clamp(-180.0, 180.0) as f64;
+        if eff_dx.abs() >= 0.5 || eff_dy.abs() >= 0.5 || (sx - 100.0).abs() >= 0.5 || (sy - 100.0).abs() >= 0.5 || rot.abs() >= 0.5 {
+            ps.execute(
+                "paint.contentAwareMove",
+                json!({
+                    "offset": [eff_dx, eff_dy],
+                    "mode": valid_mode,
+                    "structure": structure.clamp(1, 7),
+                    "color": color.clamp(0, 10),
+                    "scaleX": sx,
+                    "scaleY": sy,
+                    "rotate": rot,
+                    "sampleAllLayers": sample_all_layers
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
         proxy.session = ps;
         Ok(())
     }
@@ -12960,10 +12989,9 @@ impl KastamonuEngine {
             })?;
             (prev, id, locked)
         };
-        guard.session.set_active_layer(Some(target_id));
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-        }
+        let before_past_unlock = history_past_len(&guard.session);
+        let _ = was_locked;
+        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let pt_json = json!([sample.x as f64, sample.y as f64, sample.pressure.clamp(0.05, 1.0) as f64]);
         let lim = match limits.as_str() {
             "discontiguous" | "contiguous" | "findEdges" => limits.as_str(),
@@ -13046,10 +13074,8 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
         let before_past_unlock = history_past_len(&guard.session);
-        guard.session.set_active_layer(Some(target_id));
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-        }
+        let _ = was_locked;
+        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let pts: Vec<Value> = points
             .iter()
             .map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64]))
@@ -13103,10 +13129,8 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
         let before_past_unlock = history_past_len(&guard.session);
-        guard.session.set_active_layer(Some(target_id));
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-        }
+        let _ = was_locked;
+        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let res = guard.session.execute(
             "paint.magicEraser",
             json!({
@@ -13159,10 +13183,8 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
         let before_past_unlock = history_past_len(&guard.session);
-        guard.session.set_active_layer(Some(target_id));
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-        }
+        let _ = was_locked;
+        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let pts: Vec<Value> = points
             .iter()
             .map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64]))
@@ -13270,10 +13292,8 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
         let before_past_unlock = history_past_len(&guard.session);
-        guard.session.set_active_layer(Some(target_id));
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-        }
+        let _ = was_locked;
+        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let pts: Vec<Value> = points
             .iter()
             .map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64]))
@@ -13392,10 +13412,8 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
         let before_past_unlock = history_past_len(&guard.session);
-        guard.session.set_active_layer(Some(target_id));
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-        }
+        let _ = was_locked;
+        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let pts: Vec<Value> = points
             .iter()
             .map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64]))
@@ -13506,10 +13524,8 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
         let before_past_unlock = history_past_len(&guard.session);
-        guard.session.set_active_layer(Some(target_id));
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-        }
+        let _ = was_locked;
+        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let sample_str = match sample_layer.as_str() {
             "all" | "currentAndBelow" => sample_layer.as_str(),
             _ => "current",
@@ -13576,10 +13592,8 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
         let before_past_unlock = history_past_len(&guard.session);
-        guard.session.set_active_layer(Some(target_id));
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-        }
+        let _ = was_locked;
+        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let sample_str = match sample_layer.as_str() {
             "all" | "currentAndBelow" => sample_layer.as_str(),
             _ => "current",
@@ -13641,10 +13655,8 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
         let before_past_unlock = history_past_len(&guard.session);
-        guard.session.set_active_layer(Some(target_id));
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-        }
+        let _ = was_locked;
+        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let stype = match spot_type.as_str() {
             "createTexture" | "proximityMatch" => spot_type.as_str(),
             _ => "contentAware",
@@ -13700,10 +13712,8 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
         let before_past_unlock = history_past_len(&guard.session);
-        guard.session.set_active_layer(Some(target_id));
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-        }
+        let _ = was_locked;
+        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let safe_mode = if mode == "destination" { "destination" } else { "source" };
         let res = guard.session.execute(
             "paint.patch",
@@ -13761,10 +13771,9 @@ impl KastamonuEngine {
                 .ok_or_else(|| EngineError::CommandFailed { detail: "Rötuş katmanı bulunamadı".into() })?;
             (prev, id, locked)
         };
-        guard.session.set_active_layer(Some(target_id));
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-        }
+        let before_past_unlock = history_past_len(&guard.session);
+        let _ = was_locked;
+        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let pts: Vec<Value> = points.iter().map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64])).collect();
         let range_str = match range.as_str() {
             "shadows" | "highlights" => range.as_str(),
@@ -13874,10 +13883,8 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
         let before_past_unlock = history_past_len(&guard.session);
-        guard.session.set_active_layer(Some(target_id));
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-        }
+        let _ = was_locked;
+        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let has_add = sampling_strokes.iter().any(|st| st.add && !st.points.is_empty());
         let eff_sampling = if sampling == "custom" && has_add {
             "custom"
@@ -13984,10 +13991,8 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
         let before_past_unlock = history_past_len(&guard.session);
-        guard.session.set_active_layer(Some(target_id));
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-        }
+        let _ = was_locked;
+        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let has_protect = paint_cas_protect_channel(&mut guard.session, &protect_strokes, 1.0);
         let mut params = json!({
             "scaleX": scale_x.clamp(40.0, 200.0) as f64,
@@ -14048,10 +14053,8 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
         let before_past_unlock = history_past_len(&guard.session);
-        guard.session.set_active_layer(Some(target_id));
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-        }
+        let _ = was_locked;
+        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let pts: Vec<Value> = points
             .iter()
             .map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64]))
@@ -22668,5 +22671,64 @@ LUT_3D_SIZE 2
                 "REGRESSION: Required feature `{required}` is missing from ToolRegistryV2.kt!"
             );
         }
+    }
+
+    #[test]
+    fn test_v2948_cilalama_v1_commands_locks_and_proxy() {
+        let eng = test_engine();
+        eng.new_document("cilalama_v1".into(), 96, 96).expect("new_doc");
+
+        // 1. Vector Pen "stroke" must use real `paint.stroke` and actually paint red pixels
+        let pts_json = json!([[16.0, 48.0], [80.0, 48.0]]).to_string();
+        eng.apply_bezier_path_pro(pts_json, false, "stroke".into(), "#FF0000".into(), 10.0)
+            .expect("pen stroke must succeed via paint.stroke");
+        {
+            let guard = eng.core.lock();
+            let flat = photocraft_compose::flatten(guard.active_document().unwrap().as_ref());
+            let [r, g, b, _] = flat.px[(48 * 96 + 48) as usize];
+            assert!(r > 0.8 && g < 0.2 && b < 0.2, "pen stroke must paint red pixel, got ({r},{g},{b})");
+        }
+
+        // 2. Content-Aware Move proxy must use real `paint.contentAwareMove` without error
+        let _ = eng.select_rect(16, 40, 20, 16, false, "replace".into()).expect("sel");
+        eng.begin_proxy_preview().expect("begin proxy");
+        eng.update_proxy_content_aware_move(24.0, 0.0, "move".into(), 4, 0, 100.0, 100.0, 0.0, false)
+            .expect("content-aware move proxy must succeed via paint.contentAwareMove");
+        eng.end_proxy_preview();
+        let _ = eng.select_deselect().expect("desel");
+
+        // 3. User-locked non-background layer must be REFUSED and lock NEVER stripped
+        let layers = eng.add_layer("KilitliBoyama".into()).expect("add layer");
+        let lid = layers.iter().find(|l| l.name == "KilitliBoyama").unwrap().id;
+        let _ = eng.select_rect(20, 20, 30, 30, false, "replace".into()).expect("sel2");
+        let _ = eng.fill_selection_pixels("#3366FF".into()).expect("fill");
+        let _ = eng.select_deselect().expect("desel2");
+        let _ = eng.set_layer_locked(lid, true).expect("lock layer");
+
+        let stroke = vec![
+            StrokeSample { x: 25.0, y: 25.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+            StrokeSample { x: 40.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        ];
+        assert!(
+            eng.apply_pencil_stroke(stroke.clone(), 8.0, 1.0, "#00FF00".into()).is_err(),
+            "locked non-background layer must refuse pencil stroke"
+        );
+        assert!(
+            eng.apply_magic_eraser(30.0, 30.0, 20.0, true, false, 1.0).is_err(),
+            "locked non-background layer must refuse magic eraser"
+        );
+        let _ = eng.select_rect(20, 20, 16, 16, false, "replace".into()).expect("sel locked cam");
+        eng.begin_proxy_preview().expect("begin proxy locked");
+        assert!(
+            eng.update_proxy_content_aware_move(10.0, 0.0, "move".into(), 4, 0, 100.0, 100.0, 0.0, false).is_err(),
+            "locked non-background layer must refuse content-aware move proxy"
+        );
+        eng.end_proxy_preview();
+        // Verify lock is still intact!
+        let after = eng.get_layers().expect("layers");
+        assert!(
+            after.iter().find(|l| l.id == lid).unwrap().locked,
+            "user layer lock must never be stripped"
+        );
     }
 }
