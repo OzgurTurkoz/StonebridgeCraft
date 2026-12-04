@@ -69,7 +69,7 @@ internal fun panelDisplayNameTr(panel: BottomPanel): String = when (panel) {
     BottomPanel.CINEMA_LOOK_EDIT -> "Sinematik Stil"
     BottomPanel.HSL_MIXER_LIVE -> "HSL Renk Mikseri"
     BottomPanel.LAYER_TRANSFORM -> "Katman Dönüştür"
-    BottomPanel.MESH_WARP_EDIT -> "Kafes Bükme"
+    BottomPanel.MESH_WARP_PRO_EDIT -> "Kafes Bükme"
     BottomPanel.WARP_PRO_EDIT -> "Bükme (Warp)"
     BottomPanel.PATTERN_FILL_PRO_EDIT -> "Desen Dolgu"
     else -> "Düzenleme"

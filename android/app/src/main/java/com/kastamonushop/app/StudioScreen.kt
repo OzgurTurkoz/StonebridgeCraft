@@ -381,7 +381,7 @@ fun StonebridgeStudioScreen(
         val hasEdits = when (p) {
             BottomPanel.LIQUIFY_EDIT -> state.liquifyCanUndo
             BottomPanel.PUPPET_WARP_EDIT -> s.puppetUndoStack.isNotEmpty()
-            BottomPanel.CURVES_LIVE -> s.curveNodesRgb.size > 2 || s.curveNodesR.size > 2 || s.curveNodesG.size > 2 || s.curveNodesB.size > 2 || s.panelHasUnsavedEdits
+            BottomPanel.CURVES_LIVE -> !s.isCurvesIdentity() || s.panelHasUnsavedEdits
             else -> s.panelHasUnsavedEdits
         }
         if (hasEdits) {
@@ -4679,7 +4679,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     Text(hintMsg, color = Color.White, fontSize = 11.5.sp, modifier = Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Button(
                         onClick = {
-                            vm.addLayer("Çizim")
+                            vm.addLayer()
                             vm.dismissPaintRecoveryHint()
                         },
                         modifier = Modifier.heightIn(min = 44.dp),

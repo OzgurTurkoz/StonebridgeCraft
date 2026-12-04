@@ -1394,6 +1394,7 @@ internal fun DrawMenuPanel(
                     else "Fırça aktif$presetTag · iki parmakla kaydır"
                 }
                 ActiveTool.ERASER -> if (state.rulerEnabled) "Silgi + Cetvel açık" else "Silgi aktif"
+                ActiveTool.PAINT_ERASER -> "Boya Silgisi · boyanan izi siler, resmi korur"
                 ActiveTool.MIXER_BRUSH -> "Karıştırıcı Fırça · ıslak boya gibi karıştır"
                 ActiveTool.COLOR_REPLACE -> "Renk Değiştirici · dokuyu koruyarak ton değiştir"
                 ActiveTool.EYEDROPPER -> "Fotoğrafa dokunarak renk al (${state.colorHex})"
