@@ -249,6 +249,13 @@ pub struct TextProExtras {
     pub space_after: f32,
     pub direction: String,
     pub hyphenate: bool,
+    pub weight: u32,
+    pub faux_bold: bool,
+    pub faux_italic: bool,
+    pub baseline_mode: String,
+    pub kerning_mode: String,
+    pub anti_alias: String,
+    pub variations_json: String,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -2007,6 +2014,119 @@ fn apply_text_paragraph_and_runs_locked(
                         .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                 }
             }
+        }
+    }
+
+    // 4. Pro Character Typography (weight, fauxBold/Italic, baseline, kerning, Variable Font axes)
+    let is_text_layer = session
+        .active()
+        .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
+        .map(|l| matches!(l.content, LayerContent::Text(_)))
+        .unwrap_or(false);
+    if is_text_layer {
+        let mut char_map = serde_json::Map::new();
+        char_map.insert("layer".into(), json!(layer_id));
+        let mut has_char_pro = false;
+        if extras.weight >= 100 && extras.weight <= 900 {
+            char_map.insert("weight".into(), json!(extras.weight));
+            has_char_pro = true;
+        }
+        if extras.faux_bold {
+            char_map.insert("fauxBold".into(), json!(true));
+            has_char_pro = true;
+        }
+        if extras.faux_italic {
+            char_map.insert("fauxItalic".into(), json!(true));
+            has_char_pro = true;
+        }
+        let bl_str = match extras.baseline_mode.as_str() {
+            "superscript" => "superscript",
+            "subscript" => "subscript",
+            _ => "normal",
+        };
+        if bl_str != "normal" {
+            char_map.insert("baseline".into(), json!(bl_str));
+            has_char_pro = true;
+        } else {
+            let cur_non_normal = session
+                .active()
+                .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
+                .and_then(|l| match &l.content {
+                    LayerContent::Text(t) => t.char_runs().first().map(|r| r.style.baseline != photocraft_doc::text::FontBaseline::Normal),
+                    _ => None,
+                })
+                .unwrap_or(false);
+            if cur_non_normal {
+                char_map.insert("baseline".into(), json!("normal"));
+                has_char_pro = true;
+            }
+        }
+        let kern_str = match extras.kerning_mode.as_str() {
+            "optical" => "optical",
+            "off" => "off",
+            _ => "metrics",
+        };
+        if kern_str != "metrics" {
+            char_map.insert("kerning".into(), json!(kern_str));
+            has_char_pro = true;
+        } else {
+            let cur_non_metrics = session
+                .active()
+                .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
+                .and_then(|l| match &l.content {
+                    LayerContent::Text(t) => t.char_runs().first().map(|r| r.style.kerning != photocraft_doc::text::Kerning::Metrics),
+                    _ => None,
+                })
+                .unwrap_or(false);
+            if cur_non_metrics {
+                char_map.insert("kerning".into(), json!("metrics"));
+                has_char_pro = true;
+            }
+        }
+        let trimmed_var = extras.variations_json.trim();
+        if trimmed_var.starts_with('{') && trimmed_var.len() > 2 {
+            if let Ok(Value::Object(raw_vars)) = serde_json::from_str::<Value>(trimmed_var) {
+                let mut clean_vars = serde_json::Map::new();
+                for (k, v) in raw_vars {
+                    if let Some(num) = v.as_f64().filter(|x| x.is_finite()) {
+                        clean_vars.insert(k, json!(num));
+                    }
+                }
+                if !clean_vars.is_empty() {
+                    char_map.insert("variations".into(), Value::Object(clean_vars));
+                    has_char_pro = true;
+                }
+            }
+        }
+        if has_char_pro {
+            session
+                .execute("type.setStyle", Value::Object(char_map))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
+
+        // 5. Upstream Anti-Alias mode (type.antiAlias.*)
+        let aa_cmd = match extras.anti_alias.as_str() {
+            "none" => "type.antiAlias.none",
+            "sharp" => "type.antiAlias.sharp",
+            "crisp" => "type.antiAlias.crisp",
+            "strong" => "type.antiAlias.strong",
+            "windowsLcd" => "type.antiAlias.windowsLcd",
+            "windows" => "type.antiAlias.windows",
+            _ => "type.antiAlias.smooth",
+        };
+        let aa_is_default = aa_cmd == "type.antiAlias.smooth";
+        let cur_non_smooth = session
+            .active()
+            .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
+            .and_then(|l| match &l.content {
+                LayerContent::Text(t) => Some(t.antialias != photocraft_doc::text::AntiAlias::Smooth),
+                _ => None,
+            })
+            .unwrap_or(false);
+        if !aa_is_default || cur_non_smooth {
+            session
+                .execute(aa_cmd, json!({ "layer": layer_id }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
     }
     Ok(())
@@ -3871,6 +3991,40 @@ impl KastamonuEngine {
             .session
             .execute(cmd, json!({}))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn apply_text_kern_pair_pro(
+        &self,
+        caret_char: u32,
+        delta_em_1000: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        let aid = guard
+            .session
+            .active()
+            .and_then(|ds| ds.active_layer())
+            .ok_or_else(|| EngineError::InvalidParams { detail: "Aktif metin katmanı bulunamadı".into() })?;
+        let delta = if delta_em_1000.is_finite() {
+            delta_em_1000.clamp(-1000.0, 10000.0) as f64
+        } else {
+            0.0
+        };
+        guard
+            .session
+            .execute(
+                "type.edit",
+                json!({
+                    "layer": aid.0,
+                    "kernPair": { "at": caret_char as u64, "by": delta }
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        collapse_history_since(&mut guard.session, before_past, Some("Harf Çifti Kerning"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -21042,6 +21196,8 @@ LUT_3D_SIZE 2
             baseline_shift: 0.0, box_width_norm: 0.0,
             runs_json: String::new(), first_line_indent: 0.0, start_indent: 0.0, end_indent: 0.0,
             space_before: 0.0, space_after: 0.0, direction: "auto".into(), hyphenate: false,
+            weight: 0, faux_bold: false, faux_italic: false, baseline_mode: "normal".into(),
+            kerning_mode: "metrics".into(), anti_alias: "smooth".into(), variations_json: String::new(),
         };
         eng.update_proxy_text_pro_preview(
             None, "LIVE".into(), 80.0, 60.0, 32.0, "#FFFFFF".into(), "center".into(),
@@ -21097,6 +21253,13 @@ LUT_3D_SIZE 2
             space_after: 0.0,
             direction: "auto".into(),
             hyphenate: false,
+            weight: 0,
+            faux_bold: false,
+            faux_italic: false,
+            baseline_mode: "normal".into(),
+            kerning_mode: "metrics".into(),
+            anti_alias: "smooth".into(),
+            variations_json: String::new(),
         };
         let info = eng.apply_text_pro_extras("#FFFFFF".into(), extras).unwrap();
         assert!(info.can_undo, "Text Pro extras must be undoable");
@@ -23653,6 +23816,13 @@ LUT_3D_SIZE 2
             space_after: 8.0,
             direction: "rtl".into(),
             hyphenate: true,
+            weight: 0,
+            faux_bold: false,
+            faux_italic: false,
+            baseline_mode: "normal".into(),
+            kerning_mode: "metrics".into(),
+            anti_alias: "smooth".into(),
+            variations_json: String::new(),
         };
         let before_past = {
             let g = eng.core.lock();
@@ -23689,5 +23859,111 @@ LUT_3D_SIZE 2
         // 4. Convert Point -> Paragraph -> Point cleanly
         eng.convert_text_shape_pro(true).expect("convert back to paragraph text");
         eng.convert_text_shape_pro(false).expect("convert to point text");
+    }
+
+    #[test]
+    fn test_v2959_text_pro_typography_and_antialias() {
+        let eng = test_engine();
+        eng.new_document("text_pro_typo".into(), 260, 180).expect("new_doc");
+
+        // 1. Create text layer with smallCaps, horizontalScale=130, verticalScale=85
+        eng.add_or_edit_text_layer(
+            None,
+            "Stonebridge AV".into(),
+            130.0,
+            90.0,
+            28.0,
+            "#FFFFFF".into(),
+            "center".into(),
+            "".into(),
+            false,
+            false,
+            false,
+            false,
+            "small".into(),
+            130.0,
+            85.0,
+            0.0,
+            1.2,
+            false,
+            "none".into(),
+            0.0,
+            0.0,
+            0.0,
+        )
+        .expect("create smallCaps scaled text");
+
+        // 2. Apply weight=800, fauxBold, fauxItalic, superscript, optical kerning, antiAlias=none, variations={"wght":700}
+        let extras_super = TextProExtras {
+            rotation_deg: 0.0,
+            opacity: 1.0,
+            blend_mode: "Normal".into(),
+            stroke_width: 0.0,
+            stroke_color: "#000000".into(),
+            shadow_enabled: false,
+            shadow_distance: 0.0,
+            shadow_blur: 0.0,
+            shadow_angle: 135.0,
+            shadow_color: "#000000".into(),
+            glow_size: 0.0,
+            glow_color: "#FFFFFF".into(),
+            gradient_enabled: false,
+            gradient_end_color: "#FFFFFF".into(),
+            gradient_angle: 90.0,
+            bg_enabled: false,
+            bg_color: "#000000".into(),
+            bg_opacity: 0.8,
+            bg_radius: 12.0,
+            bg_padding: 12.0,
+            baseline_shift: 0.0,
+            box_width_norm: 0.0,
+            runs_json: String::new(),
+            first_line_indent: 0.0,
+            start_indent: 0.0,
+            end_indent: 0.0,
+            space_before: 0.0,
+            space_after: 0.0,
+            direction: "auto".into(),
+            hyphenate: false,
+            weight: 800,
+            faux_bold: true,
+            faux_italic: true,
+            baseline_mode: "superscript".into(),
+            kerning_mode: "optical".into(),
+            anti_alias: "none".into(),
+            variations_json: json!({"wght": 700}).to_string(),
+        };
+        let p0 = {
+            let g = eng.core.lock();
+            history_past_len(&g.session)
+        };
+        eng.apply_text_pro_extras("#FFFFFF".into(), extras_super.clone())
+            .expect("apply pro typography + antiAlias.none");
+        let p1 = {
+            let g = eng.core.lock();
+            history_past_len(&g.session)
+        };
+        assert_eq!(p1, p0 + 1, "pro typography + antiAlias must collapse into +1 Undo step");
+
+        // 3. Apply subscript + antiAlias.sharp in +1 Undo step
+        let mut extras_sub = extras_super.clone();
+        extras_sub.baseline_mode = "subscript".into();
+        extras_sub.anti_alias = "sharp".into();
+        eng.apply_text_pro_extras("#FFFFFF".into(), extras_sub)
+            .expect("apply subscript + antiAlias.sharp");
+        let p2 = {
+            let g = eng.core.lock();
+            history_past_len(&g.session)
+        };
+        assert_eq!(p2, p1 + 1, "subscript + sharp antiAlias must collapse into +1 Undo step");
+
+        // 4. Apply kernPair between 'A' (index 12) and 'V' (index 13) in +1 Undo step
+        eng.apply_text_kern_pair_pro(13, -40.0)
+            .expect("apply kernPair between A and V");
+        let p3 = {
+            let g = eng.core.lock();
+            history_past_len(&g.session)
+        };
+        assert_eq!(p3, p2 + 1, "kernPair must produce +1 Undo step");
     }
 }

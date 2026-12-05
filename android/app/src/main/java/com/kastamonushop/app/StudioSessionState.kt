@@ -409,7 +409,7 @@ internal class StudioSessionState {
     var textHScale by mutableFloatStateOf(100f)
     var textVScale by mutableFloatStateOf(100f)
     var textWarpStyle by mutableStateOf("none")
-    var textWarpBend by mutableFloatStateOf(50f)
+    var textWarpBend by mutableFloatStateOf(0f)
     var textWarpHDist by mutableFloatStateOf(0f)
     var textWarpVDist by mutableFloatStateOf(0f)
     // v2.2.0 Parça 1: Text Pro extras
@@ -446,6 +446,24 @@ internal class StudioSessionState {
     var textSpaceAfter by mutableFloatStateOf(0f)
     var textDirection by mutableStateOf("auto")
     var textHyphenate by mutableStateOf(false)
+    // v2.9.60 Metin Stüdyosu Parça 2: Pro Karakter Tipografi, Kerning, Variable Font & Anti-Alias
+    var textWeight by mutableIntStateOf(0)
+    var textFauxBold by mutableStateOf(false)
+    var textFauxItalic by mutableStateOf(false)
+    var textBaselineMode by mutableStateOf("normal")
+    var textKerningMode by mutableStateOf("metrics")
+    var textAntiAlias by mutableStateOf("smooth")
+    var textVarWght by mutableFloatStateOf(0f)
+    var textVarWdth by mutableFloatStateOf(0f)
+    var textVarSlnt by mutableFloatStateOf(0f)
+
+    fun serializeTextVariationsJson(): String {
+        val obj = org.json.JSONObject()
+        if (textVarWght >= 100f) obj.put("wght", textVarWght.coerceIn(100f, 900f).toDouble())
+        if (textVarWdth >= 50f) obj.put("wdth", textVarWdth.coerceIn(50f, 200f).toDouble())
+        if (kotlin.math.abs(textVarSlnt) > 0.05f) obj.put("slnt", textVarSlnt.coerceIn(-20f, 20f).toDouble())
+        return if (obj.length() == 0) "" else obj.toString()
+    }
 
     fun serializeTextStyleRunsJson(): String {
         if (textStyleRuns.isEmpty()) return ""
@@ -496,7 +514,14 @@ internal class StudioSessionState {
         spaceBefore = textSpaceBefore,
         spaceAfter = textSpaceAfter,
         direction = textDirection,
-        hyphenate = textHyphenate
+        hyphenate = textHyphenate,
+        weight = textWeight.coerceIn(0, 900).toUInt(),
+        fauxBold = textFauxBold,
+        fauxItalic = textFauxItalic,
+        baselineMode = textBaselineMode,
+        kerningMode = textKerningMode,
+        antiAlias = textAntiAlias,
+        variationsJson = serializeTextVariationsJson()
     )
     var textSnapX by mutableStateOf(false)
     var textSnapY by mutableStateOf(false)
@@ -756,7 +781,7 @@ internal class StudioSessionState {
         textVertical = false; textBold = false; textItalic = false
         textUnderline = false; textStrike = false
         textCaps = "normal"; textHScale = 100f; textVScale = 100f
-        textWarpStyle = "none"; textWarpBend = 50f; textWarpHDist = 0f; textWarpVDist = 0f
+        textWarpStyle = "none"; textWarpBend = 0f; textWarpHDist = 0f; textWarpVDist = 0f
         textRotationDeg = 0f; textOpacity = 1f; textBlendMode = "Normal"
         textStrokeWidth = 0f; textStrokeColor = "#111318"
         textShadowEnabled = false; textShadowDist = 10f; textShadowBlur = 12f; textShadowAngle = 120f; textShadowColor = "#000000"
@@ -768,6 +793,9 @@ internal class StudioSessionState {
         textFirstLineIndent = 0f; textStartIndent = 0f; textEndIndent = 0f
         textSpaceBefore = 0f; textSpaceAfter = 0f
         textDirection = "auto"; textHyphenate = false
+        textWeight = 0; textFauxBold = false; textFauxItalic = false
+        textBaselineMode = "normal"; textKerningMode = "metrics"; textAntiAlias = "smooth"
+        textVarWght = 0f; textVarWdth = 0f; textVarSlnt = 0f
         textSnapX = false; textSnapY = false
     }
     var cameraTick by mutableIntStateOf(0)

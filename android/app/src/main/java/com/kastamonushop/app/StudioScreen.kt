@@ -519,7 +519,9 @@ fun StonebridgeStudioScreen(
         s.textBgEnabled, s.textBgColor, s.textBgOpacity, s.textBgRadius, s.textBgPadding,
         s.textBaselineShift, s.textBoxWidthNorm,
         s.textStyleRuns, s.textFirstLineIndent, s.textStartIndent, s.textEndIndent,
-        s.textSpaceBefore, s.textSpaceAfter, s.textDirection, s.textHyphenate
+        s.textSpaceBefore, s.textSpaceAfter, s.textDirection, s.textHyphenate,
+        s.textWeight, s.textFauxBold, s.textFauxItalic, s.textBaselineMode,
+        s.textKerningMode, s.textAntiAlias, s.textVarWght, s.textVarWdth, s.textVarSlnt
     ) {
         if (s.activePanel == BottomPanel.TEXT_EDIT) {
             val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()

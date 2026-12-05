@@ -400,6 +400,9 @@ internal fun TextProStudioPanel(
                     ProPill(selected = s.textUnderline, onClick = { s.textUnderline = !s.textUnderline }, label = { Text("A̲", fontSize = 12.sp) })
                     ProPill(selected = s.textStrike, onClick = { s.textStrike = !s.textStrike }, label = { Text("S̶", fontSize = 12.sp) })
                     ProPill(selected = s.textCaps == "all", onClick = { s.textCaps = if (s.textCaps == "all") "normal" else "all" }, label = { Text("AA", fontSize = 11.sp) })
+                    TypographyTouchPill(selected = s.textCaps == "small", onClick = { s.textCaps = if (s.textCaps == "small") "normal" else "small" }, label = { Text("aA", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) })
+                    TypographyTouchPill(selected = s.textBaselineMode == "superscript", onClick = { s.textBaselineMode = if (s.textBaselineMode == "superscript") "normal" else "superscript" }, label = { Text("X²", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) })
+                    TypographyTouchPill(selected = s.textBaselineMode == "subscript", onClick = { s.textBaselineMode = if (s.textBaselineMode == "subscript") "normal" else "subscript" }, label = { Text("X₂", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) })
                     ProPill(selected = s.textVertical, onClick = { s.textVertical = !s.textVertical }, label = { Text("Dikey", fontSize = 11.sp) })
                     ProPill(selected = s.textAlign == "left", onClick = { s.textAlign = "left" }, label = { Icon(Icons.Default.FormatAlignLeft, null, modifier = Modifier.size(15.dp)) })
                     ProPill(selected = s.textAlign == "center", onClick = { s.textAlign = "center" }, label = { Icon(Icons.Default.FormatAlignCenter, null, modifier = Modifier.size(15.dp)) })
@@ -415,12 +418,20 @@ internal fun TextProStudioPanel(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("Boyut", "Döndür", "Opaklık", "Harf Ara", "Satır Ara", "Kutu Gen.", "Paragraf", "Taban", "Karışım").forEachIndexed { idx, lbl ->
-                        ProPill(
-                            selected = formatParam == idx,
-                            onClick = { formatParam = idx },
-                            label = { Text(lbl, fontSize = 11.sp) }
-                        )
+                    listOf("Boyut", "Döndür", "Opaklık", "Harf Ara", "Satır Ara", "Kutu Gen.", "Paragraf", "Taban", "Karışım", "Esnet", "Tipografi").forEachIndexed { idx, lbl ->
+                        if (idx >= 9) {
+                            TypographyTouchPill(
+                                selected = formatParam == idx,
+                                onClick = { formatParam = idx },
+                                label = { Text(lbl, fontSize = 11.sp) }
+                            )
+                        } else {
+                            ProPill(
+                                selected = formatParam == idx,
+                                onClick = { formatParam = idx },
+                                label = { Text(lbl, fontSize = 11.sp) }
+                            )
+                        }
                     }
                 }
 
@@ -463,7 +474,7 @@ internal fun TextProStudioPanel(
                         }
                     }
                     7 -> CompactSliderRow("Taban", "${s.textBaselineShift.roundToInt()}px", s.textBaselineShift, -60f..60f, 0f) { s.textBaselineShift = it }
-                    else -> Row(
+                    8 -> Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
@@ -472,6 +483,78 @@ internal fun TextProStudioPanel(
                         TEXT_PRO_BLENDS.forEach { (id, lbl) ->
                             ProPill(selected = s.textBlendMode == id, onClick = { s.textBlendMode = id }, label = { Text(lbl, fontSize = 11.sp) })
                         }
+                    }
+                    9 -> {
+                        CompactSliderRow("Yatay Ölçek", "%${s.textHScale.roundToInt()}", s.textHScale, 50f..200f, 100f) { s.textHScale = it }
+                        CompactSliderRow("Dikey Ölçek", "%${s.textVScale.roundToInt()}", s.textVScale, 50f..200f, 100f) { s.textVScale = it }
+                    }
+                    else -> {
+                        CompactSliderRow(
+                            "Ağırlık",
+                            if (s.textWeight < 100) "Oto" else "${s.textWeight}",
+                            s.textWeight.toFloat(),
+                            0f..900f,
+                            0f
+                        ) { v -> s.textWeight = if (v < 100f) 0 else ((v / 100f).roundToInt() * 100).coerceIn(100, 900) }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TypographyTouchPill(selected = s.textFauxBold, onClick = { s.textFauxBold = !s.textFauxBold }, label = { Text("Yapay Kalın", fontSize = 10.5.sp) })
+                            TypographyTouchPill(selected = s.textFauxItalic, onClick = { s.textFauxItalic = !s.textFauxItalic }, label = { Text("Yapay İtalik", fontSize = 10.5.sp) })
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Kerning", fontSize = 10.sp, color = StudioV2Colors.TextMuted)
+                            listOf("metrics" to "Metrik", "optical" to "Optik", "off" to "Kapalı").forEach { (id, lbl) ->
+                                TypographyTouchPill(selected = s.textKerningMode == id, onClick = { s.textKerningMode = id }, label = { Text(lbl, fontSize = 10.5.sp) })
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Kenar", fontSize = 10.sp, color = StudioV2Colors.TextMuted)
+                            listOf(
+                                "smooth" to "Yumuşak",
+                                "sharp" to "Keskin",
+                                "crisp" to "Net",
+                                "strong" to "Güçlü",
+                                "none" to "Piksel (Yok)"
+                            ).forEach { (id, lbl) ->
+                                TypographyTouchPill(selected = s.textAntiAlias == id, onClick = { s.textAntiAlias = id }, label = { Text(lbl, fontSize = 10.5.sp) })
+                            }
+                        }
+
+                        CompactSliderRow(
+                            "Var Ağırlık",
+                            if (s.textVarWght < 100f) "Oto" else "${s.textVarWght.roundToInt()}",
+                            s.textVarWght,
+                            0f..900f,
+                            0f
+                        ) { v -> s.textVarWght = if (v < 100f) 0f else v }
+                        CompactSliderRow(
+                            "Var Genişlik",
+                            if (s.textVarWdth < 50f) "Oto" else "%${s.textVarWdth.roundToInt()}",
+                            s.textVarWdth,
+                            0f..200f,
+                            0f
+                        ) { v -> s.textVarWdth = if (v < 50f) 0f else v }
+                        CompactSliderRow(
+                            "Var Eğim",
+                            if (kotlin.math.abs(s.textVarSlnt) < 0.1f) "0°" else "${s.textVarSlnt.roundToInt()}°",
+                            s.textVarSlnt,
+                            -20f..20f,
+                            0f
+                        ) { s.textVarSlnt = it }
                     }
                 }
             }
@@ -572,7 +655,7 @@ internal fun TextProStudioPanel(
                     }
                 }
                 if (s.textWarpStyle != "none") {
-                    CompactSliderRow("Büküm", "${s.textWarpBend.roundToInt()}%", s.textWarpBend, -100f..100f, 50f) { s.textWarpBend = it }
+                    CompactSliderRow("Büküm", "${s.textWarpBend.roundToInt()}%", s.textWarpBend, -100f..100f, 0f) { s.textWarpBend = it }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ProPill(selected = false, onClick = onCreateSelection, label = { Text("Seçim Maskesi", fontSize = 11.sp) })
@@ -580,6 +663,38 @@ internal fun TextProStudioPanel(
                 }
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun TypographyTouchPill(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: @Composable () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(11.dp),
+        color = if (selected) StudioV2Colors.AmberSoft else Color(0x16FFFFFF),
+        border = androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            color = if (selected) StudioV2Colors.AmberBorder else Color(0x1CFFFFFF)
+        ),
+        modifier = modifier
+            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+            .heightIn(min = 44.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            CompositionLocalProvider(
+                LocalContentColor provides if (selected) StudioV2Colors.Amber else StudioV2Colors.TextPrimary
+            ) {
+                label()
+            }
         }
     }
 }

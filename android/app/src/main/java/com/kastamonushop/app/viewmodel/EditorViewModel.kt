@@ -855,6 +855,29 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    fun applyTextKernPairPro(caretChar: Int, deltaEm1000: Float, onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.applyTextKernPairPro(caretChar.coerceAtLeast(1).toUInt(), deltaEm1000)
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Harf çifti aralığı güncellendi", 1800L)
+                    viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Kerning hatası: ${translateEngineErrorTr(err)}", 2600L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
     fun updateProxyTextProPreview(
         editLayerId: ULong?,
         text: String,
