@@ -100,6 +100,8 @@ internal fun CameraLightPanel(
     clarity: Float, onClarity: (Float) -> Unit,
     dehaze: Float, onDehaze: (Float) -> Unit,
     showFine: Boolean, onToggleFine: () -> Unit,
+    isSquare1to1: Boolean = false,
+    onMakeSquare1to1: () -> Unit = {},
     onPreview: () -> Unit,
     onClose: () -> Unit,
     onApply: () -> Unit
@@ -461,6 +463,13 @@ internal fun ShapeEditPanel(
                 onClick = { onFillHex(if (fillHex.isBlank()) "#4F9CFF" else ""); onPreview() },
                 label = { Text("Dolgusuz", fontSize = 10.sp) }
             )
+            if (kind != "line") {
+                ProPill(
+                    selected = isSquare1to1,
+                    onClick = { onMakeSquare1to1(); onPreview() },
+                    label = { Text("1:1", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                )
+            }
             Spacer(modifier = Modifier.weight(1f))
             ProPill(
                 selected = showFine,

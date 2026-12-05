@@ -2502,7 +2502,11 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         while (true) {
                                             val ev = awaitPointerEvent()
                                             val pressed = ev.changes.filter { it.pressed }
-                                            if (pressed.isEmpty()) break
+                                            if (pressed.isEmpty()) {
+                                                s.textSnapX = false
+                                                s.textSnapY = false
+                                                break
+                                            }
                                             if (pressed.size >= 2) {
                                                 val p0 = pressed[0].position
                                                 val p1 = pressed[1].position
@@ -2552,6 +2556,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                                         }
                                                     } else {
                                                         // Outside text bounds: smoothly zoom & pan the canvas camera!
+                                                        s.textSnapX = false
+                                                        s.textSnapY = false
                                                         viewRef.applyExternalPinchPan(scale, dPan.x, dPan.y)
                                                         s.cameraTick++
                                                     }
@@ -2589,16 +2595,93 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 ) {
                     if (s.textSnapX || s.textSnapY) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
+                            val _camTick = s.cameraTick
+                            if (_camTick < 0) return@Canvas
+                            val (pL, pT) = viewRef.docToScreen(0f, 0f)
+                            val (pR, pB) = viewRef.docToScreen(docW, docH)
+                            val left = min(pL, pR)
+                            val right = kotlin.math.max(pL, pR)
+                            val top = min(pT, pB)
+                            val bottom = kotlin.math.max(pT, pB)
                             val (cx, cy) = viewRef.docToScreen(docW * 0.5f, docH * 0.5f)
                             if (s.textSnapX) {
-                                drawLine(Color(0xCCF59E0B), Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 2f)
+                                drawLine(Color(0xCCF59E0B), Offset(cx, top), Offset(cx, bottom), strokeWidth = 2f)
                             }
                             if (s.textSnapY) {
-                                drawLine(Color(0xCCF59E0B), Offset(0f, cy), Offset(size.width, cy), strokeWidth = 2f)
+                                drawLine(Color(0xCCF59E0B), Offset(left, cy), Offset(right, cy), strokeWidth = 2f)
                             }
                         }
                     }
                 }
+            }
+        }
+        // v2.9.57: Interactive On-Canvas Drag & Pinch-Scale for Render Pro (Tree / Flame / Picture Frame)
+        if (s.activePanel == BottomPanel.RENDER_STUDIO_PRO_EDIT &&
+            s.renderProCmd in setOf("filter.render.tree", "filter.render.flame", "filter.render.pictureFrame")
+        ) {
+            val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
+            val docH = (state.docInfo?.height?.toInt() ?: 2048).toFloat()
+            val viewRef = s.canvasViewRef
+            if (viewRef != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(docW, docH, s.renderProCmd) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val firstDown = awaitFirstDown(requireUnconsumed = false)
+                                        var prevSingle = firstDown.position
+                                        var isPinch = false
+                                        var prevDist = 0f
+                                        var prevMid = Offset.Zero
+                                        while (true) {
+                                            val ev = awaitPointerEvent()
+                                            val pressed = ev.changes.filter { it.pressed }
+                                            if (pressed.isEmpty()) break
+                                            if (pressed.size >= 2) {
+                                                val p0 = pressed[0].position
+                                                val p1 = pressed[1].position
+                                                val mid = Offset((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f)
+                                                val dist = kotlin.math.hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat().coerceAtLeast(1f)
+                                                if (!isPinch) {
+                                                    isPinch = true
+                                                    prevDist = dist
+                                                    prevMid = mid
+                                                } else {
+                                                    val scaleFactor = (dist / prevDist.coerceAtLeast(1f)).coerceIn(0.82f, 1.22f)
+                                                    val dPan = mid - prevMid
+                                                    val cz = viewRef.getCurrentZoom().coerceAtLeast(0.05f)
+                                                    s.renderScale = (s.renderScale * scaleFactor).coerceIn(0.25f, 2.5f)
+                                                    if (dPan != Offset.Zero) {
+                                                        s.renderOffsetXNorm = (s.renderOffsetXNorm + (dPan.x / cz) / docW).coerceIn(-0.9f, 0.9f)
+                                                        s.renderOffsetYNorm = (s.renderOffsetYNorm + (dPan.y / cz) / docH).coerceIn(-0.9f, 0.9f)
+                                                    }
+                                                    s.panelHasUnsavedEdits = true
+                                                    vm.updateProxyFilterPro(s.renderProCmd, buildRenderProJson(s))
+                                                    prevDist = dist
+                                                    prevMid = mid
+                                                }
+                                                pressed.forEach { it.consume() }
+                                            } else if (!isPinch) {
+                                                val pt = pressed[0]
+                                                val pan = pt.position - prevSingle
+                                                prevSingle = pt.position
+                                                if (pan != Offset.Zero) {
+                                                    val cz = viewRef.getCurrentZoom().coerceAtLeast(0.05f)
+                                                    s.renderOffsetXNorm = (s.renderOffsetXNorm + (pan.x / cz) / docW).coerceIn(-0.9f, 0.9f)
+                                                    s.renderOffsetYNorm = (s.renderOffsetYNorm + (pan.y / cz) / docH).coerceIn(-0.9f, 0.9f)
+                                                    s.panelHasUnsavedEdits = true
+                                                    vm.updateProxyFilterPro(s.renderProCmd, buildRenderProJson(s))
+                                                    pt.consume()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                )
             }
         }
         if (s.activePanel == BottomPanel.PUPPET_WARP_EDIT) {
@@ -2722,6 +2805,13 @@ val openDocLauncher = rememberLauncherForActivityResult(
             val viewRef = s.canvasViewRef
             val handleHitPx = with(density) { 26.dp.toPx() }
             if (viewRef != null) {
+                val shapeHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                var wasShape1to1 by remember { mutableStateOf(false) }
+                val shapeWPx = abs(s.shapeX1Norm - s.shapeX0Norm) * docW
+                val shapeHPx = abs(s.shapeY1Norm - s.shapeY0Norm) * docH
+                val shapeMaxDim = kotlin.math.max(shapeWPx, shapeHPx)
+                val isShape1to1Now = s.shapeKind != "line" && shapeMaxDim > 4f &&
+                    (abs(shapeWPx - shapeHPx) / shapeMaxDim) < 0.005f
                 androidx.compose.foundation.Canvas(
                     modifier = Modifier
                         .fillMaxSize()
@@ -2794,6 +2884,41 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                             s.shapeY1Norm += cdy
                                         }
                                     }
+                                    // v2.9.57: 1:1 magnetic snap (< 3% ratio diff) during corner drag
+                                    if (dragMode in 1..4 && s.shapeKind != "line") {
+                                        val wPx = abs(s.shapeX1Norm - s.shapeX0Norm) * docW
+                                        val hPx = abs(s.shapeY1Norm - s.shapeY0Norm) * docH
+                                        val mx = kotlin.math.max(wPx, hPx)
+                                        if (mx > 8f && (abs(wPx - hPx) / mx) < 0.03f) {
+                                            val side = (wPx + hPx) * 0.5f
+                                            val sX = (side / docW).coerceIn(0.01f, 1f)
+                                            val sY = (side / docH).coerceIn(0.01f, 1f)
+                                            when (dragMode) {
+                                                1 -> { // anchor BR (x1, y1)
+                                                    s.shapeX0Norm = (s.shapeX1Norm - sX).coerceIn(0f, 1f)
+                                                    s.shapeY0Norm = (s.shapeY1Norm - sY).coerceIn(0f, 1f)
+                                                }
+                                                2 -> { // anchor BL (x0, y1)
+                                                    s.shapeX1Norm = (s.shapeX0Norm + sX).coerceIn(0f, 1f)
+                                                    s.shapeY0Norm = (s.shapeY1Norm - sY).coerceIn(0f, 1f)
+                                                }
+                                                3 -> { // anchor TL (x0, y0)
+                                                    s.shapeX1Norm = (s.shapeX0Norm + sX).coerceIn(0f, 1f)
+                                                    s.shapeY1Norm = (s.shapeY0Norm + sY).coerceIn(0f, 1f)
+                                                }
+                                                4 -> { // anchor TR (x1, y0)
+                                                    s.shapeX0Norm = (s.shapeX1Norm - sX).coerceIn(0f, 1f)
+                                                    s.shapeY1Norm = (s.shapeY0Norm + sY).coerceIn(0f, 1f)
+                                                }
+                                            }
+                                            if (!wasShape1to1) {
+                                                shapeHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                wasShape1to1 = true
+                                            }
+                                        } else {
+                                            wasShape1to1 = false
+                                        }
+                                    }
                                     if (s.shapeKind == "custom") {
                                         if (s.customShapePreset.isNotBlank()) {
                                             vm.updateProxyShapePreset(
@@ -2832,15 +2957,44 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             drawCircle(Color(0xFF4F9CFF), radius = 6f, center = pt)
                         }
                     } else {
+                        val accentCol = if (isShape1to1Now) Color(0xFF10B981) else Color(0xFF4F9CFF)
                         drawRect(
-                            color = Color(0xCC4F9CFF),
+                            color = accentCol.copy(alpha = 0.88f),
                             topLeft = Offset(lx, ty),
                             size = androidx.compose.ui.geometry.Size(rw, rh),
-                            style = Stroke(width = 2f)
+                            style = Stroke(width = if (isShape1to1Now) 2.8f else 2f)
                         )
                         listOf(Offset(lx, ty), Offset(rx, ty), Offset(rx, by), Offset(lx, by)).forEach { pt ->
                             drawCircle(Color.White, radius = 10f, center = pt)
-                            drawCircle(Color(0xFF4F9CFF), radius = 6f, center = pt)
+                            drawCircle(accentCol, radius = 6f, center = pt)
+                        }
+                    }
+                }
+                if (isShape1to1Now) {
+                    val badgeLabel = when (s.shapeKind) {
+                        "roundedRect" -> "1:1 Tam Kare ✓"
+                        "ellipse" -> "1:1 Tam Daire ✓"
+                        else -> "1:1 Eşkenar ✓"
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .padding(top = topHudOffset + 42.dp),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xE6143326),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF10B981))
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                color = Color(0xFF6EE7B7),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
                         }
                     }
                 }
@@ -4788,18 +4942,18 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     }
                     Surface(
                         modifier = Modifier
-                            .heightIn(min = 36.dp)
+                            .heightIn(min = 44.dp)
                             .clickable {
                                 s.symMode = "off"
                                 vm.applySymmetryPro("off", 0f, 0f, 0f, s.symSegments)
                             },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(22.dp),
                         color = Color(0xDD1E3A8A),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xAA60A5FA))
                     ) {
                         Row(
                             modifier = Modifier
-                                .heightIn(min = 36.dp)
+                                .heightIn(min = 44.dp)
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)

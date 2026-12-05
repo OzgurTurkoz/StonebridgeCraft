@@ -102,20 +102,26 @@ private val PICTURE_FRAMES = listOf(
     "rope" to "Halat"
 )
 
-private fun buildRenderProJson(s: StudioSessionState): String {
+internal fun buildRenderProJson(s: StudioSessionState): String {
     val loc = Locale.US
     return when (s.renderProCmd) {
         "filter.render.tree" -> String.format(
             loc,
-            """{"baseTreeType":%d,"leavesAmount":%d,"branchesHeight":%d,"newLayer":true}""",
+            """{"baseTreeType":%d,"leavesAmount":%d,"branchesHeight":%d,"newLayer":true,"offsetXNorm":%.4f,"offsetYNorm":%.4f,"renderScale":%.3f}""",
             s.renderProP1.roundToInt().coerceIn(1, 34),
             s.renderProP2.roundToInt().coerceIn(0, 100),
-            s.renderProP3.roundToInt().coerceIn(50, 200)
+            s.renderProP3.roundToInt().coerceIn(50, 200),
+            s.renderOffsetXNorm.coerceIn(-0.9f, 0.9f),
+            s.renderOffsetYNorm.coerceIn(-0.9f, 0.9f),
+            s.renderScale.coerceIn(0.25f, 2.5f)
         )
         "filter.render.pictureFrame" -> String.format(
             loc,
-            """{"frame":"%s","newLayer":true}""",
-            s.renderProMode.ifBlank { "vineWithFlowers" }
+            """{"frame":"%s","newLayer":true,"offsetXNorm":%.4f,"offsetYNorm":%.4f,"renderScale":%.3f}""",
+            s.renderProMode.ifBlank { "vineWithFlowers" },
+            s.renderOffsetXNorm.coerceIn(-0.9f, 0.9f),
+            s.renderOffsetYNorm.coerceIn(-0.9f, 0.9f),
+            s.renderScale.coerceIn(0.25f, 2.5f)
         )
         "filter.render.fibers" -> String.format(
             loc,
@@ -155,7 +161,7 @@ private fun buildRenderProJson(s: StudioSessionState): String {
             val colPart = if (useCol) String.format(loc, ""","useCustomColor":true,"color":"%s" """, s.flameColorHex).trimEnd() else ""
             String.format(
                 loc,
-                """{"flameType":"%s","flameStyle":"%s","length":%d,"width":%d,"turbulent":%d,"opacity":%d,"newLayer":%s%s}""",
+                """{"flameType":"%s","flameStyle":"%s","length":%d,"width":%d,"turbulent":%d,"opacity":%d,"newLayer":%s,"offsetXNorm":%.4f,"offsetYNorm":%.4f,"renderScale":%.3f%s}""",
                 s.flameType.ifBlank { "candleLight" },
                 s.flameStyle.ifBlank { "normal" },
                 s.flameLength.roundToInt().coerceIn(20, 800),
@@ -163,6 +169,9 @@ private fun buildRenderProJson(s: StudioSessionState): String {
                 s.flameTurbulent.roundToInt().coerceIn(0, 100),
                 s.flameOpacity.roundToInt().coerceIn(10, 100),
                 if (s.flameNewLayer) "true" else "false",
+                s.renderOffsetXNorm.coerceIn(-0.9f, 0.9f),
+                s.renderOffsetYNorm.coerceIn(-0.9f, 0.9f),
+                s.renderScale.coerceIn(0.25f, 2.5f),
                 colPart
             )
         }
@@ -177,7 +186,12 @@ internal fun RenderLightingProPanel(
     onClose: () -> Unit,
     onCommitted: () -> Unit
 ) {
-    DisposableEffect(Unit) { onDispose { vm.endProxyPreview() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            s.renderOffsetXNorm = 0f; s.renderOffsetYNorm = 0f; s.renderScale = 1f
+            vm.endProxyPreview()
+        }
+    }
 
     val curSpec = RENDER_PRO_SPECS.find { it.cmdId == s.renderProCmd } ?: RENDER_PRO_SPECS.first()
     val triggerPreview: () -> Unit = {
@@ -206,6 +220,7 @@ internal fun RenderLightingProPanel(
                     paramsJson = buildRenderProJson(s),
                     labelTr = curSpec.labelTr,
                     onSuccess = {
+                        s.renderOffsetXNorm = 0f; s.renderOffsetYNorm = 0f; s.renderScale = 1f
                         if (createsNewLayer) {
                             vm.showStatus("Yeni katmana eklendi — Dönüştür ile konumlandırabilirsin", 3200L)
                         }
@@ -234,6 +249,7 @@ internal fun RenderLightingProPanel(
                     selected = s.renderProCmd == spec.cmdId,
                     onClick = {
                         s.renderProCmd = spec.cmdId
+                        s.renderOffsetXNorm = 0f; s.renderOffsetYNorm = 0f; s.renderScale = 1f
                         when (spec.cmdId) {
                             "filter.render.lightingEffects" -> {
                                 s.lightFxType = "spot"; s.lightFxIntensity = 75f

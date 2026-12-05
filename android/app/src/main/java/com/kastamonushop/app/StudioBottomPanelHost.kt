@@ -485,6 +485,26 @@ internal fun StudioBottomPanelHost(
                         customKeepAspect = s.customShapeKeepAspect,
                         onCustomKeepAspect = { s.customShapeKeepAspect = it },
                         showFine = s.showShapeFineTune, onToggleFine = { s.showShapeFineTune = !s.showShapeFineTune },
+                        isSquare1to1 = run {
+                            val wPx = kotlin.math.abs(s.shapeX1Norm - s.shapeX0Norm) * docW
+                            val hPx = kotlin.math.abs(s.shapeY1Norm - s.shapeY0Norm) * docH
+                            val mx = kotlin.math.max(wPx, hPx)
+                            mx > 4f && kotlin.math.abs(wPx - hPx) / mx < 0.005f
+                        },
+                        onMakeSquare1to1 = {
+                            val cxPx = (s.shapeX0Norm + s.shapeX1Norm) * 0.5f * docW
+                            val cyPx = (s.shapeY0Norm + s.shapeY1Norm) * 0.5f * docH
+                            val wPx = kotlin.math.abs(s.shapeX1Norm - s.shapeX0Norm) * docW
+                            val hPx = kotlin.math.abs(s.shapeY1Norm - s.shapeY0Norm) * docH
+                            val side = ((wPx + hPx) * 0.5f).coerceIn(16f, kotlin.math.min(docW, docH))
+                            val half = side * 0.5f
+                            val clCx = cxPx.coerceIn(half, (docW - half).coerceAtLeast(half))
+                            val clCy = cyPx.coerceIn(half, (docH - half).coerceAtLeast(half))
+                            s.shapeX0Norm = ((clCx - half) / docW).coerceIn(0f, 1f)
+                            s.shapeX1Norm = ((clCx + half) / docW).coerceIn(0f, 1f)
+                            s.shapeY0Norm = ((clCy - half) / docH).coerceIn(0f, 1f)
+                            s.shapeY1Norm = ((clCy + half) / docH).coerceIn(0f, 1f)
+                        },
                         onPreview = {
                             if (s.shapeKind == "custom") {
                                 if (s.customShapePreset.isNotBlank()) {
