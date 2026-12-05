@@ -22867,13 +22867,13 @@ LUT_3D_SIZE 2
         }
 
         // 2. Single filter with Range + Choice params (Paint Daubs)
-        let before = eng.render_thumbnail(96).expect("before thumb");
+        let before = eng.export_document_bytes("png".into()).expect("before png");
         eng.apply_filter_pro(
             "filter.gallery.paintDaubs".into(),
             json!({"brushSize": 18, "sharpness": 12, "brushType": "sparkle"}).to_string(),
         )
         .expect("paintDaubs with custom params");
-        let after_daubs = eng.render_thumbnail(96).expect("after daubs");
+        let after_daubs = eng.export_document_bytes("png".into()).expect("after daubs");
         assert_ne!(before, after_daubs, "paintDaubs with params must modify pixels");
 
         // 3. Single filter with Color + Range params (Neon Glow)
