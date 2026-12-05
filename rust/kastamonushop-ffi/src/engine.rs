@@ -1445,6 +1445,17 @@ fn apply_light_wrap_on_session(
     Ok(())
 }
 
+struct ActiveLivePaintEraser {
+    target_id: LayerId,
+    size: f32,
+    hardness: f32,
+    opacity: f32,
+    last_x: f32,
+    last_y: f32,
+    last_pressure: f32,
+    before_past_len: usize,
+}
+
 pub(crate) struct EngineCore {
     pub session: Session,
     pub render_generation: u64,
@@ -1455,6 +1466,7 @@ pub(crate) struct EngineCore {
     live_dab: Option<ActiveLiveDab>,
     live_clone: Option<ActiveLiveClone>,
     live_mixer: Option<ActiveLiveMixer>,
+    live_paint_eraser: Option<ActiveLivePaintEraser>,
     custom_brush_spacing: bool,
     live_adjustment: Option<LiveAdjustmentSession>,
     live_filter: Option<LiveFilterSession>,
@@ -1512,6 +1524,7 @@ impl EngineCore {
             live_dab: None,
             live_clone: None,
             live_mixer: None,
+            live_paint_eraser: None,
             custom_brush_spacing: false,
             live_adjustment: None,
             live_filter: None,
@@ -13427,6 +13440,12 @@ impl KastamonuEngine {
             aid
         };
 
+        if history_past_len(&guard.session) == 0 {
+            return Err(EngineError::CommandFailed {
+                detail: "Düz JPG'de eski çizim katmanı yok — yalnızca bu oturumdaki çizimler silinebilir".into(),
+            });
+        }
+
         let pts: Vec<Value> = points
             .iter()
             .map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64]))
@@ -13447,6 +13466,172 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
+    }
+
+    /// v2.9.54 — Real-time live Boya Silgisi: erases painted strokes immediately during drag
+    /// and collapses the entire drag into a single Undo step on lift.
+    pub fn begin_live_paint_eraser(
+        &self,
+        sample: StrokeSample,
+        size: f32,
+        hardness: f32,
+        opacity: f32,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.live_stroke = None;
+        guard.live_dab = None;
+        guard.live_clone = None;
+        guard.live_mixer = None;
+        guard.live_paint_eraser = None;
+        guard.proxy_preview = None;
+
+        let target_id = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let aid = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
+                detail: "Aktif katman bulunamadı".into(),
+            })?;
+            let layer = ds.doc().layer(aid).ok_or_else(|| EngineError::CommandFailed {
+                detail: "Aktif katman bulunamadı".into(),
+            })?;
+            let is_bg = ds.doc().background().map(|l| l.id) == Some(aid);
+            if !is_bg && (layer.locks.pixels || layer.locks.all) {
+                return Err(EngineError::CommandFailed {
+                    detail: "Katman kilitli — çizim için kilidi açın veya üstüne yeni çizim katmanı ekleyin".into(),
+                });
+            }
+            if !matches!(layer.content, LayerContent::Raster(_)) {
+                return Err(EngineError::CommandFailed {
+                    detail: "Aktif katman raster değil — üstüne yeni çizim katmanı ekleyin".into(),
+                });
+            }
+            aid
+        };
+
+        let before_past_len = history_past_len(&guard.session);
+        if before_past_len == 0 {
+            return Err(EngineError::CommandFailed {
+                detail: "Düz JPG'de eski çizim katmanı yok — yalnızca bu oturumdaki çizimler silinebilir".into(),
+            });
+        }
+
+        let clamped_size = size.clamp(4.0, 400.0);
+        let clamped_hard = hardness.clamp(0.0, 1.0);
+        let clamped_op = opacity.clamp(0.05, 1.0);
+        let p = sample.pressure.clamp(0.1, 1.0);
+
+        guard.session.set_active_layer(Some(target_id));
+        guard
+            .session
+            .execute(
+                "paint.historyBrush",
+                json!({
+                    "points": [[sample.x as f64, sample.y as f64, p as f64]],
+                    "size": clamped_size as f64,
+                    "hardness": clamped_hard as f64,
+                    "opacity": (clamped_op * 100.0) as f64,
+                    "eraseToHistory": true
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        collapse_history_since(&mut guard.session, before_past_len, Some("Boya Silgisi"));
+
+        let pad = (clamped_size * 0.75 + 8.0).ceil() as i32;
+        let cx = sample.x.round() as i32;
+        let cy = sample.y.round() as i32;
+        guard.mark_region_dirty(Rect::new(cx - pad, cy - pad, pad * 2, pad * 2));
+
+        guard.live_paint_eraser = Some(ActiveLivePaintEraser {
+            target_id,
+            size: clamped_size,
+            hardness: clamped_hard,
+            opacity: clamped_op,
+            last_x: sample.x,
+            last_y: sample.y,
+            last_pressure: p,
+            before_past_len,
+        });
+        Ok(())
+    }
+
+    pub fn push_live_paint_eraser(&self, samples: Vec<StrokeSample>) -> Result<(), EngineError> {
+        if samples.is_empty() {
+            return Ok(());
+        }
+        let mut guard = self.core.lock();
+        let Some(st) = guard.live_paint_eraser.as_ref() else {
+            return Ok(());
+        };
+        let target_id = st.target_id;
+        let size = st.size;
+        let hardness = st.hardness;
+        let opacity = st.opacity;
+        let before_past_len = st.before_past_len;
+        let mut min_x = st.last_x;
+        let mut max_x = st.last_x;
+        let mut min_y = st.last_y;
+        let mut max_y = st.last_y;
+
+        let mut pts: Vec<Value> = Vec::with_capacity(samples.len() + 1);
+        pts.push(json!([st.last_x as f64, st.last_y as f64, st.last_pressure as f64]));
+        for s in &samples {
+            let p = s.pressure.clamp(0.1, 1.0);
+            pts.push(json!([s.x as f64, s.y as f64, p as f64]));
+            if s.x < min_x { min_x = s.x; }
+            if s.x > max_x { max_x = s.x; }
+            if s.y < min_y { min_y = s.y; }
+            if s.y > max_y { max_y = s.y; }
+        }
+        let last = &samples[samples.len() - 1];
+        let last_x = last.x;
+        let last_y = last.y;
+        let last_p = last.pressure.clamp(0.1, 1.0);
+
+        guard.session.set_active_layer(Some(target_id));
+        guard
+            .session
+            .execute(
+                "paint.historyBrush",
+                json!({
+                    "points": pts,
+                    "size": size as f64,
+                    "hardness": hardness as f64,
+                    "opacity": (opacity * 100.0) as f64,
+                    "eraseToHistory": true
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        collapse_history_since(&mut guard.session, before_past_len, Some("Boya Silgisi"));
+
+        if let Some(st_mut) = guard.live_paint_eraser.as_mut() {
+            st_mut.last_x = last_x;
+            st_mut.last_y = last_y;
+            st_mut.last_pressure = last_p;
+        }
+        let pad = (size * 0.75 + 8.0).ceil() as i32;
+        let x0 = min_x.floor() as i32 - pad;
+        let y0 = min_y.floor() as i32 - pad;
+        let x1 = max_x.ceil() as i32 + pad;
+        let y1 = max_y.ceil() as i32 + pad;
+        guard.mark_region_dirty(Rect::new(x0, y0, (x1 - x0).max(1), (y1 - y0).max(1)));
+        Ok(())
+    }
+
+    pub fn finish_live_paint_eraser(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        if let Some(st) = guard.live_paint_eraser.take() {
+            collapse_history_since(&mut guard.session, st.before_past_len, Some("Boya Silgisi"));
+            guard.mark_full_dirty();
+        }
+        self.info_from_locked(&guard)
+    }
+
+    pub fn cancel_live_paint_eraser(&self) {
+        let mut guard = self.core.lock();
+        if let Some(st) = guard.live_paint_eraser.take() {
+            rollback_history_to(&mut guard.session, st.before_past_len);
+            guard.mark_full_dirty();
+        }
     }
 
     pub fn apply_art_history_brush(
@@ -22944,5 +23129,58 @@ LUT_3D_SIZE 2
             eng.apply_filter_pro((*cmd_id).to_string(), params.to_string())
                 .unwrap_or_else(|e| panic!("{cmd_id} failed with params {params}: {e:?}"));
         }
+    }
+
+    #[test]
+    fn test_v2954_live_paint_eraser_and_flat_jpg_guard() {
+        let eng = test_engine();
+        eng.new_document("live_pe_test".into(), 96, 96).expect("new_doc");
+
+        // 1. Fresh document with 0 history steps must return clear Turkish flat-JPG warning
+        let err = eng
+            .begin_live_paint_eraser(StrokeSample { x: 48.0, y: 48.0, pressure: 1.0 }, 24.0, 1.0, 1.0)
+            .expect_err("must reject paint eraser when history_past_len == 0");
+        assert!(
+            format!("{err:?}").contains("Düz JPG'de eski çizim katmanı yok"),
+            "unexpected error: {err:?}"
+        );
+
+        // 2. Paint a red stroke so history_past_len >= 1
+        let pts_json = json!([[16.0, 48.0], [48.0, 48.0], [80.0, 48.0]]).to_string();
+        eng.apply_bezier_path_pro(pts_json, false, "stroke".into(), 20.0, "#EF4444".into())
+            .expect("seed paint stroke");
+        let after_paint_png = eng.export_document_bytes("png".into()).expect("after paint");
+        let past_before_erase = {
+            let g = eng.core.lock();
+            history_past_len(&g.session)
+        };
+        assert!(past_before_erase >= 1);
+
+        // 3. Live erase across multiple drag batches -> erases immediately & collapses to 1 Undo step
+        eng.begin_live_paint_eraser(StrokeSample { x: 20.0, y: 48.0, pressure: 1.0 }, 32.0, 1.0, 1.0)
+            .expect("begin live paint eraser");
+        eng.push_live_paint_eraser(vec![
+            StrokeSample { x: 40.0, y: 48.0, pressure: 1.0 },
+            StrokeSample { x: 60.0, y: 48.0, pressure: 1.0 },
+        ])
+        .expect("push batch 1");
+        eng.push_live_paint_eraser(vec![
+            StrokeSample { x: 76.0, y: 48.0, pressure: 1.0 },
+        ])
+        .expect("push batch 2");
+        let _ = eng.finish_live_paint_eraser().expect("finish live paint eraser");
+
+        let after_erase_png = eng.export_document_bytes("png".into()).expect("after erase");
+        assert_ne!(after_paint_png, after_erase_png, "live paint eraser must restore original pixels");
+
+        let past_after_erase = {
+            let g = eng.core.lock();
+            history_past_len(&g.session)
+        };
+        assert_eq!(
+            past_after_erase,
+            past_before_erase + 1,
+            "entire multi-batch live paint eraser drag must collapse into 1 Undo step"
+        );
     }
 }

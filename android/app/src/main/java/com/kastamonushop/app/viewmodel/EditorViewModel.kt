@@ -4454,7 +4454,8 @@ class EditorViewModel : ViewModel() {
         val isColorReplace = s.activeTool == ActiveTool.COLOR_REPLACE
         val isDab = isLiveDabTool(s.activeTool)
         val isClone = s.activeTool == ActiveTool.CLONE_STAMP && !s.pickingCloneSource
-        if (!isBrushOrEraser && !isMixer && !isDab && !isClone) return
+        val isPaintEraser = s.activeTool == ActiveTool.PAINT_ERASER
+        if (!isBrushOrEraser && !isMixer && !isDab && !isClone && !isPaintEraser) return
 
         if (isBrushOrEraser) {
             val activeLayer = s.layers.firstOrNull { it.isActive }
@@ -4475,6 +4476,9 @@ class EditorViewModel : ViewModel() {
         paintExecutor.execute {
             runCatching {
                 when {
+                    isPaintEraser -> {
+                        engine.beginLivePaintEraser(sample, s.brushSize, s.brushHardness, s.brushOpacity)
+                    }
                     isClone -> {
                         val src = s.cloneSourceDoc ?: (sample.x to sample.y)
                         engine.beginLiveClone(sample, src.first, src.second, s.brushSize, s.brushHardness, s.brushOpacity)
@@ -4509,7 +4513,12 @@ class EditorViewModel : ViewModel() {
                 }
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { err ->
-                showStatus("Araç hatası: ${translateEngineErrorTr(err)}")
+                val msg = translateEngineErrorTr(err)
+                if (isPaintEraser && msg.contains("Düz JPG")) {
+                    showStatus(msg, 3400L)
+                } else {
+                    showStatus("Araç hatası: $msg")
+                }
             }
         }
     }
@@ -4517,7 +4526,7 @@ class EditorViewModel : ViewModel() {
     fun pushLiveStroke(samples: List<StrokeSample>) {
         val tool = _uiState.value.activeTool
         val ok = tool == ActiveTool.BRUSH || tool == ActiveTool.PENCIL || tool == ActiveTool.ERASER || tool == ActiveTool.MIXER_BRUSH ||
-            isLiveDabTool(tool) || (tool == ActiveTool.CLONE_STAMP && !_uiState.value.pickingCloneSource)
+            tool == ActiveTool.PAINT_ERASER || isLiveDabTool(tool) || (tool == ActiveTool.CLONE_STAMP && !_uiState.value.pickingCloneSource)
         if (!ok || samples.isEmpty()) return
         synchronized(pendingLock) {
             pendingSamples.addAll(samples)
@@ -4543,7 +4552,8 @@ class EditorViewModel : ViewModel() {
             val isDab = isLiveDabTool(curTool)
             val isClone = curTool == ActiveTool.CLONE_STAMP
             val isMixer = curTool == ActiveTool.MIXER_BRUSH
-            val isHeavy = isMixer || isDab || isClone
+            val isPaintEraser = curTool == ActiveTool.PAINT_ERASER
+            val isHeavy = isMixer || isDab || isClone || isPaintEraser
             val minStep = when {
                 isHeavy -> (st.brushSize * 0.22f).coerceIn(4f, 52f)
                 st.brushSize >= 16f -> (st.brushSize * 0.14f).coerceIn(2.0f, 26f)
@@ -4579,6 +4589,7 @@ class EditorViewModel : ViewModel() {
             if (filtered.isEmpty()) continue
             runCatching {
                 when {
+                    isPaintEraser -> engine.pushLivePaintEraser(filtered)
                     isClone -> engine.pushLiveClone(filtered)
                     isMixer -> engine.pushLiveMixer(filtered)
                     isDab -> engine.pushLiveDab(filtered)
@@ -4599,11 +4610,13 @@ class EditorViewModel : ViewModel() {
         val isDab = isLiveDabTool(tool)
         val isClone = tool == ActiveTool.CLONE_STAMP && !_uiState.value.pickingCloneSource
         val isMixer = tool == ActiveTool.MIXER_BRUSH
-        if (tool != ActiveTool.BRUSH && tool != ActiveTool.PENCIL && tool != ActiveTool.ERASER && !isDab && !isClone && !isMixer) return
+        val isPaintEraser = tool == ActiveTool.PAINT_ERASER
+        if (tool != ActiveTool.BRUSH && tool != ActiveTool.PENCIL && tool != ActiveTool.ERASER && !isDab && !isClone && !isMixer && !isPaintEraser) return
         paintExecutor.execute {
             drainPendingSamples()
             runCatching {
                 val info = when {
+                    isPaintEraser -> engine.finishLivePaintEraser()
                     isClone -> engine.finishLiveClone()
                     isMixer -> engine.finishLiveMixer()
                     isDab -> engine.finishLiveDab()
@@ -4653,6 +4666,7 @@ class EditorViewModel : ViewModel() {
                 engine.cancelLiveStroke()
                 engine.cancelLiveDab()
                 engine.cancelLiveClone()
+                engine.cancelLivePaintEraser()
                 NativeSurfaceBridge.nativeRenderFrame()
             }
         }

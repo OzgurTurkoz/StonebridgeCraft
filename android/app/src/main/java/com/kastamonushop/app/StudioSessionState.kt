@@ -901,7 +901,7 @@ internal class StudioSessionState {
     var designGridDivisions by mutableIntStateOf(3)
     var customVGuides by mutableStateOf<List<Float>>(emptyList())
     var customHGuides by mutableStateOf<List<Float>>(emptyList())
-    var artGalleryCmd by mutableStateOf("filter.gallery.dryBrush")
+    var artGalleryCmd by mutableStateOf("none")
     var replaceSmartObjectPending by mutableStateOf(false)
 
     // ==================== v2.9.8 PARÇA 10: PHOTOMERGE, HDR PRO & SYMMETRY PRO ====================

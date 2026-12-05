@@ -1502,6 +1502,9 @@ internal object ToolRegistryV2 {
             pipeline = EnginePipeline.COALESCED_PROXY
         ) {
             vm.setTool(ActiveTool.NONE)
+            s.artGalleryTab = 0
+            if (s.artGalleryStack.isEmpty()) s.artGalleryCmd = "none"
+            s.artGallerySelectedStackIndex = -1
             s.activePanel = BottomPanel.ART_GALLERY_PRO_EDIT
         },
         StudioToolSpec(

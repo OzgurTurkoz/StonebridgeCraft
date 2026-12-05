@@ -70,6 +70,7 @@ internal fun FilterPreviewThumbCard(
     paramsJson: String = "{}",
     label: String,
     selected: Boolean,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
     var thumb by remember(cmdId, paramsJson) { mutableStateOf<ImageBitmap?>(null) }
@@ -79,15 +80,15 @@ internal fun FilterPreviewThumbCard(
 
     Column(
         modifier = Modifier
-            .width(74.dp)
+            .width(if (compact) 62.dp else 74.dp)
             .clip(RoundedCornerShape(StudioDesignTokens.RadiusMd))
             .clickable(onClick = onClick)
-            .padding(vertical = 2.dp),
+            .padding(vertical = if (compact) 1.dp else 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)
     ) {
         Surface(
-            modifier = Modifier.size(66.dp),
+            modifier = Modifier.size(if (compact) 52.dp else 66.dp),
             shape = RoundedCornerShape(StudioDesignTokens.RadiusMd),
             color = StudioDesignTokens.Surface2,
             border = BorderStroke(

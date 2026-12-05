@@ -429,7 +429,7 @@ fun StonebridgeStudioScreen(
                 s.hslTatActive = false; vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
             BottomPanel.ART_GALLERY_PRO_EDIT -> {
-                s.artGalleryStack = emptyList(); s.artGallerySelectedStackIndex = -1; vm.endProxyPreview()
+                s.artGalleryStack = emptyList(); s.artGallerySelectedStackIndex = -1; s.artGalleryParamValues = emptyMap(); s.artGalleryCmd = "none"; vm.endProxyPreview()
                 s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
             BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT -> {
@@ -935,6 +935,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             t == ActiveTool.SMUDGE || t == ActiveTool.DODGE || t == ActiveTool.BURN ||
                             t == ActiveTool.SPONGE_SAT || t == ActiveTool.SPONGE_DESAT ||
                             t == ActiveTool.BLUR_BRUSH || t == ActiveTool.SHARPEN_BRUSH ||
+                            t == ActiveTool.PAINT_ERASER ||
                             (t == ActiveTool.CLONE_STAMP && !st.pickingCloneSource)
                     },
                     isRetouchActive = {
@@ -949,7 +950,6 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             t == ActiveTool.SELECT_MAGNETIC_LASSO ||
                             t == ActiveTool.ADJUST_BRUSH ||
                             t == ActiveTool.HISTORY_BRUSH ||
-                            t == ActiveTool.PAINT_ERASER ||
                             t == ActiveTool.ART_HISTORY_BRUSH ||
                             t == ActiveTool.PATTERN_STAMP ||
                             (t == ActiveTool.HEALING_BRUSH && !vm.uiState.value.pickingCloneSource)
@@ -4542,38 +4542,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
             }
         }
 
-        // v2.9.19 1-Tap Symmetry Quick-Dismiss Badge
-        if (s.symMode != "off" && s.activePanel != BottomPanel.SYMMETRY_PRO_EDIT) {
-            val symLabel = when (s.symMode) {
-                "vertical" -> "Dikey"
-                "horizontal" -> "Yatay"
-                "dual" -> "Çift Eksen"
-                "diagonal" -> "Çapraz"
-                "radial" -> "Radyal (${s.symSegments})"
-                "mandala" -> "Mandala (${s.symSegments})"
-                else -> "Aktif"
-            }
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = topHudOffset)
-                    .clickable {
-                        s.symMode = "off"
-                        vm.applySymmetryPro("off", 0f, 0f, 0f, s.symSegments)
-                    },
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xDD1E3A8A),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xAA60A5FA))
-            ) {
-                Text(
-                    text = "Simetri: $symLabel  ✕",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                )
-            }
-        }
+        // v2.9.54: Symmetry badge moved into canShowTopBanners Column below HUD row
 
         // Status pill above bottom dock (multi-line actionable error support)
         state.statusMessage?.let { msg ->
@@ -4677,11 +4646,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 workspace = openWs,
                 pinnedIds = s.pinnedToolIdsV2,
                 gridState = s.workspaceGridStates[openWs] ?: androidx.compose.foundation.lazy.grid.rememberLazyGridState(),
-                initialGroup = when {
-                    openWs == StudioWorkspace.DRAW && s.activePanel == BottomPanel.DRAW_MENU -> "Çizim"
-                    openWs == StudioWorkspace.DRAW && s.activePanel == BottomPanel.RETOUCH_MENU -> "Rötuş & Onarım"
-                    else -> "Tümü"
-                },
+                initialGroup = "Tümü",
                 onTogglePin = { id ->
                     s.pinnedToolIdsV2 = if (id in s.pinnedToolIdsV2) s.pinnedToolIdsV2 - id else s.pinnedToolIdsV2 + id
                 },
@@ -4737,7 +4702,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
             state.layers.firstOrNull { it.isActive && !it.visible }
         }
         val canShowTopBanners = !focusMode && !s.showLayers && !s.showHistoryDrawer && !s.showOpenMenu && !s.showExportProDialog && s.activeWorkspaceV2 == null
-        if (canShowTopBanners && (activeHiddenLayer != null || state.paintRecoveryHint != null || state.colorBlindnessMode != "off")) {
+        val showSymBanner = s.symMode != "off" && s.activePanel != BottomPanel.SYMMETRY_PRO_EDIT
+        if (canShowTopBanners && (showSymBanner || activeHiddenLayer != null || state.paintRecoveryHint != null || state.colorBlindnessMode != "off")) {
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -4746,6 +4712,39 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (showSymBanner) {
+                    val symLabel = when (s.symMode) {
+                        "vertical" -> "Dikey"
+                        "horizontal" -> "Yatay"
+                        "dual" -> "Çift Eksen"
+                        "diagonal" -> "Çapraz"
+                        "radial" -> "Radyal (${s.symSegments})"
+                        "mandala" -> "Mandala (${s.symSegments})"
+                        else -> "Aktif"
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .heightIn(min = 36.dp)
+                            .clickable {
+                                s.symMode = "off"
+                                vm.applySymmetryPro("off", 0f, 0f, 0f, s.symSegments)
+                            },
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xDD1E3A8A),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xAA60A5FA))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Simetri: $symLabel", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                            Text("✕", color = Color(0xFFBFDBFE), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
                 if (state.colorBlindnessMode != "off") {
                     val modeLabel = if (state.colorBlindnessMode == "protanopia") "Protanopi (Kırmızı)" else "Döteranopi (Yeşil)"
                     Surface(
