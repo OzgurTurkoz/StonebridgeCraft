@@ -449,20 +449,21 @@ internal class StudioSessionState {
 
     fun serializeTextStyleRunsJson(): String {
         if (textStyleRuns.isEmpty()) return ""
-        val entries = textStyleRuns.mapNotNull { r ->
-            if (r.end <= r.start) return@mapNotNull null
-            val parts = mutableListOf<String>()
-            parts.add("\"start\":${r.start}")
-            parts.add("\"end\":${r.end}")
-            r.colorHex?.takeIf { it.isNotBlank() }?.let { parts.add("\"color\":\"$it\"") }
-            r.sizeScale?.let { parts.add(String.format(java.util.Locale.US, "\"sizeScale\":%.3f", it.coerceIn(0.4f, 3.0f))) }
-            r.bold?.let { parts.add("\"bold\":$it") }
-            r.italic?.let { parts.add("\"italic\":$it") }
-            r.underline?.let { parts.add("\"underline\":$it") }
-            r.fontFamily?.takeIf { it.isNotBlank() }?.let { parts.add("\"font\":\"$it\"") }
-            if (parts.size <= 2) null else "{${parts.joinToString(",")}}"
+        val arr = org.json.JSONArray()
+        textStyleRuns.forEach { r ->
+            if (r.end <= r.start) return@forEach
+            val obj = org.json.JSONObject()
+            obj.put("start", r.start)
+            obj.put("end", r.end)
+            r.colorHex?.takeIf { it.isNotBlank() }?.let { obj.put("color", it) }
+            r.sizeScale?.let { obj.put("sizeScale", it.coerceIn(0.4f, 3.0f).toDouble()) }
+            r.bold?.let { obj.put("bold", it) }
+            r.italic?.let { obj.put("italic", it) }
+            r.underline?.let { obj.put("underline", it) }
+            r.fontFamily?.takeIf { it.isNotBlank() }?.let { obj.put("font", it) }
+            if (obj.length() > 2) arr.put(obj)
         }
-        return if (entries.isEmpty()) "" else "[${entries.joinToString(",")}]"
+        return if (arr.length() == 0) "" else arr.toString()
     }
 
     fun toTextProExtras(): uniffi.kastamonushop_ffi.TextProExtras = uniffi.kastamonushop_ffi.TextProExtras(

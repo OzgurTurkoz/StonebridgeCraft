@@ -1869,9 +1869,9 @@ fn apply_text_paragraph_and_runs_locked(
     base_size_pt: f32,
     scale: f32,
     extras: &TextProExtras,
-) {
+) -> Result<(), EngineError> {
     let sc = scale.max(0.05);
-    // 1. Real upstream Paragraph Box when box_width_norm >= 0.05
+    // 1. Real upstream Paragraph Box when box_width_norm >= 0.05, or revert Box -> Point when < 0.05
     if extras.box_width_norm >= 0.05 {
         let box_w = (doc_w * extras.box_width_norm.clamp(0.05, 0.98)).max(24.0);
         let box_h = (doc_h * 0.85).max(48.0);
@@ -1881,13 +1881,26 @@ fn apply_text_paragraph_and_runs_locked(
             _ => anchor_x - box_w * 0.5,
         };
         let by = (anchor_y - base_size_pt * 1.1).max(0.0);
-        let _ = session.execute(
-            "type.edit",
-            json!({
-                "layer": layer_id,
-                "box": [bx as f64, by as f64, box_w as f64, box_h as f64]
-            }),
-        );
+        session
+            .execute(
+                "type.edit",
+                json!({
+                    "layer": layer_id,
+                    "box": [bx as f64, by as f64, box_w as f64, box_h as f64]
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+    } else {
+        let is_box = session
+            .active()
+            .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
+            .map(|l| matches!(&l.content, LayerContent::Text(t) if matches!(t.shape, photocraft_doc::text::TextShape::Box { .. })))
+            .unwrap_or(false);
+        if is_box {
+            session
+                .execute("type.convertToPointText", json!({ "layer": layer_id }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
     }
 
     // 2. ParagraphStyle via upstream type.setStyle
@@ -1905,20 +1918,22 @@ fn apply_text_paragraph_and_runs_locked(
         || extras.hyphenate
         || matches!(align, "justify" | "justifyCenter" | "justifyRight" | "justifyAll");
     if has_para {
-        let _ = session.execute(
-            "type.setStyle",
-            json!({
-                "layer": layer_id,
-                "align": normalize_text_align(align),
-                "firstLineIndent": (extras.first_line_indent * sc).clamp(0.0, 200.0) as f64,
-                "startIndent": (extras.start_indent * sc).clamp(0.0, 200.0) as f64,
-                "endIndent": (extras.end_indent * sc).clamp(0.0, 200.0) as f64,
-                "spaceBefore": (extras.space_before * sc).clamp(0.0, 200.0) as f64,
-                "spaceAfter": (extras.space_after * sc).clamp(0.0, 200.0) as f64,
-                "direction": dir_str,
-                "hyphenate": extras.hyphenate
-            }),
-        );
+        session
+            .execute(
+                "type.setStyle",
+                json!({
+                    "layer": layer_id,
+                    "align": normalize_text_align(align),
+                    "firstLineIndent": (extras.first_line_indent * sc).clamp(0.0, 200.0) as f64,
+                    "startIndent": (extras.start_indent * sc).clamp(0.0, 200.0) as f64,
+                    "endIndent": (extras.end_indent * sc).clamp(0.0, 200.0) as f64,
+                    "spaceBefore": (extras.space_before * sc).clamp(0.0, 200.0) as f64,
+                    "spaceAfter": (extras.space_after * sc).clamp(0.0, 200.0) as f64,
+                    "direction": dir_str,
+                    "hyphenate": extras.hyphenate
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
     }
 
     // 3. Per-range Rich Text Runs via upstream type.edit {"runs": [...]}
@@ -1981,17 +1996,20 @@ fn apply_text_paragraph_and_runs_locked(
                     }
                 }
                 if !out_runs.is_empty() {
-                    let _ = session.execute(
-                        "type.edit",
-                        json!({
-                            "layer": layer_id,
-                            "runs": out_runs
-                        }),
-                    );
+                    session
+                        .execute(
+                            "type.edit",
+                            json!({
+                                "layer": layer_id,
+                                "runs": out_runs
+                            }),
+                        )
+                        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                 }
             }
         }
     }
+    Ok(())
 }
 
 fn collapse_history_since(session: &mut Session, before_past_len: usize, label: Option<&str>) {
@@ -3538,7 +3556,7 @@ impl KastamonuEngine {
             base_pt,
             1.0,
             &extras,
-        );
+        )?;
 
         // 1. Opacity & Blend Mode
         let op = extras.opacity.clamp(0.05, 1.0);
@@ -3952,7 +3970,7 @@ impl KastamonuEngine {
             if let Ok(res) = ps.execute("type.create", params) {
                 if let Some(lid) = res.get("layer").and_then(Value::as_u64) {
                     let (pw, ph) = ps.active().map(|d| (d.doc().size.width.max(1) as f32, d.doc().size.height.max(1) as f32)).unwrap_or((512.0, 512.0));
-                    apply_text_paragraph_and_runs_locked(
+                    let _ = apply_text_paragraph_and_runs_locked(
                         &mut ps,
                         lid,
                         pw,
@@ -23636,11 +23654,40 @@ LUT_3D_SIZE 2
             direction: "rtl".into(),
             hyphenate: true,
         };
-        eng.apply_text_pro_extras("#FFFFFF".into(), extras)
+        let before_past = {
+            let g = eng.core.lock();
+            history_past_len(&g.session)
+        };
+        eng.apply_text_pro_extras("#FFFFFF".into(), extras.clone())
             .expect("apply paragraph + rich runs extras");
+        let after_past = {
+            let g = eng.core.lock();
+            history_past_len(&g.session)
+        };
+        assert_eq!(
+            after_past,
+            before_past + 1,
+            "apply_text_pro_extras must collapse into exactly +1 Undo step"
+        );
 
-        // 4. Convert Paragraph -> Point -> Paragraph cleanly
-        eng.convert_text_shape_pro(false).expect("convert to point text");
+        // 3b. Setting box_width_norm < 0.05 must automatically revert TextShape::Box back to Point text
+        let mut extras_point = extras;
+        extras_point.box_width_norm = 0.0;
+        eng.apply_text_pro_extras("#FFFFFF".into(), extras_point)
+            .expect("revert paragraph box to point text");
+        {
+            let g = eng.core.lock();
+            let ds = g.session.active().expect("active doc");
+            let lid = ds.active_layer().expect("active layer");
+            let is_point = matches!(
+                ds.doc().layer(lid).map(|l| &l.content),
+                Some(LayerContent::Text(t)) if matches!(t.shape, photocraft_doc::text::TextShape::Point)
+            );
+            assert!(is_point, "box_width_norm < 0.05 must revert TextShape::Box to Point text");
+        }
+
+        // 4. Convert Point -> Paragraph -> Point cleanly
         eng.convert_text_shape_pro(true).expect("convert back to paragraph text");
+        eng.convert_text_shape_pro(false).expect("convert to point text");
     }
 }

@@ -92,10 +92,9 @@ internal fun TextProStudioPanel(
     var formatParam by remember { mutableIntStateOf(0) } // Single-slider selector in Biçim tab!
 
     Column(
-        modifier = Modifier.imePadding()
+        modifier = Modifier
+            .imePadding()
             .fillMaxWidth()
-            .heightIn(max = 260.dp)
-            .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
@@ -107,7 +106,7 @@ internal fun TextProStudioPanel(
             onApply = onApply
         )
 
-        // 4 Clean Studio v2.0 Tabs
+        // 4 Clean Studio v2.0 Tabs (pinned above scroll area)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -122,6 +121,13 @@ internal fun TextProStudioPanel(
             }
         }
 
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 240.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
         when (tab) {
             // ================================================================
             // TAB 0: YAZI, HAZIR ŞABLONLAR, FONT & RENK
@@ -454,10 +460,6 @@ internal fun TextProStudioPanel(
                                 onClick = { s.textHyphenate = !s.textHyphenate },
                                 label = { Text(if (s.textHyphenate) "Heceleme: Açık" else "Heceleme: Kapalı", fontSize = 10.sp) }
                             )
-                            if (s.textEditLayerId != null) {
-                                ProPill(selected = false, onClick = { vm.convertTextShapePro(true) }, label = { Text("→ Paragraf", fontSize = 10.sp) })
-                                ProPill(selected = false, onClick = { vm.convertTextShapePro(false) }, label = { Text("→ Nokta", fontSize = 10.sp) })
-                            }
                         }
                     }
                     7 -> CompactSliderRow("Taban", "${s.textBaselineShift.roundToInt()}px", s.textBaselineShift, -60f..60f, 0f) { s.textBaselineShift = it }
@@ -577,6 +579,7 @@ internal fun TextProStudioPanel(
                     ProPill(selected = false, onClick = onRasterize, label = { Text("Rasterize Et", fontSize = 11.sp) })
                 }
             }
+        }
         }
     }
 }
