@@ -100,8 +100,6 @@ internal fun CameraLightPanel(
     clarity: Float, onClarity: (Float) -> Unit,
     dehaze: Float, onDehaze: (Float) -> Unit,
     showFine: Boolean, onToggleFine: () -> Unit,
-    isSquare1to1: Boolean = false,
-    onMakeSquare1to1: () -> Unit = {},
     onPreview: () -> Unit,
     onClose: () -> Unit,
     onApply: () -> Unit
@@ -256,6 +254,8 @@ internal fun ShapeEditPanel(
     customPreset: String, onCustomPreset: (String, String) -> Unit,
     customKeepAspect: Boolean, onCustomKeepAspect: (Boolean) -> Unit,
     showFine: Boolean, onToggleFine: () -> Unit,
+    isSquare1to1: Boolean = false,
+    onMakeSquare1to1: () -> Unit = {},
     onPreview: () -> Unit,
     onClose: () -> Unit,
     onApply: () -> Unit
