@@ -383,7 +383,7 @@ internal fun GradientProPanel(
     }
 
     Column(
-        modifier = Modifier.heightIn(max = 280.dp)
+        modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
@@ -882,6 +882,10 @@ internal fun FilterStudioProPanel(
             applyLabel = "Uygula",
             onClose = onClose,
             onApply = {
+                if (isNeutralZeroFilter()) {
+                    vm.showStatus("Önce efekt değerini artırın", 2000L)
+                    return@BottomEditorHeader
+                }
                 vm.applyFilterPro(
                     cmdId = s.filterProCmd,
                     paramsJson = buildFilterProJson(s),
@@ -1549,7 +1553,7 @@ internal fun ExportProDialog(
                         valueText = "%${s.exportProQuality}",
                         value = s.exportProQuality.toFloat(),
                         range = 10f..100f,
-                        defaultValue = 0f,
+                        defaultValue = 92f,
                         onChange = { s.exportProQuality = it.roundToInt() }
                     )
                 }

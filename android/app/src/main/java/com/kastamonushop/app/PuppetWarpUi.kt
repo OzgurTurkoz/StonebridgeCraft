@@ -486,7 +486,7 @@ internal fun ImageResizePanel(
                 onValueChange = onHeightText,
                 singleLine = true,
                 label = { Text("Yükseklik (px)", fontSize = 10.sp) },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).imePadding()
             )
         }
         Row(

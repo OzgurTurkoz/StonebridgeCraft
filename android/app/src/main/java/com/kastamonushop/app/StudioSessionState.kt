@@ -871,7 +871,7 @@ internal class StudioSessionState {
     var brushBrightJitter by mutableFloatStateOf(0f)
     var brushDualEnabled by mutableStateOf(false)
     var brushDualSize by mutableFloatStateOf(24f)
-    var brushDualScatter by mutableFloatStateOf(0.5f)
+    var brushDualScatter by mutableFloatStateOf(0f)
     var penPathPoints by mutableStateOf<List<Pair<Float, Float>>>(emptyList())
     var penPathClosed by mutableStateOf(true)
     var penStrokeWidth by mutableFloatStateOf(6f)

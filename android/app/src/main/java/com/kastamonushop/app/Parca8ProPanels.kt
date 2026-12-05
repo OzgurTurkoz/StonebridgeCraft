@@ -656,7 +656,7 @@ private fun BrushDynamicsProPanel(
                     s.brushSmoothing = 0f; s.brushPulledString = false; s.brushRoundness = 1f
                     s.brushWetEdges = false; s.brushNoise = false
                     s.brushHueJitter = 0f; s.brushSatJitter = 0f; s.brushBrightJitter = 0f
-                    s.brushDualEnabled = false; s.brushDualSize = 24f; s.brushDualScatter = 0.5f
+                    s.brushDualEnabled = false; s.brushDualSize = 24f; s.brushDualScatter = 0f
                     pushProEngine()
                     vm.showActionHud("Pro fırça motoru sıfırlandı")
                 },
@@ -670,7 +670,7 @@ private fun BrushDynamicsProPanel(
         CompactSliderRow("Parl. Titreşimi", "%${(s.brushBrightJitter * 100).roundToInt()}", s.brushBrightJitter, range = 0f..1f, defaultValue = 0f, onChange = { s.brushBrightJitter = it; pushProEngine() })
         if (s.brushDualEnabled) {
             CompactSliderRow("Çift Fırça Boyut", "${s.brushDualSize.roundToInt()} px", s.brushDualSize, range = 2f..200f, defaultValue = 24f, onChange = { s.brushDualSize = it; pushProEngine() })
-            CompactSliderRow("Çift Dağılma", "%${(s.brushDualScatter * 100).roundToInt()}", s.brushDualScatter, range = 0f..5f, defaultValue = 0.5f, onChange = { s.brushDualScatter = it; pushProEngine() })
+            CompactSliderRow("Çift Dağılma", "%${(s.brushDualScatter * 100).roundToInt()}", s.brushDualScatter, range = 0f..5f, defaultValue = 0f, onChange = { s.brushDualScatter = it; pushProEngine() })
         }
 
         if (savedBrushes.isNotEmpty()) {

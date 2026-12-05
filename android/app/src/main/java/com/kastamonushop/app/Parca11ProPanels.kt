@@ -591,6 +591,10 @@ private fun TiltIrisProPanel(
             applyLabel = "Uygula",
             onClose = onClose,
             onApply = {
+                if (s.tiBlurPx <= 0.1f) {
+                    vm.showStatus("Önce bulanıklık değerini artırın", 2000L)
+                    return@BottomEditorHeader
+                }
                 vm.applyTiltIrisPro(
                     mode = s.tiMode,
                     cx = s.tiCenterXNorm * docW,

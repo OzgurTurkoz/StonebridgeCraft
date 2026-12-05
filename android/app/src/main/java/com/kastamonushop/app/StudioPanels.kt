@@ -1129,7 +1129,7 @@ internal fun TextStudioPanel(
                         singleLine = false,
                         maxLines = 2,
                         placeholder = { Text("Yazını buraya yaz...", fontSize = 12.sp) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).imePadding()
                     )
                     val curTxtCol = remember(colorHex) { runCatching { runCatching { Color(AndroidColor.parseColor(colorHex)) }.getOrDefault(Color.White) }.getOrDefault(Color.White) }
                     Box(
