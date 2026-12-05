@@ -454,7 +454,7 @@ fun StonebridgeStudioScreen(
             BottomPanel.MIRROR_EDIT -> kotlin.math.abs(s.mirrorAxisRatio - 0.5f) > 0.005f || s.selectedMirrorMode != MIRROR_MODES.first() || s.panelHasUnsavedEdits
             BottomPanel.TEXT_EDIT -> s.textDraft.isNotBlank() || s.panelHasUnsavedEdits
             BottomPanel.LAYER_TRANSFORM -> kotlin.math.abs(s.layerDx) > 0.5f || kotlin.math.abs(s.layerDy) > 0.5f || kotlin.math.abs(s.layerScaleXPct - 100f) > 0.5f || kotlin.math.abs(s.layerScaleYPct - 100f) > 0.5f || kotlin.math.abs(s.layerRotDeg) > 0.2f || kotlin.math.abs(s.layerSkewX) > 0.2f || kotlin.math.abs(s.layerSkewY) > 0.2f || kotlin.math.abs(s.layerPerspX) > 0.2f || kotlin.math.abs(s.layerPerspY) > 0.2f || s.layerFlipH || s.layerFlipV || s.panelHasUnsavedEdits
-            BottomPanel.SHAPE_EDIT -> s.shapeX0Norm != 0.25f || s.shapeY0Norm != 0.25f || s.shapeX1Norm != 0.75f || s.shapeY1Norm != 0.75f || s.shapeStrokeWidth != 6f || s.shapeCornerRadius != 24f || s.panelHasUnsavedEdits
+            BottomPanel.SHAPE_EDIT -> s.shapeX0Norm != 0.25f || s.shapeY0Norm != 0.25f || s.shapeX1Norm != 0.75f || s.shapeY1Norm != 0.75f || s.shapeStrokeWidth != 6f || s.shapeCornerRadius != 0f || s.panelHasUnsavedEdits
             BottomPanel.GRADIENT_EDIT -> s.gradStartHex != "#4F9CFF" || s.gradEndHex != "#FF4D4F" || s.panelHasUnsavedEdits
             BottomPanel.MESH_WARP_PRO_EDIT -> s.panelHasUnsavedEdits || (s.meshWarpRect.size == 4 && s.meshWarpPoints.isNotEmpty() && run {
                 val x0 = s.meshWarpRect[0]; val y0 = s.meshWarpRect[1]; val x1 = s.meshWarpRect[2]; val y1 = s.meshWarpRect[3]
@@ -1683,7 +1683,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
-                    .padding(top = topHudOffset),
+                    .padding(top = topHudOffset + 42.dp),
                 contentAlignment = Alignment.TopCenter
             ) {
                 Surface(
@@ -2481,43 +2481,107 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(
-                            if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(docW, docH, currentZoom) {
-                                detectTransformGestures { _, pan, zoom, rotation ->
-                                    if (pan != Offset.Zero) {
-                                        val dxDoc = pan.x / currentZoom
-                                        val dyDoc = pan.y / currentZoom
-                                        var nx = (s.textNormX + dxDoc / docW).coerceIn(0.02f, 0.98f)
-                                        var ny = (s.textNormY + dyDoc / docH).coerceIn(0.02f, 0.98f)
-                                        val snapXNow = kotlin.math.abs(nx - 0.5f) < 0.016f
-                                        val snapYNow = kotlin.math.abs(ny - 0.5f) < 0.016f
-                                        if (snapXNow && !s.textSnapX) hapticText.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                        if (snapYNow && !s.textSnapY) hapticText.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                        if (snapXNow) nx = 0.5f
-                                        if (snapYNow) ny = 0.5f
-                                        s.textSnapX = snapXNow
-                                        s.textSnapY = snapYNow
-                                        s.textNormX = nx
-                                        s.textNormY = ny
-                                    }
-                                    if (kotlin.math.abs(zoom - 1f) > 0.002f) {
-                                        s.textSizePx = (s.textSizePx * zoom).coerceIn(12f, 520f)
-                                    }
-                                    if (kotlin.math.abs(rotation) > 0.1f) {
-                                        var deg = (s.textRotationDeg + rotation) % 360f
-                                        if (deg > 180f) deg -= 360f
-                                        if (deg < -180f) deg += 360f
-                                        // Magnetic snap to 0°, ±90°, ±180° within ±4° so user knows text is perfectly level!
-                                        val snapTargets = floatArrayOf(-180f, -90f, 0f, 90f, 180f)
-                                        for (st in snapTargets) {
-                                            if (kotlin.math.abs(deg - st) < 4.0f) {
-                                                if (kotlin.math.abs(s.textRotationDeg - st) >= 0.5f) {
-                                                    hapticText.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(docW, docH) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val firstDown = awaitFirstDown(requireUnconsumed = false)
+                                        val zNow = viewRef.getCurrentZoom().coerceAtLeast(0.05f)
+                                        val (tx0, ty0) = viewRef.docToScreen(docW * s.textNormX, docH * s.textNormY)
+                                        val lineList = s.textDraft.ifBlank { "Metin" }.lines()
+                                        val maxCols = (lineList.maxOfOrNull { it.length } ?: 5).coerceAtLeast(3)
+                                        val hitHalfW = (maxCols * s.textSizePx * 0.42f * zNow).coerceIn(96f, 340f)
+                                        val hitHalfH = (lineList.size.coerceAtLeast(1) * s.textSizePx * 0.78f * zNow).coerceIn(72f, 240f)
+                                        val firstOnText = kotlin.math.abs(firstDown.position.x - tx0) <= hitHalfW &&
+                                            kotlin.math.abs(firstDown.position.y - ty0) <= hitHalfH
+                                        var prevSingle = firstDown.position
+                                        var twoFingerMode = 0 // 0=none, 1=text pinch/rotate, 2=canvas camera pinch/pan
+                                        var prevDist = 0f
+                                        var prevMid = Offset.Zero
+                                        var prevAngle = 0f
+
+                                        while (true) {
+                                            val ev = awaitPointerEvent()
+                                            val pressed = ev.changes.filter { it.pressed }
+                                            if (pressed.isEmpty()) break
+                                            if (pressed.size >= 2) {
+                                                val p0 = pressed[0].position
+                                                val p1 = pressed[1].position
+                                                val mid = Offset((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f)
+                                                val dist = kotlin.math.hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat().coerceAtLeast(1f)
+                                                val angle = kotlin.math.atan2((p1.y - p0.y).toDouble(), (p1.x - p0.x).toDouble()).toFloat()
+                                                if (twoFingerMode == 0) {
+                                                    val cz = viewRef.getCurrentZoom().coerceAtLeast(0.05f)
+                                                    val (curTx, curTy) = viewRef.docToScreen(docW * s.textNormX, docH * s.textNormY)
+                                                    val hw = (maxCols * s.textSizePx * 0.48f * cz).coerceIn(104f, 360f)
+                                                    val hh = (lineList.size.coerceAtLeast(1) * s.textSizePx * 0.85f * cz).coerceIn(80f, 260f)
+                                                    val midOnText = kotlin.math.abs(mid.x - curTx) <= hw && kotlin.math.abs(mid.y - curTy) <= hh
+                                                    twoFingerMode = if (midOnText) 1 else 2
+                                                    prevDist = dist
+                                                    prevMid = mid
+                                                    prevAngle = angle
+                                                } else {
+                                                    val scale = (dist / prevDist.coerceAtLeast(1f)).coerceIn(0.82f, 1.22f)
+                                                    val dPan = mid - prevMid
+                                                    if (twoFingerMode == 1) {
+                                                        val cz = viewRef.getCurrentZoom().coerceAtLeast(0.05f)
+                                                        if (dPan != Offset.Zero) {
+                                                            s.textNormX = (s.textNormX + (dPan.x / cz) / docW).coerceIn(0.02f, 0.98f)
+                                                            s.textNormY = (s.textNormY + (dPan.y / cz) / docH).coerceIn(0.02f, 0.98f)
+                                                        }
+                                                        if (kotlin.math.abs(scale - 1f) > 0.002f) {
+                                                            s.textSizePx = (s.textSizePx * scale).coerceIn(12f, 520f)
+                                                        }
+                                                        var dAng = Math.toDegrees((angle - prevAngle).toDouble()).toFloat()
+                                                        if (dAng > 180f) dAng -= 360f
+                                                        if (dAng < -180f) dAng += 360f
+                                                        if (kotlin.math.abs(dAng) > 0.1f) {
+                                                            var deg = (s.textRotationDeg + dAng) % 360f
+                                                            if (deg > 180f) deg -= 360f
+                                                            if (deg < -180f) deg += 360f
+                                                            val snapTargets = floatArrayOf(-180f, -90f, 0f, 90f, 180f)
+                                                            for (st in snapTargets) {
+                                                                if (kotlin.math.abs(deg - st) < 4.0f) {
+                                                                    if (kotlin.math.abs(s.textRotationDeg - st) >= 0.5f) {
+                                                                        hapticText.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                                    }
+                                                                    deg = if (st == -180f) 180f else st
+                                                                    break
+                                                                }
+                                                            }
+                                                            s.textRotationDeg = deg
+                                                        }
+                                                    } else {
+                                                        // Outside text bounds: smoothly zoom & pan the canvas camera!
+                                                        viewRef.applyExternalPinchPan(scale, dPan.x, dPan.y)
+                                                        s.cameraTick++
+                                                    }
+                                                    prevDist = dist
+                                                    prevMid = mid
+                                                    prevAngle = angle
                                                 }
-                                                deg = if (st == -180f) 180f else st
-                                                break
+                                                pressed.forEach { it.consume() }
+                                            } else if (twoFingerMode == 0) {
+                                                val p = pressed[0]
+                                                val pan = p.position - prevSingle
+                                                prevSingle = p.position
+                                                if (firstOnText && pan != Offset.Zero) {
+                                                    val cz = viewRef.getCurrentZoom().coerceAtLeast(0.05f)
+                                                    var nx = (s.textNormX + (pan.x / cz) / docW).coerceIn(0.02f, 0.98f)
+                                                    var ny = (s.textNormY + (pan.y / cz) / docH).coerceIn(0.02f, 0.98f)
+                                                    val snapXNow = kotlin.math.abs(nx - 0.5f) < 0.016f
+                                                    val snapYNow = kotlin.math.abs(ny - 0.5f) < 0.016f
+                                                    if (snapXNow && !s.textSnapX) hapticText.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                    if (snapYNow && !s.textSnapY) hapticText.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                    if (snapXNow) nx = 0.5f
+                                                    if (snapYNow) ny = 0.5f
+                                                    s.textSnapX = snapXNow
+                                                    s.textSnapY = snapYNow
+                                                    s.textNormX = nx
+                                                    s.textNormY = ny
+                                                    p.consume()
+                                                }
                                             }
                                         }
-                                        s.textRotationDeg = deg
                                     }
                                 }
                             }

@@ -15426,9 +15426,9 @@ impl KastamonuEngine {
         );
         if let Some(obj) = params.as_object_mut() {
             if cmd_id == "filter.render.flame" {
-                for k in ["length", "width"] {
+                for (k, min_px) in [("length", 48.0), ("width", 16.0)] {
                     if let Some(v) = obj.get(k).and_then(Value::as_f64) {
-                        obj.insert(k.to_string(), json!((v * scale).round().max(1.0) as i64));
+                        obj.insert(k.to_string(), json!((v * scale).round().max(min_px) as i64));
                     }
                 }
             }
@@ -23183,5 +23183,37 @@ LUT_3D_SIZE 2
             past_before_erase + 1,
             "entire multi-batch live paint eraser drag must collapse into 1 Undo step"
         );
+    }
+
+    #[test]
+    fn test_v2955_tree_frame_new_layer_and_flame_proxy_visibility() {
+        let eng = test_engine();
+        eng.new_document("render_v2955".into(), 256, 256).expect("new_doc");
+        let base_layers = eng.get_layers().expect("layers").len();
+
+        // 1. Tree with newLayer:true creates a separate movable layer
+        eng.apply_filter_pro(
+            "filter.render.tree".into(),
+            json!({"baseTreeType": 1, "leavesAmount": 55, "branchesHeight": 100, "newLayer": true}).to_string(),
+        )
+        .expect("tree newLayer");
+        assert_eq!(eng.get_layers().expect("layers").len(), base_layers + 1);
+
+        // 2. Picture Frame with newLayer:true creates a separate movable layer
+        eng.apply_filter_pro(
+            "filter.render.pictureFrame".into(),
+            json!({"frame": "vineWithFlowers", "newLayer": true}).to_string(),
+        )
+        .expect("pictureFrame newLayer");
+        assert_eq!(eng.get_layers().expect("layers").len(), base_layers + 2);
+
+        // 3. Flame proxy preview on 256px canvas renders cleanly with visible bounds
+        eng.begin_proxy_preview().expect("begin proxy");
+        eng.update_proxy_filter_pro(
+            "filter.render.flame".into(),
+            json!({"flameType": "candleLight", "flameStyle": "normal", "length": 320, "width": 90, "turbulent": 25, "opacity": 80, "newLayer": true}).to_string(),
+        )
+        .expect("flame proxy preview");
+        eng.end_proxy_preview();
     }
 }

@@ -313,8 +313,7 @@ internal fun ShapeEditPanel(
         BottomEditorHeader("Vektör Şekil", if (kind == "custom") "Tuvalde sürükle & boyutlandır" else "", "Uygula", onClose, onApply)
         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(
-                "roundedRect" to "Yuvarlak",
-                "rect" to "Kutu",
+                "roundedRect" to "Kare",
                 "ellipse" to "Daire",
                 "triangle" to "Üçgen",
                 "polygon" to "Çokgen",
@@ -471,7 +470,7 @@ internal fun ShapeEditPanel(
         }
         if (showFine) {
             CompactSliderRow("Kenarlık", "${strokeWidth.roundToInt()}px", strokeWidth, 0f..40f, 6f) { onStrokeWidth(it); onPreview() }
-            if (kind == "roundedRect") CompactSliderRow("Köşe", "${cornerRadius.roundToInt()}px", cornerRadius, 0f..120f, 24f) { onCornerRadius(it); onPreview() }
+            if (kind == "roundedRect") CompactSliderRow("Köşe", "${cornerRadius.roundToInt()}px", cornerRadius, 0f..120f, 0f) { onCornerRadius(it); onPreview() }
             if (kind == "polygon" || kind == "star") CompactSliderRow("Kenar", "$sides", sides.toFloat(), 3f..12f, 6f) { onSides(it.roundToInt().coerceIn(3, 12)); onPreview() }
         }
     }

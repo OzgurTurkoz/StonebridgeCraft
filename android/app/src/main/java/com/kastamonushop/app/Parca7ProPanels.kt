@@ -107,14 +107,14 @@ private fun buildRenderProJson(s: StudioSessionState): String {
     return when (s.renderProCmd) {
         "filter.render.tree" -> String.format(
             loc,
-            """{"baseTreeType":%d,"leavesAmount":%d,"branchesHeight":%d}""",
+            """{"baseTreeType":%d,"leavesAmount":%d,"branchesHeight":%d,"newLayer":true}""",
             s.renderProP1.roundToInt().coerceIn(1, 34),
             s.renderProP2.roundToInt().coerceIn(0, 100),
             s.renderProP3.roundToInt().coerceIn(50, 200)
         )
         "filter.render.pictureFrame" -> String.format(
             loc,
-            """{"frame":"%s"}""",
+            """{"frame":"%s","newLayer":true}""",
             s.renderProMode.ifBlank { "vineWithFlowers" }
         )
         "filter.render.fibers" -> String.format(
@@ -158,8 +158,8 @@ private fun buildRenderProJson(s: StudioSessionState): String {
                 """{"flameType":"%s","flameStyle":"%s","length":%d,"width":%d,"turbulent":%d,"opacity":%d,"newLayer":%s%s}""",
                 s.flameType.ifBlank { "candleLight" },
                 s.flameStyle.ifBlank { "normal" },
-                s.flameLength.roundToInt().coerceIn(20, 450),
-                s.flameWidth.roundToInt().coerceIn(10, 200),
+                s.flameLength.roundToInt().coerceIn(20, 800),
+                s.flameWidth.roundToInt().coerceIn(10, 300),
                 s.flameTurbulent.roundToInt().coerceIn(0, 100),
                 s.flameOpacity.roundToInt().coerceIn(10, 100),
                 if (s.flameNewLayer) "true" else "false",
@@ -189,9 +189,7 @@ internal fun RenderLightingProPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 260.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         BottomEditorHeader(
@@ -200,15 +198,30 @@ internal fun RenderLightingProPanel(
             applyLabel = "Uygula",
             onClose = onClose,
             onApply = {
+                val createsNewLayer = s.renderProCmd == "filter.render.tree" ||
+                    s.renderProCmd == "filter.render.pictureFrame" ||
+                    (s.renderProCmd == "filter.render.flame" && s.flameNewLayer)
                 vm.applyFilterPro(
                     cmdId = s.renderProCmd,
                     paramsJson = buildRenderProJson(s),
                     labelTr = curSpec.labelTr,
-                    onSuccess = onCommitted
+                    onSuccess = {
+                        if (createsNewLayer) {
+                            vm.showStatus("Yeni katmana eklendi — Dönüştür ile konumlandırabilirsin", 3200L)
+                        }
+                        onCommitted()
+                    }
                 )
             }
         )
 
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 260.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -240,7 +253,7 @@ internal fun RenderLightingProPanel(
                             "filter.render.pictureFrame" -> { s.renderProMode = "vineWithFlowers" }
                             "filter.render.flame" -> {
                                 s.flameType = "candleLight"; s.flameStyle = "normal"
-                                s.flameLength = 150f; s.flameWidth = 40f
+                                s.flameLength = 320f; s.flameWidth = 90f
                                 s.flameTurbulent = 25f; s.flameOpacity = 80f
                                 s.flameColorHex = ""; s.flameNewLayer = true
                             }
@@ -385,8 +398,8 @@ internal fun RenderLightingProPanel(
                         )
                     }
                 }
-                CompactSliderRow("Uzunluk", "${s.flameLength.roundToInt()}px", s.flameLength, range = 20f..450f, defaultValue = 150f, onChange = { s.flameLength = it; triggerPreview() })
-                CompactSliderRow("Genişlik", "${s.flameWidth.roundToInt()}px", s.flameWidth, range = 10f..200f, defaultValue = 40f, onChange = { s.flameWidth = it; triggerPreview() })
+                CompactSliderRow("Uzunluk", "${s.flameLength.roundToInt()}px", s.flameLength, range = 20f..800f, defaultValue = 320f, onChange = { s.flameLength = it; triggerPreview() })
+                CompactSliderRow("Genişlik", "${s.flameWidth.roundToInt()}px", s.flameWidth, range = 10f..300f, defaultValue = 90f, onChange = { s.flameWidth = it; triggerPreview() })
                 CompactSliderRow("Türbülans", "%${s.flameTurbulent.roundToInt()}", s.flameTurbulent, range = 0f..100f, defaultValue = 25f, onChange = { s.flameTurbulent = it; triggerPreview() })
                 CompactSliderRow("Opaklık", "%${s.flameOpacity.roundToInt()}", s.flameOpacity, range = 10f..100f, defaultValue = 80f, onChange = { s.flameOpacity = it; triggerPreview() })
             }
@@ -397,6 +410,7 @@ internal fun RenderLightingProPanel(
             else -> {
                 Text("Canlı önizleme aktif — uygulamak için Uygula'ya dokun.", color = Color(0xFF9AA4BD), fontSize = 11.sp)
             }
+        }
         }
     }
 }
