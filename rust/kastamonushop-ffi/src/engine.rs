@@ -3514,12 +3514,12 @@ impl KastamonuEngine {
                 let ax = t.transform.m[4] as f32;
                 let ay = t.transform.m[5] as f32;
                 let al = match t.paragraph_runs().first().map(|p| p.style.align) {
-                    Some(photocraft_doc::TextAlign::Left) => "left",
-                    Some(photocraft_doc::TextAlign::Right) => "right",
-                    Some(photocraft_doc::TextAlign::Justify) => "justify",
-                    Some(photocraft_doc::TextAlign::JustifyCenter) => "justifyCenter",
-                    Some(photocraft_doc::TextAlign::JustifyRight) => "justifyRight",
-                    Some(photocraft_doc::TextAlign::JustifyAll) => "justifyAll",
+                    Some(photocraft_doc::text::TextAlign::Left) => "left",
+                    Some(photocraft_doc::text::TextAlign::Right) => "right",
+                    Some(photocraft_doc::text::TextAlign::Justify) => "justify",
+                    Some(photocraft_doc::text::TextAlign::JustifyCenter) => "justifyCenter",
+                    Some(photocraft_doc::text::TextAlign::JustifyRight) => "justifyRight",
+                    Some(photocraft_doc::text::TextAlign::JustifyAll) => "justifyAll",
                     _ => "center",
                 };
                 (pt, ax, ay, al.to_string())
