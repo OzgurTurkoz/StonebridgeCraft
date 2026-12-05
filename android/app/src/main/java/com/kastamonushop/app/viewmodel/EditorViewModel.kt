@@ -8389,10 +8389,10 @@ class EditorViewModel : ViewModel() {
                 showStatus("Renk kartelası kaydedildi (${bytes.size} B)", 2400L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
+                showStatus("Kartela dışa aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
             } finally {
                 _uiState.update { it.copy(isBusy = false) }
-            }
-                showStatus("Kartela dışa aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
         }
     }
@@ -8562,10 +8562,10 @@ class EditorViewModel : ViewModel() {
                 showStatus("Desen kütüphanesi .pat olarak kaydedildi (${bytes.size / 1024} KB)", 2600L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
+                showStatus(".pat dışa aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
             } finally {
                 _uiState.update { it.copy(isBusy = false) }
-            }
-                showStatus(".pat dışa aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
         }
     }
@@ -8809,10 +8809,10 @@ class EditorViewModel : ViewModel() {
                 showStatus("Eylemler .atn olarak kaydedildi (${bytes.size} B)", 2600L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
+                showStatus(".atn dışa aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
             } finally {
                 _uiState.update { it.copy(isBusy = false) }
-            }
-                showStatus(".atn dışa aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
         }
     }
