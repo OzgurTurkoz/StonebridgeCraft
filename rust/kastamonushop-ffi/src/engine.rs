@@ -23137,8 +23137,9 @@ LUT_3D_SIZE 2
         eng.new_document("live_pe_test".into(), 96, 96).expect("new_doc");
 
         // 1. Fresh document with 0 history steps must return clear Turkish flat-JPG warning
+        let sample = |x: f32, y: f32| StrokeSample { x, y, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 };
         let err = eng
-            .begin_live_paint_eraser(StrokeSample { x: 48.0, y: 48.0, pressure: 1.0 }, 24.0, 1.0, 1.0)
+            .begin_live_paint_eraser(sample(48.0, 48.0), 24.0, 1.0, 1.0)
             .expect_err("must reject paint eraser when history_past_len == 0");
         assert!(
             format!("{err:?}").contains("Düz JPG'de eski çizim katmanı yok"),
@@ -23157,15 +23158,15 @@ LUT_3D_SIZE 2
         assert!(past_before_erase >= 1);
 
         // 3. Live erase across multiple drag batches -> erases immediately & collapses to 1 Undo step
-        eng.begin_live_paint_eraser(StrokeSample { x: 20.0, y: 48.0, pressure: 1.0 }, 32.0, 1.0, 1.0)
+        eng.begin_live_paint_eraser(sample(20.0, 48.0), 32.0, 1.0, 1.0)
             .expect("begin live paint eraser");
         eng.push_live_paint_eraser(vec![
-            StrokeSample { x: 40.0, y: 48.0, pressure: 1.0 },
-            StrokeSample { x: 60.0, y: 48.0, pressure: 1.0 },
+            sample(40.0, 48.0),
+            sample(60.0, 48.0),
         ])
         .expect("push batch 1");
         eng.push_live_paint_eraser(vec![
-            StrokeSample { x: 76.0, y: 48.0, pressure: 1.0 },
+            sample(76.0, 48.0),
         ])
         .expect("push batch 2");
         let _ = eng.finish_live_paint_eraser().expect("finish live paint eraser");
