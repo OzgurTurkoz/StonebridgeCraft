@@ -20561,11 +20561,10 @@ LUT_3D_SIZE 2
             }
         }
         eng.begin_proxy_preview().unwrap();
-        eng.update_proxy_content_aware_move(
+        let res = eng.update_proxy_content_aware_move(
             24.0, 16.0, "move".into(), 4, 0, 100.0, 100.0, 0.0, false
-        ).unwrap();
-        let guard = eng.core.lock();
-        assert!(guard.proxy_preview.is_some(), "Proxy CAM move must succeed on locked layer");
+        );
+        assert!(res.is_err(), "v2.9.48: Proxy CAM move must respect user pixel lock and refuse locked non-background layer");
     }
 
     #[test]
