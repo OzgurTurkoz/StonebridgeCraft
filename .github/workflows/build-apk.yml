@@ -65,13 +65,62 @@ jobs:
         with:
           gradle-version: 8.11.1
 
+      - name: Prepare Release Keystore (if GitHub Secrets configured)
+        id: release-signing
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_STORE_PASSWORD" ] && [ -n "$RELEASE_KEY_ALIAS" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > /tmp/release.jks
+            chmod 600 /tmp/release.jks
+            echo "keystore_path=/tmp/release.jks" >> "$GITHUB_OUTPUT"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=StonebridgeCraft-arm64-release-apk" >> "$GITHUB_OUTPUT"
+            echo "Release keystore decoded to /tmp/release.jks"
+          else
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=StonebridgeCraft-arm64-debug-apk" >> "$GITHUB_OUTPUT"
+            echo "Release keystore secrets not set — falling back to debug signing"
+          fi
+
       - name: Assemble StonebridgeCraft Release APK (Fast Compose/ART)
         working-directory: android
-        run: gradle assembleRelease --stacktrace
+        env:
+          RELEASE_KEYSTORE_PATH: ${{ steps.release-signing.outputs.keystore_path }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          trap 'rm -f /tmp/release.jks' EXIT
+          gradle assembleRelease --stacktrace
+
+      - name: Cleanup Temporary Keystore
+        if: always()
+        run: rm -f /tmp/release.jks
+
+      - name: Verify APK Signature & Generate SHA-256 Checksum
+        run: |
+          APK_DIR="android/app/build/outputs/apk/release"
+          APK_PATH=$(ls -1 "$APK_DIR"/*.apk | head -n 1)
+          echo "Built APK: $APK_PATH"
+          (cd "$APK_DIR" && sha256sum "$(basename "$APK_PATH")" | tee StonebridgeCraft-arm64-release.apk.sha256)
+          APKSIGNER=$(ls -1d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            echo "Verifying APK signature with $APKSIGNER ..."
+            "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
+          else
+            echo "apksigner not found under ANDROID_HOME; skipping apksigner verify"
+          fi
 
       - name: Upload KastamonuShop APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: StonebridgeCraft-arm64-debug-apk
-          path: android/app/build/outputs/apk/release/*.apk
+          name: ${{ steps.release-signing.outputs.artifact_name }}
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/apk/release/StonebridgeCraft-arm64-release.apk.sha256
           retention-days: 30
