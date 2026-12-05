@@ -517,39 +517,15 @@ fun StonebridgeStudioScreen(
         s.textGlowSize, s.textGlowColor,
         s.textGradientEnabled, s.textGradientEndColor, s.textGradientAngle,
         s.textBgEnabled, s.textBgColor, s.textBgOpacity, s.textBgRadius, s.textBgPadding,
-        s.textBaselineShift, s.textBoxWidthNorm
+        s.textBaselineShift, s.textBoxWidthNorm,
+        s.textStyleRuns, s.textFirstLineIndent, s.textStartIndent, s.textEndIndent,
+        s.textSpaceBefore, s.textSpaceAfter, s.textDirection, s.textHyphenate
     ) {
         if (s.activePanel == BottomPanel.TEXT_EDIT) {
             val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
             val docH = (state.docInfo?.height?.toInt() ?: 2048).toFloat()
-            val finalTxt = if (!s.textVertical && s.textBoxWidthNorm >= 0.05f) {
-                val maxChars = ((docW * s.textBoxWidthNorm) / (s.textSizePx * 0.58f).coerceAtLeast(10f)).roundToInt().coerceIn(4, 80)
-                wrapTextForBox(s.textDraft, maxChars)
-            } else s.textDraft
-            val extras = uniffi.kastamonushop_ffi.TextProExtras(
-                rotationDeg = s.textRotationDeg,
-                opacity = s.textOpacity,
-                blendMode = s.textBlendMode,
-                strokeWidth = s.textStrokeWidth,
-                strokeColor = s.textStrokeColor,
-                shadowEnabled = s.textShadowEnabled,
-                shadowDistance = s.textShadowDist,
-                shadowBlur = s.textShadowBlur,
-                shadowAngle = s.textShadowAngle,
-                shadowColor = s.textShadowColor,
-                glowSize = s.textGlowSize,
-                glowColor = s.textGlowColor,
-                gradientEnabled = s.textGradientEnabled,
-                gradientEndColor = s.textGradientEndColor,
-                gradientAngle = s.textGradientAngle,
-                bgEnabled = s.textBgEnabled,
-                bgColor = s.textBgColor,
-                bgOpacity = s.textBgOpacity,
-                bgRadius = s.textBgRadius,
-                bgPadding = s.textBgPadding,
-                baselineShift = s.textBaselineShift,
-                boxWidthNorm = s.textBoxWidthNorm
-            )
+            val finalTxt = s.textDraft
+            val extras = s.toTextProExtras()
             vm.updateProxyTextProPreview(
                 editLayerId = s.textEditLayerId,
                 text = finalTxt,

@@ -18,7 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,6 +53,27 @@ private val TEXT_WARP_STYLES = listOf(
     "rise" to "Yüksel",
     "fisheye" to "Balıkgözü"
 )
+
+private fun utf16ToCodePointIndex(text: String, utf16Idx: Int): Int {
+    val clamped = utf16Idx.coerceIn(0, text.length)
+    return text.codePointCount(0, clamped)
+}
+
+private fun extractWordSpans(text: String): List<Triple<String, Int, Int>> {
+    val out = mutableListOf<Triple<String, Int, Int>>()
+    var i = 0
+    while (i < text.length) {
+        while (i < text.length && text[i].isWhitespace()) i++
+        if (i >= text.length) break
+        val start16 = i
+        while (i < text.length && !text[i].isWhitespace()) i++
+        val word = text.substring(start16, i)
+        val cpStart = utf16ToCodePointIndex(text, start16)
+        val cpEnd = utf16ToCodePointIndex(text, i)
+        if (cpEnd > cpStart) out.add(Triple(word, cpStart, cpEnd))
+    }
+    return out
+}
 
 @Composable
 internal fun TextProStudioPanel(
@@ -104,16 +127,37 @@ internal fun TextProStudioPanel(
             // TAB 0: YAZI, HAZIR ŞABLONLAR, FONT & RENK
             // ================================================================
             0 -> {
+                var tfv by remember { mutableStateOf(TextFieldValue(s.textDraft, TextRange(s.textDraft.length))) }
+                if (tfv.text != s.textDraft) {
+                    tfv = TextFieldValue(s.textDraft, TextRange(s.textDraft.length))
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OutlinedTextField(
-                        value = s.textDraft,
-                        onValueChange = { s.textDraft = it },
+                        value = tfv,
+                        onValueChange = { next ->
+                            val textChanged = next.text != s.textDraft
+                            tfv = next
+                            if (textChanged) {
+                                s.textDraft = next.text
+                                val maxCp = next.text.codePointCount(0, next.text.length)
+                                s.textStyleRuns = s.textStyleRuns.mapNotNull { r ->
+                                    val cs = r.start.coerceAtMost(maxCp)
+                                    val ce = r.end.coerceAtMost(maxCp)
+                                    if (ce > cs) r.copy(start = cs, end = ce) else null
+                                }
+                            }
+                            val selMin = kotlin.math.min(next.selection.start, next.selection.end)
+                            val selMax = kotlin.math.max(next.selection.start, next.selection.end)
+                            s.textSelectionStart = utf16ToCodePointIndex(next.text, selMin)
+                            s.textSelectionEnd = utf16ToCodePointIndex(next.text, selMax)
+                        },
                         placeholder = { Text("Yazını buraya yaz...", fontSize = 12.sp, color = StudioV2Colors.TextMuted) },
-                        singleLine = true,
+                        singleLine = false,
+                        maxLines = 2,
                         textStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 13.sp),
                         modifier = Modifier.imePadding().weight(1f)
                     )
@@ -122,6 +166,113 @@ internal fun TextProStudioPanel(
                             selected = false,
                             onClick = { s.textEditLayerId = null },
                             label = { Text("+ Yeni", fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                // v2.9.58: Quick Word Selection Chips + Per-Word Rich TextRun Highlight Strip
+                val wordSpans = remember(s.textDraft) { extractWordSpans(s.textDraft) }
+                if (wordSpans.size >= 2 || s.textStyleRuns.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Kelime:", color = StudioV2Colors.TextMuted, fontSize = 10.sp)
+                        wordSpans.forEach { (word, cpS, cpE) ->
+                            val isSelWord = s.textSelectionStart == cpS && s.textSelectionEnd == cpE
+                            val hasRun = s.textStyleRuns.any { it.start == cpS && it.end == cpE }
+                            ProPill(
+                                selected = isSelWord || hasRun,
+                                onClick = {
+                                    if (isSelWord) {
+                                        s.textSelectionStart = 0; s.textSelectionEnd = 0
+                                    } else {
+                                        s.textSelectionStart = cpS; s.textSelectionEnd = cpE
+                                    }
+                                },
+                                label = { Text(if (hasRun) "✦ $word" else word, fontSize = 10.sp, fontWeight = if (isSelWord) FontWeight.Bold else FontWeight.Medium) }
+                            )
+                        }
+                        if (s.textStyleRuns.isNotEmpty()) {
+                            ProPill(
+                                selected = false,
+                                onClick = {
+                                    s.textStyleRuns = emptyList()
+                                    s.textSelectionStart = 0; s.textSelectionEnd = 0
+                                },
+                                label = { Text("Vurguları Temizle", fontSize = 10.sp, color = Color(0xFFFF8A8A)) }
+                            )
+                        }
+                    }
+                }
+                val selStart = s.textSelectionStart
+                val selEnd = s.textSelectionEnd
+                if (selEnd > selStart) {
+                    val activeRun = s.textStyleRuns.find { it.start == selStart && it.end == selEnd }
+                        ?: TextRunOverride(start = selStart, end = selEnd)
+                    fun upsertRun(updated: TextRunOverride) {
+                        val rest = s.textStyleRuns.filterNot { it.start == selStart && it.end == selEnd }
+                        s.textStyleRuns = rest + updated
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF141821))
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Vurgu:", color = StudioV2Colors.Amber, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            listOf("#FACC15", "#FB7185", "#38BDF8", "#34D399", "#C084FC", "#FFFFFF", "#111827").forEach { hex ->
+                                val isCol = activeRun.colorHex.equals(hex, ignoreCase = true)
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .clickable { upsertRun(activeRun.copy(colorHex = hex)) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(AndroidColor.parseColor(hex)))
+                                            .border(if (isCol) 2.5.dp else 1.dp, if (isCol) StudioV2Colors.Amber else Color(0x66FFFFFF), CircleShape)
+                                    )
+                                }
+                            }
+                            ProPill(
+                                selected = activeRun.bold == true,
+                                onClick = { upsertRun(activeRun.copy(bold = !(activeRun.bold == true))) },
+                                label = { Text("K", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp) }
+                            )
+                            ProPill(
+                                selected = activeRun.italic == true,
+                                onClick = { upsertRun(activeRun.copy(italic = !(activeRun.italic == true))) },
+                                label = { Text("İ", fontStyle = FontStyle.Italic, fontSize = 11.sp) }
+                            )
+                            ProPill(
+                                selected = activeRun.underline == true,
+                                onClick = { upsertRun(activeRun.copy(underline = !(activeRun.underline == true))) },
+                                label = { Text("A̲", fontSize = 11.sp) }
+                            )
+                        }
+                        val runScalePct = ((activeRun.sizeScale ?: 1f) * 100f).coerceIn(100f, 200f)
+                        CompactSliderRow(
+                            label = "Kelime Boyutu",
+                            valueText = "%${runScalePct.roundToInt()}",
+                            value = runScalePct,
+                            range = 100f..200f,
+                            defaultValue = 100f,
+                            onChange = { upsertRun(activeRun.copy(sizeScale = it / 100f)) }
                         )
                     }
                 }
@@ -247,6 +398,8 @@ internal fun TextProStudioPanel(
                     ProPill(selected = s.textAlign == "left", onClick = { s.textAlign = "left" }, label = { Icon(Icons.Default.FormatAlignLeft, null, modifier = Modifier.size(15.dp)) })
                     ProPill(selected = s.textAlign == "center", onClick = { s.textAlign = "center" }, label = { Icon(Icons.Default.FormatAlignCenter, null, modifier = Modifier.size(15.dp)) })
                     ProPill(selected = s.textAlign == "right", onClick = { s.textAlign = "right" }, label = { Icon(Icons.Default.FormatAlignRight, null, modifier = Modifier.size(15.dp)) })
+                    ProPill(selected = s.textAlign == "justify", onClick = { s.textAlign = "justify" }, label = { Icon(Icons.Default.FormatAlignJustify, null, modifier = Modifier.size(15.dp)) })
+                    ProPill(selected = s.textAlign == "justifyAll", onClick = { s.textAlign = "justifyAll" }, label = { Text("Tam Yasla", fontSize = 10.sp) })
                 }
 
                 // Row 2: Parameter selector pills (only 1 slider shows at a time!)
@@ -256,7 +409,7 @@ internal fun TextProStudioPanel(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("Boyut", "Döndür", "Opaklık", "Harf Ara", "Satır Ara", "Kutu Gen.", "Taban", "Karışım").forEachIndexed { idx, lbl ->
+                    listOf("Boyut", "Döndür", "Opaklık", "Harf Ara", "Satır Ara", "Kutu Gen.", "Paragraf", "Taban", "Karışım").forEachIndexed { idx, lbl ->
                         ProPill(
                             selected = formatParam == idx,
                             onClick = { formatParam = idx },
@@ -273,8 +426,41 @@ internal fun TextProStudioPanel(
                     2 -> CompactSliderRow("Opaklık", "%${(s.textOpacity * 100).roundToInt()}", s.textOpacity, 0.05f..1f, 1f) { s.textOpacity = it }
                     3 -> CompactSliderRow("Harf Ara", "${s.textTracking.roundToInt()}", s.textTracking, -60f..360f, 0f) { s.textTracking = it }
                     4 -> CompactSliderRow("Satır Ara", String.format("%.2f", s.textLineHeight), s.textLineHeight, 0.8f..2.4f, 1.2f) { s.textLineHeight = it }
-                    5 -> CompactSliderRow("Kutu Gen.", if (s.textBoxWidthNorm < 0.05f) "Serbest" else "%${(s.textBoxWidthNorm * 100).roundToInt()}", s.textBoxWidthNorm, 0f..0.95f, 0f) { s.textBoxWidthNorm = it }
-                    6 -> CompactSliderRow("Taban", "${s.textBaselineShift.roundToInt()}px", s.textBaselineShift, -60f..60f, 0f) { s.textBaselineShift = it }
+                    5 -> {
+                        CompactSliderRow("Kutu Gen.", if (s.textBoxWidthNorm < 0.05f) "Serbest" else "%${(s.textBoxWidthNorm * 100).roundToInt()}", s.textBoxWidthNorm, 0f..0.95f, 0f) { s.textBoxWidthNorm = it }
+                        if (s.textEditLayerId != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ProPill(selected = false, onClick = { vm.convertTextShapePro(true) }, label = { Text("Paragrafa Çevir", fontSize = 10.sp) })
+                                ProPill(selected = false, onClick = { vm.convertTextShapePro(false) }, label = { Text("Noktaya Çevir", fontSize = 10.sp) })
+                            }
+                        }
+                    }
+                    6 -> {
+                        CompactSliderRow("İlk Satır Girintisi", "${s.textFirstLineIndent.roundToInt()}pt", s.textFirstLineIndent, 0f..120f, 0f) { s.textFirstLineIndent = it }
+                        CompactSliderRow("Sol Girinti", "${s.textStartIndent.roundToInt()}pt", s.textStartIndent, 0f..120f, 0f) { s.textStartIndent = it }
+                        CompactSliderRow("Sağ Girinti", "${s.textEndIndent.roundToInt()}pt", s.textEndIndent, 0f..120f, 0f) { s.textEndIndent = it }
+                        CompactSliderRow("Paragraf Öncesi", "${s.textSpaceBefore.roundToInt()}pt", s.textSpaceBefore, 0f..100f, 0f) { s.textSpaceBefore = it }
+                        CompactSliderRow("Paragraf Sonrası", "${s.textSpaceAfter.roundToInt()}pt", s.textSpaceAfter, 0f..100f, 0f) { s.textSpaceAfter = it }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf("auto" to "Yön: Oto", "ltr" to "LTR →", "rtl" to "← RTL").forEach { (dirId, dirLbl) ->
+                                ProPill(selected = s.textDirection == dirId, onClick = { s.textDirection = dirId }, label = { Text(dirLbl, fontSize = 10.sp) })
+                            }
+                            ProPill(
+                                selected = s.textHyphenate,
+                                onClick = { s.textHyphenate = !s.textHyphenate },
+                                label = { Text(if (s.textHyphenate) "Heceleme: Açık" else "Heceleme: Kapalı", fontSize = 10.sp) }
+                            )
+                            if (s.textEditLayerId != null) {
+                                ProPill(selected = false, onClick = { vm.convertTextShapePro(true) }, label = { Text("→ Paragraf", fontSize = 10.sp) })
+                                ProPill(selected = false, onClick = { vm.convertTextShapePro(false) }, label = { Text("→ Nokta", fontSize = 10.sp) })
+                            }
+                        }
+                    }
+                    7 -> CompactSliderRow("Taban", "${s.textBaselineShift.roundToInt()}px", s.textBaselineShift, -60f..60f, 0f) { s.textBaselineShift = it }
                     else -> Row(
                         modifier = Modifier
                             .fillMaxWidth()

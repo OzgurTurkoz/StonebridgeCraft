@@ -832,6 +832,29 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    fun convertTextShapePro(toParagraph: Boolean, onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.convertTextShapePro(toParagraph)
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus(if (toParagraph) "Paragraf metnine dönüştürüldü" else "Nokta metnine dönüştürüldü", 2000L)
+                    viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Dönüştürme hatası: ${translateEngineErrorTr(err)}", 2800L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
     fun updateProxyTextProPreview(
         editLayerId: ULong?,
         text: String,

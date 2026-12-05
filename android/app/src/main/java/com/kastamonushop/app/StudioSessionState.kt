@@ -88,6 +88,17 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 @Stable
+data class TextRunOverride(
+    val start: Int,
+    val end: Int,
+    val colorHex: String? = null,
+    val sizeScale: Float? = null,
+    val bold: Boolean? = null,
+    val italic: Boolean? = null,
+    val underline: Boolean? = null,
+    val fontFamily: String? = null
+)
+
 internal class StudioSessionState {
     var ldKind by mutableStateOf("none")
     var ldAmount by mutableStateOf(50f)
@@ -424,6 +435,68 @@ internal class StudioSessionState {
     var textBgPadding by mutableFloatStateOf(18f)
     var textBaselineShift by mutableFloatStateOf(0f)
     var textBoxWidthNorm by mutableFloatStateOf(0f)
+    // v2.9.58 Metin Stüdyosu Parça 1: TextRun (kelime/aralık) & Gerçek Paragraf Motoru
+    var textStyleRuns by mutableStateOf<List<TextRunOverride>>(emptyList())
+    var textSelectionStart by mutableIntStateOf(0)
+    var textSelectionEnd by mutableIntStateOf(0)
+    var textFirstLineIndent by mutableFloatStateOf(0f)
+    var textStartIndent by mutableFloatStateOf(0f)
+    var textEndIndent by mutableFloatStateOf(0f)
+    var textSpaceBefore by mutableFloatStateOf(0f)
+    var textSpaceAfter by mutableFloatStateOf(0f)
+    var textDirection by mutableStateOf("auto")
+    var textHyphenate by mutableStateOf(false)
+
+    fun serializeTextStyleRunsJson(): String {
+        if (textStyleRuns.isEmpty()) return ""
+        val entries = textStyleRuns.mapNotNull { r ->
+            if (r.end <= r.start) return@mapNotNull null
+            val parts = mutableListOf<String>()
+            parts.add("\"start\":${r.start}")
+            parts.add("\"end\":${r.end}")
+            r.colorHex?.takeIf { it.isNotBlank() }?.let { parts.add("\"color\":\"$it\"") }
+            r.sizeScale?.let { parts.add(String.format(java.util.Locale.US, "\"sizeScale\":%.3f", it.coerceIn(0.4f, 3.0f))) }
+            r.bold?.let { parts.add("\"bold\":$it") }
+            r.italic?.let { parts.add("\"italic\":$it") }
+            r.underline?.let { parts.add("\"underline\":$it") }
+            r.fontFamily?.takeIf { it.isNotBlank() }?.let { parts.add("\"font\":\"$it\"") }
+            if (parts.size <= 2) null else "{${parts.joinToString(",")}}"
+        }
+        return if (entries.isEmpty()) "" else "[${entries.joinToString(",")}]"
+    }
+
+    fun toTextProExtras(): uniffi.kastamonushop_ffi.TextProExtras = uniffi.kastamonushop_ffi.TextProExtras(
+        rotationDeg = textRotationDeg,
+        opacity = textOpacity,
+        blendMode = textBlendMode,
+        strokeWidth = textStrokeWidth,
+        strokeColor = textStrokeColor,
+        shadowEnabled = textShadowEnabled,
+        shadowDistance = textShadowDist,
+        shadowBlur = textShadowBlur,
+        shadowAngle = textShadowAngle,
+        shadowColor = textShadowColor,
+        glowSize = textGlowSize,
+        glowColor = textGlowColor,
+        gradientEnabled = textGradientEnabled,
+        gradientEndColor = textGradientEndColor,
+        gradientAngle = textGradientAngle,
+        bgEnabled = textBgEnabled,
+        bgColor = textBgColor,
+        bgOpacity = textBgOpacity,
+        bgRadius = textBgRadius,
+        bgPadding = textBgPadding,
+        baselineShift = textBaselineShift,
+        boxWidthNorm = textBoxWidthNorm,
+        runsJson = serializeTextStyleRunsJson(),
+        firstLineIndent = textFirstLineIndent,
+        startIndent = textStartIndent,
+        endIndent = textEndIndent,
+        spaceBefore = textSpaceBefore,
+        spaceAfter = textSpaceAfter,
+        direction = textDirection,
+        hyphenate = textHyphenate
+    )
     var textSnapX by mutableStateOf(false)
     var textSnapY by mutableStateOf(false)
 
@@ -690,6 +763,10 @@ internal class StudioSessionState {
         textGradientEnabled = false; textGradientEndColor = "#F59E0B"; textGradientAngle = 90f
         textBgEnabled = false; textBgColor = "#111318"; textBgOpacity = 0.80f; textBgRadius = 16f; textBgPadding = 18f
         textBaselineShift = 0f; textBoxWidthNorm = 0f
+        textStyleRuns = emptyList(); textSelectionStart = 0; textSelectionEnd = 0
+        textFirstLineIndent = 0f; textStartIndent = 0f; textEndIndent = 0f
+        textSpaceBefore = 0f; textSpaceAfter = 0f
+        textDirection = "auto"; textHyphenate = false
         textSnapX = false; textSnapY = false
     }
     var cameraTick by mutableIntStateOf(0)

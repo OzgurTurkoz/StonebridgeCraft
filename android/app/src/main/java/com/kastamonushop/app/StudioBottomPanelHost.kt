@@ -313,34 +313,8 @@ internal fun StudioBottomPanelHost(
                             )
                         },
                         onRasterize = {
-                            val finalTxt = if (!s.textVertical && s.textBoxWidthNorm >= 0.05f) {
-                                val maxChars = ((docW * s.textBoxWidthNorm) / (s.textSizePx * 0.58f).coerceAtLeast(10f)).roundToInt().coerceIn(4, 80)
-                                wrapTextForBox(s.textDraft, maxChars)
-                            } else s.textDraft
-                            val extras = uniffi.kastamonushop_ffi.TextProExtras(
-                                rotationDeg = s.textRotationDeg,
-                                opacity = s.textOpacity,
-                                blendMode = s.textBlendMode,
-                                strokeWidth = s.textStrokeWidth,
-                                strokeColor = s.textStrokeColor,
-                                shadowEnabled = s.textShadowEnabled,
-                                shadowDistance = s.textShadowDist,
-                                shadowBlur = s.textShadowBlur,
-                                shadowAngle = s.textShadowAngle,
-                                shadowColor = s.textShadowColor,
-                                glowSize = s.textGlowSize,
-                                glowColor = s.textGlowColor,
-                                gradientEnabled = s.textGradientEnabled,
-                                gradientEndColor = s.textGradientEndColor,
-                                gradientAngle = s.textGradientAngle,
-                                bgEnabled = s.textBgEnabled,
-                                bgColor = s.textBgColor,
-                                bgOpacity = s.textBgOpacity,
-                                bgRadius = s.textBgRadius,
-                                bgPadding = s.textBgPadding,
-                                baselineShift = s.textBaselineShift,
-                                boxWidthNorm = s.textBoxWidthNorm
-                            )
+                            val finalTxt = s.textDraft
+                            val extras = s.toTextProExtras()
                             vm.commitAndRasterizeTextPro(
                                 editLayerId = s.textEditLayerId,
                                 text = finalTxt,
@@ -381,34 +355,8 @@ internal fun StudioBottomPanelHost(
                         },
                         onApply = {
                             s.textSnapX = false; s.textSnapY = false
-                            val finalTxt = if (!s.textVertical && s.textBoxWidthNorm >= 0.05f) {
-                                val maxChars = ((docW * s.textBoxWidthNorm) / (s.textSizePx * 0.58f).coerceAtLeast(10f)).roundToInt().coerceIn(4, 80)
-                                wrapTextForBox(s.textDraft, maxChars)
-                            } else s.textDraft
-                            val extras = uniffi.kastamonushop_ffi.TextProExtras(
-                                rotationDeg = s.textRotationDeg,
-                                opacity = s.textOpacity,
-                                blendMode = s.textBlendMode,
-                                strokeWidth = s.textStrokeWidth,
-                                strokeColor = s.textStrokeColor,
-                                shadowEnabled = s.textShadowEnabled,
-                                shadowDistance = s.textShadowDist,
-                                shadowBlur = s.textShadowBlur,
-                                shadowAngle = s.textShadowAngle,
-                                shadowColor = s.textShadowColor,
-                                glowSize = s.textGlowSize,
-                                glowColor = s.textGlowColor,
-                                gradientEnabled = s.textGradientEnabled,
-                                gradientEndColor = s.textGradientEndColor,
-                                gradientAngle = s.textGradientAngle,
-                                bgEnabled = s.textBgEnabled,
-                                bgColor = s.textBgColor,
-                                bgOpacity = s.textBgOpacity,
-                                bgRadius = s.textBgRadius,
-                                bgPadding = s.textBgPadding,
-                                baselineShift = s.textBaselineShift,
-                                boxWidthNorm = s.textBoxWidthNorm
-                            )
+                            val finalTxt = s.textDraft
+                            val extras = s.toTextProExtras()
                             vm.addOrEditTextLayerPro(
                                 editLayerId = s.textEditLayerId,
                                 text = finalTxt,

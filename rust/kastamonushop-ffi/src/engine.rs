@@ -241,6 +241,14 @@ pub struct TextProExtras {
     pub bg_padding: f32,
     pub baseline_shift: f32,
     pub box_width_norm: f32,
+    pub runs_json: String,
+    pub first_line_indent: f32,
+    pub start_indent: f32,
+    pub end_indent: f32,
+    pub space_before: f32,
+    pub space_after: f32,
+    pub direction: String,
+    pub hyphenate: bool,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -1837,6 +1845,155 @@ fn apply_render_transform_if_needed(session: &mut Session, ox: f64, oy: f64, rs:
     );
 }
 
+fn normalize_text_align(align: &str) -> &'static str {
+    match align {
+        "left" => "left",
+        "right" => "right",
+        "center" => "center",
+        "justify" => "justify",
+        "justifyCenter" => "justifyCenter",
+        "justifyRight" => "justifyRight",
+        "justifyAll" => "justifyAll",
+        _ => "center",
+    }
+}
+
+fn apply_text_paragraph_and_runs_locked(
+    session: &mut Session,
+    layer_id: u64,
+    doc_w: f32,
+    doc_h: f32,
+    anchor_x: f32,
+    anchor_y: f32,
+    align: &str,
+    base_size_pt: f32,
+    scale: f32,
+    extras: &TextProExtras,
+) {
+    let sc = scale.max(0.05);
+    // 1. Real upstream Paragraph Box when box_width_norm >= 0.05
+    if extras.box_width_norm >= 0.05 {
+        let box_w = (doc_w * extras.box_width_norm.clamp(0.05, 0.98)).max(24.0);
+        let box_h = (doc_h * 0.85).max(48.0);
+        let bx = match align {
+            "left" | "justify" => anchor_x,
+            "right" | "justifyRight" => anchor_x - box_w,
+            _ => anchor_x - box_w * 0.5,
+        };
+        let by = (anchor_y - base_size_pt * 1.1).max(0.0);
+        let _ = session.execute(
+            "type.edit",
+            json!({
+                "layer": layer_id,
+                "box": [bx as f64, by as f64, box_w as f64, box_h as f64]
+            }),
+        );
+    }
+
+    // 2. ParagraphStyle via upstream type.setStyle
+    let dir_str = match extras.direction.as_str() {
+        "ltr" => "ltr",
+        "rtl" => "rtl",
+        _ => "auto",
+    };
+    let has_para = extras.first_line_indent > 0.05
+        || extras.start_indent > 0.05
+        || extras.end_indent > 0.05
+        || extras.space_before > 0.05
+        || extras.space_after > 0.05
+        || dir_str != "auto"
+        || extras.hyphenate
+        || matches!(align, "justify" | "justifyCenter" | "justifyRight" | "justifyAll");
+    if has_para {
+        let _ = session.execute(
+            "type.setStyle",
+            json!({
+                "layer": layer_id,
+                "align": normalize_text_align(align),
+                "firstLineIndent": (extras.first_line_indent * sc).clamp(0.0, 200.0) as f64,
+                "startIndent": (extras.start_indent * sc).clamp(0.0, 200.0) as f64,
+                "endIndent": (extras.end_indent * sc).clamp(0.0, 200.0) as f64,
+                "spaceBefore": (extras.space_before * sc).clamp(0.0, 200.0) as f64,
+                "spaceAfter": (extras.space_after * sc).clamp(0.0, 200.0) as f64,
+                "direction": dir_str,
+                "hyphenate": extras.hyphenate
+            }),
+        );
+    }
+
+    // 3. Per-range Rich Text Runs via upstream type.edit {"runs": [...]}
+    let trimmed_runs = extras.runs_json.trim();
+    if trimmed_runs.starts_with('[') && trimmed_runs.len() > 2 {
+        if let Ok(Value::Array(raw_runs)) = serde_json::from_str::<Value>(trimmed_runs) {
+            let char_len = session
+                .active()
+                .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
+                .and_then(|l| match &l.content {
+                    LayerContent::Text(t) => Some(t.text.chars().count()),
+                    _ => None,
+                })
+                .unwrap_or(0);
+            if char_len > 0 {
+                let mut out_runs: Vec<Value> = Vec::new();
+                for r in raw_runs {
+                    let Some(obj) = r.as_object() else { continue };
+                    let s_idx = obj.get("start").and_then(Value::as_u64).unwrap_or(0) as usize;
+                    let e_idx = obj.get("end").and_then(Value::as_u64).unwrap_or(0) as usize;
+                    let s_clamped = s_idx.min(char_len);
+                    let e_clamped = e_idx.min(char_len);
+                    if e_clamped <= s_clamped {
+                        continue;
+                    }
+                    let mut entry = serde_json::Map::new();
+                    entry.insert("start".into(), json!(s_clamped as u64));
+                    entry.insert("end".into(), json!(e_clamped as u64));
+                    if let Some(c) = obj.get("color").and_then(Value::as_str).filter(|c| !c.is_empty()) {
+                        entry.insert("color".into(), json!(c));
+                    }
+                    if let Some(sz) = obj.get("size").and_then(Value::as_f64) {
+                        entry.insert("size".into(), json!((sz * sc as f64).clamp(1.0, 1296.0)));
+                    } else if let Some(sz_sc) = obj.get("sizeScale").and_then(Value::as_f64) {
+                        let pt = (base_size_pt as f64 * sz_sc.clamp(0.4, 3.0)).clamp(1.0, 1296.0);
+                        entry.insert("size".into(), json!(pt));
+                    }
+                    if let Some(fnt) = obj.get("font").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                        entry.insert("font".into(), json!(fnt));
+                    }
+                    if let Some(w) = obj.get("weight").and_then(Value::as_u64) {
+                        entry.insert("weight".into(), json!(w.clamp(100, 900)));
+                        entry.insert("fauxBold".into(), json!(w >= 600));
+                    } else if let Some(b) = obj.get("bold").and_then(Value::as_bool) {
+                        entry.insert("weight".into(), json!(if b { 700 } else { 400 }));
+                        entry.insert("fauxBold".into(), json!(b));
+                    }
+                    if let Some(it) = obj.get("italic").and_then(Value::as_bool) {
+                        entry.insert("italic".into(), json!(it));
+                        entry.insert("fauxItalic".into(), json!(it));
+                    }
+                    if let Some(ul) = obj.get("underline").and_then(Value::as_bool) {
+                        entry.insert("underline".into(), json!(ul));
+                    }
+                    if let Some(st) = obj.get("strikethrough").and_then(Value::as_bool) {
+                        entry.insert("strikethrough".into(), json!(st));
+                    }
+                    if entry.len() > 2 {
+                        out_runs.push(Value::Object(entry));
+                    }
+                }
+                if !out_runs.is_empty() {
+                    let _ = session.execute(
+                        "type.edit",
+                        json!({
+                            "layer": layer_id,
+                            "runs": out_runs
+                        }),
+                    );
+                }
+            }
+        }
+    }
+}
+
 fn collapse_history_since(session: &mut Session, before_past_len: usize, label: Option<&str>) {
     if let Some(st) = session.active_mut() {
         while st.history.past_len() > before_past_len + 1 {
@@ -3181,10 +3338,7 @@ impl KastamonuEngine {
         } else {
             json!((size_pt * line_height.clamp(0.7, 2.8)).clamp(2.0, 2000.0))
         };
-        let align_str = match align.as_str() {
-            "left" | "right" | "center" => align.as_str(),
-            _ => "center",
-        };
+        let align_str = normalize_text_align(align.as_str());
         let caps_str = match caps.as_str() {
             "all" | "small" => caps.as_str(),
             _ => "normal",
@@ -3351,6 +3505,40 @@ impl KastamonuEngine {
             });
             (id, d.size.width.max(1) as f32, d.size.height.max(1) as f32, b)
         };
+
+        // 0. Real Upstream Paragraph Box, ParagraphStyle & Rich Character Runs (v2.9.58)
+        let (base_pt, anchor_x, anchor_y, cur_align) = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            if let Some(LayerContent::Text(t)) = ds.doc().layer(aid).map(|l| &l.content) {
+                let pt = t.char_runs().first().map(|r| r.style.size_pt).unwrap_or(t.size_pt).max(1.0);
+                let ax = t.transform.m[4] as f32;
+                let ay = t.transform.m[5] as f32;
+                let al = match t.paragraph_runs().first().map(|p| p.style.align) {
+                    Some(photocraft_doc::TextAlign::Left) => "left",
+                    Some(photocraft_doc::TextAlign::Right) => "right",
+                    Some(photocraft_doc::TextAlign::Justify) => "justify",
+                    Some(photocraft_doc::TextAlign::JustifyCenter) => "justifyCenter",
+                    Some(photocraft_doc::TextAlign::JustifyRight) => "justifyRight",
+                    Some(photocraft_doc::TextAlign::JustifyAll) => "justifyAll",
+                    _ => "center",
+                };
+                (pt, ax, ay, al.to_string())
+            } else {
+                (24.0, doc_w * 0.5, doc_h * 0.5, "center".to_string())
+            }
+        };
+        apply_text_paragraph_and_runs_locked(
+            &mut guard.session,
+            aid.0,
+            doc_w,
+            doc_h,
+            anchor_x,
+            anchor_y,
+            &cur_align,
+            base_pt,
+            1.0,
+            &extras,
+        );
 
         // 1. Opacity & Blend Mode
         let op = extras.opacity.clamp(0.05, 1.0);
@@ -3546,10 +3734,7 @@ impl KastamonuEngine {
             } else {
                 json!((size_pt * line_height.clamp(0.7, 2.8)).clamp(1.0, 2000.0))
             };
-            let align_str = match align.as_str() {
-                "left" | "right" | "center" => align.as_str(),
-                _ => "center",
-            };
+            let align_str = normalize_text_align(align.as_str());
             let caps_str = match caps.as_str() {
                 "all" | "small" => caps.as_str(),
                 _ => "normal",
@@ -3609,6 +3794,69 @@ impl KastamonuEngine {
 
     /// v2.2.2: Unified 100% WYSIWYG Rust Live Proxy Preview for Text Studio Pro.
     #[allow(clippy::too_many_arguments)]
+    /// v2.9.58 — Applies character-range styling (`type.setStyle` with `"range": [start, end]`)
+    /// on a text layer with safe Unicode scalar clamping.
+    pub fn apply_text_range_style_pro(
+        &self,
+        layer_id: Option<u64>,
+        start_char: u32,
+        end_char: u32,
+        style_json: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut style_val: Value = serde_json::from_str(&style_json)
+            .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
+        let Some(obj) = style_val.as_object_mut() else {
+            return Err(EngineError::InvalidParams { detail: "Stil JSON nesnesi bekleniyor".into() });
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+
+        let (tid, char_len) = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let id = layer_id.map(LayerId).or_else(|| ds.active_layer()).ok_or_else(|| {
+                EngineError::CommandFailed { detail: "Aktif metin katmanı bulunamadı".into() }
+            })?;
+            let len = match ds.doc().layer(id).map(|l| &l.content) {
+                Some(LayerContent::Text(t)) => t.text.chars().count(),
+                _ => return Err(EngineError::CommandFailed { detail: "Seçili katman metin katmanı değil".into() }),
+            };
+            (id.0, len)
+        };
+        let s_clamped = (start_char as usize).min(char_len);
+        let e_clamped = (end_char as usize).min(char_len);
+        if e_clamped <= s_clamped {
+            return Err(EngineError::InvalidParams { detail: "Geçersiz karakter aralığı".into() });
+        }
+        obj.insert("layer".into(), json!(tid));
+        obj.insert("range".into(), json!([s_clamped as u64, e_clamped as u64]));
+        guard
+            .session
+            .execute("type.setStyle", style_val)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// v2.9.58 — Converts the active text layer between Point Text and Paragraph Text
+    /// (`type.convertToParagraphText` / `type.convertToPointText`).
+    pub fn convert_text_shape_pro(&self, to_paragraph: bool) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let cmd = if to_paragraph {
+            "type.convertToParagraphText"
+        } else {
+            "type.convertToPointText"
+        };
+        guard
+            .session
+            .execute(cmd, json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
     pub fn update_proxy_text_pro_preview(
         &self,
         edit_layer_id: Option<u64>,
@@ -3669,10 +3917,7 @@ impl KastamonuEngine {
             } else {
                 json!((size_pt * line_height.clamp(0.7, 2.8)).clamp(1.0, 2000.0))
             };
-            let align_str = match align.as_str() {
-                "left" | "right" | "center" => align.as_str(),
-                _ => "center",
-            };
+            let align_str = normalize_text_align(align.as_str());
             let caps_str = match caps.as_str() {
                 "all" | "small" => caps.as_str(),
                 _ => "normal",
@@ -3706,6 +3951,19 @@ impl KastamonuEngine {
             }
             if let Ok(res) = ps.execute("type.create", params) {
                 if let Some(lid) = res.get("layer").and_then(Value::as_u64) {
+                    let (pw, ph) = ps.active().map(|d| (d.doc().size.width.max(1) as f32, d.doc().size.height.max(1) as f32)).unwrap_or((512.0, 512.0));
+                    apply_text_paragraph_and_runs_locked(
+                        &mut ps,
+                        lid,
+                        pw,
+                        ph,
+                        px_x,
+                        px_y,
+                        align_str,
+                        size_pt,
+                        sc,
+                        &extras,
+                    );
                     let ws = warp_style.trim();
                     if !ws.is_empty() && ws != "none" {
                         let _ = ps.execute(
@@ -3878,10 +4136,7 @@ impl KastamonuEngine {
         } else {
             json!((size_pt * line_height.clamp(0.7, 2.8)).clamp(2.0, 2000.0))
         };
-        let align_str = match align.as_str() {
-            "left" | "right" | "center" => align.as_str(),
-            _ => "center",
-        };
+        let align_str = normalize_text_align(align.as_str());
         let caps_str = match caps.as_str() {
             "all" | "small" => caps.as_str(),
             _ => "normal",
@@ -20767,6 +21022,8 @@ LUT_3D_SIZE 2
             gradient_enabled: true, gradient_end_color: "#F59E0B".into(), gradient_angle: 90.0,
             bg_enabled: true, bg_color: "#111318".into(), bg_opacity: 0.8, bg_radius: 12.0, bg_padding: 12.0,
             baseline_shift: 0.0, box_width_norm: 0.0,
+            runs_json: String::new(), first_line_indent: 0.0, start_indent: 0.0, end_indent: 0.0,
+            space_before: 0.0, space_after: 0.0, direction: "auto".into(), hyphenate: false,
         };
         eng.update_proxy_text_pro_preview(
             None, "LIVE".into(), 80.0, 60.0, 32.0, "#FFFFFF".into(), "center".into(),
@@ -20814,6 +21071,14 @@ LUT_3D_SIZE 2
             bg_padding: 14.0,
             baseline_shift: 0.0,
             box_width_norm: 0.0,
+            runs_json: String::new(),
+            first_line_indent: 0.0,
+            start_indent: 0.0,
+            end_indent: 0.0,
+            space_before: 0.0,
+            space_after: 0.0,
+            direction: "auto".into(),
+            hyphenate: false,
         };
         let info = eng.apply_text_pro_extras("#FFFFFF".into(), extras).unwrap();
         assert!(info.can_undo, "Text Pro extras must be undoable");
@@ -23292,5 +23557,90 @@ LUT_3D_SIZE 2
             history_past_len(&g.session)
         };
         assert_eq!(past_after, past_before + 1, "tree + transform must collapse into 1 Undo step");
+    }
+
+    #[test]
+    fn test_v2957_text_rich_runs_and_paragraph_engine() {
+        let eng = test_engine();
+        eng.new_document("text_runs_para".into(), 260, 180).expect("new_doc");
+
+        // 1. Create text layer "Stonebridge Pro Metin"
+        eng.add_or_edit_text_layer(
+            None,
+            "Stonebridge Pro Metin".into(),
+            130.0,
+            90.0,
+            24.0,
+            "#FFFFFF".into(),
+            "center".into(),
+            "".into(),
+            false,
+            false,
+            false,
+            false,
+            "normal".into(),
+            100.0,
+            100.0,
+            0.0,
+            1.2,
+            false,
+            "none".into(),
+            0.0,
+            0.0,
+            0.0,
+        )
+        .expect("create text layer");
+        let plain_png = eng.export_document_bytes("png".into()).expect("plain png");
+
+        // 2. Style only "Pro" (range [12, 15]) with yellow #FACC15, larger size & bold
+        eng.apply_text_range_style_pro(
+            None,
+            12,
+            15,
+            json!({"color": "#FACC15", "size": 36.0, "weight": 700, "fauxBold": true}).to_string(),
+        )
+        .expect("apply range style to Pro");
+        let styled_png = eng.export_document_bytes("png".into()).expect("styled png");
+        assert_ne!(plain_png, styled_png, "range styling on 'Pro' must visibly change pixels");
+
+        // 3. Apply real paragraph box + justify + firstLineIndent + spaceAfter + rtl + hyphenate
+        let extras = TextProExtras {
+            rotation_deg: 0.0,
+            opacity: 1.0,
+            blend_mode: "Normal".into(),
+            stroke_width: 0.0,
+            stroke_color: "#000000".into(),
+            shadow_enabled: false,
+            shadow_distance: 0.0,
+            shadow_blur: 0.0,
+            shadow_angle: 135.0,
+            shadow_color: "#000000".into(),
+            glow_size: 0.0,
+            glow_color: "#FFFFFF".into(),
+            gradient_enabled: false,
+            gradient_end_color: "#FFFFFF".into(),
+            gradient_angle: 90.0,
+            bg_enabled: false,
+            bg_color: "#000000".into(),
+            bg_opacity: 0.8,
+            bg_radius: 12.0,
+            bg_padding: 12.0,
+            baseline_shift: 0.0,
+            box_width_norm: 0.7,
+            runs_json: json!([{"start": 12, "end": 15, "color": "#FACC15", "sizeScale": 1.4, "bold": true}]).to_string(),
+            first_line_indent: 12.0,
+            start_indent: 4.0,
+            end_indent: 4.0,
+            space_before: 4.0,
+            space_after: 8.0,
+            direction: "rtl".into(),
+            hyphenate: true,
+        };
+        eng.apply_text_pro_extras("#FFFFFF".into(), extras)
+            .expect("apply paragraph + rich runs extras");
+
+        // 4. Convert Paragraph -> Point -> Paragraph cleanly
+        eng.convert_text_shape_pro(false).expect("convert to point text");
+        eng.convert_text_shape_pro(true).expect("convert back to paragraph text");
     }
 }
