@@ -123,6 +123,33 @@ private fun buildRenderProJson(s: StudioSessionState): String {
             s.renderProP1.roundToInt().coerceIn(1, 64),
             s.renderProP2.roundToInt().coerceIn(1, 64)
         )
+        "filter.render.lightingEffects" -> String.format(
+            loc,
+            """{"lightType":"%s","intensity":%d,"angle":%d,"elevation":%d,"cone":%d,"hotspot":%d,"gloss":%d,"metallic":%d,"exposure":%d,"ambience":%d,"texture":"%s","height":%d,"whiteIsHigh":%s}""",
+            if (s.lightFxType in listOf("spot", "point", "infinite")) s.lightFxType else "spot",
+            s.lightFxIntensity.roundToInt().coerceIn(-100, 100),
+            s.lightFxAngle.roundToInt().coerceIn(-180, 180),
+            s.lightFxElevation.roundToInt().coerceIn(0, 90),
+            s.lightFxCone.roundToInt().coerceIn(1, 89),
+            s.lightFxHotspot.roundToInt().coerceIn(0, 100),
+            s.lightFxGloss.roundToInt().coerceIn(-100, 100),
+            s.lightFxMetallic.roundToInt().coerceIn(-100, 100),
+            s.lightFxExposure.roundToInt().coerceIn(-100, 100),
+            s.lightFxAmbience.roundToInt().coerceIn(-100, 100),
+            if (s.lightFxTexture in listOf("none", "red", "green", "blue", "alpha", "luminance")) s.lightFxTexture else "none",
+            s.lightFxHeight.roundToInt().coerceIn(0, 100),
+            if (s.lightFxWhiteHigh) "true" else "false"
+        )
+        "filter.render.relight" -> String.format(
+            loc,
+            """{"angle":%d,"elevation":%d,"intensity":%d,"ambient":%d,"warmth":%d,"softness":%d}""",
+            s.relightAngle.roundToInt().coerceIn(-180, 180),
+            s.relightElevation.roundToInt().coerceIn(0, 90),
+            s.relightIntensity.roundToInt().coerceIn(0, 100),
+            s.relightAmbient.roundToInt().coerceIn(0, 100),
+            s.relightWarmth.roundToInt().coerceIn(-100, 100),
+            s.relightSoftness.roundToInt().coerceIn(1, 100)
+        )
         "filter.render.flame" -> {
             val useCol = s.flameColorHex.isNotBlank()
             val colPart = if (useCol) String.format(loc, ""","useCustomColor":true,"color":"%s" """, s.flameColorHex).trimEnd() else ""
@@ -195,6 +222,19 @@ internal fun RenderLightingProPanel(
                     onClick = {
                         s.renderProCmd = spec.cmdId
                         when (spec.cmdId) {
+                            "filter.render.lightingEffects" -> {
+                                s.lightFxType = "spot"; s.lightFxIntensity = 75f
+                                s.lightFxAngle = 135f; s.lightFxElevation = 45f
+                                s.lightFxCone = 45f; s.lightFxHotspot = 50f
+                                s.lightFxGloss = 0f; s.lightFxMetallic = 0f
+                                s.lightFxExposure = 0f; s.lightFxAmbience = 8f
+                                s.lightFxTexture = "none"; s.lightFxHeight = 50f; s.lightFxWhiteHigh = true
+                            }
+                            "filter.render.relight" -> {
+                                s.relightAngle = 45f; s.relightElevation = 40f
+                                s.relightIntensity = 40f; s.relightAmbient = 55f
+                                s.relightWarmth = 0f; s.relightSoftness = 25f
+                            }
                             "filter.render.tree" -> { s.renderProP1 = 1f; s.renderProP2 = 55f; s.renderProP3 = 100f }
                             "filter.render.fibers" -> { s.renderProP1 = 16f; s.renderProP2 = 4f }
                             "filter.render.pictureFrame" -> { s.renderProMode = "vineWithFlowers" }
@@ -212,6 +252,66 @@ internal fun RenderLightingProPanel(
         }
 
         when (s.renderProCmd) {
+            "filter.render.lightingEffects" -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("spot" to "Spot Işık", "point" to "Nokta Işık", "infinite" to "Sonsuz Işık").forEach { (id, lbl) ->
+                        ProPill(
+                            selected = s.lightFxType == id,
+                            onClick = { s.lightFxType = id; triggerPreview() },
+                            label = { Text(lbl, fontSize = 10.sp) }
+                        )
+                    }
+                }
+                CompactSliderRow("Işık Gücü", "${s.lightFxIntensity.roundToInt()}", s.lightFxIntensity, range = -100f..100f, defaultValue = 75f, onChange = { s.lightFxIntensity = it; triggerPreview() })
+                CompactSliderRow("Işık Açısı", "${s.lightFxAngle.roundToInt()}°", s.lightFxAngle, range = -180f..180f, defaultValue = 135f, onChange = { s.lightFxAngle = it; triggerPreview() })
+                CompactSliderRow("Yükseklik", "${s.lightFxElevation.roundToInt()}°", s.lightFxElevation, range = 0f..90f, defaultValue = 45f, onChange = { s.lightFxElevation = it; triggerPreview() })
+                if (s.lightFxType == "spot") {
+                    CompactSliderRow("Koni Açısı", "${s.lightFxCone.roundToInt()}°", s.lightFxCone, range = 1f..89f, defaultValue = 45f, onChange = { s.lightFxCone = it; triggerPreview() })
+                    CompactSliderRow("Odak Noktası", "%${s.lightFxHotspot.roundToInt()}", s.lightFxHotspot, range = 0f..100f, defaultValue = 50f, onChange = { s.lightFxHotspot = it; triggerPreview() })
+                }
+                CompactSliderRow("Parlaklık", "${s.lightFxGloss.roundToInt()}", s.lightFxGloss, range = -100f..100f, defaultValue = 0f, onChange = { s.lightFxGloss = it; triggerPreview() })
+                CompactSliderRow("Metalik", "${s.lightFxMetallic.roundToInt()}", s.lightFxMetallic, range = -100f..100f, defaultValue = 0f, onChange = { s.lightFxMetallic = it; triggerPreview() })
+                CompactSliderRow("Pozlama", "${s.lightFxExposure.roundToInt()}", s.lightFxExposure, range = -100f..100f, defaultValue = 0f, onChange = { s.lightFxExposure = it; triggerPreview() })
+                CompactSliderRow("Ortam Işığı", "${s.lightFxAmbience.roundToInt()}", s.lightFxAmbience, range = -100f..100f, defaultValue = 8f, onChange = { s.lightFxAmbience = it; triggerPreview() })
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "none" to "Doku Yok",
+                        "luminance" to "Parlaklık",
+                        "red" to "Kırmızı",
+                        "green" to "Yeşil",
+                        "blue" to "Mavi",
+                        "alpha" to "Alfa"
+                    ).forEach { (id, lbl) ->
+                        ProPill(
+                            selected = s.lightFxTexture == id,
+                            onClick = { s.lightFxTexture = id; triggerPreview() },
+                            label = { Text(lbl, fontSize = 10.sp) }
+                        )
+                    }
+                }
+                if (s.lightFxTexture != "none") {
+                    CompactSliderRow("Kabartma Yüksekliği", "%${s.lightFxHeight.roundToInt()}", s.lightFxHeight, range = 0f..100f, defaultValue = 50f, onChange = { s.lightFxHeight = it; triggerPreview() })
+                    ProPill(
+                        selected = s.lightFxWhiteHigh,
+                        onClick = { s.lightFxWhiteHigh = !s.lightFxWhiteHigh; triggerPreview() },
+                        label = { Text(if (s.lightFxWhiteHigh) "Beyaz Yüksek ✓" else "Siyah Yüksek", fontSize = 10.sp) }
+                    )
+                }
+            }
+            "filter.render.relight" -> {
+                CompactSliderRow("Işık Açısı", "${s.relightAngle.roundToInt()}°", s.relightAngle, range = -180f..180f, defaultValue = 45f, onChange = { s.relightAngle = it; triggerPreview() })
+                CompactSliderRow("Yükseklik", "${s.relightElevation.roundToInt()}°", s.relightElevation, range = 0f..90f, defaultValue = 40f, onChange = { s.relightElevation = it; triggerPreview() })
+                CompactSliderRow("Yoğunluk", "%${s.relightIntensity.roundToInt()}", s.relightIntensity, range = 0f..100f, defaultValue = 40f, onChange = { s.relightIntensity = it; triggerPreview() })
+                CompactSliderRow("Ortam Işığı", "%${s.relightAmbient.roundToInt()}", s.relightAmbient, range = 0f..100f, defaultValue = 55f, onChange = { s.relightAmbient = it; triggerPreview() })
+                CompactSliderRow("Sıcaklık", "${s.relightWarmth.roundToInt()}", s.relightWarmth, range = -100f..100f, defaultValue = 0f, onChange = { s.relightWarmth = it; triggerPreview() })
+                CompactSliderRow("Yumuşaklık", "%${s.relightSoftness.roundToInt()}", s.relightSoftness, range = 1f..100f, defaultValue = 25f, onChange = { s.relightSoftness = it; triggerPreview() })
+            }
             "filter.render.tree" -> {
                 CompactSliderRow("Ağaç Türü", "#${s.renderProP1.roundToInt()}", s.renderProP1, range = 1f..34f, defaultValue = 1f, onChange = { s.renderProP1 = it; triggerPreview() })
                 CompactSliderRow("Yaprak Yoğunluğu", "%${s.renderProP2.roundToInt()}", s.renderProP2, range = 0f..100f, defaultValue = 55f, onChange = { s.renderProP2 = it; triggerPreview() })

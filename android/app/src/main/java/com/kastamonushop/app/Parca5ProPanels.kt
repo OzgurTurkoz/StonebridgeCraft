@@ -777,10 +777,10 @@ private val FILTER_PRO_SPECS = listOf(
     FilterProSpec("filter.blur.surfaceBlur", "Yüzey Bulanıklığı", 0, d1 = 0f, d2 = 0f),
     FilterProSpec("filter.blur.boxBlur", "Kutu Bulanıklığı", 0, d1 = 0f),
     FilterProSpec("filter.blur.smartBlur", "Akıllı Bulanıklık", 0, d1 = 0f, d2 = 0f),
-    FilterProSpec("filter.blurGallery.fieldBlur", "Alan Bulanıklığı", 0),
-    FilterProSpec("filter.blurGallery.spinBlur", "Döndürme Bulanıklığı", 0),
-    FilterProSpec("filter.blurGallery.pathBlur", "Yol Bulanıklığı", 0),
-    FilterProSpec("filter.blur.shapeBlur", "Şekil Bulanıklığı", 0),
+    FilterProSpec("filter.blurGallery.fieldBlur", "Alan Bulanıklığı", 0, d1 = 0f, d2 = 50f, d3 = 50f),
+    FilterProSpec("filter.blurGallery.spinBlur", "Döndürme Bulanıklığı", 0, d1 = 0f, d2 = 35f, d3 = 50f),
+    FilterProSpec("filter.blurGallery.pathBlur", "Yol Bulanıklığı", 0, d1 = 0f, d2 = 0f, d3 = 0f),
+    FilterProSpec("filter.blur.shapeBlur", "Şekil Bulanıklığı", 0, d1 = 0f, dMode = "circle"),
     // Tab 1: Keskinleştir
     FilterProSpec("filter.sharpen.unsharpMask", "Keskinlik Maskesi", 1, d1 = 0f, d2 = 0f, d3 = 0f),
     FilterProSpec("filter.sharpen.smartSharpen", "Akıllı Keskinleştir", 1, d1 = 0f, d2 = 0f, d3 = 0f),
@@ -801,12 +801,12 @@ private val FILTER_PRO_SPECS = listOf(
     FilterProSpec("filter.distort.pinch", "Kıstır (Pinch)", 4, d1 = 0f),
     FilterProSpec("filter.distort.ripple", "Dalgalanma (Ripple)", 4, d1 = 0f, dMode = "medium"),
     FilterProSpec("filter.distort.polarCoordinates", "Polar Koordinat", 4, dMode = "rectangularToPolar"),
-    FilterProSpec("filter.distort.zigZag", "Zikzak", 4),
-    FilterProSpec("filter.distort.shear", "Kaydır / Eğ", 4),
-    FilterProSpec("filter.stylize.extrude", "3D Kabartma", 4),
-    FilterProSpec("filter.stylize.traceContour", "Kontur İzle", 4),
-    FilterProSpec("filter.stylize.tiles", "Döşeme (Tiles)", 4),
-    FilterProSpec("filter.stylize.diffuse", "Yayılma (Diffuse)", 4)
+    FilterProSpec("filter.distort.zigZag", "Zikzak", 4, d1 = 0f, d2 = 5f, dMode = "pondRipples"),
+    FilterProSpec("filter.distort.shear", "Kaydır / Eğ", 4, d1 = 0f, dMode = "wrap"),
+    FilterProSpec("filter.stylize.extrude", "3D Kabartma", 4, d1 = 30f, d2 = 0f, dMode = "blocks"),
+    FilterProSpec("filter.stylize.traceContour", "Kontur İzle", 4, d1 = 128f, dMode = "lower"),
+    FilterProSpec("filter.stylize.tiles", "Döşeme (Tiles)", 4, d1 = 10f, d2 = 0f, dMode = "background"),
+    FilterProSpec("filter.stylize.diffuse", "Yayılma (Diffuse)", 4, dMode = "normal")
 )
 
 private fun buildFilterProJson(s: StudioSessionState): String {
@@ -828,6 +828,87 @@ private fun buildFilterProJson(s: StudioSessionState): String {
         "filter.distort.pinch" -> String.format(loc, """{"amount":%.1f}""", s.filterProP1.coerceIn(-100f, 100f))
         "filter.distort.ripple" -> String.format(loc, """{"amount":%.1f,"size":"%s"}""", s.filterProP1.coerceIn(-500f, 500f), if (s.filterProMode in listOf("small", "medium", "large")) s.filterProMode else "medium")
         "filter.distort.polarCoordinates" -> String.format(loc, """{"mode":"%s"}""", if (s.filterProMode == "polarToRectangular") "polarToRectangular" else "rectangularToPolar")
+        "filter.blurGallery.fieldBlur" -> String.format(
+            loc,
+            """{"blur":%.1f,"centerX":%.3f,"centerY":%.3f}""",
+            s.filterProP1.coerceIn(0f, 500f),
+            (s.filterProP2 / 100f).coerceIn(0f, 1f),
+            (s.filterProP3 / 100f).coerceIn(0f, 1f)
+        )
+        "filter.blurGallery.spinBlur" -> {
+            val r = (s.filterProP2 / 100f).coerceIn(0.05f, 1f)
+            String.format(
+                loc,
+                """{"blurAngle":%.1f,"centerX":%.3f,"centerY":0.5,"radiusX":%.3f,"radiusY":%.3f}""",
+                s.filterProP1.coerceIn(0f, 360f),
+                (s.filterProP3 / 100f).coerceIn(0f, 1f),
+                r,
+                r
+            )
+        }
+        "filter.blurGallery.pathBlur" -> {
+            val rad = Math.toRadians(s.filterProP3.toDouble())
+            val dx = (0.3 * kotlin.math.cos(rad)).toFloat()
+            val dy = (0.3 * kotlin.math.sin(rad)).toFloat()
+            String.format(
+                loc,
+                """{"speed":%.1f,"taper":%.1f,"startX":%.3f,"startY":%.3f,"endX":%.3f,"endY":%.3f}""",
+                s.filterProP1.coerceIn(0f, 500f),
+                s.filterProP2.coerceIn(0f, 100f),
+                (0.5f - dx).coerceIn(0f, 1f),
+                (0.5f - dy).coerceIn(0f, 1f),
+                (0.5f + dx).coerceIn(0f, 1f),
+                (0.5f + dy).coerceIn(0f, 1f)
+            )
+        }
+        "filter.blur.shapeBlur" -> {
+            val shapes = listOf("circle", "ring", "square", "diamond", "triangle", "hexagon", "star", "heart", "cross")
+            String.format(
+                loc,
+                """{"radius":%.1f,"shape":"%s"}""",
+                s.filterProP1.coerceIn(5f, 1000f),
+                if (s.filterProMode in shapes) s.filterProMode else "circle"
+            )
+        }
+        "filter.distort.zigZag" -> String.format(
+            loc,
+            """{"amount":%.1f,"ridges":%d,"style":"%s"}""",
+            s.filterProP1.coerceIn(-100f, 100f),
+            s.filterProP2.roundToInt().coerceIn(0, 20),
+            if (s.filterProMode in listOf("pondRipples", "outFromCenter", "aroundCenter")) s.filterProMode else "pondRipples"
+        )
+        "filter.distort.shear" -> String.format(
+            loc,
+            """{"amount":%.1f,"undefinedAreas":"%s"}""",
+            s.filterProP1.coerceIn(-100f, 100f),
+            if (s.filterProMode == "repeat") "repeat" else "wrap"
+        )
+        "filter.stylize.extrude" -> String.format(
+            loc,
+            """{"type":"%s","size":%d,"depth":%d,"depthMode":"%s"}""",
+            if (s.filterProMode == "pyramids") "pyramids" else "blocks",
+            s.filterProP1.roundToInt().coerceIn(2, 255),
+            s.filterProP2.roundToInt().coerceIn(1, 255),
+            if (s.filterProFlag) "levelBased" else "random"
+        )
+        "filter.stylize.traceContour" -> String.format(
+            loc,
+            """{"level":%d,"edge":"%s"}""",
+            s.filterProP1.roundToInt().coerceIn(0, 255),
+            if (s.filterProMode == "upper") "upper" else "lower"
+        )
+        "filter.stylize.tiles" -> String.format(
+            loc,
+            """{"count":%d,"maxOffset":%d,"fill":"%s"}""",
+            s.filterProP1.roundToInt().coerceIn(1, 99),
+            s.filterProP2.roundToInt().coerceIn(1, 99),
+            if (s.filterProMode in listOf("background", "foreground", "inverse", "unaltered")) s.filterProMode else "background"
+        )
+        "filter.stylize.diffuse" -> String.format(
+            loc,
+            """{"mode":"%s"}""",
+            if (s.filterProMode in listOf("normal", "darkenOnly", "lightenOnly", "anisotropic")) s.filterProMode else "normal"
+        )
         else -> "{}"
     }
 }
@@ -850,8 +931,12 @@ internal fun FilterStudioProPanel(
             "filter.blur.surfaceBlur", "filter.blur.boxBlur", "filter.blur.smartBlur",
             "filter.sharpen.unsharpMask", "filter.sharpen.smartSharpen", "filter.other.highPass",
             "filter.noise.addNoise", "filter.noise.reduceNoise", "filter.noise.dustAndScratches",
-            "filter.noise.median", "filter.distort.pinch", "filter.distort.ripple" ->
+            "filter.noise.median", "filter.distort.pinch", "filter.distort.ripple",
+            "filter.blurGallery.fieldBlur", "filter.blurGallery.spinBlur", "filter.blurGallery.pathBlur",
+            "filter.blur.shapeBlur", "filter.distort.zigZag", "filter.distort.shear" ->
                 kotlin.math.abs(s.filterProP1) < 0.05f
+            "filter.stylize.extrude", "filter.stylize.tiles" ->
+                kotlin.math.abs(s.filterProP2) < 0.5f
             "filter.other.offset" ->
                 kotlin.math.abs(s.filterProP1) < 0.5f && kotlin.math.abs(s.filterProP2) < 0.5f
             "image.adjustments.hdrToning" ->
@@ -1037,6 +1122,96 @@ internal fun FilterStudioProPanel(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ProPill(selected = s.filterProMode != "polarToRectangular", onClick = { s.filterProMode = "rectangularToPolar"; triggerPreview() }, label = { Text("Dikdörtgen → Polar", fontSize = 10.sp) })
                     ProPill(selected = s.filterProMode == "polarToRectangular", onClick = { s.filterProMode = "polarToRectangular"; triggerPreview() }, label = { Text("Polar → Dikdörtgen", fontSize = 10.sp) })
+                }
+            }
+            "filter.blurGallery.fieldBlur" -> {
+                CompactSliderRow("Bulanıklık", "${s.filterProP1.roundToInt()} px", s.filterProP1, 0f..120f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Merkez X", "%${s.filterProP2.roundToInt()}", s.filterProP2, 0f..100f, defaultValue = 50f, onChange = { s.filterProP2 = it; triggerPreview() })
+                CompactSliderRow("Merkez Y", "%${s.filterProP3.roundToInt()}", s.filterProP3, 0f..100f, defaultValue = 50f, onChange = { s.filterProP3 = it; triggerPreview() })
+            }
+            "filter.blurGallery.spinBlur" -> {
+                CompactSliderRow("Döndürme Açısı", "${s.filterProP1.roundToInt()}°", s.filterProP1, 0f..180f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Yarıçap", "%${s.filterProP2.roundToInt()}", s.filterProP2, 5f..100f, defaultValue = 35f, onChange = { s.filterProP2 = it; triggerPreview() })
+                CompactSliderRow("Merkez X", "%${s.filterProP3.roundToInt()}", s.filterProP3, 0f..100f, defaultValue = 50f, onChange = { s.filterProP3 = it; triggerPreview() })
+            }
+            "filter.blurGallery.pathBlur" -> {
+                CompactSliderRow("Hız", "${s.filterProP1.roundToInt()}%", s.filterProP1, 0f..250f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Sivrilme", "%${s.filterProP2.roundToInt()}", s.filterProP2, 0f..100f, defaultValue = 0f, onChange = { s.filterProP2 = it; triggerPreview() })
+                CompactSliderRow("Yön Açısı", "${s.filterProP3.roundToInt()}°", s.filterProP3, -180f..180f, defaultValue = 0f, onChange = { s.filterProP3 = it; triggerPreview() })
+            }
+            "filter.blur.shapeBlur" -> {
+                CompactSliderRow("Yarıçap", "${s.filterProP1.roundToInt()} px", s.filterProP1, 0f..80f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "circle" to "Daire", "ring" to "Halka", "square" to "Kare",
+                        "diamond" to "Elmas", "triangle" to "Üçgen", "hexagon" to "Altıgen",
+                        "star" to "Yıldız", "heart" to "Kalp", "cross" to "Artı"
+                    ).forEach { (id, lbl) ->
+                        ProPill(selected = s.filterProMode == id, onClick = { s.filterProMode = id; triggerPreview() }, label = { Text(lbl, fontSize = 10.sp) })
+                    }
+                }
+            }
+            "filter.distort.zigZag" -> {
+                CompactSliderRow("Miktar", "%${s.filterProP1.roundToInt()}", s.filterProP1, -100f..100f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Dalga Sayısı", "${s.filterProP2.roundToInt()}", s.filterProP2, 1f..20f, defaultValue = 5f, onChange = { s.filterProP2 = it; triggerPreview() })
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("pondRipples" to "Gölet Dalgası", "outFromCenter" to "Merkezden Dışa", "aroundCenter" to "Merkez Çevresi").forEach { (id, lbl) ->
+                        ProPill(selected = s.filterProMode == id, onClick = { s.filterProMode = id; triggerPreview() }, label = { Text(lbl, fontSize = 10.sp) })
+                    }
+                }
+            }
+            "filter.distort.shear" -> {
+                CompactSliderRow("Eğme Miktarı", "%${s.filterProP1.roundToInt()}", s.filterProP1, -100f..100f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ProPill(selected = s.filterProMode != "repeat", onClick = { s.filterProMode = "wrap"; triggerPreview() }, label = { Text("Sar (Wrap)", fontSize = 10.sp) })
+                    ProPill(selected = s.filterProMode == "repeat", onClick = { s.filterProMode = "repeat"; triggerPreview() }, label = { Text("Kenar Tekrarla", fontSize = 10.sp) })
+                }
+            }
+            "filter.stylize.extrude" -> {
+                CompactSliderRow("Boyut", "${s.filterProP1.roundToInt()} px", s.filterProP1, 2f..100f, defaultValue = 30f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Derinlik", "${s.filterProP2.roundToInt()}", s.filterProP2, 0f..120f, defaultValue = 0f, onChange = { s.filterProP2 = it; triggerPreview() })
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ProPill(selected = s.filterProMode != "pyramids", onClick = { s.filterProMode = "blocks"; triggerPreview() }, label = { Text("Bloklar", fontSize = 10.sp) })
+                    ProPill(selected = s.filterProMode == "pyramids", onClick = { s.filterProMode = "pyramids"; triggerPreview() }, label = { Text("Piramitler", fontSize = 10.sp) })
+                    ProPill(selected = s.filterProFlag, onClick = { s.filterProFlag = !s.filterProFlag; triggerPreview() }, label = { Text(if (s.filterProFlag) "Seviye Bazlı" else "Rastgele Derinlik", fontSize = 10.sp) })
+                }
+            }
+            "filter.stylize.traceContour" -> {
+                CompactSliderRow("Seviye", "${s.filterProP1.roundToInt()}", s.filterProP1, 0f..255f, defaultValue = 128f, onChange = { s.filterProP1 = it; triggerPreview() })
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ProPill(selected = s.filterProMode != "upper", onClick = { s.filterProMode = "lower"; triggerPreview() }, label = { Text("Alt Kenar", fontSize = 10.sp) })
+                    ProPill(selected = s.filterProMode == "upper", onClick = { s.filterProMode = "upper"; triggerPreview() }, label = { Text("Üst Kenar", fontSize = 10.sp) })
+                }
+            }
+            "filter.stylize.tiles" -> {
+                CompactSliderRow("Karo Sayısı", "${s.filterProP1.roundToInt()}", s.filterProP1, 2f..50f, defaultValue = 10f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Maks. Kayma", "%${s.filterProP2.roundToInt()}", s.filterProP2, 0f..50f, defaultValue = 0f, onChange = { s.filterProP2 = it; triggerPreview() })
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("background" to "Arka Plan", "foreground" to "Ön Plan", "inverse" to "Ters Renk", "unaltered" to "Orijinal").forEach { (id, lbl) ->
+                        ProPill(selected = s.filterProMode == id, onClick = { s.filterProMode = id; triggerPreview() }, label = { Text(lbl, fontSize = 10.sp) })
+                    }
+                }
+            }
+            "filter.stylize.diffuse" -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("normal" to "Normal", "darkenOnly" to "Koyulaştır", "lightenOnly" to "Açıklaştır", "anisotropic" to "Anizotropik").forEach { (id, lbl) ->
+                        ProPill(selected = s.filterProMode == id, onClick = { s.filterProMode = id; triggerPreview() }, label = { Text(lbl, fontSize = 10.sp) })
+                    }
                 }
             }
             else -> {

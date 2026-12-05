@@ -15257,7 +15257,8 @@ impl KastamonuEngine {
                         };
                         obj.insert(k.to_string(), json!(iv));
                     } else {
-                        let scaled = (v * scale).max(0.5);
+                        let min_r = if cmd_id == "filter.blur.shapeBlur" { 5.0 } else { 0.5 };
+                        let scaled = (v * scale).max(min_r);
                         obj.insert(k.to_string(), json!(scaled));
                     }
                 }
@@ -22908,5 +22909,40 @@ LUT_3D_SIZE 2
         .to_string();
         eng.apply_filter_pro("filter.filterGallery".into(), stack_json)
             .expect("multi-effect gallery stack with custom params");
+    }
+
+    #[test]
+    fn test_v2953_render_lighting_and_ten_filter_studio_params() {
+        let eng = test_engine();
+        eng.new_document("render_and_10_filters".into(), 96, 96).expect("new_doc");
+        let pts_json = json!([[10.0, 20.0], [48.0, 50.0], [86.0, 76.0]]).to_string();
+        eng.apply_bezier_path_pro(pts_json, false, "stroke".into(), 20.0, "#2563EB".into())
+            .expect("seed stroke");
+
+        let cases: &[(&str, Value)] = &[
+            ("filter.render.lightingEffects", json!({
+                "lightType": "spot", "intensity": 80, "angle": 120, "elevation": 45,
+                "cone": 50, "hotspot": 55, "gloss": 15, "metallic": 10,
+                "exposure": 5, "ambience": 12, "texture": "luminance", "height": 40, "whiteIsHigh": true
+            })),
+            ("filter.render.relight", json!({
+                "angle": 60, "elevation": 35, "intensity": 55, "ambient": 50, "warmth": 20, "softness": 30
+            })),
+            ("filter.blurGallery.fieldBlur", json!({"blur": 12.0, "centerX": 0.5, "centerY": 0.5})),
+            ("filter.blurGallery.spinBlur", json!({"blurAngle": 20.0, "centerX": 0.5, "centerY": 0.5, "radiusX": 0.35, "radiusY": 0.35})),
+            ("filter.blurGallery.pathBlur", json!({"speed": 30.0, "taper": 15.0, "startX": 0.2, "startY": 0.5, "endX": 0.8, "endY": 0.5})),
+            ("filter.blur.shapeBlur", json!({"radius": 8.0, "shape": "hexagon"})),
+            ("filter.distort.zigZag", json!({"amount": 25.0, "ridges": 6, "style": "pondRipples"})),
+            ("filter.distort.shear", json!({"amount": 20.0, "undefinedAreas": "wrap"})),
+            ("filter.stylize.extrude", json!({"type": "blocks", "size": 16, "depth": 20, "depthMode": "random"})),
+            ("filter.stylize.traceContour", json!({"level": 128, "edge": "lower"})),
+            ("filter.stylize.tiles", json!({"count": 12, "maxOffset": 10, "fill": "background"})),
+            ("filter.stylize.diffuse", json!({"mode": "anisotropic"})),
+        ];
+
+        for (cmd_id, params) in cases {
+            eng.apply_filter_pro((*cmd_id).to_string(), params.to_string())
+                .unwrap_or_else(|e| panic!("{cmd_id} failed with params {params}: {e:?}"));
+        }
     }
 }
