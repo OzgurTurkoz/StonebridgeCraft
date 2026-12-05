@@ -1799,6 +1799,44 @@ fn history_past_len(session: &Session) -> usize {
     session.active().map(|st| st.history.past_len()).unwrap_or(0)
 }
 
+fn extract_render_transform_params(cmd_id: &str, params: &mut Value) -> (f64, f64, f64) {
+    let is_movable_render = matches!(
+        cmd_id,
+        "filter.render.tree" | "filter.render.flame" | "filter.render.pictureFrame"
+    );
+    if !is_movable_render {
+        return (0.0, 0.0, 1.0);
+    }
+    if let Some(obj) = params.as_object_mut() {
+        let ox = obj.remove("offsetXNorm").and_then(|v| v.as_f64()).unwrap_or(0.0).clamp(-1.0, 1.0);
+        let oy = obj.remove("offsetYNorm").and_then(|v| v.as_f64()).unwrap_or(0.0).clamp(-1.0, 1.0);
+        let rs = obj.remove("renderScale").and_then(|v| v.as_f64()).unwrap_or(1.0).clamp(0.25, 2.5);
+        return (ox, oy, rs);
+    }
+    (0.0, 0.0, 1.0)
+}
+
+fn apply_render_transform_if_needed(session: &mut Session, ox: f64, oy: f64, rs: f64) {
+    if ox.abs() <= 1e-4 && oy.abs() <= 1e-4 && (rs - 1.0).abs() <= 1e-3 {
+        return;
+    }
+    let (doc_w, doc_h) = match session.active() {
+        Some(ds) => (ds.doc().size.width.max(1) as f64, ds.doc().size.height.max(1) as f64),
+        None => return,
+    };
+    let _ = session.execute(
+        "edit.transform",
+        json!({
+            "dx": ox * doc_w,
+            "dy": oy * doc_h,
+            "scaleX": (rs * 100.0).clamp(25.0, 250.0),
+            "scaleY": (rs * 100.0).clamp(25.0, 250.0),
+            "rotate": 0.0,
+            "interpolation": "bicubic"
+        }),
+    );
+}
+
 fn collapse_history_since(session: &mut Session, before_past_len: usize, label: Option<&str>) {
     if let Some(st) = session.active_mut() {
         while st.history.past_len() > before_past_len + 1 {
@@ -15413,48 +15451,10 @@ impl KastamonuEngine {
 
     // --- Filter Studio Pro (512px live proxy + full-res commit) ---
 
-    fn extract_render_transform_params(cmd_id: &str, params: &mut Value) -> (f64, f64, f64) {
-        let is_movable_render = matches!(
-            cmd_id,
-            "filter.render.tree" | "filter.render.flame" | "filter.render.pictureFrame"
-        );
-        if !is_movable_render {
-            return (0.0, 0.0, 1.0);
-        }
-        if let Some(obj) = params.as_object_mut() {
-            let ox = obj.remove("offsetXNorm").and_then(|v| v.as_f64()).unwrap_or(0.0).clamp(-1.0, 1.0);
-            let oy = obj.remove("offsetYNorm").and_then(|v| v.as_f64()).unwrap_or(0.0).clamp(-1.0, 1.0);
-            let rs = obj.remove("renderScale").and_then(|v| v.as_f64()).unwrap_or(1.0).clamp(0.25, 2.5);
-            return (ox, oy, rs);
-        }
-        (0.0, 0.0, 1.0)
-    }
-
-    fn apply_render_transform_if_needed(session: &mut Session, ox: f64, oy: f64, rs: f64) {
-        if ox.abs() <= 1e-4 && oy.abs() <= 1e-4 && (rs - 1.0).abs() <= 1e-3 {
-            return;
-        }
-        let (doc_w, doc_h) = match session.active() {
-            Some(ds) => (ds.doc().width() as f64, ds.doc().height() as f64),
-            None => return,
-        };
-        let _ = session.execute(
-            "edit.transform",
-            json!({
-                "dx": ox * doc_w,
-                "dy": oy * doc_h,
-                "scaleX": (rs * 100.0).clamp(25.0, 250.0),
-                "scaleY": (rs * 100.0).clamp(25.0, 250.0),
-                "rotate": 0.0,
-                "interpolation": "bicubic"
-            }),
-        );
-    }
-
     pub fn update_proxy_filter_pro(&self, cmd_id: String, params_json: String) -> Result<(), EngineError> {
         let mut params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
-        let (render_ox, render_oy, render_scale) = Self::extract_render_transform_params(&cmd_id, &mut params);
+        let (render_ox, render_oy, render_scale) = extract_render_transform_params(&cmd_id, &mut params);
         let mut guard = self.core.lock();
         ensure_proxy_preview_sized_locked(&mut guard, 512)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
@@ -15495,7 +15495,7 @@ impl KastamonuEngine {
             ps.set_active_layer(Some(aid));
         }
         if ps.execute(&cmd_id, params).is_ok() {
-            Self::apply_render_transform_if_needed(&mut ps, render_ox, render_oy, render_scale);
+            apply_render_transform_if_needed(&mut ps, render_ox, render_oy, render_scale);
         }
         proxy.session = ps;
         proxy.selection_only = false;
@@ -15506,7 +15506,7 @@ impl KastamonuEngine {
     pub fn apply_filter_pro(&self, cmd_id: String, params_json: String) -> Result<DocumentInfo, EngineError> {
         let mut params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
-        let (render_ox, render_oy, render_scale) = Self::extract_render_transform_params(&cmd_id, &mut params);
+        let (render_ox, render_oy, render_scale) = extract_render_transform_params(&cmd_id, &mut params);
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -15514,7 +15514,7 @@ impl KastamonuEngine {
         guard.session.execute(&cmd_id, params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         if render_ox.abs() > 1e-4 || render_oy.abs() > 1e-4 || (render_scale - 1.0).abs() > 1e-3 {
-            Self::apply_render_transform_if_needed(&mut guard.session, render_ox, render_oy, render_scale);
+            apply_render_transform_if_needed(&mut guard.session, render_ox, render_oy, render_scale);
             collapse_history_since(&mut guard.session, before_past, None);
         }
         guard.mark_full_dirty();
