@@ -7684,6 +7684,24 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    @Volatile
+    private var cachedArtGalleryCatalog: Map<String, com.kastamonushop.app.ArtGalleryFilterMeta>? = null
+
+    fun getArtFilterGalleryCatalog(
+        onLoaded: (Map<String, com.kastamonushop.app.ArtGalleryFilterMeta>) -> Unit
+    ) {
+        cachedArtGalleryCatalog?.let { onLoaded(it); return }
+        paintExecutor.execute {
+            val parsed = runCatching {
+                com.kastamonushop.app.parseArtFilterGalleryCatalogJson(
+                    engine.getArtFilterGalleryCatalogJson()
+                )
+            }.getOrDefault(emptyMap())
+            if (parsed.isNotEmpty()) cachedArtGalleryCatalog = parsed
+            viewModelScope.launch(Dispatchers.Main) { onLoaded(parsed) }
+        }
+    }
+
     fun updateProxyFilterPro(cmdId: String, paramsJson: String) {
         enqueueProxyJob(ProxyJob.FilterPro(cmdId, paramsJson))
     }

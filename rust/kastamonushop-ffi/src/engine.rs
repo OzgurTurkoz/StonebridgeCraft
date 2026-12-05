@@ -15287,6 +15287,30 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
+    /// Returns the canonical upstream Filter Gallery catalogue JSON for all 47 artistic filters
+    /// directly from `photocraft_algo::GalleryFilter::ALL` (key, name, category, command, params, usesColours).
+    pub fn get_art_filter_gallery_catalog_json(&self) -> Result<String, EngineError> {
+        let filters: Vec<Value> = photocraft_algo::GalleryFilter::ALL
+            .iter()
+            .map(|f| {
+                json!({
+                    "key": f.key(),
+                    "name": f.name(),
+                    "category": f.category(),
+                    "command": f.command_id(),
+                    "params": f.params_doc(),
+                    "usesColours": f.uses_colours(),
+                })
+            })
+            .collect();
+        let catalog = json!({
+            "categories": photocraft_algo::GALLERY_CATEGORIES,
+            "filters": filters,
+        });
+        serde_json::to_string(&catalog)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })
+    }
+
     // --- Visual History & Snapshots ---
 
     pub fn get_history_panel_data(&self) -> Result<HistoryPanelData, EngineError> {
@@ -22818,5 +22842,71 @@ LUT_3D_SIZE 2
         let pts_json = json!([[16.0, 48.0], [48.0, 40.0], [80.0, 52.0]]).to_string();
         eng.apply_bezier_path_pro(pts_json, false, "stroke".into(), 14.0, "#2563EB".into())
             .expect("stroke with pro dynamics must succeed");
+    }
+
+    #[test]
+    fn test_v2952_art_filter_gallery_catalog_and_params() {
+        let eng = test_engine();
+        eng.new_document("art_gallery_params".into(), 96, 96).expect("new_doc");
+        // Paint a colorful gradient/stroke so filters have rich pixel content to transform
+        let pts_json = json!([[8.0, 16.0], [48.0, 48.0], [88.0, 80.0]]).to_string();
+        eng.apply_bezier_path_pro(pts_json, false, "stroke".into(), 22.0, "#E11D48".into())
+            .expect("seed stroke");
+
+        // 1. Verify upstream catalogue exposes all 6 categories and all 47 filters with non-empty params
+        let cat_json = eng.get_art_filter_gallery_catalog_json().expect("catalog json");
+        let cat: Value = serde_json::from_str(&cat_json).expect("valid json");
+        let cats = cat["categories"].as_array().expect("categories array");
+        let filters = cat["filters"].as_array().expect("filters array");
+        assert_eq!(cats.len(), 6, "must expose all 6 gallery categories");
+        assert_eq!(filters.len(), 47, "must expose all 47 gallery filters");
+        for f in filters {
+            assert!(!f["key"].as_str().unwrap_or("").is_empty());
+            assert!(f["command"].as_str().unwrap_or("").starts_with("filter.gallery."));
+            assert!(f["params"].as_str().unwrap_or("").starts_with('{'));
+        }
+
+        // 2. Single filter with Range + Choice params (Paint Daubs)
+        let before = eng.render_thumbnail(96).expect("before thumb");
+        eng.apply_filter_pro(
+            "filter.gallery.paintDaubs".into(),
+            json!({"brushSize": 18, "sharpness": 12, "brushType": "sparkle"}).to_string(),
+        )
+        .expect("paintDaubs with custom params");
+        let after_daubs = eng.render_thumbnail(96).expect("after daubs");
+        assert_ne!(before, after_daubs, "paintDaubs with params must modify pixels");
+
+        // 3. Single filter with Color + Range params (Neon Glow)
+        eng.apply_filter_pro(
+            "filter.gallery.neonGlow".into(),
+            json!({"glowSize": 12, "glowBrightness": 30, "glowColor": "#FF2D95"}).to_string(),
+        )
+        .expect("neonGlow with custom color");
+
+        // 4. Single filter with Bool + Choice + Range params (Texturizer)
+        eng.apply_filter_pro(
+            "filter.gallery.texturizer".into(),
+            json!({"texture": "brick", "scaling": 140, "relief": 25, "light": "topLeft", "invert": true}).to_string(),
+        )
+        .expect("texturizer with bool+choice+range");
+
+        // 5. Multi-effect stack via filter.filterGallery with per-effect custom params & colours
+        let stack_json = json!({
+            "effects": [
+                {
+                    "filter": "coloredPencil",
+                    "params": {"pencilWidth": 8, "strokePressure": 10, "paperBrightness": 30},
+                    "visible": true
+                },
+                {
+                    "filter": "halftonePattern",
+                    "params": {"size": 3, "contrast": 20, "patternType": "circle", "foreground": "#1B365D", "background": "#F5EFE0"},
+                    "visible": true
+                }
+            ]
+        })
+        .to_string();
+        eng.apply_filter_pro("filter.filterGallery".into(), stack_json)
+            .expect("multi-effect gallery stack with custom params");
     }
 }

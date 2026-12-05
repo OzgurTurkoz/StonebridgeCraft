@@ -429,7 +429,7 @@ fun StonebridgeStudioScreen(
                 s.hslTatActive = false; vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
             BottomPanel.ART_GALLERY_PRO_EDIT -> {
-                s.artGalleryStack = emptyList(); vm.endProxyPreview()
+                s.artGalleryStack = emptyList(); s.artGallerySelectedStackIndex = -1; vm.endProxyPreview()
                 s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
             BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT -> {

@@ -2,10 +2,12 @@ package com.kastamonushop.app
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -362,6 +364,9 @@ private val ART_GALLERY_ITEMS = listOf(
     ArtGalleryItem("filter.gallery.texturizer", "Dokulandırma", 5)
 )
 
+private fun parseGallerySwatchColor(hex: String): Color =
+    runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.White)
+
 @Composable
 internal fun ArtFilterGalleryProPanel(
     vm: EditorViewModel,
@@ -371,28 +376,77 @@ internal fun ArtFilterGalleryProPanel(
 ) {
     DisposableEffect(Unit) { onDispose { vm.endProxyPreview() } }
 
+    var catalog by remember { mutableStateOf<Map<String, ArtGalleryFilterMeta>>(emptyMap()) }
+
     val curItem = ART_GALLERY_ITEMS.find { it.cmdId == s.artGalleryCmd } ?: ART_GALLERY_ITEMS.first()
     val tabItems = remember(s.artGalleryTab) { ART_GALLERY_ITEMS.filter { it.tab == s.artGalleryTab } }
 
-    fun buildGalleryStackJson(stack: List<Pair<String, Boolean>>): String {
-        val entries = stack.joinToString(",") { (cmdId, vis) ->
-            val key = cmdId.removePrefix("filter.gallery.")
-            """{"filter":"$key","params":{},"visible":$vis}"""
-        }
-        return """{"effects":[$entries]}"""
-    }
-
-    fun triggerGalleryPreview(stack: List<Pair<String, Boolean>> = s.artGalleryStack, singleCmd: String = s.artGalleryCmd) {
-        val visibleStack = stack.filter { it.second }
+    fun triggerGalleryPreview(
+        stack: List<ArtGalleryStackItem> = s.artGalleryStack,
+        singleCmd: String = s.artGalleryCmd,
+        cat: Map<String, ArtGalleryFilterMeta> = catalog,
+        paramValues: Map<String, Map<String, Any>> = s.artGalleryParamValues
+    ) {
+        val visibleStack = stack.filter { it.visible }
         if (visibleStack.isNotEmpty()) {
-            vm.updateProxyFilterPro("filter.filterGallery", buildGalleryStackJson(stack))
+            vm.updateProxyFilterPro("filter.filterGallery", buildArtGalleryStackJson(stack, cat))
         } else {
-            vm.updateProxyFilterPro(singleCmd, "{}")
+            val meta = cat[singleCmd]
+            val values = paramValues[singleCmd] ?: defaultArtGalleryParamsFor(meta)
+            vm.updateProxyFilterPro(singleCmd, serializeArtGalleryParamsJson(meta, values))
         }
     }
 
     LaunchedEffect(Unit) {
-        triggerGalleryPreview()
+        vm.getArtFilterGalleryCatalog { loaded ->
+            catalog = loaded
+            triggerGalleryPreview(cat = loaded)
+        }
+    }
+
+    val editingStackIdx = if (s.artGallerySelectedStackIndex in s.artGalleryStack.indices) {
+        s.artGallerySelectedStackIndex
+    } else {
+        -1
+    }
+    val editingCmdId = if (editingStackIdx >= 0) s.artGalleryStack[editingStackIdx].cmdId else s.artGalleryCmd
+    val editingItemLabel = ART_GALLERY_ITEMS.find { it.cmdId == editingCmdId }?.labelTr
+        ?: editingCmdId.removePrefix("filter.gallery.")
+    val editingMeta = catalog[editingCmdId]
+    val editingValues = if (editingStackIdx >= 0) {
+        s.artGalleryStack[editingStackIdx].params
+    } else {
+        s.artGalleryParamValues[editingCmdId] ?: defaultArtGalleryParamsFor(editingMeta)
+    }
+
+    fun updateEditingParam(key: String, value: Any) {
+        s.panelHasUnsavedEdits = true
+        if (editingStackIdx >= 0) {
+            val updated = s.artGalleryStack.toMutableList()
+            val prev = updated[editingStackIdx]
+            updated[editingStackIdx] = prev.copy(params = prev.params + (key to value))
+            s.artGalleryStack = updated
+            triggerGalleryPreview(stack = updated)
+        } else {
+            val prevMap = s.artGalleryParamValues[editingCmdId] ?: defaultArtGalleryParamsFor(editingMeta)
+            val nextAll = s.artGalleryParamValues + (editingCmdId to (prevMap + (key to value)))
+            s.artGalleryParamValues = nextAll
+            triggerGalleryPreview(paramValues = nextAll)
+        }
+    }
+
+    fun resetEditingParams() {
+        val defs = defaultArtGalleryParamsFor(editingMeta)
+        if (editingStackIdx >= 0) {
+            val updated = s.artGalleryStack.toMutableList()
+            updated[editingStackIdx] = updated[editingStackIdx].copy(params = defs)
+            s.artGalleryStack = updated
+            triggerGalleryPreview(stack = updated)
+        } else {
+            val nextAll = s.artGalleryParamValues + (editingCmdId to defs)
+            s.artGalleryParamValues = nextAll
+            triggerGalleryPreview(paramValues = nextAll)
+        }
     }
 
     Column(
@@ -403,7 +457,7 @@ internal fun ArtFilterGalleryProPanel(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        val activeStackCount = s.artGalleryStack.count { it.second }
+        val activeStackCount = s.artGalleryStack.count { it.visible }
         BottomEditorHeader(
             title = "Sanat Galerisi (47 Filtre)",
             subtitle = if (activeStackCount > 0) "Efekt Yığını ($activeStackCount filtre)" else curItem.labelTr,
@@ -413,17 +467,20 @@ internal fun ArtFilterGalleryProPanel(
                 if (activeStackCount > 0) {
                     vm.applyFilterPro(
                         cmdId = "filter.filterGallery",
-                        paramsJson = buildGalleryStackJson(s.artGalleryStack),
+                        paramsJson = buildArtGalleryStackJson(s.artGalleryStack, catalog),
                         labelTr = "Sanat Galerisi Yığını ($activeStackCount)",
                         onSuccess = {
                             s.artGalleryStack = emptyList()
+                            s.artGallerySelectedStackIndex = -1
                             onCommitted()
                         }
                     )
                 } else {
+                    val meta = catalog[s.artGalleryCmd]
+                    val vals = s.artGalleryParamValues[s.artGalleryCmd] ?: defaultArtGalleryParamsFor(meta)
                     vm.applyFilterPro(
                         cmdId = s.artGalleryCmd,
-                        paramsJson = "{}",
+                        paramsJson = serializeArtGalleryParamsJson(meta, vals),
                         labelTr = curItem.labelTr,
                         onSuccess = onCommitted
                     )
@@ -441,10 +498,17 @@ internal fun ArtFilterGalleryProPanel(
                 selected = true,
                 onClick = {
                     if (s.artGalleryStack.size < 6) {
-                        val updated = s.artGalleryStack + (s.artGalleryCmd to true)
+                        val meta = catalog[s.artGalleryCmd]
+                        val snapshot = s.artGalleryParamValues[s.artGalleryCmd] ?: defaultArtGalleryParamsFor(meta)
+                        val updated = s.artGalleryStack + ArtGalleryStackItem(
+                            cmdId = s.artGalleryCmd,
+                            visible = true,
+                            params = snapshot
+                        )
                         s.artGalleryStack = updated
+                        s.artGallerySelectedStackIndex = updated.lastIndex
                         s.panelHasUnsavedEdits = true
-                        triggerGalleryPreview(updated, s.artGalleryCmd)
+                        triggerGalleryPreview(stack = updated)
                     } else {
                         vm.showStatus("En fazla 6 sanat efekti üst üste istiflenebilir", 2400L)
                     }
@@ -456,11 +520,12 @@ internal fun ArtFilterGalleryProPanel(
                     selected = s.artGalleryTab == idx,
                     onClick = {
                         s.artGalleryTab = idx
+                        s.artGallerySelectedStackIndex = -1
                         val first = ART_GALLERY_ITEMS.firstOrNull { it.tab == idx }
                         if (first != null) {
                             s.artGalleryCmd = first.cmdId
-                            if (s.artGalleryStack.none { it.second }) {
-                                triggerGalleryPreview(s.artGalleryStack, first.cmdId)
+                            if (s.artGalleryStack.none { it.visible }) {
+                                triggerGalleryPreview(singleCmd = first.cmdId)
                             }
                         }
                     },
@@ -479,14 +544,140 @@ internal fun ArtFilterGalleryProPanel(
                     vm = vm,
                     cmdId = item.cmdId,
                     label = item.labelTr,
-                    selected = s.artGalleryCmd == item.cmdId,
+                    selected = editingStackIdx < 0 && s.artGalleryCmd == item.cmdId,
                     onClick = {
+                        s.artGallerySelectedStackIndex = -1
                         s.artGalleryCmd = item.cmdId
-                        if (s.artGalleryStack.none { it.second }) {
-                            triggerGalleryPreview(s.artGalleryStack, item.cmdId)
+                        if (s.artGalleryStack.none { it.visible }) {
+                            triggerGalleryPreview(singleCmd = item.cmdId)
                         }
                     }
                 )
+            }
+        }
+
+        // Dynamic Upstream Parameter Controls for Active Filter or Selected Stack Layer
+        if (editingMeta != null && editingMeta.params.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF141821))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (editingStackIdx >= 0) {
+                            "Yığın #${editingStackIdx + 1} · $editingItemLabel Ayarları"
+                        } else {
+                            "$editingItemLabel Ayarları"
+                        },
+                        color = StudioV2Colors.Amber,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = { resetEditingParams() },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                    ) {
+                        Text("↺ Varsayılan", color = Color(0xFF9AA4BD), fontSize = 10.sp)
+                    }
+                }
+
+                editingMeta.params.forEach { spec ->
+                    when (spec) {
+                        is ArtGalleryParamSpec.Range -> {
+                            val curVal = ((editingValues[spec.key] as? Number)?.toFloat() ?: spec.default)
+                                .coerceIn(spec.min, spec.max)
+                            CompactSliderRow(
+                                label = spec.labelTr,
+                                valueText = curVal.roundToInt().toString(),
+                                value = curVal,
+                                range = spec.min..spec.max,
+                                defaultValue = spec.default,
+                                onChange = { updateEditingParam(spec.key, it.roundToInt().toFloat()) }
+                            )
+                        }
+                        is ArtGalleryParamSpec.Choice -> {
+                            val curChoice = (editingValues[spec.key] as? String)
+                                ?: spec.options.firstOrNull()?.first.orEmpty()
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(spec.labelTr, color = Color(0xFFB7C0D6), fontSize = 10.5.sp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    spec.options.forEach { (rawKey, optLabelTr) ->
+                                        ProPill(
+                                            selected = curChoice == rawKey,
+                                            onClick = { updateEditingParam(spec.key, rawKey) },
+                                            label = { Text(optLabelTr, fontSize = 10.sp) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        is ArtGalleryParamSpec.Toggle -> {
+                            val curBool = (editingValues[spec.key] as? Boolean) ?: spec.default
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(spec.labelTr, color = Color(0xFFB7C0D6), fontSize = 11.sp)
+                                Switch(
+                                    checked = curBool,
+                                    onCheckedChange = { updateEditingParam(spec.key, it) }
+                                )
+                            }
+                        }
+                        is ArtGalleryParamSpec.ColorParam -> {
+                            val curHex = ((editingValues[spec.key] as? String) ?: spec.defaultHex)
+                                .uppercase(Locale.US)
+                            val swatches = when (spec.key) {
+                                "glowColor" -> ART_GALLERY_GLOW_SWATCHES
+                                "foreground" -> ART_GALLERY_FG_SWATCHES
+                                else -> ART_GALLERY_BG_SWATCHES
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(spec.labelTr, color = Color(0xFFB7C0D6), fontSize = 10.5.sp)
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    swatches.forEach { hex ->
+                                        val isSel = curHex.equals(hex, ignoreCase = true)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(parseGallerySwatchColor(hex))
+                                                .border(
+                                                    width = if (isSel) 2.5.dp else 1.dp,
+                                                    color = if (isSel) StudioV2Colors.Amber else Color(0x66FFFFFF),
+                                                    shape = CircleShape
+                                                )
+                                                .clickable { updateEditingParam(spec.key, hex) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -497,12 +688,13 @@ internal fun ArtFilterGalleryProPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Efekt Yığını (Üst Üste Uygulanır)", color = StudioV2Colors.Amber, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                Text("Efekt Yığını (Düzenlemek için dokun)", color = StudioV2Colors.Amber, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
                 TextButton(
                     onClick = {
                         s.artGalleryStack = emptyList()
+                        s.artGallerySelectedStackIndex = -1
                         s.panelHasUnsavedEdits = false
-                        triggerGalleryPreview(emptyList(), s.artGalleryCmd)
+                        triggerGalleryPreview(stack = emptyList())
                     },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                 ) {
@@ -510,22 +702,32 @@ internal fun ArtFilterGalleryProPanel(
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                s.artGalleryStack.forEachIndexed { idx, (cmdId, visible) ->
-                    val lbl = ART_GALLERY_ITEMS.find { it.cmdId == cmdId }?.labelTr ?: cmdId.removePrefix("filter.gallery.")
+                s.artGalleryStack.forEachIndexed { idx, stackItem ->
+                    val lbl = ART_GALLERY_ITEMS.find { it.cmdId == stackItem.cmdId }?.labelTr
+                        ?: stackItem.cmdId.removePrefix("filter.gallery.")
+                    val isSelectedLayer = editingStackIdx == idx
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF1A1E28))
+                            .background(if (isSelectedLayer) Color(0xFF252B3B) else Color(0xFF1A1E28))
+                            .border(
+                                width = if (isSelectedLayer) 1.dp else 0.dp,
+                                color = if (isSelectedLayer) StudioV2Colors.Amber else Color.Transparent,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable {
+                                s.artGallerySelectedStackIndex = if (isSelectedLayer) -1 else idx
+                            }
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
                             "${idx + 1}. $lbl",
-                            color = if (visible) Color.White else Color(0xFF6B7280),
+                            color = if (stackItem.visible) Color.White else Color(0xFF6B7280),
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = if (isSelectedLayer) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -534,16 +736,16 @@ internal fun ArtFilterGalleryProPanel(
                             IconButton(
                                 onClick = {
                                     val updated = s.artGalleryStack.toMutableList()
-                                    updated[idx] = cmdId to !visible
+                                    updated[idx] = stackItem.copy(visible = !stackItem.visible)
                                     s.artGalleryStack = updated
-                                    triggerGalleryPreview(updated, s.artGalleryCmd)
+                                    triggerGalleryPreview(stack = updated)
                                 },
                                 modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
-                                    if (visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    if (stackItem.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                                     contentDescription = "Efekt Görünürlüğü",
-                                    tint = if (visible) StudioV2Colors.Amber else Color(0xFF6B7280),
+                                    tint = if (stackItem.visible) StudioV2Colors.Amber else Color(0xFF6B7280),
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -551,8 +753,13 @@ internal fun ArtFilterGalleryProPanel(
                                 onClick = {
                                     val updated = s.artGalleryStack.toMutableList().apply { removeAt(idx) }
                                     s.artGalleryStack = updated
+                                    s.artGallerySelectedStackIndex = when {
+                                        s.artGallerySelectedStackIndex == idx -> -1
+                                        s.artGallerySelectedStackIndex > idx -> s.artGallerySelectedStackIndex - 1
+                                        else -> s.artGallerySelectedStackIndex
+                                    }
                                     if (updated.isEmpty()) s.panelHasUnsavedEdits = false
-                                    triggerGalleryPreview(updated, s.artGalleryCmd)
+                                    triggerGalleryPreview(stack = updated)
                                 },
                                 modifier = Modifier.size(44.dp)
                             ) {
@@ -568,7 +775,7 @@ internal fun ArtFilterGalleryProPanel(
                 }
             }
         } else {
-            Text("Tek efekt önizlemesi aktif — birden fazla efekti birleştirmek için + Yığına Ekle'ye dokun.", color = Color(0xFF9AA4BD), fontSize = 11.sp)
+            Text("Tek efekt önizlemesi aktif — ayarları değiştir veya + Yığına Ekle ile efektleri birleştir.", color = Color(0xFF9AA4BD), fontSize = 11.sp)
         }
     }
 }
