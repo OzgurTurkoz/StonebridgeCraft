@@ -211,7 +211,7 @@ private fun PerspectiveCropProPanel(
                 label = { Text("Hedef Genişlik (Oto)", fontSize = 10.sp) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.imePadding().weight(1f)
             )
             OutlinedTextField(
                 value = customHText,
@@ -318,7 +318,7 @@ private fun VanishingPointProPanel(
     }
 
     Column(
-        modifier = Modifier
+        modifier = Modifier.heightIn(max = 280.dp)
             .fillMaxWidth()
             .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())

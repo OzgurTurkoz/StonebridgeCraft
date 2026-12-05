@@ -383,7 +383,7 @@ internal fun GradientProPanel(
     }
 
     Column(
-        modifier = Modifier
+        modifier = Modifier.heightIn(max = 280.dp)
             .fillMaxWidth()
             .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())
@@ -741,7 +741,7 @@ internal fun FadeLastEditPanel(
             valueText = "%${s.fadeOpacityPct.roundToInt()}",
             value = s.fadeOpacityPct,
             range = 0f..100f,
-            defaultValue = 65f,
+            defaultValue = 100f,
             onChange = { s.fadeOpacityPct = it; triggerFadePreview() }
         )
         Row(
@@ -774,32 +774,32 @@ private data class FilterProSpec(
 
 private val FILTER_PRO_SPECS = listOf(
     // Tab 0: Bulanıklık
-    FilterProSpec("filter.blur.surfaceBlur", "Yüzey Bulanıklığı", 0, d1 = 8f, d2 = 20f),
-    FilterProSpec("filter.blur.boxBlur", "Kutu Bulanıklığı", 0, d1 = 6f),
-    FilterProSpec("filter.blur.smartBlur", "Akıllı Bulanıklık", 0, d1 = 5f, d2 = 25f),
+    FilterProSpec("filter.blur.surfaceBlur", "Yüzey Bulanıklığı", 0, d1 = 0f, d2 = 0f),
+    FilterProSpec("filter.blur.boxBlur", "Kutu Bulanıklığı", 0, d1 = 0f),
+    FilterProSpec("filter.blur.smartBlur", "Akıllı Bulanıklık", 0, d1 = 0f, d2 = 0f),
     FilterProSpec("filter.blurGallery.fieldBlur", "Alan Bulanıklığı", 0),
     FilterProSpec("filter.blurGallery.spinBlur", "Döndürme Bulanıklığı", 0),
     FilterProSpec("filter.blurGallery.pathBlur", "Yol Bulanıklığı", 0),
     FilterProSpec("filter.blur.shapeBlur", "Şekil Bulanıklığı", 0),
     // Tab 1: Keskinleştir
-    FilterProSpec("filter.sharpen.unsharpMask", "Keskinlik Maskesi", 1, d1 = 120f, d2 = 2.0f, d3 = 4f),
-    FilterProSpec("filter.sharpen.smartSharpen", "Akıllı Keskinleştir", 1, d1 = 120f, d2 = 2.0f, d3 = 15f),
-    FilterProSpec("filter.other.highPass", "Yüksek Geçiş", 1, d1 = 3.0f),
+    FilterProSpec("filter.sharpen.unsharpMask", "Keskinlik Maskesi", 1, d1 = 0f, d2 = 0f, d3 = 0f),
+    FilterProSpec("filter.sharpen.smartSharpen", "Akıllı Keskinleştir", 1, d1 = 0f, d2 = 0f, d3 = 0f),
+    FilterProSpec("filter.other.highPass", "Yüksek Geçiş", 1, d1 = 0f),
     // Tab 2: Kumlama & Temizleme
-    FilterProSpec("filter.noise.addNoise", "Kumlama Ekle", 2, d1 = 15f, dMode = "gaussian"),
-    FilterProSpec("filter.noise.reduceNoise", "Gürültü Azalt", 2, d1 = 5f, d2 = 50f),
-    FilterProSpec("filter.noise.dustAndScratches", "Toz & Çizik", 2, d1 = 2f, d2 = 12f),
-    FilterProSpec("filter.noise.median", "Medyan", 2, d1 = 2f),
+    FilterProSpec("filter.noise.addNoise", "Kumlama Ekle", 2, d1 = 0f, dMode = "gaussian"),
+    FilterProSpec("filter.noise.reduceNoise", "Gürültü Azalt", 2, d1 = 0f, d2 = 0f),
+    FilterProSpec("filter.noise.dustAndScratches", "Toz & Çizik", 2, d1 = 0f, d2 = 0f),
+    FilterProSpec("filter.noise.median", "Medyan", 2, d1 = 0f),
     // Tab 3: Stilize & Özel
-    FilterProSpec("image.adjustments.hdrToning", "HDR Tonlama", 3, d1 = 1.2f, d2 = 30f, d3 = 20f),
+    FilterProSpec("image.adjustments.hdrToning", "HDR Tonlama", 3, d1 = 0f, d2 = 0f, d3 = 0f),
     FilterProSpec("filter.stylize.wind", "Rüzgar", 3, dMode = "wind"),
     FilterProSpec("filter.stylize.findEdges", "Kenarları Bul", 3),
     FilterProSpec("filter.stylize.solarize", "Solarize", 3),
     FilterProSpec("filter.render.clouds", "Bulutlar", 3),
-    FilterProSpec("filter.other.offset", "Dikişsiz Kaydır (Offset)", 3, d1 = 120f, d2 = 120f, dMode = "wrap"),
+    FilterProSpec("filter.other.offset", "Dikişsiz Kaydır (Offset)", 3, d1 = 0f, d2 = 0f, dMode = "wrap"),
     // Tab 4: Distorsiyon & Stilize (Parça 7)
-    FilterProSpec("filter.distort.pinch", "Kıstır (Pinch)", 4, d1 = 50f),
-    FilterProSpec("filter.distort.ripple", "Dalgalanma (Ripple)", 4, d1 = 150f, dMode = "medium"),
+    FilterProSpec("filter.distort.pinch", "Kıstır (Pinch)", 4, d1 = 0f),
+    FilterProSpec("filter.distort.ripple", "Dalgalanma (Ripple)", 4, d1 = 0f, dMode = "medium"),
     FilterProSpec("filter.distort.polarCoordinates", "Polar Koordinat", 4, dMode = "rectangularToPolar"),
     FilterProSpec("filter.distort.zigZag", "Zikzak", 4),
     FilterProSpec("filter.distort.shear", "Kaydır / Eğ", 4),
@@ -845,8 +845,23 @@ internal fun FilterStudioProPanel(
     val currentSpec = FILTER_PRO_SPECS.find { it.cmdId == s.filterProCmd } ?: FILTER_PRO_SPECS.first()
     val tabItems = remember(s.filterProTab) { FILTER_PRO_SPECS.filter { it.tab == s.filterProTab } }
 
+    val isNeutralZeroFilter: () -> Boolean = {
+        when (s.filterProCmd) {
+            "filter.blur.surfaceBlur", "filter.blur.boxBlur", "filter.blur.smartBlur",
+            "filter.sharpen.unsharpMask", "filter.sharpen.smartSharpen", "filter.other.highPass",
+            "filter.noise.addNoise", "filter.noise.reduceNoise", "filter.noise.dustAndScratches",
+            "filter.noise.median", "filter.distort.pinch", "filter.distort.ripple" ->
+                kotlin.math.abs(s.filterProP1) < 0.05f
+            "filter.other.offset" ->
+                kotlin.math.abs(s.filterProP1) < 0.5f && kotlin.math.abs(s.filterProP2) < 0.5f
+            "image.adjustments.hdrToning" ->
+                kotlin.math.abs(s.filterProP1) < 0.05f && kotlin.math.abs(s.filterProP2) < 0.5f && kotlin.math.abs(s.filterProP3) < 0.5f
+            else -> false
+        }
+    }
     val triggerPreview: () -> Unit = {
-        vm.updateProxyFilterPro(s.filterProCmd, buildFilterProJson(s))
+        if (isNeutralZeroFilter()) vm.resetProxyPreview()
+        else vm.updateProxyFilterPro(s.filterProCmd, buildFilterProJson(s))
     }
 
     LaunchedEffect(Unit) {
@@ -927,31 +942,31 @@ internal fun FilterStudioProPanel(
         // Filter-specific parameter sliders
         when (s.filterProCmd) {
             "filter.blur.surfaceBlur", "filter.blur.smartBlur" -> {
-                CompactSliderRow("Yarıçap", "${s.filterProP1.roundToInt()} px", s.filterProP1, 1f..60f, defaultValue = currentSpec.d1, onChange = { s.filterProP1 = it; triggerPreview() })
-                CompactSliderRow("Eşik", "${s.filterProP2.roundToInt()}", s.filterProP2, 2f..100f, defaultValue = currentSpec.d2, onChange = { s.filterProP2 = it; triggerPreview() })
+                CompactSliderRow("Yarıçap", "${s.filterProP1.roundToInt()} px", s.filterProP1, 0f..60f, defaultValue = currentSpec.d1, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Eşik", "${s.filterProP2.roundToInt()}", s.filterProP2, 0f..100f, defaultValue = currentSpec.d2, onChange = { s.filterProP2 = it; triggerPreview() })
             }
             "filter.blur.boxBlur" -> {
-                CompactSliderRow("Yarıçap", "${s.filterProP1.roundToInt()} px", s.filterProP1, 1f..100f, defaultValue = 6f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Yarıçap", "${s.filterProP1.roundToInt()} px", s.filterProP1, 0f..100f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
             }
             "filter.blurGallery.tiltShift", "filter.blurGallery.irisBlur" -> {
-                CompactSliderRow("Bulanıklık", "${s.filterProP1.roundToInt()} px", s.filterProP1, 1f..60f, defaultValue = 15f, onChange = { s.filterProP1 = it; triggerPreview() })
-                CompactSliderRow("Alan / Bozulma", "${s.filterProP2.roundToInt()}", s.filterProP2, 5f..100f, defaultValue = 30f, onChange = { s.filterProP2 = it; triggerPreview() })
+                CompactSliderRow("Bulanıklık", "${s.filterProP1.roundToInt()} px", s.filterProP1, 0f..60f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Alan / Bozulma", "${s.filterProP2.roundToInt()}", s.filterProP2, 0f..100f, defaultValue = 0f, onChange = { s.filterProP2 = it; triggerPreview() })
             }
             "filter.sharpen.unsharpMask" -> {
-                CompactSliderRow("Miktar", "%${s.filterProP1.roundToInt()}", s.filterProP1, 1f..400f, defaultValue = 120f, onChange = { s.filterProP1 = it; triggerPreview() })
-                CompactSliderRow("Yarıçap", String.format(Locale.US, "%.1f px", s.filterProP2), s.filterProP2, 0.2f..20f, defaultValue = 2.0f, onChange = { s.filterProP2 = it; triggerPreview() })
-                CompactSliderRow("Eşik", "${s.filterProP3.roundToInt()}", s.filterProP3, 0f..100f, defaultValue = 4f, onChange = { s.filterProP3 = it; triggerPreview() })
+                CompactSliderRow("Miktar", "%${s.filterProP1.roundToInt()}", s.filterProP1, 0f..400f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Yarıçap", String.format(Locale.US, "%.1f px", s.filterProP2), s.filterProP2, 0.0f..20f, defaultValue = 0f, onChange = { s.filterProP2 = it; triggerPreview() })
+                CompactSliderRow("Eşik", "${s.filterProP3.roundToInt()}", s.filterProP3, 0f..100f, defaultValue = 0f, onChange = { s.filterProP3 = it; triggerPreview() })
             }
             "filter.sharpen.smartSharpen" -> {
-                CompactSliderRow("Miktar", "%${s.filterProP1.roundToInt()}", s.filterProP1, 1f..400f, defaultValue = 120f, onChange = { s.filterProP1 = it; triggerPreview() })
-                CompactSliderRow("Yarıçap", String.format(Locale.US, "%.1f px", s.filterProP2), s.filterProP2, 0.2f..20f, defaultValue = 2.0f, onChange = { s.filterProP2 = it; triggerPreview() })
-                CompactSliderRow("Gürültü Azalt", "%${s.filterProP3.roundToInt()}", s.filterProP3, 0f..100f, defaultValue = 15f, onChange = { s.filterProP3 = it; triggerPreview() })
+                CompactSliderRow("Miktar", "%${s.filterProP1.roundToInt()}", s.filterProP1, 0f..400f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Yarıçap", String.format(Locale.US, "%.1f px", s.filterProP2), s.filterProP2, 0.0f..20f, defaultValue = 0f, onChange = { s.filterProP2 = it; triggerPreview() })
+                CompactSliderRow("Gürültü Azalt", "%${s.filterProP3.roundToInt()}", s.filterProP3, 0f..100f, defaultValue = 0f, onChange = { s.filterProP3 = it; triggerPreview() })
             }
             "filter.other.highPass" -> {
-                CompactSliderRow("Yarıçap", String.format(Locale.US, "%.1f px", s.filterProP1), s.filterProP1, 0.2f..60f, defaultValue = 3.0f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Yarıçap", String.format(Locale.US, "%.1f px", s.filterProP1), s.filterProP1, 0.0f..60f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
             }
             "filter.noise.addNoise" -> {
-                CompactSliderRow("Miktar", "%${s.filterProP1.roundToInt()}", s.filterProP1, 1f..150f, defaultValue = 15f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Miktar", "%${s.filterProP1.roundToInt()}", s.filterProP1, 0f..150f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ProPill(selected = s.filterProMode != "uniform", onClick = { s.filterProMode = "gaussian"; triggerPreview() }, label = { Text("Gauss", fontSize = 10.sp) })
                     ProPill(selected = s.filterProMode == "uniform", onClick = { s.filterProMode = "uniform"; triggerPreview() }, label = { Text("Tekdüze", fontSize = 10.sp) })
@@ -959,20 +974,20 @@ internal fun FilterStudioProPanel(
                 }
             }
             "filter.noise.reduceNoise" -> {
-                CompactSliderRow("Güç", "${s.filterProP1.roundToInt()}", s.filterProP1, 0f..10f, defaultValue = 5f, onChange = { s.filterProP1 = it; triggerPreview() })
-                CompactSliderRow("Detay Koru", "%${s.filterProP2.roundToInt()}", s.filterProP2, 0f..100f, defaultValue = 50f, onChange = { s.filterProP2 = it; triggerPreview() })
+                CompactSliderRow("Güç", "${s.filterProP1.roundToInt()}", s.filterProP1, 0f..10f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Detay Koru", "%${s.filterProP2.roundToInt()}", s.filterProP2, 0f..100f, defaultValue = 0f, onChange = { s.filterProP2 = it; triggerPreview() })
             }
             "filter.noise.dustAndScratches" -> {
-                CompactSliderRow("Yarıçap", "${s.filterProP1.roundToInt()} px", s.filterProP1, 1f..20f, defaultValue = 2f, onChange = { s.filterProP1 = it; triggerPreview() })
-                CompactSliderRow("Eşik", "${s.filterProP2.roundToInt()}", s.filterProP2, 0f..100f, defaultValue = 12f, onChange = { s.filterProP2 = it; triggerPreview() })
+                CompactSliderRow("Yarıçap", "${s.filterProP1.roundToInt()} px", s.filterProP1, 0f..20f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Eşik", "${s.filterProP2.roundToInt()}", s.filterProP2, 0f..100f, defaultValue = 0f, onChange = { s.filterProP2 = it; triggerPreview() })
             }
             "filter.noise.median" -> {
-                CompactSliderRow("Yarıçap", "${s.filterProP1.roundToInt()} px", s.filterProP1, 1f..20f, defaultValue = 2f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Yarıçap", "${s.filterProP1.roundToInt()} px", s.filterProP1, 0f..20f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
             }
             "image.adjustments.hdrToning" -> {
-                CompactSliderRow("Güç", String.format(Locale.US, "%.1f", s.filterProP1), s.filterProP1, 0.1f..4.0f, defaultValue = 1.2f, onChange = { s.filterProP1 = it; triggerPreview() })
-                CompactSliderRow("Detay", "%${s.filterProP2.roundToInt()}", s.filterProP2, 0f..100f, defaultValue = 25f, onChange = { s.filterProP2 = it; triggerPreview() })
-                CompactSliderRow("Doygunluk", "${s.filterProP3.roundToInt()}", s.filterProP3, -50f..80f, defaultValue = 20f, onChange = { s.filterProP3 = it; triggerPreview() })
+                CompactSliderRow("Güç", String.format(Locale.US, "%.1f", s.filterProP1), s.filterProP1, 0f..4.0f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Detay", "%${s.filterProP2.roundToInt()}", s.filterProP2, 0f..100f, defaultValue = 0f, onChange = { s.filterProP2 = it; triggerPreview() })
+                CompactSliderRow("Doygunluk", "${s.filterProP3.roundToInt()}", s.filterProP3, -50f..80f, defaultValue = 0f, onChange = { s.filterProP3 = it; triggerPreview() })
             }
             "filter.other.colorToAlpha" -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -984,7 +999,7 @@ internal fun FilterStudioProPanel(
                     )
                     Text(s.filterProColorHex.uppercase(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
-                CompactSliderRow("Eşik", "%${s.filterProP1.roundToInt()}", s.filterProP1, 0f..100f, defaultValue = 25f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Eşik", "%${s.filterProP1.roundToInt()}", s.filterProP1, 0f..100f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
             }
             "filter.stylize.wind" -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -995,8 +1010,8 @@ internal fun FilterStudioProPanel(
                 }
             }
             "filter.other.offset" -> {
-                CompactSliderRow("Yatay", "${s.filterProP1.roundToInt()} px", s.filterProP1, -512f..512f, defaultValue = 120f, onChange = { s.filterProP1 = it; triggerPreview() })
-                CompactSliderRow("Dikey", "${s.filterProP2.roundToInt()} px", s.filterProP2, -512f..512f, defaultValue = 120f, onChange = { s.filterProP2 = it; triggerPreview() })
+                CompactSliderRow("Yatay", "${s.filterProP1.roundToInt()} px", s.filterProP1, -512f..512f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Dikey", "${s.filterProP2.roundToInt()} px", s.filterProP2, -512f..512f, defaultValue = 0f, onChange = { s.filterProP2 = it; triggerPreview() })
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("wrap" to "Dikişsiz Sar", "repeat" to "Kenar Tekrarla", "transparent" to "Şeffaf").forEach { (id, lbl) ->
                         ProPill(selected = s.filterProMode == id, onClick = { s.filterProMode = id; triggerPreview() }, label = { Text(lbl, fontSize = 10.sp) })
@@ -1004,10 +1019,10 @@ internal fun FilterStudioProPanel(
                 }
             }
             "filter.distort.pinch" -> {
-                CompactSliderRow("Miktar", "%${s.filterProP1.roundToInt()}", s.filterProP1, range = -100f..100f, defaultValue = 50f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Miktar", "%${s.filterProP1.roundToInt()}", s.filterProP1, range = -100f..100f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
             }
             "filter.distort.ripple" -> {
-                CompactSliderRow("Dalga Gücü", "%${s.filterProP1.roundToInt()}", s.filterProP1, range = -500f..500f, defaultValue = 150f, onChange = { s.filterProP1 = it; triggerPreview() })
+                CompactSliderRow("Dalga Gücü", "%${s.filterProP1.roundToInt()}", s.filterProP1, range = -500f..500f, defaultValue = 0f, onChange = { s.filterProP1 = it; triggerPreview() })
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("small" to "Küçük", "medium" to "Orta", "large" to "Büyük").forEach { (id, lbl) ->
                         ProPill(selected = s.filterProMode == id, onClick = { s.filterProMode = id; triggerPreview() }, label = { Text(lbl, fontSize = 10.sp) })
@@ -1173,7 +1188,7 @@ internal fun VisualHistoryDrawer(
                             onValueChange = { editingSnapName = it.take(32) },
                             label = { Text("Yeni anlık görüntü adı", fontSize = 10.sp) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.imePadding().weight(1f)
                         )
                         Button(
                             onClick = {
@@ -1467,7 +1482,7 @@ internal fun ExportProDialog(
                             onValueChange = { renameExportName = it.take(28) },
                             label = { Text("Yeni şablon adı", fontSize = 10.sp) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.imePadding().weight(1f)
                         )
                         Button(
                             onClick = {
@@ -1534,7 +1549,7 @@ internal fun ExportProDialog(
                         valueText = "%${s.exportProQuality}",
                         value = s.exportProQuality.toFloat(),
                         range = 10f..100f,
-                        defaultValue = 92f,
+                        defaultValue = 0f,
                         onChange = { s.exportProQuality = it.roundToInt() }
                     )
                 }

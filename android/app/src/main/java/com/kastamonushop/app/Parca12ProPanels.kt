@@ -557,7 +557,7 @@ private fun TimelineAnimProPanel(
     }
 
     Column(
-        modifier = Modifier
+        modifier = Modifier.heightIn(max = 280.dp)
             .fillMaxWidth()
             .heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState())

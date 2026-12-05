@@ -456,7 +456,7 @@ internal fun ImageResizePanel(
 ) {
     val curW = widthText.toIntOrNull() ?: origW
     val curH = heightText.toIntOrNull() ?: origH
-    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = Modifier.imePadding().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         BottomEditorHeader(
             title = "Görsel Boyutlandır",
             subtitle = "Mevcut: ${origW}×${origH} px  →  Yeni: ${curW}×${curH} px",

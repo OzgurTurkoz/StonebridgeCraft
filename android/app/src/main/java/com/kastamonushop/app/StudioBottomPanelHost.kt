@@ -1070,16 +1070,6 @@ internal fun StudioBottomPanelHost(
                         }
                     }
                 )
-                BottomPanel.QUICK_ACTIONS_MENU -> QuickActionsPanel(
-                    onClose = { vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
-                    onRemoveBg = { vm.smartRemoveBackground(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
-                    onPortraitBlur = { vm.smartPortraitBlur(18f); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null },
-                    onObjectRemove = {
-                        vm.setTool(ActiveTool.REMOVE_TOOL)
-                        s.activePanel = BottomPanel.RETOUCH_MENU
-                        vm.showStatus("Silmek istediğin nesnenin üstünü boya veya etrafını çiz", 3000L)
-                    }
-                )
                 BottomPanel.HSL_MIXER_LIVE -> HslMixerPanel(
                     bandIdx = s.hslBandIdx, onBand = { s.hslBandIdx = it },
                     hues = s.hslHue, sats = s.hslSat, lums = s.hslLum,
@@ -1463,67 +1453,6 @@ internal fun StudioBottomPanelHost(
                         vm.beginLiquify()
                     }
                 )
-                BottomPanel.EFFECT_MENU -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        IconButton(onClick = { s.activePanel = BottomPanel.DOCK }, modifier = Modifier.size(44.dp)) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White, modifier = Modifier.size(20.dp))
-                        }
-                        Row(
-                            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SlimToolChip(Icons.Default.FilterBAndW, "Siyah-Beyaz", state.bwLayerId != null, onClick = { vm.toggleBlackAndWhite(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null }
-                            )
-                            SlimToolChip(Icons.Default.InvertColors, "Negatif", state.invertLayerId != null, onClick = { vm.toggleInvert(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null }
-                            )
-                            SlimToolChip(Icons.Default.Compare, "Ayna", false, onClick = {
-                                    s.selectedMirrorMode = MIRROR_MODES.first()
-                                    s.mirrorAxisRatio = 0.50f
-                                    s.canvasViewRef?.fitToDocument(0)
-                                    onPushGpuMirrorPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
-                                    s.activePanel = BottomPanel.MIRROR_EDIT
-                                }
-                            )
-                            SlimToolChip(Icons.Default.Waves, "Sıvılaştır", false, onClick = {
-                                    s.liquifyTool = "forwardWarp"
-                                    val docMax = maxOf(state.docInfo?.width?.toInt() ?: 1024, state.docInfo?.height?.toInt() ?: 1024).toFloat()
-                                    s.liquifySize = (docMax * 0.14f).coerceIn(48f, 220f)
-                                    s.liquifyPressure = 75f
-                                    vm.beginLiquify()
-                                    s.activePanel = BottomPanel.LIQUIFY_EDIT
-                                }
-                            )
-                            SlimToolChip(Icons.Default.PushPin, "Kukla", false, onClick = {
-                                    s.puppetPins = emptyList()
-                                    s.puppetSelectedIdx = -1
-                                    s.puppetMode = "normal"
-                                    s.puppetUndoStack = emptyList()
-                                    s.puppetRedoStack = emptyList()
-                                    vm.beginProxyPreview()
-                                    s.activePanel = BottomPanel.PUPPET_WARP_EDIT
-                                }
-                            )
-                            SlimToolChip(Icons.Default.MovieFilter, "Sinema", false, onClick = {
-                                    s.cinemaPreset = "golden"
-                                    s.cinemaIntensity = 80f
-                                    s.cinemaVignette = -25f
-                                    s.cinemaGrain = 12f
-                                    vm.loadCinemaThumbs()
-                                    vm.beginProxyPreview()
-                                    vm.updateProxyCinemaLook(s.cinemaPreset, s.cinemaIntensity, s.cinemaVignette, s.cinemaGrain)
-                                    s.activePanel = BottomPanel.CINEMA_LOOK_EDIT
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // 60 FPS GPU Mirror Effect — drag right on the photo OR use the slider!
                 BottomPanel.MIRROR_EDIT -> {
                     val isEnine = s.selectedMirrorMode.isVerticalAxis
                     Column(

@@ -146,7 +146,7 @@ internal fun ActionsRecorderProPanel(
                 onValueChange = { newActionName = it.take(32) },
                 label = { Text("Yeni eylem adı", fontSize = 10.sp) },
                 singleLine = true,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.imePadding().weight(1f)
             )
             ProPill(
                 selected = allowToolRec,
@@ -215,7 +215,7 @@ internal fun ActionsRecorderProPanel(
                     onValueChange = { renameInput = it.take(32) },
                     label = { Text("'$ren' yeni adı", fontSize = 10.sp) },
                     singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.imePadding().weight(1f)
                 )
                 Button(
                     onClick = {
@@ -472,7 +472,7 @@ internal fun FacePortraitProPanel(
             valueText = "%${s.faceSkinSmooth.roundToInt()}",
             value = s.faceSkinSmooth,
             range = 0f..100f,
-            defaultValue = 45f,
+            defaultValue = 0f,
             onChange = { s.faceSkinSmooth = it }
         )
         CompactSliderRow(
@@ -480,7 +480,7 @@ internal fun FacePortraitProPanel(
             valueText = "%${s.faceEyeBright.roundToInt()}",
             value = s.faceEyeBright,
             range = 0f..100f,
-            defaultValue = 30f,
+            defaultValue = 0f,
             onChange = { s.faceEyeBright = it }
         )
         CompactSliderRow(
@@ -488,7 +488,7 @@ internal fun FacePortraitProPanel(
             valueText = "%${s.faceTeethWhiten.roundToInt()}",
             value = s.faceTeethWhiten,
             range = 0f..100f,
-            defaultValue = 25f,
+            defaultValue = 0f,
             onChange = { s.faceTeethWhiten = it }
         )
         CompactSliderRow(
@@ -496,7 +496,7 @@ internal fun FacePortraitProPanel(
             valueText = "%${s.faceLight.roundToInt()}",
             value = s.faceLight,
             range = 0f..100f,
-            defaultValue = 20f,
+            defaultValue = 0f,
             onChange = { s.faceLight = it }
         )
     }
@@ -733,7 +733,7 @@ internal fun EngineStyleAndContourStrip(
                     onValueChange = { saveStyleName = it.take(28) },
                     label = { Text("Kalıcı stil adı", fontSize = 10.sp) },
                     singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.imePadding().weight(1f)
                 )
                 Button(
                     onClick = {

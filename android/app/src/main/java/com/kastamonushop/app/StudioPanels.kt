@@ -423,7 +423,7 @@ internal fun ShapeEditPanel(
                         onValueChange = { customSaveName = it.take(28) },
                         label = { Text("Yeni şekil adı", fontSize = 10.sp) },
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.imePadding().weight(1f)
                     )
                     Button(
                         onClick = {
@@ -1096,7 +1096,7 @@ internal fun TextStudioPanel(
             }
         )
     }
-    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = Modifier.imePadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         BottomEditorHeader(
             title = if (isEditingExisting) "Metni Düzenle" else "Metin",
             subtitle = "",

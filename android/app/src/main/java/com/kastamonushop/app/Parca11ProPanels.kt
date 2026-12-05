@@ -485,9 +485,9 @@ private fun CastShadowWrapProPanel(
                 valueText = "${s.csAngleDeg.roundToInt()}°",
                 value = s.csAngleDeg,
                 range = -65f..65f,
-                defaultValue = 25f,
+                defaultValue = 0f,
                 onChange = { s.csAngleDeg = it },
-                onReset = { s.csAngleDeg = 25f }
+                onReset = { s.csAngleDeg = 0f }
             )
             CompactSliderRow(
                 label = "Uzunluk",
@@ -503,9 +503,9 @@ private fun CastShadowWrapProPanel(
                 valueText = "${s.csBlurPx.roundToInt()} px",
                 value = s.csBlurPx,
                 range = 0f..60f,
-                defaultValue = 16f,
+                defaultValue = 0f,
                 onChange = { s.csBlurPx = it },
-                onReset = { s.csBlurPx = 16f }
+                onReset = { s.csBlurPx = 0f }
             )
             CompactSliderRow(
                 label = "Opaklık",
@@ -558,6 +558,9 @@ private fun TiltIrisProPanel(
     }
 
     val pushTiPreview: () -> Unit = {
+        if (s.tiBlurPx <= 0.1f) {
+            vm.resetProxyPreview()
+        } else {
         vm.updateProxyTiltIrisPro(
             mode = s.tiMode,
             cx = s.tiCenterXNorm * docW,
@@ -568,6 +571,7 @@ private fun TiltIrisProPanel(
             blurPx = s.tiBlurPx,
             feather = s.tiFeather
         )
+        }
     }
     LaunchedEffect(s.tiMode, s.tiCenterXNorm, s.tiCenterYNorm, s.tiRadiusNorm) {
         pushTiPreview()
@@ -629,10 +633,10 @@ private fun TiltIrisProPanel(
             label = "Bulanıklık",
             valueText = "${s.tiBlurPx.roundToInt()} px",
             value = s.tiBlurPx,
-            range = 1f..80f,
-            defaultValue = 18f,
+            range = 0f..80f,
+            defaultValue = 0f,
             onChange = { s.tiBlurPx = it; pushTiPreview() },
-            onReset = { s.tiBlurPx = 18f; pushTiPreview() }
+            onReset = { s.tiBlurPx = 0f; pushTiPreview() }
         )
         CompactSliderRow(
             label = "Geçiş (Feather)",

@@ -345,7 +345,7 @@ internal fun PhotoFilterProPanel(
             valueText = "${s.pfDensity.roundToInt()}%",
             value = s.pfDensity,
             range = 0f..100f,
-            defaultValue = 25f
+            defaultValue = 0f
         ) { s.pfDensity = it; onPreview() }
     }
 }

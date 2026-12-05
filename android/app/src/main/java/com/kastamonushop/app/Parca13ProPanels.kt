@@ -457,7 +457,7 @@ private fun LogoGeometryProPanel(
                 label = "Ofset Mesafesi (px)",
                 value = s.lgOffsetPx,
                 range = -100f..100f,
-                defaultValue = 16f,
+                defaultValue = 0f,
                 valueText = "${s.lgOffsetPx.roundToInt()} px",
                 onChange = { s.lgOffsetPx = it }
             )

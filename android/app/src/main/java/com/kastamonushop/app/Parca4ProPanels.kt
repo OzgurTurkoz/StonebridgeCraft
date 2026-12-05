@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -331,7 +332,7 @@ internal fun LayerMaskProPanel(
     onClose: () -> Unit
 ) {
     Column(
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+        modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         BottomEditorHeader(
@@ -411,7 +412,7 @@ internal fun LayerMattingPanel(
     onClose: () -> Unit
 ) {
     Column(
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+        modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         BottomEditorHeader(
@@ -459,7 +460,7 @@ internal fun TransformProPanel(
     var tab by remember { mutableIntStateOf(0) } // 0: Temel, 1: Eğme/Persp, 2: Pivot
 
     Column(
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         BottomEditorHeader(
@@ -577,7 +578,7 @@ internal fun WarpProPanel(
     onApply: () -> Unit
 ) {
     Column(
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         BottomEditorHeader(
@@ -599,7 +600,7 @@ internal fun WarpProPanel(
                 )
             }
         }
-        CompactSliderRow("Eğim (Bend)", "%${bend.roundToInt()}", bend, -100f..100f, 35f, onChange = onBend)
+        CompactSliderRow("Eğim (Bend)", "%${bend.roundToInt()}", bend, -100f..100f, 0f, onChange = onBend)
         CompactSliderRow("Yatay Distort", "%${hDist.roundToInt()}", hDist, -100f..100f, 0f, onChange = onHDist)
         CompactSliderRow("Dikey Distort", "%${vDist.roundToInt()}", vDist, -100f..100f, 0f, onChange = onVDist)
         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -638,7 +639,7 @@ internal fun RefineEdgeProPanel(
     var tab by remember { mutableIntStateOf(0) } // 0: Kenar Algılama, 1: İnce Ayar & Çıktı
 
     Column(
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         BottomEditorHeader(
@@ -908,7 +909,11 @@ internal fun Parca4ExtendedPanelHost(
                 )
                 BottomPanel.WARP_PRO_EDIT -> {
                     val pushWarp: () -> Unit = {
-                        vm.updateProxyWarpPro(s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp)
+                        if (kotlin.math.abs(s.warpBend) < 0.01f && kotlin.math.abs(s.warpHDist) < 0.01f && kotlin.math.abs(s.warpVDist) < 0.01f) {
+                            vm.resetProxyPreview()
+                        } else {
+                            vm.updateProxyWarpPro(s.warpStyle, s.warpBend, s.warpHDist, s.warpVDist, s.warpVertical, s.warpInterp)
+                        }
                     }
                     WarpProPanel(
                         style = s.warpStyle, onStyle = { s.warpStyle = it; pushWarp() },

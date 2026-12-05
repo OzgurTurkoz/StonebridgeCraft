@@ -106,7 +106,6 @@ internal enum class BottomPanel {
     PERSPECTIVE_CROP_EDIT,
     BLUR_EDIT,
     SHARPEN_EDIT,
-    EFFECT_MENU,
     MIRROR_EDIT,
     LAYER_TRANSFORM,
     LAYER_FX_EDIT,
@@ -122,7 +121,6 @@ internal enum class BottomPanel {
     CINEMA_LOOK_EDIT,
     MOTION_BLUR_EDIT,
     RADIAL_BLUR_EDIT,
-    QUICK_ACTIONS_MENU,
     HSL_MIXER_LIVE,
     POSTER_THRESH_LIVE,
     FILTER_GALLERY_EDIT,
@@ -582,7 +580,7 @@ internal fun CompactSliderRow(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.imePadding(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "Aralık: ${range.start.roundToInt()} – ${range.endInclusive.roundToInt()}",
                         color = StudioDesignTokens.TextMuted,

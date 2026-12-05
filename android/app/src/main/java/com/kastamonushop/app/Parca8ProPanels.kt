@@ -333,7 +333,7 @@ private fun PaletteHarmonyProPanel(
                     onValueChange = { renameGroupDraft = it.take(28) },
                     label = { Text("'$renGrp' yeni grup adı", fontSize = 10.sp) },
                     singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.imePadding().weight(1f)
                 )
                 Button(
                     onClick = {
@@ -405,7 +405,7 @@ private fun PaletteHarmonyProPanel(
             containerColor = StudioDesignTokens.Surface1,
             title = { Text("Paleti Kaydet", color = StudioDesignTokens.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
             text = {
-                OutlinedTextField(
+                OutlinedTextField(modifier = Modifier.imePadding(), 
                     value = paletteNameDraft,
                     onValueChange = { paletteNameDraft = it.take(28) },
                     label = { Text("Palet Adı") },
@@ -730,7 +730,7 @@ private fun BrushDynamicsProPanel(
                     onValueChange = { toolPresetDraft = it.take(28) },
                     label = { Text("Yeni araç şablonu adı", fontSize = 10.sp) },
                     singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.imePadding().weight(1f)
                 )
                 Button(
                     onClick = {
@@ -827,7 +827,7 @@ private fun BrushDynamicsProPanel(
             containerColor = StudioDesignTokens.Surface1,
             title = { Text("Özel Fırça Kaydet", color = StudioDesignTokens.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
             text = {
-                OutlinedTextField(
+                OutlinedTextField(modifier = Modifier.imePadding(), 
                     value = brushNameDraft,
                     onValueChange = { brushNameDraft = it.take(24) },
                     label = { Text("Fırça Adı") },

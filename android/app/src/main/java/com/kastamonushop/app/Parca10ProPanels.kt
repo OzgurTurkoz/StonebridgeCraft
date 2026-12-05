@@ -333,9 +333,9 @@ private fun MergeToHdrProPanel(
                     valueText = "${s.hdrDetail.roundToInt()}%",
                     value = s.hdrDetail,
                     range = -100f..300f,
-                    defaultValue = 30f,
+                    defaultValue = 0f,
                     onChange = { s.hdrDetail = it },
-                    onReset = { s.hdrDetail = 30f }
+                    onReset = { s.hdrDetail = 0f }
                 )
                 CompactSliderRow(
                     label = "Güç",
@@ -407,9 +407,9 @@ private fun MergeToHdrProPanel(
                     valueText = "${s.hdrSaturation.roundToInt()}",
                     value = s.hdrSaturation,
                     range = -100f..100f,
-                    defaultValue = 20f,
+                    defaultValue = 0f,
                     onChange = { s.hdrSaturation = it },
-                    onReset = { s.hdrSaturation = 20f }
+                    onReset = { s.hdrSaturation = 0f }
                 )
             }
         }

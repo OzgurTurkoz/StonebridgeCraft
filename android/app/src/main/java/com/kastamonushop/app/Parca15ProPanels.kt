@@ -143,7 +143,7 @@ internal fun Parca8NotesVarsChannelsPanel(
                         onValueChange = { noteText = it.take(160) },
                         label = { Text(if (editingNoteIdx != null) "Notu düzenle" else "Yeni not metni", fontSize = 10.sp) },
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.imePadding().weight(1f)
                     )
                     Button(
                         onClick = {
@@ -240,7 +240,7 @@ internal fun Parca8NotesVarsChannelsPanel(
                         onValueChange = { varNameDraft = it.take(28) },
                         label = { Text("Değişken adı", fontSize = 10.sp) },
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.imePadding().weight(1f)
                     )
                     Button(
                         onClick = {
@@ -277,7 +277,7 @@ internal fun Parca8NotesVarsChannelsPanel(
                             onValueChange = { datasetNameDraft = it.take(24) },
                             label = { Text("Set adı", fontSize = 10.sp) },
                             singleLine = true,
-                            modifier = Modifier.weight(0.8f)
+                            modifier = Modifier.imePadding().weight(0.8f)
                         )
                         OutlinedTextField(
                             value = datasetValueDraft,
@@ -331,7 +331,7 @@ internal fun Parca8NotesVarsChannelsPanel(
                         onValueChange = { newChannelName = it.take(24) },
                         label = { Text("Kanal adı (Alfa / Spot)", fontSize = 10.sp) },
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.imePadding().weight(1f)
                     )
                     Button(
                         onClick = {

@@ -747,6 +747,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 engine.addOrEditTextLayer(
                     editLayerId, text, x, y - extras.baselineShift, sizePx, colorHex, align, fontFamily,
@@ -762,6 +763,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Metin hatası: ${translateEngineErrorTr(err)}")
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -988,6 +992,7 @@ class EditorViewModel : ViewModel() {
         dismissCompareOriginal()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyPuppetWarp(pins, mode, density, expansion)
                 val layers = engine.getLayers()
@@ -999,6 +1004,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kukla bükme hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -1007,6 +1015,7 @@ class EditorViewModel : ViewModel() {
         dismissCompareOriginal()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.resizeImage(width.coerceIn(16, 8192).toUInt(), height.coerceIn(16, 8192).toUInt(), resample)
                 val layers = engine.getLayers()
@@ -1026,6 +1035,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Boyutlandırma hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -1033,6 +1045,7 @@ class EditorViewModel : ViewModel() {
         dismissCompareOriginal()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.rasterizeActiveTextLayer()
                 val layers = engine.getLayers()
@@ -1044,6 +1057,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Rasterleştirme hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -1077,6 +1093,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 engine.addOrEditTextLayer(
                     editLayerId, text, x, y - extras.baselineShift, sizePx, colorHex, align, fontFamily,
@@ -1094,6 +1111,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Rasterleştirme hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -1141,6 +1161,7 @@ class EditorViewModel : ViewModel() {
         dismissCompareOriginal()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyLightDistort(kind, amount, detail, paramX, paramY, variant)
                 val layers = engine.getLayers()
@@ -1151,6 +1172,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Efekt hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -1183,6 +1207,7 @@ class EditorViewModel : ViewModel() {
         dismissCompareOriginal()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyGalleryFilter(kind, amount, detail)
                 val layers = engine.getLayers()
@@ -1193,6 +1218,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Filtre hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -1453,6 +1481,7 @@ class EditorViewModel : ViewModel() {
     fun selectSubject() {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val b = engine.selectSubject()
                 val info = engine.getDocumentInfo()
@@ -1462,6 +1491,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Konu seçim hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -1476,6 +1508,7 @@ class EditorViewModel : ViewModel() {
             _uiState.update { it.copy(isBusy = true) }
         }
         paintExecutor.execute {
+            try {
             runCatching {
                 val b = when (tool) {
                     ActiveTool.SELECT_QUICK -> engine.selectQuickStroke(samples, size, sub)
@@ -1489,6 +1522,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Seçim fırçası hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -1516,6 +1552,7 @@ class EditorViewModel : ViewModel() {
         val mode = when { s.selectSubtractMode -> "subtract"; s.selectAddMode -> "add"; else -> "replace" }
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val b = if (s.wandSmartMode) {
                     engine.selectObjectAtPoint(docX.toInt(), docY.toInt(), mode)
@@ -1533,6 +1570,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Değnek hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -1565,6 +1605,7 @@ class EditorViewModel : ViewModel() {
     fun clearSelection() {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.clearSelectionPixels()
                 val layers = engine.getLayers()
@@ -1575,6 +1616,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Silme hatası: ${translateEngineErrorTr(err)}", 3000L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -1582,6 +1626,7 @@ class EditorViewModel : ViewModel() {
         val hex = _uiState.value.colorHex
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.fillSelectionPixels(hex)
                 val layers = engine.getLayers()
@@ -1592,12 +1637,16 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Doldurma hatası: ${translateEngineErrorTr(err)}", 3000L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun revealSelectionMask() {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.revealSelectionMask()
                 val layers = engine.getLayers()
@@ -1609,12 +1658,16 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Maske hatası: ${translateEngineErrorTr(err)}", 3000L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun contentAwareRemove() {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.contentAwareRemove()
                 val layers = engine.getLayers()
@@ -1624,6 +1677,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Nesne silme hatası: ${translateEngineErrorTr(err)}", 3800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -1636,6 +1692,7 @@ class EditorViewModel : ViewModel() {
     ) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.perspectiveCrop(tlX, tlY, trX, trY, brX, brY, blX, blY)
                 val layers = engine.getLayers()
@@ -1652,6 +1709,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Perspektif hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -1886,6 +1946,7 @@ class EditorViewModel : ViewModel() {
         dismissCompareOriginal()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyCameraLight(
                     exposure, shadows, highlights, vibrance, temperature, tint, clarity, dehaze
@@ -1898,6 +1959,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kamera Işık hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -1929,6 +1993,7 @@ class EditorViewModel : ViewModel() {
         dismissCompareOriginal()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyGradientFill(fromX, fromY, toX, toY, style, startHex, endHex, opacity)
                 val layers = engine.getLayers()
@@ -1940,6 +2005,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Degrade hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -1995,6 +2063,7 @@ class EditorViewModel : ViewModel() {
         dismissCompareOriginal()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.createShapeLayer(
                     kind, x0, y0, x1, y1, fillHex, strokeHex, strokeWidth, cornerRadius, sides.coerceIn(3, 12).toUInt()
@@ -2007,6 +2076,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Şekil hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -2087,6 +2159,7 @@ class EditorViewModel : ViewModel() {
         pendingLiquifyPt.set(null)
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.commitLiquifySession()
                 val layers = engine.getLayers()
@@ -2097,6 +2170,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Sıvılaştırma hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -2140,6 +2216,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyAutoEnhance(mode)
                 val layers = engine.getLayers()
@@ -2150,6 +2227,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Oto İyileştirme hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -2163,6 +2243,7 @@ class EditorViewModel : ViewModel() {
         dismissCompareOriginal()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyCinemaLook(preset, intensity, vignette, grain)
                 val layers = engine.getLayers()
@@ -2173,6 +2254,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Sinema stili hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -2186,6 +2270,7 @@ class EditorViewModel : ViewModel() {
         dismissCompareOriginal()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyMotionBlur(angle, distance)
                 val layers = engine.getLayers()
@@ -2196,6 +2281,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Hareket bulanıklığı hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -2209,6 +2297,7 @@ class EditorViewModel : ViewModel() {
         dismissCompareOriginal()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyRadialBlur(amount, method)
                 val layers = engine.getLayers()
@@ -2220,6 +2309,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Radyal bulanıklık hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -2229,6 +2321,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.smartRemoveBackground()
                 val layers = engine.getLayers()
@@ -2240,6 +2333,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus(err.message ?: "Arka plan silinemedi", 3000L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -2248,6 +2344,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.smartPortraitBlur(radius)
                 val layers = engine.getLayers()
@@ -2258,6 +2355,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus(err.message ?: "Portre bulanıklığı uygulanamadı", 3000L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -2271,6 +2371,7 @@ class EditorViewModel : ViewModel() {
         dismissCompareOriginal()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyHslMixer(h, s, l)
                 val layers = engine.getLayers()
@@ -2282,6 +2383,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("HSL hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -2290,6 +2394,7 @@ class EditorViewModel : ViewModel() {
         val hex = _uiState.value.colorHex
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyPaintBucket(docX.toInt(), docY.toInt(), hex, tolerance.coerceIn(0, 255).toUInt(), contiguous)
                 val layers = engine.getLayers()
@@ -2300,6 +2405,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Boya kovası hatası: ${translateEngineErrorTr(err)}", 2400L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -2481,7 +2589,7 @@ class EditorViewModel : ViewModel() {
     fun setQualityProfile(context: Context, profile: QualityProfile) {
         QualitySettingsStore.save(context, profile)
         _uiState.update { it.copy(qualityProfile = profile) }
-        viewModelScope.launch(Dispatchers.IO) {
+        paintExecutor.execute {
             runCatching { engine.setProxyQuality(profile.proxyMaxDim.toUInt()) }
         }
         showStatus("Önizleme kalitesi: ${profile.labelTr.substringBefore(" (")} (${profile.proxyMaxDim}px)", 2200L)
@@ -2491,7 +2599,7 @@ class EditorViewModel : ViewModel() {
         val clamped = steps.coerceIn(20, 250)
         QualitySettingsStore.saveHistoryLimit(context, clamped)
         _uiState.update { it.copy(historyLimit = clamped) }
-        viewModelScope.launch(Dispatchers.IO) {
+        paintExecutor.execute {
             runCatching { engine.setHistoryLimit(clamped.toUInt()) }
         }
         showStatus("Geri alma limiti: $clamped adım", 2000L)
@@ -2905,6 +3013,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyLocalLightMaskPro(
                     mode, x0, y0, x1, y1, feather, invert,
@@ -2918,6 +3027,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Bölgesel ışık hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -2935,6 +3047,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyFrequencySeparationPro(radiusPx)
                 val layers = engine.getLayers()
@@ -2945,6 +3058,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Frekans ayrıştırma hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -3020,6 +3136,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyPatternFillPro(patternId, scalePct, angleDeg, phaseX, phaseY, opacity)
                 val layers = engine.getLayers()
@@ -3030,6 +3147,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Desen dolgu hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -3136,6 +3256,7 @@ class EditorViewModel : ViewModel() {
     ) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val bytes = engine.exportAnimatedGifBytes(
                     fps = fps,
@@ -3152,6 +3273,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("GIF dışa aktarma hatası: ${translateEngineErrorTr(err)}", 3200L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -3206,6 +3330,7 @@ class EditorViewModel : ViewModel() {
     fun exportArtboardsPdfToUri(context: Context, uri: Uri, includeBg: Boolean, includeName: Boolean) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val bytes = engine.exportArtboardsPdfBytes(includeBg, includeName)
                 context.contentResolver.openOutputStream(uri)?.use { os ->
@@ -3216,6 +3341,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("PDF dışa aktarma hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -3401,6 +3529,7 @@ class EditorViewModel : ViewModel() {
     fun applyOffsetPathPro(offsetPx: Float, onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyOffsetPathPro(offsetPx)
                 val layers = engine.getLayers()
@@ -3411,6 +3540,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Ofset yol hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -3428,6 +3560,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyRadialArrayPro(count.coerceIn(2, 24).toUInt(), radiusPx, startAngleDeg, rotateCopies)
                 val layers = engine.getLayers()
@@ -3439,12 +3572,16 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Dairesel çoğaltma hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun exportDocumentSvgToUri(context: Context, uri: Uri) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val bytes = engine.exportDocumentSvgBytes()
                 context.contentResolver.openOutputStream(uri)?.use { os ->
@@ -3455,6 +3592,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("SVG dışa aktarma hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -3544,6 +3684,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyMeshWarpPro(jsonStr)
                 val layers = engine.getLayers()
@@ -3554,6 +3695,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { e ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kafes bükme uygulanamadı: ${translateEngineErrorTr(e)}", 3000L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -3592,6 +3736,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyFreeDistortPro(jsonStr)
                 val layers = engine.getLayers()
@@ -3602,6 +3747,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { e ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Serbest çarpıtma uygulanamadı (kilitli arka planı önce katmana çevirin): ${translateEngineErrorTr(e)}", 3200L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -3619,6 +3767,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyColorToAlphaPro(colorHex, transThresh, opacThresh)
                 val layers = engine.getLayers()
@@ -3629,6 +3778,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { e ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Renkten şeffaflığa uygulanamadı: ${translateEngineErrorTr(e)}", 3000L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -3653,6 +3805,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyCastShadowPro(angleDeg, lengthPct, blurPx, opacity, offsetYPx)
                 val layers = engine.getLayers()
@@ -3663,6 +3816,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { e ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Zemin gölgesi eklenemedi (önce arka planı kaldırılmış bir katman seçin): ${translateEngineErrorTr(e)}", 3200L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -3680,6 +3836,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyLightWrapPro(radiusPx, strength)
                 val layers = engine.getLayers()
@@ -3690,6 +3847,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { e ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Işık sarma uygulanamadı: ${translateEngineErrorTr(e)}", 3000L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -3726,6 +3886,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyTiltIrisPro(mode, cx, cy, radiusX, radiusY, angleDeg, blurPx, feather)
                 val layers = engine.getLayers()
@@ -3736,6 +3897,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { e ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Alan derinliği uygulanamadı: ${translateEngineErrorTr(e)}", 3000L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -3855,6 +4019,7 @@ class EditorViewModel : ViewModel() {
     fun runCropAndStraightenPro(onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true, statusMessage = "Fotoğraflar taranıp düzeltiliyor...") }
         paintExecutor.execute {
+            try {
             runCatching {
                 val count = engine.cropAndStraightenPro()
                 val info = engine.getDocumentInfo()
@@ -3866,6 +4031,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { e ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Ayrılacak fotoğraf bulunamadı. Beyaz veya tekdüze arka planlı taranmış bir görsel kullanın.", 3800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -4150,6 +4318,7 @@ class EditorViewModel : ViewModel() {
     fun transformActiveLayerXY(dx: Float, dy: Float, scaleXPct: Float, scaleYPct: Float, rotateDeg: Float) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.transformActiveLayerXy(dx, dy, scaleXPct, scaleYPct, rotateDeg)
                 val layers = engine.getLayers()
@@ -4162,6 +4331,9 @@ class EditorViewModel : ViewModel() {
                 _activeLayerPreview.value = null
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Katman dönüştürme hatası: ${translateEngineErrorTr(err)}", 3800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -4498,6 +4670,7 @@ class EditorViewModel : ViewModel() {
         }
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.addTextLayer(text, x, y, sizePx, colorHex, align)
                 val layers = engine.getLayers()
@@ -4507,6 +4680,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Metin hatası: ${translateEngineErrorTr(err)}", 4000L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -4591,6 +4767,7 @@ class EditorViewModel : ViewModel() {
     fun applyPhotoMirror(mode: String, axisRatio: Float) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyPhotoMirror(mode, axisRatio)
                 val layers = engine.getLayers()
@@ -4602,6 +4779,9 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeSetPreview(0, 0.5f, false, false)
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Ayna hatası: ${translateEngineErrorTr(err)}", 3500L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -4616,6 +4796,7 @@ class EditorViewModel : ViewModel() {
         }
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyCanvasTransformBatch(turns, flipH, flipV)
                 val layers = engine.getLayers()
@@ -4635,12 +4816,16 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Döndürme hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun cropCanvas(x: Int, y: Int, width: Int, height: Int) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.cropCanvas(x, y, width, height)
                 val layers = engine.getLayers()
@@ -4657,6 +4842,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kırpma hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -4664,6 +4852,7 @@ class EditorViewModel : ViewModel() {
     fun applyAdjustmentOnce(kind: String, paramsJson: String, labelTr: String) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyAdjustmentOnce(kind, paramsJson)
                 val layers = engine.getLayers()
@@ -4680,6 +4869,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("$labelTr hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -4692,6 +4884,7 @@ class EditorViewModel : ViewModel() {
         }
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyBlurFast(radius)
                 val layers = engine.getLayers()
@@ -4703,6 +4896,9 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeSetAdjustPreview(0f, 0f, 0f, 0f, 0f, 0f)
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Bulanıklaştırma hatası: ${translateEngineErrorTr(err)}", 3500L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -4716,6 +4912,7 @@ class EditorViewModel : ViewModel() {
         }
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applySharpenFast(amount)
                 val layers = engine.getLayers()
@@ -4727,6 +4924,9 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeSetAdjustPreview(0f, 0f, 0f, 0f, 0f, 0f)
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Keskinleştirme hatası: ${translateEngineErrorTr(err)}", 3500L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -5063,6 +5263,7 @@ class EditorViewModel : ViewModel() {
     fun layerViaCopy() {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.layerViaCopy()
                 val layers = engine.getLayers()
@@ -5072,6 +5273,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Katmana kopyalanamadı: ${translateEngineErrorTr(err)}", 3000L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -5093,6 +5297,7 @@ class EditorViewModel : ViewModel() {
     fun applyLayerEffect(kind: String, colorHex: String, size: Float, opacity: Float, distance: Float) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyLayerEffect(kind, colorHex, size, opacity, distance)
                 val layers = engine.getLayers()
@@ -5102,6 +5307,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Efekt hatası: ${translateEngineErrorTr(err)}", 3200L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -5383,6 +5591,7 @@ class EditorViewModel : ViewModel() {
             currentSavedDisplayName = null
         }
         viewModelScope.launch(Dispatchers.IO) {
+            try {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
                 val fileName = resolveDisplayName(resolver, uri) ?: "image.png"
@@ -5400,36 +5609,43 @@ class EditorViewModel : ViewModel() {
                     lower.endsWith(".afphoto") || lower.endsWith(".afdesign")
 
                 var downscaledNote = false
-                val info = if (!asLayer && !isComplexFormat) {
-                    val ramMaxEdge = runCatching {
-                        val rt = Runtime.getRuntime().maxMemory()
-                        // Low-RAM Android devices typically get <=256MB Dalvik heap or <4.5GB total RAM
-                        when {
-                            rt <= 268_435_456L -> 2048
-                            rt <= 402_653_184L -> 2560
-                            else -> 4096
-                        }
-                    }.getOrDefault(2560)
+                val (info, layers, proofMode) = if (!asLayer && !isComplexFormat) {
                     val userMaxEdge = _uiState.value.qualityProfile.maxCanvasEdge
-                val effectiveMaxEdge = userMaxEdge.coerceIn(1024, 4096)
-                val fastDecoded = decodeHardwareSafeRgba(resolver, uri, maxLongEdge = effectiveMaxEdge)
+                    val effectiveMaxEdge = userMaxEdge.coerceIn(1024, 4096)
+                    val fastDecoded = decodeHardwareSafeRgba(resolver, uri, maxLongEdge = effectiveMaxEdge)
                     if (fastDecoded != null) {
                         val (w, h, payload) = fastDecoded
                         downscaledNote = payload.second
-                        engine.openRgbaBytes(fileName, w.toUInt(), h.toUInt(), payload.first)
+                        runOnEngineBlocking {
+                            val i = engine.openRgbaBytes(fileName, w.toUInt(), h.toUInt(), payload.first)
+                            val l = engine.getLayers()
+                            val p = engine.getColorBlindnessProofPro()
+                            NativeSurfaceBridge.nativeRenderFrame()
+                            Triple(i, l, p)
+                        }
                     } else {
                         val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
                             ?: error("Dosya okunamadı")
-                        engine.openDocumentBytes(fileName, bytes)
+                        runOnEngineBlocking {
+                            val i = engine.openDocumentBytes(fileName, bytes)
+                            val l = engine.getLayers()
+                            val p = engine.getColorBlindnessProofPro()
+                            NativeSurfaceBridge.nativeRenderFrame()
+                            Triple(i, l, p)
+                        }
                     }
                 } else {
                     val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
                         ?: error("Dosya okunamadı")
-                    if (asLayer) engine.placeImageBytes(fileName, bytes)
-                    else engine.openDocumentBytes(fileName, bytes)
+                    runOnEngineBlocking {
+                        val i = if (asLayer) engine.placeImageBytes(fileName, bytes) else engine.openDocumentBytes(fileName, bytes)
+                        val l = engine.getLayers()
+                        val p = engine.getColorBlindnessProofPro()
+                        NativeSurfaceBridge.nativeRenderFrame()
+                        Triple(i, l, p)
+                    }
                 }
 
-                val layers = engine.getLayers()
                 _uiState.update {
                     it.copy(
                         docInfo = info,
@@ -5438,13 +5654,12 @@ class EditorViewModel : ViewModel() {
                         bwLayerId = if (asLayer) it.bwLayerId else null,
                         invertLayerId = if (asLayer) it.invertLayerId else null,
                         symmetryMode = if (asLayer) it.symmetryMode else "off",
+                        colorBlindnessMode = if (asLayer) it.colorBlindnessMode else proofMode,
+                        isolatedLayerIds = if (asLayer) it.isolatedLayerIds else emptySet(),
                         rulerEnabled = if (asLayer) it.rulerEnabled else false,
                         activeTool = if (asLayer) it.activeTool else ActiveTool.NONE,
                         fitCameraSignal = if (asLayer) it.fitCameraSignal else it.fitCameraSignal + 1
                     )
-                }
-                if (asLayer) {
-                    NativeSurfaceBridge.nativeRenderFrame()
                 }
                 val suffix = if (downscaledNote) " · bellek koruması" else ""
                 showStatus("Açıldı: ${info.name} (${info.width}×${info.height}$suffix)", 2400L)
@@ -5452,23 +5667,30 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Açma hatası: ${translateEngineErrorTr(err)}", 5000L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun exportDocumentToUri(context: Context, uri: Uri, formatExt: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            try {
             _uiState.update { it.copy(isBusy = true) }
             showStatus("Kaydediliyor ($formatExt)...", 0L)
             runCatching {
-                val bytes = engine.exportDocumentBytes(formatExt)
+                val (bytes, previewBytes) = runOnEngineBlocking {
+                    val b = engine.exportDocumentBytes(formatExt)
+                    val pb = if (formatExt.equals("png", true) || formatExt.equals("jpg", true) || formatExt.equals("webp", true)) {
+                        null
+                    } else {
+                        runCatching { engine.exportDocumentBytes("jpg") }.getOrNull()
+                    }
+                    b to pb
+                }
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                     ?: error("Hedef dosyaya yazılamadı")
                 val doc = _uiState.value.docInfo
-                val previewBytes = if (formatExt.equals("png", true) || formatExt.equals("jpg", true) || formatExt.equals("webp", true)) {
-                    null
-                } else {
-                    runCatching { engine.exportDocumentBytes("jpg") }.getOrNull()
-                }
                 val (savedId, updatedGallery) = SavedGalleryStore.recordSavedPhoto(
                     context = context,
                     displayName = currentSavedDisplayName ?: doc?.name ?: "StonebridgeCraft",
@@ -5485,6 +5707,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kayıt hatası: ${translateEngineErrorTr(err)}", 5000L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -5560,6 +5785,7 @@ class EditorViewModel : ViewModel() {
     fun applyActiveLayerMask() {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyActiveLayerMask()
                 val layers = engine.getLayers()
@@ -5570,6 +5796,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Maske uygulanamadı: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -5694,6 +5923,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyCameraRawJson(paramsJson)
                 val layers = engine.getLayers()
@@ -5705,6 +5935,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kamera RAW hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -5713,7 +5946,7 @@ class EditorViewModel : ViewModel() {
             runCatching {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: error("XMP dosyası okunamadı")
-                val parsed = engine.parseXmpPresetBytes(bytes)
+                val parsed = runOnEngineBlocking { engine.parseXmpPresetBytes(bytes) }
                 withContext(Dispatchers.Main) {
                     onLoaded(parsed)
                 }
@@ -5756,6 +5989,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyLensCorrection(distortion, vignetteAmount, redCyan, blueYellow, vertical, horizontal)
                 val layers = engine.getLayers()
@@ -5767,6 +6001,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Lens düzeltme hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -5796,6 +6033,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyColorLookup(fileName, lutText, (opacityPct / 100f).coerceIn(0f, 1f))
                 val layers = engine.getLayers()
@@ -5806,6 +6044,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("3D LUT hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -5845,17 +6086,21 @@ class EditorViewModel : ViewModel() {
 
     fun importAbrFromUri(resolver: ContentResolver, uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
+            try {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
                 val name = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "FırçaPaketi.abr"
                 val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: error("ABR dosyası okunamadı")
-                val list = engine.importAbrBytes(name, bytes)
+                val list = runOnEngineBlocking { engine.importAbrBytes(name, bytes) }
                 _uiState.update { it.copy(brushPresets = list, isBusy = false) }
                 showStatus("${list.size} fırça yüklendi ($name)")
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("ABR içe aktarma hatası: ${translateEngineErrorTr(err)}")
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -5990,6 +6235,7 @@ class EditorViewModel : ViewModel() {
     fun applyLayerStyleStack(effectsJson: String) {
         invalidateProxyQueue()
         paintExecutor.execute {
+            try {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
                 val info = engine.applyLayerStyleStack(effectsJson)
@@ -6000,6 +6246,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Stil hatası: ${translateEngineErrorTr(err)}")
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -6025,6 +6274,7 @@ class EditorViewModel : ViewModel() {
         val s = _uiState.value
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyRemoveTool(
                     samples, s.brushSize, s.removeCloseLoops, s.removeSampleAllLayers, s.removeNewLayer
@@ -6037,6 +6287,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kaldırma hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -6067,6 +6320,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyContentAwareFill(
                     sampling, colorAdaptation, rotationAdaptation, scale, mirror, sampleAllLayers, output
@@ -6079,6 +6333,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("İçerik dolgu: ${translateEngineErrorTr(err)}", 2800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -6096,6 +6353,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyContentAwareMove(
                     dx, dy, mode,
@@ -6113,6 +6371,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Akıllı taşıma: ${translateEngineErrorTr(err)}", 2800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -6132,6 +6393,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyContentAwareScale(scaleX, scaleY, amount, protectSkinTones)
                 val layers = engine.getLayers()
@@ -6142,6 +6404,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Akıllı ölçekleme: ${translateEngineErrorTr(err)}", 2800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -6155,6 +6420,7 @@ class EditorViewModel : ViewModel() {
         }
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = if (magnetic) {
                     engine.selectMagneticLasso(samples, 12f, 12f, "replace", 0f)
@@ -6168,6 +6434,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kement hatası: ${translateEngineErrorTr(err)}", 2400L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -6212,6 +6481,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 engine.endProxyPreview()
                 val info = engine.selectSky(threshold, softness, mode, sampleAllLayers)
@@ -6224,6 +6494,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Gökyüzü seç: ${translateEngineErrorTr(err)}", 2400L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -6235,6 +6508,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 engine.endProxyPreview()
                 val info = engine.selectColorRange(preset, colorHex, fuzziness, invert, mode, sampleAllLayers)
@@ -6247,6 +6521,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Renk aralığı: ${translateEngineErrorTr(err)}", 2400L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -6258,6 +6535,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 engine.endProxyPreview()
                 val info = engine.selectFocusArea(rangePct, noisePct, mode, sampleAllLayers)
@@ -6270,6 +6548,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Odak alanı: ${translateEngineErrorTr(err)}", 2400L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -6277,6 +6558,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 engine.endProxyPreview()
                 val info = engine.modifySelection(op, radius)
@@ -6296,12 +6578,16 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Seçim değiştir: ${translateEngineErrorTr(err)}", 2400L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun applyGrowOrSimilarSelection(similar: Boolean, tolerance: Float, sampleAllLayers: Boolean = true, onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.growOrSimilarSelection(similar, tolerance, sampleAllLayers)
                 val bounds = runCatching { engine.getSelectionBounds() }.getOrNull()
@@ -6312,6 +6598,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Seçim hatası: ${translateEngineErrorTr(err)}", 2400L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -6657,6 +6946,7 @@ class EditorViewModel : ViewModel() {
     , onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyContentAwareFillPro(sampling, colorAdaptation, rotationAdaptation, scale, mirror, sampleAllLayers, output, strokes)
                 val layers = engine.getLayers()
@@ -6667,6 +6957,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Dolgu hatası: ${translateEngineErrorTr(err)}", 3200L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -6684,6 +6977,7 @@ class EditorViewModel : ViewModel() {
     , onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyContentAwareScalePro(scaleX, scaleY, amount, protectSkinTones, protectStrokes)
                 val layers = engine.getLayers()
@@ -6694,6 +6988,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Ölçekleme hatası: ${translateEngineErrorTr(err)}", 3200L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -6766,6 +7063,7 @@ class EditorViewModel : ViewModel() {
     fun mergeGroupLayer() {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.mergeGroupLayer()
                 val layers = engine.getLayers()
@@ -6776,12 +7074,16 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Grup birleştirilemedi: ${translateEngineErrorTr(err)}", 4200L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun flattenImage() {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.flattenImage()
                 val layers = engine.getLayers()
@@ -6791,6 +7093,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Düzleştirme hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -6841,6 +7146,7 @@ class EditorViewModel : ViewModel() {
     fun layerMattingAction(action: String, amount: Float = 80f, radius: Float = 2f, onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.layerMattingAction(action, amount, radius)
                 val layers = engine.getLayers()
@@ -6858,6 +7164,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Matting hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -6883,6 +7192,7 @@ class EditorViewModel : ViewModel() {
     fun applyLayerMaskProps(densityPct: Float, featherPx: Float) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyLayerMaskProps(densityPct, featherPx)
                 val layers = engine.getLayers()
@@ -6892,6 +7202,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Maske hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -6915,6 +7228,7 @@ class EditorViewModel : ViewModel() {
     fun maskAllObjects() {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.maskAllObjects()
                 val layers = engine.getLayers()
@@ -6924,6 +7238,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Nesne maskeleme: ${translateEngineErrorTr(err)}", 2600L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -6973,6 +7290,7 @@ class EditorViewModel : ViewModel() {
     ) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyTransformPro(
                     dx, dy, scaleXPct, scaleYPct, rotateDeg, skewXDeg, skewYDeg,
@@ -6987,6 +7305,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Dönüştürme hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -6997,6 +7318,7 @@ class EditorViewModel : ViewModel() {
     fun applyWarpPro(style: String, bend: Float, hDistort: Float, vDistort: Float, vertical: Boolean, interpolation: String, onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyWarpPro(style, bend, hDistort, vDistort, vertical, interpolation)
                 val layers = engine.getLayers()
@@ -7007,6 +7329,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Bükme hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -7030,6 +7355,7 @@ class EditorViewModel : ViewModel() {
     ) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyRefineEdgePro(
                     radius, smartRadius, smooth, feather, contrast, shiftEdge, decontaminate, decontaminateAmount, output
@@ -7044,6 +7370,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kenar İnceltme hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -7052,6 +7381,7 @@ class EditorViewModel : ViewModel() {
         val sampleAll = _uiState.value.objectSelectSampleAll
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.selectObjectAt(x, y, mode, sampleAll, hardEdge)
                 val bounds = engine.getSelectionBounds()
@@ -7062,6 +7392,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Nesne seçimi: ${translateEngineErrorTr(err)}", 2400L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -7070,6 +7403,7 @@ class EditorViewModel : ViewModel() {
         val sampleAll = _uiState.value.objectSelectSampleAll
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.selectObjectRect(x, y, w, h, mode, sampleAll, hardEdge)
                 val bounds = engine.getSelectionBounds()
@@ -7079,6 +7413,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Nesne seçimi: ${translateEngineErrorTr(err)}", 2400L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -7114,6 +7451,7 @@ class EditorViewModel : ViewModel() {
     ) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyTransformSelection(
                     dx, dy, scaleXPct, scaleYPct, rotateDeg, skewXDeg, skewYDeg,
@@ -7127,6 +7465,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Seçim dönüştürme hatası: ${translateEngineErrorTr(err)}", 2400L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -7144,6 +7485,7 @@ class EditorViewModel : ViewModel() {
     ) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.cropCanvasWithAngle(x, y, width, height, angleDeg)
                 val layers = engine.getLayers()
@@ -7156,6 +7498,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kırpma hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -7170,6 +7515,7 @@ class EditorViewModel : ViewModel() {
     ) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.canvasSizePro(width.coerceIn(16, 16384).toUInt(), height.coerceIn(16, 16384).toUInt(), anchor, extension, colorHex)
                 val layers = engine.getLayers()
@@ -7182,12 +7528,16 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Tuval boyutu hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun trimCanvas(basedOn: String = "transparent", onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.trimCanvas(basedOn)
                 val layers = engine.getLayers()
@@ -7200,12 +7550,16 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kırpma (Trim) hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun revealAllCanvas(onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.revealAllCanvas()
                 val layers = engine.getLayers()
@@ -7218,12 +7572,16 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Tümünü göster hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun rotateCanvasArbitrary(angleDeg: Float, onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.rotateCanvasArbitrary(angleDeg)
                 val layers = engine.getLayers()
@@ -7235,6 +7593,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Döndürme hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -7256,6 +7617,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyGradientPro(fromX, fromY, toX, toY, style, stopsHex, reverse, dither, opacity)
                 val layers = engine.getLayers()
@@ -7268,6 +7630,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Degrade hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -7278,6 +7643,7 @@ class EditorViewModel : ViewModel() {
     ) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyStrokePro(widthPx, colorHex, location, opacityPct, blendMode)
                 val layers = engine.getLayers()
@@ -7290,12 +7656,16 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kontur hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun applyFadeLastEdit(opacityPct: Float, blendMode: String, onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyFadeLastEdit(opacityPct, blendMode)
                 val layers = engine.getLayers()
@@ -7307,6 +7677,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Fade uygulanamadı: ${translateEngineErrorTr(err)}", 2800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -7324,6 +7697,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyFilterPro(cmdId, paramsJson)
                 val layers = engine.getLayers()
@@ -7335,6 +7709,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("$labelTr hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -7351,6 +7728,7 @@ class EditorViewModel : ViewModel() {
     fun selectHistoryState(stateIndex: UInt) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.selectHistoryState(stateIndex)
                 val layers = engine.getLayers()
@@ -7362,6 +7740,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Geçmiş adımı hatası: ${translateEngineErrorTr(err)}", 2400L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -7381,6 +7762,7 @@ class EditorViewModel : ViewModel() {
     fun selectHistorySnapshot(snapshotId: ULong) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.selectHistorySnapshot(snapshotId)
                 val layers = engine.getLayers()
@@ -7393,6 +7775,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Anlık görüntü hatası: ${translateEngineErrorTr(err)}", 2400L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -7497,6 +7882,7 @@ class EditorViewModel : ViewModel() {
     fun combineShapeLayersPro(op: String, layerIds: List<ULong>, onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.combineShapeLayersPro(op, layerIds)
                 val layers = engine.getLayers()
@@ -7509,6 +7895,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Şekil birleştirme hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -7520,6 +7909,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.createAdjustmentLayerPro(kind, paramsJson)
                 val layers = engine.getLayers()
@@ -7532,6 +7922,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Ayar katmanı hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -7543,6 +7936,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.createFrameLayerPro(x, y, width, height, shape, name)
                 val layers = engine.getLayers()
@@ -7554,6 +7948,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Çerçeve hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -7571,6 +7968,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val rawBmp = context.contentResolver.openInputStream(uri)?.use {
                     android.graphics.BitmapFactory.decodeStream(it)
@@ -7617,6 +8015,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Çerçeve yerleştirme hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -7624,6 +8025,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.convertActiveLayerToFrame(name)
                 val layers = engine.getLayers()
@@ -7636,6 +8038,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Çerçeveye dönüştürme hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -7643,6 +8048,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.fitActiveFrameContent(mode)
                 val layers = engine.getLayers()
@@ -7655,6 +8061,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Çerçeve sığdırma hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -7666,6 +8075,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.applyVectorMaskShapePro(shape, cxNorm, cyNorm, wNorm, hNorm, invert)
                 val layers = engine.getLayers()
@@ -7678,6 +8088,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Vektör maske hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -7685,6 +8098,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.deleteVectorMaskPro()
                 val layers = engine.getLayers()
@@ -7697,6 +8111,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Vektör maske silinemedi: ${translateEngineErrorTr(err)}", 2600L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -7704,6 +8121,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.rasterizeVectorMaskPro()
                 val layers = engine.getLayers()
@@ -7716,6 +8134,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Rasterize hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -7723,6 +8144,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.distributeLayersPro(mode, layerIds)
                 val layers = engine.getLayers()
@@ -7735,6 +8157,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Dağıtma hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -7746,6 +8171,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.alignLayersMultiPro(edge, layerIds)
                 val layers = engine.getLayers()
@@ -7757,6 +8183,9 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Hizalama hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -7764,6 +8193,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.groupLayersMultiPro(layerIds, name)
                 val layers = engine.getLayers()
@@ -7776,6 +8206,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Gruplama hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -7802,6 +8235,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val targetId = layerId ?: _uiState.value.layers.firstOrNull { it.isActive }?.id ?: 0uL
                 val info = engine.applyLayerEffectsJsonPro(targetId, "")
@@ -7815,11 +8249,15 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Stil yapıştırılamadı: ${translateEngineErrorTr(err)}", 4200L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun exportLayerToUri(context: Context, uri: Uri, layerId: ULong, formatExt: String = "png") {
         viewModelScope.launch(Dispatchers.IO) {
+            try {
             _uiState.update { it.copy(isBusy = true) }
             showStatus("Katman dışa aktarılıyor ($formatExt)...", 0L)
             runCatching {
@@ -7843,6 +8281,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Katman dışa aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -7903,6 +8344,7 @@ class EditorViewModel : ViewModel() {
 
     fun importSwatchesFromUri(context: Context, uri: Uri, formatHint: String = "", onDone: () -> Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
+            try {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -7920,17 +8362,25 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kartela içe aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun exportSwatchesToUri(context: Context, uri: Uri, formatExt: String = "aco", group: String = "") {
         viewModelScope.launch(Dispatchers.IO) {
+            try {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
                 val fut = java.util.concurrent.CompletableFuture<ByteArray>()
                 paintExecutor.execute {
+                    try {
                     try { fut.complete(engine.exportSwatchesBytes(formatExt, group)) }
                     catch (t: Throwable) { fut.completeExceptionally(t) }
+                    } finally {
+                        _uiState.update { it.copy(isBusy = false) }
+                    }
                 }
                 val bytes = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
@@ -7939,6 +8389,9 @@ class EditorViewModel : ViewModel() {
                 showStatus("Renk kartelası kaydedildi (${bytes.size} B)", 2400L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
                 showStatus("Kartela dışa aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
         }
@@ -8036,6 +8489,7 @@ class EditorViewModel : ViewModel() {
 
     fun importGradientGrdFromUri(context: Context, uri: Uri, onDone: () -> Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
+            try {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -8054,11 +8508,15 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus(".grd yükleme hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun importPatternPatFromUri(context: Context, uri: Uri, onDone: () -> Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
+            try {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -8077,17 +8535,25 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus(".pat yükleme hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun exportPatternPatToUri(context: Context, uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
+            try {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
                 val fut = java.util.concurrent.CompletableFuture<ByteArray>()
                 paintExecutor.execute {
+                    try {
                     try { fut.complete(engine.exportPatternPatBytes()) }
                     catch (t: Throwable) { fut.completeExceptionally(t) }
+                    } finally {
+                        _uiState.update { it.copy(isBusy = false) }
+                    }
                 }
                 val bytes = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
@@ -8096,6 +8562,9 @@ class EditorViewModel : ViewModel() {
                 showStatus("Desen kütüphanesi .pat olarak kaydedildi (${bytes.size / 1024} KB)", 2600L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
                 showStatus(".pat dışa aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
         }
@@ -8294,6 +8763,7 @@ class EditorViewModel : ViewModel() {
 
     fun actionsImportAtnFromUri(context: Context, uri: Uri, onDone: () -> Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
+            try {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -8312,17 +8782,25 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus(".atn yükleme hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
     fun actionsExportAtnToUri(context: Context, uri: Uri, setName: String = "") {
         viewModelScope.launch(Dispatchers.IO) {
+            try {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
                 val fut = java.util.concurrent.CompletableFuture<ByteArray>()
                 paintExecutor.execute {
+                    try {
                     try { fut.complete(engine.actionsExportAtnBytes(setName)) }
                     catch (t: Throwable) { fut.completeExceptionally(t) }
+                    } finally {
+                        _uiState.update { it.copy(isBusy = false) }
+                    }
                 }
                 val bytes = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
@@ -8331,6 +8809,9 @@ class EditorViewModel : ViewModel() {
                 showStatus("Eylemler .atn olarak kaydedildi (${bytes.size} B)", 2600L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
                 showStatus(".atn dışa aktarma hatası: ${translateEngineErrorTr(err)}", 4200L)
             }
         }
@@ -8543,6 +9024,7 @@ class EditorViewModel : ViewModel() {
 
     fun importBrushAbrFromUri(context: Context, uri: Uri, onDone: () -> Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
+            try {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -8560,6 +9042,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus(".abr yükleme hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -9297,6 +9782,7 @@ class EditorViewModel : ViewModel() {
     fun newSmartObjectViaCopy() {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
+            try {
             runCatching {
                 val info = engine.newSmartObjectViaCopy()
                 val layers = engine.getLayers()
@@ -9308,6 +9794,9 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kopyalama hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
             }
         }
     }

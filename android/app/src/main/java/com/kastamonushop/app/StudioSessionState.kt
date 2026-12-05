@@ -126,10 +126,10 @@ internal class StudioSessionState {
     var selectedFaceIdx by mutableIntStateOf(0)
     var faceMinScore by mutableFloatStateOf(0.50f)
     var faceSampleAllLayers by mutableStateOf(true)
-    var faceSkinSmooth by mutableFloatStateOf(45f)
-    var faceEyeBright by mutableFloatStateOf(30f)
-    var faceTeethWhiten by mutableFloatStateOf(25f)
-    var faceLight by mutableFloatStateOf(20f)
+    var faceSkinSmooth by mutableFloatStateOf(0f)
+    var faceEyeBright by mutableFloatStateOf(0f)
+    var faceTeethWhiten by mutableFloatStateOf(0f)
+    var faceLight by mutableFloatStateOf(0f)
     var colorSamplers by mutableStateOf<List<ColorSamplerPinUi>>(emptyList())
     var colorSamplerSize by mutableIntStateOf(5)
     var movingColorSamplerIdx by mutableIntStateOf(-1)
@@ -193,7 +193,7 @@ internal class StudioSessionState {
     var layerInterp by mutableStateOf("bicubic")
 
     var warpStyle by mutableStateOf("arc")
-    var warpBend by mutableFloatStateOf(35f)
+    var warpBend by mutableFloatStateOf(0f)
     var warpHDist by mutableFloatStateOf(0f)
     var warpVDist by mutableFloatStateOf(0f)
     var warpVertical by mutableStateOf(false)
@@ -205,14 +205,14 @@ internal class StudioSessionState {
     var mattingRadius by mutableFloatStateOf(2f)
     var mattingAmount by mutableFloatStateOf(80f)
 
-    var reRadius by mutableFloatStateOf(2f)
+    var reRadius by mutableFloatStateOf(0f)
     var reSmartRadius by mutableStateOf(true)
     var reSmooth by mutableFloatStateOf(0f)
     var reFeather by mutableFloatStateOf(0f)
     var reContrast by mutableFloatStateOf(0f)
     var reShiftEdge by mutableFloatStateOf(0f)
     var reDecontaminate by mutableStateOf(false)
-    var reDecontamAmount by mutableFloatStateOf(50f)
+    var reDecontamAmount by mutableFloatStateOf(0f)
     var reOutput by mutableStateOf("selection")
     var reViewMode by mutableStateOf("overlay")
 
@@ -237,13 +237,13 @@ internal class StudioSessionState {
     }
 
     fun resetWarpPro() {
-        warpStyle = "arc"; warpBend = 35f; warpHDist = 0f; warpVDist = 0f
+        warpStyle = "arc"; warpBend = 0f; warpHDist = 0f; warpVDist = 0f
         warpVertical = false; warpInterp = "bicubic"
     }
 
     fun resetRefineEdgePro() {
-        reRadius = 2f; reSmartRadius = true; reSmooth = 0f; reFeather = 0f
-        reContrast = 0f; reShiftEdge = 0f; reDecontaminate = false; reDecontamAmount = 50f
+        reRadius = 0f; reSmartRadius = true; reSmooth = 0f; reFeather = 0f
+        reContrast = 0f; reShiftEdge = 0f; reDecontaminate = false; reDecontamAmount = 0f
         reOutput = "selection"
         reViewMode = "overlay"
     }
@@ -583,9 +583,9 @@ internal class StudioSessionState {
 
     // v2.3.0 Parça 2: Photo Filter Pro
     var pfColorHex by mutableStateOf("#EC8A00")
-    var pfDensity by mutableFloatStateOf(25f)
+    var pfDensity by mutableFloatStateOf(0f)
     var pfPreserveLum by mutableStateOf(true)
-    fun resetPhotoFilterPro() { pfColorHex = "#EC8A00"; pfDensity = 25f; pfPreserveLum = true }
+    fun resetPhotoFilterPro() { pfColorHex = "#EC8A00"; pfDensity = 0f; pfPreserveLum = true }
     fun buildPhotoFilterJson(): String =
         "{\"color\":\"$pfColorHex\",\"density\":${pfDensity.toInt().coerceIn(0, 100)},\"preserveLuminosity\":$pfPreserveLum}"
 
@@ -773,7 +773,7 @@ internal class StudioSessionState {
     var strokeLocation by mutableStateOf("inside")
     var strokeOpacityPct by mutableFloatStateOf(100f)
     var strokeBlendMode by mutableStateOf("normal")
-    var fadeOpacityPct by mutableFloatStateOf(65f)
+    var fadeOpacityPct by mutableFloatStateOf(100f)
     var fadeBlendMode by mutableStateOf("normal")
     var filterProTab by mutableIntStateOf(0)
     var filterProCmd by mutableStateOf("filter.blur.surfaceBlur")
@@ -889,11 +889,11 @@ internal class StudioSessionState {
     var hdrStrength by mutableFloatStateOf(0.52f)
     var hdrGamma by mutableFloatStateOf(1.0f)
     var hdrExposure by mutableFloatStateOf(0f)
-    var hdrDetail by mutableFloatStateOf(30f)
+    var hdrDetail by mutableFloatStateOf(0f)
     var hdrShadow by mutableFloatStateOf(0f)
     var hdrHighlight by mutableFloatStateOf(0f)
     var hdrVibrance by mutableFloatStateOf(0f)
-    var hdrSaturation by mutableFloatStateOf(20f)
+    var hdrSaturation by mutableFloatStateOf(0f)
 
     var symMode by mutableStateOf("off")
     var symCenterXNorm by mutableFloatStateOf(0.5f)
@@ -952,9 +952,9 @@ internal class StudioSessionState {
     var c2aPickingColor by mutableStateOf(false)
 
     var csWrapTab by mutableIntStateOf(0)
-    var csAngleDeg by mutableFloatStateOf(25f)
+    var csAngleDeg by mutableFloatStateOf(0f)
     var csLengthPct by mutableFloatStateOf(55f)
-    var csBlurPx by mutableFloatStateOf(16f)
+    var csBlurPx by mutableFloatStateOf(0f)
     var csOpacity by mutableFloatStateOf(0.55f)
     var csOffsetYPx by mutableFloatStateOf(0f)
     var lwRadiusPx by mutableFloatStateOf(18f)
@@ -965,7 +965,7 @@ internal class StudioSessionState {
     var tiCenterYNorm by mutableFloatStateOf(0.5f)
     var tiRadiusNorm by mutableFloatStateOf(0.22f)
     var tiAngleDeg by mutableFloatStateOf(0f)
-    var tiBlurPx by mutableFloatStateOf(18f)
+    var tiBlurPx by mutableFloatStateOf(0f)
     var tiFeather by mutableFloatStateOf(0.4f)
 
     // v2.9.12 — Parça 2: Bölgesel Işık Maskesi, Frekans Ayrıştırma, Desen Dolgu, Zaman Çizelgesi
@@ -1052,7 +1052,7 @@ internal class StudioSessionState {
     var lgRadialRadius by mutableFloatStateOf(140f)
     var lgRadialStartAngle by mutableFloatStateOf(0f)
     var lgRadialRotateCopies by mutableStateOf(true)
-    var lgOffsetPx by mutableFloatStateOf(16f)
+    var lgOffsetPx by mutableFloatStateOf(0f)
 
 }
 

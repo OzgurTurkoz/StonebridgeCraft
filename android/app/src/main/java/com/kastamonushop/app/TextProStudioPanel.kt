@@ -115,7 +115,7 @@ internal fun TextProStudioPanel(
                         placeholder = { Text("Yazını buraya yaz...", fontSize = 12.sp, color = StudioV2Colors.TextMuted) },
                         singleLine = true,
                         textStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 13.sp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.imePadding().weight(1f)
                     )
                     if (s.textEditLayerId != null) {
                         ProPill(

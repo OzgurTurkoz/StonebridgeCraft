@@ -408,7 +408,7 @@ fun StonebridgeStudioScreen(
                 vm.cancelLiquify(); s.liquifyCursorScreen = null; s.liquifyLassoPoints = emptyList(); s.liquifyReconstructPct = 0f
                 s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
-            BottomPanel.AUTO_ENHANCE_MENU, BottomPanel.QUICK_ACTIONS_MENU -> { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+            BottomPanel.AUTO_ENHANCE_MENU -> { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
             BottomPanel.CONTENT_AWARE_FILL_EDIT -> {
                 s.cafBrushActive = false; s.cafStrokes = emptyList(); s.cafActiveScreenStroke = emptyList()
                 vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
@@ -475,7 +475,7 @@ fun StonebridgeStudioScreen(
             BottomPanel.ART_GALLERY_PRO_EDIT -> s.artGalleryStack.isNotEmpty() || s.panelHasUnsavedEdits
             BottomPanel.FILTER_GALLERY_EDIT -> s.galleryKind != "none" || s.panelHasUnsavedEdits
             BottomPanel.LIGHT_DISTORT_EDIT -> s.ldKind != "none" || s.panelHasUnsavedEdits
-            BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT, BottomPanel.AUTO_ENHANCE_MENU, BottomPanel.QUICK_ACTIONS_MENU -> false
+            BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT, BottomPanel.AUTO_ENHANCE_MENU -> false
             else -> s.panelHasUnsavedEdits
         }
         if (hasEdits) {

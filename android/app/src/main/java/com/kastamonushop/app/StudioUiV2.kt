@@ -481,7 +481,7 @@ internal fun StudioCommandPaletteV2(
                                 fontWeight = FontWeight.Medium
                             ),
                             cursorBrush = SolidColor(StudioV2Colors.Amber),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().imePadding()
                         )
                     }
                     if (query.isNotEmpty()) {

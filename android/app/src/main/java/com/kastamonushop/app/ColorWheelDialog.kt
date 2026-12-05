@@ -307,7 +307,7 @@ internal fun ProColorWheelDialog(
                             },
                             singleLine = true,
                             label = { Text("HEX Kodu (#RRGGBB)", fontSize = 11.sp) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).imePadding(),
                             textStyle = LocalTextStyle.current.copy(fontSize = 13.sp, color = Color.White)
                         )
                         Button(

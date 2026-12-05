@@ -790,7 +790,7 @@ private fun NewCanvasPresetDialog(
                             onValueChange = { renameText = it.take(32) },
                             label = { Text("Yeni şablon adı", fontSize = 10.sp) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.imePadding().weight(1f)
                         )
                         Button(
                             onClick = {
@@ -897,7 +897,7 @@ private fun NewCanvasPresetDialog(
                         label = { Text("Genişlik", fontSize = 11.sp) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.imePadding().weight(1f)
                     )
                     OutlinedTextField(
                         value = customH,
@@ -931,7 +931,7 @@ private fun NewCanvasPresetDialog(
                         onValueChange = { presetName = it.take(32) },
                         label = { Text("Şablon Adı (isteğe bağlı)", fontSize = 11.sp) },
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.imePadding().weight(1f)
                     )
                     OutlinedButton(
                         onClick = {
