@@ -11498,6 +11498,55 @@ impl KastamonuEngine {
         let oj = opacity_jitter.clamp(0.0, 1.0);
         b.transfer.enabled = oj > 0.001;
         b.transfer.opacity.jitter = oj;
+        guard.session.tools.brush_changed();
+        Ok(())
+    }
+
+    /// Configures advanced PhotoCraft brush engine dynamics: Smoothing (Pulled String), Roundness (Calligraphy),
+    /// Wet Edges (Watercolor), Brush Noise, Color Dynamics (Hue/Sat/Bright jitter), and Dual Brush.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_brush_pro_engine_dynamics(
+        &self,
+        smoothing: f32,
+        pulled_string: bool,
+        roundness: f32,
+        wet_edges: bool,
+        noise: bool,
+        hue_jitter: f32,
+        saturation_jitter: f32,
+        brightness_jitter: f32,
+        dual_brush_enabled: bool,
+        dual_brush_size: f32,
+        dual_brush_scatter: f32,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        let b = &mut guard.session.tools.brush;
+
+        let sm = smoothing.clamp(0.0, 1.0);
+        b.smoothing.amount = sm;
+        b.smoothing.enabled = sm > 0.001;
+        b.smoothing.pulled_string = pulled_string && sm > 0.001;
+
+        b.roundness = roundness.clamp(0.05, 1.0);
+        b.wet_edges = wet_edges;
+        b.noise = noise;
+
+        let hj = hue_jitter.clamp(0.0, 1.0);
+        let sj = saturation_jitter.clamp(0.0, 1.0);
+        let bj = brightness_jitter.clamp(0.0, 1.0);
+        b.color_dynamics.enabled = hj > 0.001 || sj > 0.001 || bj > 0.001;
+        b.color_dynamics.per_tip = true;
+        b.color_dynamics.hue_jitter = hj;
+        b.color_dynamics.saturation_jitter = sj;
+        b.color_dynamics.brightness_jitter = bj;
+
+        b.dual_brush.enabled = dual_brush_enabled;
+        if dual_brush_enabled {
+            b.dual_brush.size = dual_brush_size.clamp(2.0, 200.0);
+            b.dual_brush.scatter = dual_brush_scatter.clamp(0.0, 5.0);
+            b.dual_brush.both_axes = true;
+        }
+        guard.session.tools.brush_changed();
         Ok(())
     }
 
@@ -22744,5 +22793,30 @@ LUT_3D_SIZE 2
             after.iter().find(|l| l.id == lid).unwrap().locked,
             "user layer lock must never be stripped"
         );
+    }
+
+    #[test]
+    fn test_v2950_brush_pro_engine_dynamics() {
+        let eng = test_engine();
+        eng.new_document("brush_pro_dyn".into(), 96, 96).expect("new_doc");
+        eng.set_brush_pro_engine_dynamics(
+            0.65, true, 0.35, true, true, 0.4, 0.25, 0.2, true, 18.0, 1.2,
+        )
+        .expect("set pro brush dynamics");
+
+        {
+            let guard = eng.core.lock();
+            let b = &guard.session.tools.brush;
+            assert!(b.smoothing.enabled && b.smoothing.pulled_string && (b.smoothing.amount - 0.65).abs() < 1e-4);
+            assert!((b.roundness - 0.35).abs() < 1e-4);
+            assert!(b.wet_edges && b.noise);
+            assert!(b.color_dynamics.enabled && (b.color_dynamics.hue_jitter - 0.4).abs() < 1e-4);
+            assert!(b.dual_brush.enabled && (b.dual_brush.size - 18.0).abs() < 1e-4);
+        }
+
+        // Verify painting a stroke with all 6 dynamics enabled succeeds cleanly
+        let pts_json = json!([[16.0, 48.0], [48.0, 40.0], [80.0, 52.0]]).to_string();
+        eng.apply_bezier_path_pro(pts_json, false, "stroke".into(), 14.0, "#2563EB".into())
+            .expect("stroke with pro dynamics must succeed");
     }
 }

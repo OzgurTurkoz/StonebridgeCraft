@@ -11128,6 +11128,40 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    fun updateBrushProEngineDynamics(
+        smoothing: Float,
+        pulledString: Boolean,
+        roundness: Float,
+        wetEdges: Boolean,
+        noise: Boolean,
+        hueJitter: Float,
+        satJitter: Float,
+        brightJitter: Float,
+        dualEnabled: Boolean,
+        dualSize: Float,
+        dualScatter: Float
+    ) {
+        paintExecutor.execute {
+            runCatching {
+                engine.setBrushProEngineDynamics(
+                    smoothing = smoothing.coerceIn(0f, 1f),
+                    pulledString = pulledString,
+                    roundness = roundness.coerceIn(0.05f, 1f),
+                    wetEdges = wetEdges,
+                    noise = noise,
+                    hueJitter = hueJitter.coerceIn(0f, 1f),
+                    saturationJitter = satJitter.coerceIn(0f, 1f),
+                    brightnessJitter = brightJitter.coerceIn(0f, 1f),
+                    dualBrushEnabled = dualEnabled,
+                    dualBrushSize = dualSize.coerceIn(2f, 200f),
+                    dualBrushScatter = dualScatter.coerceIn(0f, 5f)
+                )
+            }.onFailure { err ->
+                showStatus("Fırça motoru güncellenemedi: ${translateEngineErrorTr(err)}", 2800L)
+            }
+        }
+    }
+
     fun purgeHistoryRamPro() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }

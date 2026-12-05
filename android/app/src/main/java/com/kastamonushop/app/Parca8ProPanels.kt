@@ -484,6 +484,21 @@ private fun BrushDynamicsProPanel(
             opacityJitter = s.brushOpacityJitter
         )
     }
+    val pushProEngine: () -> Unit = {
+        vm.updateBrushProEngineDynamics(
+            smoothing = s.brushSmoothing,
+            pulledString = s.brushPulledString,
+            roundness = s.brushRoundness,
+            wetEdges = s.brushWetEdges,
+            noise = s.brushNoise,
+            hueJitter = s.brushHueJitter,
+            satJitter = s.brushSatJitter,
+            brightJitter = s.brushBrightJitter,
+            dualEnabled = s.brushDualEnabled,
+            dualSize = s.brushDualSize,
+            dualScatter = s.brushDualScatter
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -604,6 +619,59 @@ private fun BrushDynamicsProPanel(
         CompactSliderRow("Boyut Tit.", "${(s.brushSizeJitter * 100).roundToInt()}%", s.brushSizeJitter, range = 0f..1f, defaultValue = 0f, onChange = { s.brushSizeJitter = it; pushDynamics() })
         CompactSliderRow("Açı Tit.", "${(s.brushAngleJitter * 100).roundToInt()}%", s.brushAngleJitter, range = 0f..1f, defaultValue = 0f, onChange = { s.brushAngleJitter = it; pushDynamics() })
         CompactSliderRow("Opak. Tit.", "${(s.brushOpacityJitter * 100).roundToInt()}%", s.brushOpacityJitter, range = 0f..1f, defaultValue = 0f, onChange = { s.brushOpacityJitter = it; pushDynamics() })
+
+        Text("Pro Fırça Motoru (Stabilizatör, Suluboya & Renk)", color = StudioDesignTokens.TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ProPill(
+                selected = s.brushPulledString,
+                onClick = {
+                    s.brushPulledString = !s.brushPulledString
+                    if (s.brushPulledString && s.brushSmoothing < 0.25f) s.brushSmoothing = 0.45f
+                    pushProEngine()
+                },
+                label = { Text(if (s.brushPulledString) "İpli Stabilizatör ✓" else "İpli Stabilizatör", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = s.brushWetEdges,
+                onClick = { s.brushWetEdges = !s.brushWetEdges; pushProEngine() },
+                label = { Text(if (s.brushWetEdges) "Islak Kenar ✓" else "Islak Kenar", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = s.brushNoise,
+                onClick = { s.brushNoise = !s.brushNoise; pushProEngine() },
+                label = { Text(if (s.brushNoise) "Gürültü ✓" else "Gürültü", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = s.brushDualEnabled,
+                onClick = { s.brushDualEnabled = !s.brushDualEnabled; pushProEngine() },
+                label = { Text(if (s.brushDualEnabled) "Çift Fırça ✓" else "Çift Fırça", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = {
+                    s.brushSmoothing = 0f; s.brushPulledString = false; s.brushRoundness = 1f
+                    s.brushWetEdges = false; s.brushNoise = false
+                    s.brushHueJitter = 0f; s.brushSatJitter = 0f; s.brushBrightJitter = 0f
+                    s.brushDualEnabled = false; s.brushDualSize = 24f; s.brushDualScatter = 0.5f
+                    pushProEngine()
+                    vm.showActionHud("Pro fırça motoru sıfırlandı")
+                },
+                label = { Text("Sıfırla", fontSize = 10.sp, color = Color(0xFFFF8A8A)) }
+            )
+        }
+        CompactSliderRow("Stabilizatör", "%${(s.brushSmoothing * 100).roundToInt()}", s.brushSmoothing, range = 0f..1f, defaultValue = 0f, onChange = { s.brushSmoothing = it; pushProEngine() })
+        CompactSliderRow("Yuvarlaklık", "%${(s.brushRoundness * 100).roundToInt()}", s.brushRoundness, range = 0.05f..1f, defaultValue = 1f, onChange = { s.brushRoundness = it; pushProEngine() })
+        CompactSliderRow("Ton Titreşimi", "%${(s.brushHueJitter * 100).roundToInt()}", s.brushHueJitter, range = 0f..1f, defaultValue = 0f, onChange = { s.brushHueJitter = it; pushProEngine() })
+        CompactSliderRow("Doyg. Titreşimi", "%${(s.brushSatJitter * 100).roundToInt()}", s.brushSatJitter, range = 0f..1f, defaultValue = 0f, onChange = { s.brushSatJitter = it; pushProEngine() })
+        CompactSliderRow("Parl. Titreşimi", "%${(s.brushBrightJitter * 100).roundToInt()}", s.brushBrightJitter, range = 0f..1f, defaultValue = 0f, onChange = { s.brushBrightJitter = it; pushProEngine() })
+        if (s.brushDualEnabled) {
+            CompactSliderRow("Çift Fırça Boyut", "${s.brushDualSize.roundToInt()} px", s.brushDualSize, range = 2f..200f, defaultValue = 24f, onChange = { s.brushDualSize = it; pushProEngine() })
+            CompactSliderRow("Çift Dağılma", "%${(s.brushDualScatter * 100).roundToInt()}", s.brushDualScatter, range = 0f..5f, defaultValue = 0.5f, onChange = { s.brushDualScatter = it; pushProEngine() })
+        }
 
         if (savedBrushes.isNotEmpty()) {
             Text("Kayıtlı Fırçalarım (${savedBrushes.size})", color = StudioDesignTokens.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
