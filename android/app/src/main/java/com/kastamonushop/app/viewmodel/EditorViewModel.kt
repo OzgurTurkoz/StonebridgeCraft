@@ -1043,7 +1043,7 @@ class EditorViewModel : ViewModel() {
                 runCatching {
                     val info = engine.pasteLoremIpsumPro()
                     val layers = engine.getLayers()
-                    val syncedText = runCatching { engine.getActiveTextLayerStyle().text }.getOrNull()
+                    val syncedText = runCatching { engine.getActiveTextLayerStyle()?.text }.getOrNull()
                     NativeSurfaceBridge.nativeRenderFrame()
                     _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                     refreshLayerThumbnails(force = false)
