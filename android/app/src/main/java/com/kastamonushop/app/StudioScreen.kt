@@ -1654,28 +1654,37 @@ val openDocLauncher = rememberLauncherForActivityResult(
             brushSize = state.brushSize,
             zoomProvider = { s.canvasViewRef?.getCurrentZoom() ?: 1f }
         )
-        if (s.activePanel == BottomPanel.TEXT_EDIT) {
+        val canShowAnglePill = !focusMode && !s.showLayers && !s.showHistoryDrawer && !s.showOpenMenu && !s.showExportProDialog && s.activeWorkspaceV2 == null
+        if (s.activePanel == BottomPanel.TEXT_EDIT && canShowAnglePill) {
             val degInt = s.textRotationDeg.roundToInt()
             val isLevel = degInt == 0 || degInt == 90 || degInt == -90 || degInt == 180 || degInt == -180
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
-                    .padding(top = topHudOffset + 42.dp),
-                contentAlignment = Alignment.TopCenter
+                    .padding(top = topHudOffset, start = 12.dp, end = 160.dp),
+                contentAlignment = Alignment.TopStart
             ) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = if (isLevel) Color(0xE6143326) else Color(0xE6141720),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, if (isLevel) Color(0xFF10B981) else Color(0x55FFFFFF))
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (isLevel) Color(0xFF10B981) else Color(0x55FFFFFF)),
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) {
-                    Text(
-                        text = if (isLevel) "Açı: ${degInt}° (Düz ✓) • ${s.textSizePx.roundToInt()}px" else "Açı: ${degInt}° • ${s.textSizePx.roundToInt()}px",
-                        color = if (isLevel) Color(0xFF6EE7B7) else Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                    Box(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(
+                            text = if (isLevel) "Açı: ${degInt}° (Düz ✓) • ${s.textSizePx.roundToInt()}px" else "Açı: ${degInt}° • ${s.textSizePx.roundToInt()}px",
+                            color = if (isLevel) Color(0xFF6EE7B7) else Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -3076,8 +3085,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
-                    .padding(top = topHudOffset, end = 12.dp),
-                contentAlignment = Alignment.TopEnd
+                    .padding(top = topHudOffset + 48.dp, start = 12.dp, end = 12.dp),
+                contentAlignment = Alignment.TopCenter
             ) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -4913,7 +4922,11 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = topHudOffset + 42.dp, start = 12.dp, end = 12.dp),
+                    .padding(
+                        top = topHudOffset + if (state.selectionBounds != null) 100.dp else 48.dp,
+                        start = 12.dp,
+                        end = 12.dp
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
