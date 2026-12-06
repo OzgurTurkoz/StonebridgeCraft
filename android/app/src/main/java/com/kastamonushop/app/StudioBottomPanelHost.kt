@@ -165,7 +165,13 @@ internal fun StudioBottomPanelHost(
                         activeWorkspace = s.activeWorkspaceV2,
                         onSelectWorkspace = { ws ->
                             s.showLayers = false
-                            s.activeWorkspaceV2 = if (s.activeWorkspaceV2 == ws) null else ws
+                            if (ws == StudioWorkspace.SELECT) {
+                                s.activeWorkspaceV2 = null
+                                s.lastWorkspaceV2 = null
+                                s.activePanel = BottomPanel.SELECT_MENU
+                            } else {
+                                s.activeWorkspaceV2 = if (s.activeWorkspaceV2 == ws) null else ws
+                            }
                         },
                         onOpenSearch = {
                             s.showLayers = false
@@ -213,29 +219,13 @@ internal fun StudioBottomPanelHost(
                     }
                 )
 
-                BottomPanel.SELECT_MENU -> SelectMenuPanel(
+                BottomPanel.SELECT_MENU -> SelectProStudioPanel(
                     vm = vm,
                     state = state,
-                    onBrushDefined = { s.brushPresetsRefreshTick++ },
-                    onOpenToolPicker = {
-                        s.showToolPopover = false
-                        s.activeWorkspaceV2 = StudioWorkspace.SELECT
-                    },
-                    onOpenContentAwareFill = {
-                        s.cafSampling = "auto"; s.cafColorAdaptation = "default"
-                        s.cafRotationAdaptation = "none"; s.cafScale = false
-                        s.cafMirror = false; s.cafSampleAllLayers = false; s.cafOutput = "current"
-                        vm.beginProxyPreview()
-                        vm.updateProxyContentAwareFill("auto", "default", "none", false, false, false, "current")
-                        s.activePanel = BottomPanel.CONTENT_AWARE_FILL_EDIT
-                    },
-                    onOpenContentAwareMove = {
-                        s.camMoveDx = 0f; s.camMoveDy = 0f; s.camMoveMode = "move"
-                        s.camMoveStructure = 4f; s.camMoveColor = 0f
-                        s.camMoveScale = 100f; s.camMoveRotate = 0f; s.camMoveSampleAll = false
+                    s = s,
+                    onOpenRemoveBg = {
                         vm.setTool(ActiveTool.NONE)
-                        vm.beginProxyPreview()
-                        s.activePanel = BottomPanel.CONTENT_AWARE_MOVE_EDIT
+                        s.activePanel = BottomPanel.REMOVE_BG_PRO_EDIT
                     },
                     onOpenSelectSky = {
                         vm.setTool(ActiveTool.NONE)
@@ -265,7 +255,10 @@ internal fun StudioBottomPanelHost(
                         vm.setTool(ActiveTool.NONE)
                         s.resetRefineEdgePro()
                         vm.beginProxyPreview()
-                        vm.updateProxyRefineEdge(s.reRadius, s.reSmartRadius, s.reSmooth, s.reFeather, s.reContrast, s.reShiftEdge, s.reDecontaminate, s.reDecontamAmount, s.reOutput)
+                        vm.updateProxyRefineEdge(
+                            s.reRadius, s.reSmartRadius, s.reSmooth, s.reFeather,
+                            s.reContrast, s.reShiftEdge, s.reDecontaminate, s.reDecontamAmount, s.reOutput
+                        )
                         s.activePanel = BottomPanel.REFINE_EDGE_EDIT
                     },
                     onOpenTransformSelection = {
@@ -274,509 +267,23 @@ internal fun StudioBottomPanelHost(
                         vm.beginProxyPreview()
                         s.activePanel = BottomPanel.TRANSFORM_SELECTION_EDIT
                     },
-                    onClose = { vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
-                )
-
-                BottomPanel.TEXT_EDIT -> {
-                    val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
-                    val docH = (state.docInfo?.height?.toInt() ?: 2048).toFloat()
-                    TextProStudioPanel(
-                        vm = vm,
-                        s = s,
-                        docW = docW,
-                        studioFonts = studioFonts,
-                        onImportFont = { onImportFont() },
-                        onCreateSelection = {
-                            vm.createTextSelectionMask(
-                                text = s.textDraft,
-                                x = docW * s.textNormX,
-                                y = docH * s.textNormY,
-                                sizePx = s.textSizePx,
-                                align = s.textAlign,
-                                fontFamily = s.textFontFamily,
-                                bold = s.textBold,
-                                italic = s.textItalic,
-                                caps = s.textCaps,
-                                hScale = s.textHScale,
-                                vScale = s.textVScale,
-                                tracking = s.textTracking,
-                                lineHeight = s.textLineHeight,
-                                vertical = s.textVertical,
-                                warpStyle = s.textWarpStyle,
-                                warpBend = s.textWarpBend,
-                                warpHDist = s.textWarpHDist,
-                                warpVDist = s.textWarpVDist,
-                                onSuccess = {
-                                    val activeId = vm.uiState.value.layers.firstOrNull { it.isActive }?.id
-                                    if (activeId != null) s.textEditLayerId = activeId
-                                    vm.showActionHud("Metin uygulandı")
-                                }
-                            )
-                        },
-                        onRasterize = {
-                            val finalTxt = s.textDraft
-                            val extras = s.toTextProExtras()
-                            vm.commitAndRasterizeTextPro(
-                                editLayerId = s.textEditLayerId,
-                                text = finalTxt,
-                                x = docW * s.textNormX,
-                                y = docH * s.textNormY,
-                                sizePx = s.textSizePx,
-                                colorHex = s.textColorHex,
-                                align = s.textAlign,
-                                fontFamily = s.textFontFamily,
-                                bold = s.textBold,
-                                italic = s.textItalic,
-                                underline = s.textUnderline,
-                                strikethrough = s.textStrike,
-                                caps = s.textCaps,
-                                hScale = s.textHScale,
-                                vScale = s.textVScale,
-                                tracking = s.textTracking,
-                                lineHeight = s.textLineHeight,
-                                vertical = s.textVertical,
-                                warpStyle = s.textWarpStyle,
-                                warpBend = s.textWarpBend,
-                                warpHDist = s.textWarpHDist,
-                                warpVDist = s.textWarpVDist,
-                                extras = extras,
-                                onSuccess = {
-                                    s.activePanel = BottomPanel.DOCK
-                                    s.activeWorkspaceV2 = null
-                                }
-                            )
-                        },
-                        onClose = {
-                            s.requestCloseActivePanelAction?.invoke() ?: run {
-                                s.resetTextProDefaults(docW)
-                                vm.endProxyPreview()
-                                s.activePanel = BottomPanel.DOCK
-                                s.activeWorkspaceV2 = s.lastWorkspaceV2
-                            }
-                        },
-                        onApply = {
-                            s.textSnapX = false; s.textSnapY = false
-                            val finalTxt = s.textDraft
-                            val extras = s.toTextProExtras()
-                            vm.addOrEditTextLayerPro(
-                                editLayerId = s.textEditLayerId,
-                                text = finalTxt,
-                                x = docW * s.textNormX,
-                                y = docH * s.textNormY,
-                                sizePx = s.textSizePx,
-                                colorHex = s.textColorHex,
-                                align = s.textAlign,
-                                fontFamily = s.textFontFamily,
-                                bold = s.textBold,
-                                italic = s.textItalic,
-                                underline = s.textUnderline,
-                                strikethrough = s.textStrike,
-                                caps = s.textCaps,
-                                hScale = s.textHScale,
-                                vScale = s.textVScale,
-                                tracking = s.textTracking,
-                                lineHeight = s.textLineHeight,
-                                vertical = s.textVertical,
-                                warpStyle = s.textWarpStyle,
-                                warpBend = s.textWarpBend,
-                                warpHDist = s.textWarpHDist,
-                                warpVDist = s.textWarpVDist,
-                                extras = extras,
-                                onSuccess = {
-                                    s.activePanel = BottomPanel.DOCK
-                                    s.activeWorkspaceV2 = null
-                                }
-                            )
-                        }
-                    )
-                }
-
-                BottomPanel.CAMERA_LIGHT_LIVE -> CameraRawProPanel(
-                    s = s,
-                    onPreview = { vm.updateProxyCameraRawJson(buildCameraRawProJson(s)) },
-                    onImportXmp = onImportXmp,
-                    onReset = {
-                        resetCameraRawProState(s)
-                        vm.resetProxyPreview()
+                    onOpenVectorMask = {
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.VECTOR_MASK_PRO_EDIT
                     },
-                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
-                    onApply = {
-                        vm.applyCameraRawJson(buildCameraRawProJson(s))
-                        resetCameraRawProState(s)
-                        vm.beginProxyPreview()
-                    }
-                )
-                BottomPanel.GRADIENT_EDIT -> {
-                    GradientProPanel(
-                        vm = vm,
-                        state = state,
-                        s = s,
-                        onImportGrd = onImportGrd,
-                        onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
-                        onCommitted = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null }
-                    )
-                }
-                BottomPanel.SHAPE_EDIT -> {
-                    val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
-                    val docH = (state.docInfo?.height?.toInt() ?: 2048).toFloat()
-                    ShapeEditPanel(
-                        vm = vm,
-                        kind = s.shapeKind, onKind = { s.shapeKind = it },
-                        fillHex = s.shapeFillHex, onFillHex = { s.shapeFillHex = it },
-                        strokeWidth = s.shapeStrokeWidth, onStrokeWidth = { s.shapeStrokeWidth = it },
-                        cornerRadius = s.shapeCornerRadius, onCornerRadius = { s.shapeCornerRadius = it },
-                        sides = s.shapeSides, onSides = { s.shapeSides = it },
-                        customPreset = s.customShapePreset,
-                        onCustomPreset = { preset, grp ->
-                            s.customShapePreset = preset
-                            s.customShapeGroup = grp
-                        },
-                        customKeepAspect = s.customShapeKeepAspect,
-                        onCustomKeepAspect = { s.customShapeKeepAspect = it },
-                        showFine = s.showShapeFineTune, onToggleFine = { s.showShapeFineTune = !s.showShapeFineTune },
-                        isSquare1to1 = run {
-                            val wPx = kotlin.math.abs(s.shapeX1Norm - s.shapeX0Norm) * docW
-                            val hPx = kotlin.math.abs(s.shapeY1Norm - s.shapeY0Norm) * docH
-                            val mx = kotlin.math.max(wPx, hPx)
-                            mx > 4f && kotlin.math.abs(wPx - hPx) / mx < 0.005f
-                        },
-                        onMakeSquare1to1 = {
-                            val cxPx = (s.shapeX0Norm + s.shapeX1Norm) * 0.5f * docW
-                            val cyPx = (s.shapeY0Norm + s.shapeY1Norm) * 0.5f * docH
-                            val wPx = kotlin.math.abs(s.shapeX1Norm - s.shapeX0Norm) * docW
-                            val hPx = kotlin.math.abs(s.shapeY1Norm - s.shapeY0Norm) * docH
-                            val side = ((wPx + hPx) * 0.5f).coerceIn(16f, kotlin.math.min(docW, docH))
-                            val half = side * 0.5f
-                            val clCx = cxPx.coerceIn(half, (docW - half).coerceAtLeast(half))
-                            val clCy = cyPx.coerceIn(half, (docH - half).coerceAtLeast(half))
-                            s.shapeX0Norm = ((clCx - half) / docW).coerceIn(0f, 1f)
-                            s.shapeX1Norm = ((clCx + half) / docW).coerceIn(0f, 1f)
-                            s.shapeY0Norm = ((clCy - half) / docH).coerceIn(0f, 1f)
-                            s.shapeY1Norm = ((clCy + half) / docH).coerceIn(0f, 1f)
-                        },
-                        onPreview = {
-                            if (s.shapeKind == "custom") {
-                                if (s.customShapePreset.isNotBlank()) {
-                                    vm.updateProxyShapePreset(
-                                        s.customShapePreset, s.customShapeGroup,
-                                        docW * s.shapeX0Norm, docH * s.shapeY0Norm,
-                                        docW * s.shapeX1Norm, docH * s.shapeY1Norm,
-                                        s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.customShapeKeepAspect
-                                    )
-                                }
-                            } else {
-                                vm.updateProxyShape(
-                                    s.shapeKind,
-                                    docW * s.shapeX0Norm, docH * s.shapeY0Norm,
-                                    docW * s.shapeX1Norm, docH * s.shapeY1Norm,
-                                    s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides
-                                )
-                            }
-                        },
-                        onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
-                        onApply = {
-                            if (s.shapeKind == "custom") {
-                                if (s.customShapePreset.isNotBlank()) {
-                                    vm.placeShapePresetPro(
-                                        presetName = s.customShapePreset,
-                                        groupName = s.customShapeGroup,
-                                        x0 = docW * s.shapeX0Norm, y0 = docH * s.shapeY0Norm,
-                                        x1 = docW * s.shapeX1Norm, y1 = docH * s.shapeY1Norm,
-                                        fillHex = s.shapeFillHex,
-                                        strokeHex = s.shapeStrokeHex,
-                                        strokeWidth = s.shapeStrokeWidth,
-                                        keepAspect = s.customShapeKeepAspect
-                                    )
-                                }
-                            } else {
-                                vm.createShapeLayer(
-                                    s.shapeKind,
-                                    docW * s.shapeX0Norm, docH * s.shapeY0Norm,
-                                    docW * s.shapeX1Norm, docH * s.shapeY1Norm,
-                                    s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides
-                                )
-                            }
-                            s.activePanel = BottomPanel.DOCK
-                            s.activeWorkspaceV2 = null
-                        }
-                    )
-                }
-                BottomPanel.LIGHT_LIVE -> LightLivePanel(
-                    brightness = s.brightnessVal,
-                    contrast = s.contrastVal,
-                    onBrightness = {
-                        s.brightnessVal = it
-                        vm.updateProxyAdjustment("brightnessContrast", """{"brightness":${s.brightnessVal.roundToInt()},"contrast":${s.contrastVal.roundToInt()}}""")
-                    },
-                    onContrast = {
-                        s.contrastVal = it
-                        vm.updateProxyAdjustment("brightnessContrast", """{"brightness":${s.brightnessVal.roundToInt()},"contrast":${s.contrastVal.roundToInt()}}""")
-                    },
-                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
-                    onApply = {
-                        if (s.brightnessVal.roundToInt() != 0 || s.contrastVal.roundToInt() != 0) {
-                            vm.applyAdjustmentOnce("brightnessContrast", """{"brightness":${s.brightnessVal.roundToInt()},"contrast":${s.contrastVal.roundToInt()}}""", "Işık & Kontrast")
-                            s.brightnessVal = 0f; s.contrastVal = 0f
-                        }
-                    }
-                )
-
-                BottomPanel.COLOR_LIVE -> ColorLivePanel(
-                    saturation = s.saturationVal,
-                    hue = s.hueVal,
-                    onSaturation = {
-                        s.saturationVal = it
-                        vm.updateProxyAdjustment("hueSaturation", """{"hue":${s.hueVal.roundToInt()},"saturation":${s.saturationVal.roundToInt()},"lightness":0}""")
-                    },
-                    onHue = {
-                        s.hueVal = it
-                        vm.updateProxyAdjustment("hueSaturation", """{"hue":${s.hueVal.roundToInt()},"saturation":${s.saturationVal.roundToInt()},"lightness":0}""")
-                    },
-                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
-                    onApply = {
-                        if (s.saturationVal.roundToInt() != 0 || s.hueVal.roundToInt() != 0) {
-                            vm.applyAdjustmentOnce("hueSaturation", """{"hue":${s.hueVal.roundToInt()},"saturation":${s.saturationVal.roundToInt()},"lightness":0}""", "Renk & Canlılık")
-                            s.saturationVal = 0f; s.hueVal = 0f
-                        }
-                    }
-                )
-
-                BottomPanel.LEVELS_LIVE -> LevelsProPanel(
-                    s = s,
-                    histogram = state.histogram,
-                    onPreview = {
-                        vm.updateProxyAdjustment("levels", s.buildLevelsProJson())
-                        vm.refreshHistogram()
-                    },
-                    onAuto = {
-                        vm.computeAutoLevels { auto ->
-                            when (s.levelsChannelIdx) {
-                                1 -> s.levelsRed = s.levelsRed.copy(inBlack = auto.redBlack, inWhite = auto.redWhite)
-                                2 -> s.levelsGreen = s.levelsGreen.copy(inBlack = auto.greenBlack, inWhite = auto.greenWhite)
-                                3 -> s.levelsBlue = s.levelsBlue.copy(inBlack = auto.blueBlack, inWhite = auto.blueWhite)
-                                else -> s.levelsRgb = s.levelsRgb.copy(inBlack = auto.rgbBlack, inWhite = auto.rgbWhite)
-                            }
-                            vm.updateProxyAdjustment("levels", s.buildLevelsProJson())
-                            vm.refreshHistogram(force = true)
-                        }
-                    },
-                    onReset = {
-                        s.resetLevelsPro()
-                        vm.resetProxyPreview()
-                        vm.refreshHistogram(force = true)
+                    onOpenColorToAlpha = {
+                        vm.setTool(ActiveTool.NONE)
+                        s.c2aPickingColor = false
+                        s.activePanel = BottomPanel.COLOR_TO_ALPHA_PRO_EDIT
                     },
                     onClose = {
                         s.requestCloseActivePanelAction?.invoke() ?: run {
-                            vm.clearHistogram()
-                            onClearAdjustGpuPreviewOnly()
+                            vm.setTool(ActiveTool.NONE)
                             s.activePanel = BottomPanel.DOCK
-                            s.activeWorkspaceV2 = s.lastWorkspaceV2
+                            s.activeWorkspaceV2 = null
                         }
-                    },
-                    onApply = {
-                        vm.applyAdjustmentOnce("levels", s.buildLevelsProJson(), "Seviyeler")
-                        s.resetLevelsPro()
-                        vm.beginProxyPreview()
-                        vm.refreshHistogram(force = true)
                     }
                 )
-
-                BottomPanel.COLOR_BAL_LIVE -> {
-                    fun buildCbJson(): String =
-                        "{\"shadows\":[${s.cbShadowCR.roundToInt()},${s.cbShadowMG.roundToInt()},${s.cbShadowYB.roundToInt()}],\"midtones\":[${s.cbCyanRedVal.roundToInt()},${s.cbMagentaGreenVal.roundToInt()},${s.cbYellowBlueVal.roundToInt()}],\"highlights\":[${s.cbHighCR.roundToInt()},${s.cbHighMG.roundToInt()},${s.cbHighYB.roundToInt()}],\"preserveLuminosity\":${s.cbPreserveLuminosity}}"
-                    val curCR = when (s.cbToneIdx) { 0 -> s.cbShadowCR; 2 -> s.cbHighCR; else -> s.cbCyanRedVal }
-                    val curMG = when (s.cbToneIdx) { 0 -> s.cbShadowMG; 2 -> s.cbHighMG; else -> s.cbMagentaGreenVal }
-                    val curYB = when (s.cbToneIdx) { 0 -> s.cbShadowYB; 2 -> s.cbHighYB; else -> s.cbYellowBlueVal }
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        BottomEditorHeader(
-                            title = "Renk Dengesi Pro",
-                            subtitle = "Gölgeler, Orta Tonlar ve Aydınlıklar",
-                            applyLabel = "Uygula",
-                            onClose = {
-                                s.requestCloseActivePanelAction?.invoke() ?: run {
-                                    onClearAdjustGpuPreviewOnly()
-                                    vm.endProxyPreview()
-                                    s.activePanel = BottomPanel.DOCK
-                                    s.activeWorkspaceV2 = s.lastWorkspaceV2
-                                }
-                            },
-                            onApply = {
-                                vm.applyAdjustmentOnce("colorBalance", buildCbJson(), "Renk dengesi")
-                                s.resetColorBalancePro()
-                                vm.beginProxyPreview()
-                            }
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf("Gölgeler", "Orta Tonlar", "Aydınlıklar").forEachIndexed { idx, lbl ->
-                                ProPill(
-                                    selected = s.cbToneIdx == idx,
-                                    onClick = { s.cbToneIdx = idx },
-                                    label = { Text(lbl, fontSize = 11.sp) }
-                                )
-                            }
-                            ProPill(
-                                selected = s.cbPreserveLuminosity,
-                                onClick = {
-                                    s.cbPreserveLuminosity = !s.cbPreserveLuminosity
-                                    vm.updateProxyAdjustment("colorBalance", buildCbJson())
-                                },
-                                label = { Text(if (s.cbPreserveLuminosity) "Parlaklık Koru ✓" else "Parlaklık Koru", fontSize = 10.5.sp) }
-                            )
-                            ProPill(
-                                selected = false,
-                                onClick = {
-                                    s.resetColorBalancePro()
-                                    vm.resetProxyPreview()
-                                },
-                                label = { Text("Sıfırla", fontSize = 10.5.sp, color = Color(0xFFFF8A8A)) }
-                            )
-                        }
-                        CompactSliderRow("Cyan / Kırmızı", "${curCR.roundToInt()}", curCR, -100f..100f, defaultValue = 0f) {
-                            when (s.cbToneIdx) { 0 -> s.cbShadowCR = it; 2 -> s.cbHighCR = it; else -> s.cbCyanRedVal = it }
-                            vm.updateProxyAdjustment("colorBalance", buildCbJson())
-                        }
-                        CompactSliderRow("Magenta / Yeşil", "${curMG.roundToInt()}", curMG, -100f..100f, defaultValue = 0f) {
-                            when (s.cbToneIdx) { 0 -> s.cbShadowMG = it; 2 -> s.cbHighMG = it; else -> s.cbMagentaGreenVal = it }
-                            vm.updateProxyAdjustment("colorBalance", buildCbJson())
-                        }
-                        CompactSliderRow("Sarı / Mavi", "${curYB.roundToInt()}", curYB, -100f..100f, defaultValue = 0f) {
-                            when (s.cbToneIdx) { 0 -> s.cbShadowYB = it; 2 -> s.cbHighYB = it; else -> s.cbYellowBlueVal = it }
-                            vm.updateProxyAdjustment("colorBalance", buildCbJson())
-                        }
-                    }
-                }
-
-                BottomPanel.CURVES_LIVE -> {
-                    val activeNodes = s.activeCurveNodes()
-                    val canDeleteNode = s.curveSelectedNodeIdx in 1 until (activeNodes.size - 1) && activeNodes.size > 2
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        BottomEditorHeader(
-                            title = "Eğriler Pro (Curves)",
-                            subtitle = when (s.curveEyedropperMode) {
-                                1 -> "Siyah nokta için fotoğrafta en koyu alana dokun"
-                                2 -> "Gri denge için fotoğrafta nötr alana dokun"
-                                3 -> "Beyaz nokta için fotoğrafta en parlak alana dokun"
-                                else -> "Noktaları sürükle veya boşluğa dokunarak yeni nokta ekle"
-                            },
-                            applyLabel = "Uygula",
-                            onClose = {
-                                s.requestCloseActivePanelAction?.invoke() ?: run {
-                                    s.curveOverlayExpanded = false
-                                    s.curveEyedropperMode = 0
-                                    vm.clearHistogram()
-                                    onClearAdjustGpuPreviewOnly()
-                                    vm.endProxyPreview()
-                                    s.activePanel = BottomPanel.DOCK
-                                    s.activeWorkspaceV2 = s.lastWorkspaceV2
-                                }
-                            },
-                            onApply = {
-                                s.curveEyedropperMode = 0
-                                vm.applyAdjustmentOnce("curves", s.buildCurvesProJson(), "Eğriler")
-                                s.resetAllCurves()
-                                s.curveUndoStack = emptyList()
-                                s.curveRedoStack = emptyList()
-                                s.curveOverlayExpanded = true
-                                vm.beginProxyPreview()
-                                vm.refreshHistogram(force = true)
-                            }
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf("RGB", "Kırmızı", "Yeşil", "Mavi").forEachIndexed { idx, lbl ->
-                                ProPill(
-                                    selected = s.curveChannelIdx == idx,
-                                    onClick = {
-                                        // Bug #1 fix: NEVER call beginProxyPreview() here — switching channels preserves all channels!
-                                        s.curveChannelIdx = idx
-                                        s.curveSelectedNodeIdx = -1
-                                    },
-                                    label = { Text(lbl, fontSize = 11.5.sp) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (canDeleteNode) {
-                                ProPill(selected = false, onClick = {
-                                    s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
-                                    s.curveRedoStack = emptyList()
-                                    val updated = activeNodes.toMutableList().apply { removeAt(s.curveSelectedNodeIdx) }
-                                    s.setActiveCurveNodes(updated)
-                                    s.curveSelectedNodeIdx = -1
-                                    if (s.isCurvesIdentity()) vm.resetProxyPreview() else vm.updateProxyAdjustment("curves", s.buildCurvesProJson())
-                                    vm.refreshHistogram()
-                                }, label = { Text("Nokta Sil", fontSize = 11.sp, color = Color(0xFFFF8A8A)) })
-                            }
-                            listOf(1 to "Siyah Damla", 2 to "Gri Damla", 3 to "Beyaz Damla").forEach { (mode, lbl) ->
-                                ProPill(
-                                    selected = s.curveEyedropperMode == mode,
-                                    onClick = { s.curveEyedropperMode = if (s.curveEyedropperMode == mode) 0 else mode },
-                                    label = { Text(lbl, fontSize = 10.5.sp) }
-                                )
-                            }
-                            ProPill(selected = false, onClick = {
-                                s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
-                                s.curveRedoStack = emptyList()
-                                s.curveRgbNodes = listOf(0f to 0f, 0.25f to 0.18f, 0.50f to 0.50f, 0.75f to 0.82f, 1f to 1f)
-                                s.curveChannelIdx = 0
-                                vm.updateProxyAdjustment("curves", s.buildCurvesProJson())
-                                vm.refreshHistogram()
-                            }, label = { Text("S-Kontrast", fontSize = 11.sp) })
-                            ProPill(selected = false, onClick = {
-                                s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
-                                s.curveRedoStack = emptyList()
-                                s.curveRgbNodes = listOf(0f to 0.08f, 0.25f to 0.28f, 0.50f to 0.52f, 0.75f to 0.78f, 1f to 0.94f)
-                                s.curveChannelIdx = 0
-                                vm.updateProxyAdjustment("curves", s.buildCurvesProJson())
-                                vm.refreshHistogram()
-                            }, label = { Text("Mat Film", fontSize = 11.sp) })
-                            ProPill(selected = false, onClick = {
-                                s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
-                                s.curveRedoStack = emptyList()
-                                s.curveRgbNodes = listOf(0f to 0f, 0.25f to 0.34f, 0.50f to 0.62f, 0.75f to 0.85f, 1f to 1f)
-                                s.curveChannelIdx = 0
-                                vm.updateProxyAdjustment("curves", s.buildCurvesProJson())
-                                vm.refreshHistogram()
-                            }, label = { Text("Aydınlık", fontSize = 11.sp) })
-                            ProPill(selected = false, onClick = {
-                                // Bug #9 fix: Reset active channel to straight diagonal WITHOUT hiding curveOverlayExpanded!
-                                s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
-                                s.curveRedoStack = emptyList()
-                                s.resetActiveCurveChannel()
-                                s.curveOverlayExpanded = true
-                                if (s.isCurvesIdentity()) vm.resetProxyPreview() else vm.updateProxyAdjustment("curves", s.buildCurvesProJson())
-                                vm.refreshHistogram(force = true)
-                            }, label = { Text("Kanal Sıfırla", fontSize = 11.sp, color = Color(0xFFFFB74D)) })
-                            ProPill(selected = false, onClick = {
-                                // Bug #9 fix: Reset ALL channels to straight diagonal WITHOUT hiding curveOverlayExpanded!
-                                s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
-                                s.curveRedoStack = emptyList()
-                                s.resetAllCurves()
-                                s.curveOverlayExpanded = true
-                                vm.resetProxyPreview()
-                                vm.refreshHistogram(force = true)
-                            }, label = { Text("Tümü Sıfırla", fontSize = 11.sp, color = Color(0xFFFF8A8A)) })
-                        }
-                    }
-                }
-
                 BottomPanel.CROP_MENU -> {
                     val hasPendingTransform = s.pendingQuarterTurns != 0 || s.pendingFlipH || s.pendingFlipV
                     Row(
@@ -1729,28 +1236,28 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.SELECT_COLOR_RANGE_EDIT -> ColorRangePanel(
                     s = s,
                     onPreview = { vm.updateProxyColorRange(s.crPreset, s.crColorHex, s.crFuzziness, s.crInvert, s.crMode, s.crSampleAll) },
-                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.SELECT_MENU; s.activeWorkspaceV2 = null } },
                     onApply = {
                         vm.applyColorRange(s.crPreset, s.crColorHex, s.crFuzziness, s.crInvert, s.crMode, s.crSampleAll)
-                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
+                        s.activePanel = BottomPanel.SELECT_MENU; s.activeWorkspaceV2 = null
                     }
                 )
                 BottomPanel.SELECT_SKY_EDIT -> SelectSkyPanel(
                     s = s,
                     onPreview = { vm.updateProxySelectSky(s.skyThreshold, s.skySoftness, s.skyMode, s.skySampleAll) },
-                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.SELECT_MENU; s.activeWorkspaceV2 = null } },
                     onApply = {
                         vm.applySelectSky(s.skyThreshold, s.skySoftness, s.skyMode, s.skySampleAll)
-                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
+                        s.activePanel = BottomPanel.SELECT_MENU; s.activeWorkspaceV2 = null
                     }
                 )
                 BottomPanel.SELECT_FOCUS_AREA_EDIT -> FocusAreaPanel(
                     s = s,
                     onPreview = { vm.updateProxyFocusArea(s.focusRange, s.focusNoise, s.focusMode, s.focusSampleAll) },
-                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.SELECT_MENU; s.activeWorkspaceV2 = null } },
                     onApply = {
                         vm.applyFocusArea(s.focusRange, s.focusNoise, s.focusMode, s.focusSampleAll)
-                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
+                        s.activePanel = BottomPanel.SELECT_MENU; s.activeWorkspaceV2 = null
                     }
                 )
                 BottomPanel.SELECT_MODIFY_EDIT -> SelectModifyPanel(
@@ -1760,19 +1267,19 @@ internal fun StudioBottomPanelHost(
                     },
                     onApplyModify = {
                         vm.applyModifySelection(s.selModifyOp, s.selModifyRadius)
-                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
+                        s.activePanel = BottomPanel.SELECT_MENU; s.activeWorkspaceV2 = null
                     },
                     onGrow = {
                         vm.endProxyPreview()
                         vm.applyGrowOrSimilarSelection(similar = false, tolerance = s.selGrowTolerance)
-                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
+                        s.activePanel = BottomPanel.SELECT_MENU; s.activeWorkspaceV2 = null
                     },
                     onSimilar = {
                         vm.endProxyPreview()
                         vm.applyGrowOrSimilarSelection(similar = true, tolerance = s.selGrowTolerance)
-                        s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
+                        s.activePanel = BottomPanel.SELECT_MENU; s.activeWorkspaceV2 = null
                     },
-                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.SELECT_MENU; s.activeWorkspaceV2 = null } }
                 )
                 BottomPanel.LAYER_TRANSFORM,
                 BottomPanel.LAYER_MASK_EDIT,

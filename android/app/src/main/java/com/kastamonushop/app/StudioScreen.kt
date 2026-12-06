@@ -424,15 +424,23 @@ fun StonebridgeStudioScreen(
                 s.ldKind = "none"; vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
             BottomPanel.CINEMA_LOOK_EDIT, BottomPanel.MOTION_BLUR_EDIT, BottomPanel.RADIAL_BLUR_EDIT,
-            BottomPanel.HSL_MIXER_LIVE, BottomPanel.POSTER_THRESH_LIVE, BottomPanel.CONTENT_AWARE_MOVE_EDIT,
-            BottomPanel.SELECT_COLOR_RANGE_EDIT, BottomPanel.SELECT_SKY_EDIT, BottomPanel.SELECT_FOCUS_AREA_EDIT, BottomPanel.SELECT_MODIFY_EDIT -> {
+            BottomPanel.HSL_MIXER_LIVE, BottomPanel.POSTER_THRESH_LIVE, BottomPanel.CONTENT_AWARE_MOVE_EDIT -> {
                 s.hslTatActive = false; vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
+            BottomPanel.SELECT_COLOR_RANGE_EDIT, BottomPanel.SELECT_SKY_EDIT, BottomPanel.SELECT_FOCUS_AREA_EDIT,
+            BottomPanel.SELECT_MODIFY_EDIT, BottomPanel.REFINE_EDGE_EDIT, BottomPanel.TRANSFORM_SELECTION_EDIT,
+            BottomPanel.REMOVE_BG_PRO_EDIT, BottomPanel.VECTOR_MASK_PRO_EDIT, BottomPanel.COLOR_TO_ALPHA_PRO_EDIT -> {
+                vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.SELECT_MENU; s.activeWorkspaceV2 = null
             }
             BottomPanel.ART_GALLERY_PRO_EDIT -> {
                 s.artGalleryStack = emptyList(); s.artGallerySelectedStackIndex = -1; s.artGalleryParamValues = emptyMap(); s.artGalleryCmd = "none"; vm.endProxyPreview()
                 s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
-            BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT -> {
+            BottomPanel.SELECT_MENU -> {
+                if (state.maskViewMode != "off") vm.setMaskViewMode("off")
+                vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
+            }
+            BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT -> {
                 if (state.maskViewMode != "off") vm.setMaskViewMode("off")
                 vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
