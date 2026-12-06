@@ -878,6 +878,74 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    fun setTextPathPlacementPro(startPx: Float, endPx: Float?, flip: Boolean, onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.setTextPathPlacementPro(startPx, endPx, flip)
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Yol yerleşim hatası: ${translateEngineErrorTr(err)}", 2600L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun fillTextInPathPro(onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.fillTextInPathPro()
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Metin şeklin içine dolduruldu", 2000L)
+                    viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Şekil içi metin hatası: ${translateEngineErrorTr(err)}", 2800L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun attachTextToCirclePathPro(radiusNorm: Float, startPx: Float, flip: Boolean, onSuccess: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.attachTextToCirclePathPro(radiusNorm, startPx, flip)
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Metin daireye sarıldı", 2000L)
+                    viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Daireye sarma hatası: ${translateEngineErrorTr(err)}", 2800L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
     fun updateProxyTextProPreview(
         editLayerId: ULong?,
         text: String,

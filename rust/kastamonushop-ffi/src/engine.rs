@@ -2031,12 +2031,26 @@ fn apply_text_paragraph_and_runs_locked(
             char_map.insert("weight".into(), json!(extras.weight));
             has_char_pro = true;
         }
+        let (cur_faux_bold, cur_faux_italic) = session
+            .active()
+            .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
+            .and_then(|l| match &l.content {
+                LayerContent::Text(t) => t.char_runs().first().map(|r| (r.style.faux_bold, r.style.faux_italic)),
+                _ => None,
+            })
+            .unwrap_or((false, false));
         if extras.faux_bold {
             char_map.insert("fauxBold".into(), json!(true));
+            has_char_pro = true;
+        } else if cur_faux_bold {
+            char_map.insert("fauxBold".into(), json!(false));
             has_char_pro = true;
         }
         if extras.faux_italic {
             char_map.insert("fauxItalic".into(), json!(true));
+            has_char_pro = true;
+        } else if cur_faux_italic {
+            char_map.insert("fauxItalic".into(), json!(false));
             has_char_pro = true;
         }
         let bl_str = match extras.baseline_mode.as_str() {
@@ -8660,8 +8674,12 @@ impl KastamonuEngine {
     }
 
     pub fn type_path_or_convert_pro(&self, action: String) -> Result<DocumentInfo, EngineError> {
+        if action == "fillPath" {
+            return self.fill_text_in_path_pro();
+        }
         let mut guard = self.core.lock();
         guard.dismiss_compare();
+        guard.proxy_preview = None;
         let cmd = match action.as_str() {
             "attachToPath" => "type.attachToPath",
             "detachFromPath" => "type.detachFromPath",
@@ -8690,6 +8708,161 @@ impl KastamonuEngine {
             .session
             .execute(cmd, params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn set_text_path_placement_pro(
+        &self,
+        start_px: f32,
+        end_px: Option<f32>,
+        flip: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        let aid = guard
+            .session
+            .active()
+            .and_then(|ds| ds.active_layer())
+            .ok_or_else(|| EngineError::InvalidParams { detail: "Aktif metin katmanı bulunamadı".into() })?;
+        let start_val = if start_px.is_finite() { start_px.max(0.0) as f64 } else { 0.0 };
+        let end_val = match end_px {
+            Some(e) if e.is_finite() => json!(e.max(start_px.max(0.0)) as f64),
+            _ => Value::Null,
+        };
+        guard
+            .session
+            .execute(
+                "type.setPathPlacement",
+                json!({
+                    "layer": aid.0,
+                    "start": start_val,
+                    "end": end_val,
+                    "flip": flip
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        collapse_history_since(&mut guard.session, before_past, Some("Yol Metni Yerleşimi"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn fill_text_in_path_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        let (has_work_path, shape_id_opt) = guard
+            .session
+            .active()
+            .map(|ds| {
+                let doc = ds.doc();
+                let wp = doc.work_path.is_some();
+                let sid = if wp {
+                    None
+                } else {
+                    doc.layers
+                        .iter()
+                        .rev()
+                        .find(|l| matches!(l.content, LayerContent::Shape(_)))
+                        .map(|l| l.id.0)
+                };
+                (wp, sid)
+            })
+            .ok_or(EngineError::NoActiveDocument)?;
+        let mut params = json!({});
+        if !has_work_path {
+            match shape_id_opt {
+                Some(sid) => {
+                    params["shape"] = json!(sid);
+                }
+                None => {
+                    return Err(EngineError::InvalidParams {
+                        detail: "Önce bir Vektör Şekil veya Kalem Yolu oluşturun".into(),
+                    });
+                }
+            }
+        }
+        guard
+            .session
+            .execute("type.fillPath", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        collapse_history_since(&mut guard.session, before_past, Some("Şeklin İçine Metin Doldur"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn attach_text_to_circle_path_pro(
+        &self,
+        radius_norm: f32,
+        start_px: f32,
+        flip: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        let (aid, doc_w, doc_h) = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let id = ds
+                .active_layer()
+                .ok_or_else(|| EngineError::InvalidParams { detail: "Aktif metin katmanı bulunamadı".into() })?;
+            if !matches!(ds.doc().layer(id).map(|l| &l.content), Some(LayerContent::Text(_))) {
+                return Err(EngineError::InvalidParams {
+                    detail: "Aktif katman bir metin katmanı değil".into(),
+                });
+            }
+            let d = ds.doc();
+            (id, d.size.width.max(1) as f32, d.size.height.max(1) as f32)
+        };
+        let r = (doc_w.min(doc_h) * radius_norm.clamp(0.10, 0.48)).max(24.0);
+        let cx = doc_w * 0.5;
+        let cy = doc_h * 0.5;
+        let circle_params = build_shape_params(
+            "ellipse",
+            cx - r,
+            cy - r,
+            cx + r,
+            cy + r,
+            "",
+            "#FFFFFF",
+            1.0,
+            0.0,
+            4,
+        );
+        if let Err(e) = guard.session.execute("shape.create", circle_params) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        let circle_id = guard
+            .session
+            .active()
+            .and_then(|ds| ds.active_layer())
+            .ok_or_else(|| EngineError::CommandFailed { detail: "Daire yolu oluşturulamadı".into() })?;
+        if let Some(ds) = guard.session.active_mut() {
+            let _ = ds.set_active_layer(Some(aid));
+        }
+        let start_val = if start_px.is_finite() { start_px.max(0.0) as f64 } else { 0.0 };
+        let attach_res = guard.session.execute(
+            "type.attachToPath",
+            json!({
+                "layer": aid.0,
+                "shape": circle_id.0,
+                "start": start_val,
+                "flip": flip
+            }),
+        );
+        let _ = guard.session.execute("layer.delete", json!({ "layer": circle_id.0 }));
+        if let Some(ds) = guard.session.active_mut() {
+            let _ = ds.set_active_layer(Some(aid));
+        }
+        if let Err(e) = attach_res {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("Daireye Sar"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -23965,5 +24138,156 @@ LUT_3D_SIZE 2
             history_past_len(&g.session)
         };
         assert_eq!(p3, p2 + 1, "kernPair must produce +1 Undo step");
+    }
+
+    #[test]
+    fn test_v2961_text_path_placement_and_fill_path() {
+        let eng = test_engine();
+        eng.new_document("text_path_fill".into(), 280, 220).expect("new_doc");
+
+        // Create an ellipse shape layer first
+        {
+            let mut g = eng.core.lock();
+            let shape_params = build_shape_params(
+                "ellipse", 30.0, 30.0, 250.0, 190.0, "", "#334155", 2.0, 0.0, 4
+            );
+            g.session.execute("shape.create", shape_params).expect("create ellipse shape");
+        }
+
+        // Create a text layer on top
+        eng.add_or_edit_text_layer(
+            None,
+            "Stonebridge Craft Yol Metni".into(),
+            140.0,
+            110.0,
+            22.0,
+            "#FFFFFF".into(),
+            "center".into(),
+            "".into(),
+            false,
+            false,
+            false,
+            false,
+            "normal".into(),
+            100.0,
+            100.0,
+            0.0,
+            1.2,
+            false,
+            "none".into(),
+            0.0,
+            0.0,
+            0.0,
+        )
+        .expect("create text layer");
+
+        // 1. Attach text to ellipse shape
+        eng.type_path_or_convert_pro("attachToPath".into())
+            .expect("attachToPath");
+
+        // 2. Shift & flip along path (+1 Undo step)
+        let p0 = {
+            let g = eng.core.lock();
+            history_past_len(&g.session)
+        };
+        eng.set_text_path_placement_pro(40.0, Some(220.0), true)
+            .expect("set_text_path_placement_pro");
+        let p1 = {
+            let g = eng.core.lock();
+            history_past_len(&g.session)
+        };
+        assert_eq!(p1, p0 + 1, "set_text_path_placement_pro must produce +1 Undo step");
+
+        // 3. Detach from path
+        eng.type_path_or_convert_pro("detachFromPath".into())
+            .expect("detachFromPath");
+        let before_fill_png = eng.export_document_bytes("png".into()).expect("png before fill");
+
+        // 4. Fill inside shape with text (+1 Undo step & visible pixel change)
+        let p2 = {
+            let g = eng.core.lock();
+            history_past_len(&g.session)
+        };
+        eng.fill_text_in_path_pro().expect("fill_text_in_path_pro");
+        let p3 = {
+            let g = eng.core.lock();
+            history_past_len(&g.session)
+        };
+        assert_eq!(p3, p2 + 1, "fill_text_in_path_pro must produce +1 Undo step");
+        let after_fill_png = eng.export_document_bytes("png".into()).expect("png after fill");
+        assert_ne!(before_fill_png, after_fill_png, "fill_text_in_path_pro must visibly change rendered pixels");
+
+        // 4b. One-tap circle wrap (+1 Undo step & no leftover helper shape)
+        let layers_before_circle = {
+            let g = eng.core.lock();
+            g.session.active().expect("doc").doc().layers.len()
+        };
+        eng.attach_text_to_circle_path_pro(0.32, 15.0, false)
+            .expect("attach_text_to_circle_path_pro");
+        let (p4, layers_after_circle) = {
+            let g = eng.core.lock();
+            (history_past_len(&g.session), g.session.active().expect("doc").doc().layers.len())
+        };
+        assert_eq!(p4, p3 + 1, "attach_text_to_circle_path_pro must collapse into +1 Undo step");
+        assert_eq!(layers_after_circle, layers_before_circle, "temporary circle helper layer must be removed");
+
+        // 5. faux_bold true -> false must actually turn faux_bold back off
+        let mut extras = TextProExtras {
+            rotation_deg: 0.0,
+            opacity: 1.0,
+            blend_mode: "Normal".into(),
+            stroke_width: 0.0,
+            stroke_color: "#000000".into(),
+            shadow_enabled: false,
+            shadow_distance: 0.0,
+            shadow_blur: 0.0,
+            shadow_angle: 135.0,
+            shadow_color: "#000000".into(),
+            glow_size: 0.0,
+            glow_color: "#FFFFFF".into(),
+            gradient_enabled: false,
+            gradient_end_color: "#FFFFFF".into(),
+            gradient_angle: 90.0,
+            bg_enabled: false,
+            bg_color: "#000000".into(),
+            bg_opacity: 0.8,
+            bg_radius: 12.0,
+            bg_padding: 12.0,
+            baseline_shift: 0.0,
+            box_width_norm: 0.0,
+            runs_json: String::new(),
+            first_line_indent: 0.0,
+            start_indent: 0.0,
+            end_indent: 0.0,
+            space_before: 0.0,
+            space_after: 0.0,
+            direction: "auto".into(),
+            hyphenate: false,
+            weight: 0,
+            faux_bold: true,
+            faux_italic: true,
+            baseline_mode: "normal".into(),
+            kerning_mode: "metrics".into(),
+            anti_alias: "smooth".into(),
+            variations_json: String::new(),
+        };
+        eng.apply_text_pro_extras("#FFFFFF".into(), extras.clone())
+            .expect("enable faux_bold & faux_italic");
+        extras.faux_bold = false;
+        extras.faux_italic = false;
+        eng.apply_text_pro_extras("#FFFFFF".into(), extras)
+            .expect("disable faux_bold & faux_italic");
+        {
+            let g = eng.core.lock();
+            let ds = g.session.active().expect("doc");
+            let aid = ds.active_layer().expect("active layer");
+            if let Some(LayerContent::Text(t)) = ds.doc().layer(aid).map(|l| &l.content) {
+                let first = t.char_runs().first().expect("char run");
+                assert!(!first.style.faux_bold, "faux_bold=false must disable previously enabled faux_bold");
+                assert!(!first.style.faux_italic, "faux_italic=false must disable previously enabled faux_italic");
+            } else {
+                panic!("active layer must be Text");
+            }
+        }
     }
 }

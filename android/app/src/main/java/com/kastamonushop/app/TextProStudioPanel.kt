@@ -111,7 +111,7 @@ internal fun TextProStudioPanel(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf("Yazı", "Biçim", "Efektler", "Bükme").forEachIndexed { idx, lbl ->
+            listOf("Yazı", "Biçim", "Efektler", "Bükme & Yol").forEachIndexed { idx, lbl ->
                 ProPill(
                     selected = tab == idx,
                     onClick = { tab = idx },
@@ -517,6 +517,26 @@ internal fun TextProStudioPanel(
                             }
                         }
 
+                        if (s.textEditLayerId != null && s.textSelectionStart >= 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Harf Çifti", fontSize = 10.sp, color = StudioV2Colors.TextMuted)
+                                TypographyTouchPill(
+                                    selected = false,
+                                    onClick = { vm.applyTextKernPairPro(s.textSelectionStart, -20f) },
+                                    label = { Text("-20", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+                                )
+                                TypographyTouchPill(
+                                    selected = false,
+                                    onClick = { vm.applyTextKernPairPro(s.textSelectionStart, 20f) },
+                                    label = { Text("+20", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+                                )
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -641,7 +661,7 @@ internal fun TextProStudioPanel(
             }
 
             // ================================================================
-            // TAB 3: BÜKME (WARP) & MASKE
+            // TAB 3: BÜKME & YOL — WARP, YOL ÜSTÜ METİN, ŞEKİL İÇİ METİN & DÖNÜŞTÜR
             // ================================================================
             else -> {
                 Row(
@@ -657,9 +677,85 @@ internal fun TextProStudioPanel(
                 if (s.textWarpStyle != "none") {
                     CompactSliderRow("Büküm", "${s.textWarpBend.roundToInt()}%", s.textWarpBend, -100f..100f, 0f) { s.textWarpBend = it }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProPill(selected = false, onClick = onCreateSelection, label = { Text("Seçim Maskesi", fontSize = 11.sp) })
-                    ProPill(selected = false, onClick = onRasterize, label = { Text("Rasterize Et", fontSize = 11.sp) })
+
+                // Yol & Şekil Metni
+                Text("Yol & Şekil Metni", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = StudioV2Colors.TextMuted)
+                if (s.textEditLayerId == null) {
+                    Text(
+                        "Önce 'Uygula' ile metni katmana ekleyin; ardından daireye sarabilir veya şeklin içine doldurabilirsiniz.",
+                        fontSize = 10.sp,
+                        color = StudioV2Colors.TextMuted
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TypographyTouchPill(
+                        selected = false,
+                        onClick = { vm.attachTextToCirclePathPro(s.textPathCircleRadiusNorm, s.textPathStartPx, s.textPathFlip) },
+                        label = { Text("Daireye Sar", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold) }
+                    )
+                    TypographyTouchPill(
+                        selected = false,
+                        onClick = { vm.typePathOrConvertPro("attachToPath", "Yola bağlama") },
+                        label = { Text("Yola Bağla", fontSize = 10.5.sp) }
+                    )
+                    TypographyTouchPill(
+                        selected = false,
+                        onClick = { vm.fillTextInPathPro() },
+                        label = { Text("Şeklin İçine Doldur", fontSize = 10.5.sp) }
+                    )
+                    TypographyTouchPill(
+                        selected = false,
+                        onClick = { vm.typePathOrConvertPro("detachFromPath", "Yoldan ayırma") },
+                        label = { Text("Yoldan Ayır", fontSize = 10.5.sp) }
+                    )
+                }
+
+                if (s.textEditLayerId != null) {
+                    CompactSliderRow(
+                        "Başlangıç Kaydır",
+                        "${s.textPathStartPx.roundToInt()}px",
+                        s.textPathStartPx,
+                        0f..600f,
+                        0f
+                    ) { v ->
+                        s.textPathStartPx = v
+                        vm.setTextPathPlacementPro(v, null, s.textPathFlip)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TypographyTouchPill(
+                            selected = s.textPathFlip,
+                            onClick = {
+                                s.textPathFlip = !s.textPathFlip
+                                vm.setTextPathPlacementPro(s.textPathStartPx, null, s.textPathFlip)
+                            },
+                            label = { Text(if (s.textPathFlip) "İç/Dış Çevir (Flip): Açık" else "İç/Dış Çevir (Flip)", fontSize = 10.5.sp) }
+                        )
+                    }
+                }
+
+                // Metinden Dönüştür
+                Text("Metinden Dönüştür", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = StudioV2Colors.TextMuted)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TypographyTouchPill(selected = false, onClick = onCreateSelection, label = { Text("Fotoğrafa Maskele", fontSize = 10.5.sp) })
+                    TypographyTouchPill(selected = false, onClick = { vm.typePathOrConvertPro("convertToShape", "Vektör şekle çevirme") }, label = { Text("Vektör Şekle Çevir", fontSize = 10.5.sp) })
+                    TypographyTouchPill(selected = false, onClick = { vm.typePathOrConvertPro("createWorkPath", "Çalışma yolu oluşturma") }, label = { Text("Çalışma Yolu", fontSize = 10.5.sp) })
+                    TypographyTouchPill(selected = false, onClick = onRasterize, label = { Text("Rasterize Et", fontSize = 10.5.sp) })
                 }
             }
         }

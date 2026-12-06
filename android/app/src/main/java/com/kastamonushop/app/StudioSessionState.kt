@@ -456,6 +456,10 @@ internal class StudioSessionState {
     var textVarWght by mutableFloatStateOf(0f)
     var textVarWdth by mutableFloatStateOf(0f)
     var textVarSlnt by mutableFloatStateOf(0f)
+    // v2.9.61 Metin Stüdyosu Parça 3: Yol Üstü Metin & Dairesel Logo Metni
+    var textPathStartPx by mutableFloatStateOf(0f)
+    var textPathFlip by mutableStateOf(false)
+    var textPathCircleRadiusNorm by mutableFloatStateOf(0.32f)
 
     fun serializeTextVariationsJson(): String {
         val obj = org.json.JSONObject()
@@ -796,6 +800,7 @@ internal class StudioSessionState {
         textWeight = 0; textFauxBold = false; textFauxItalic = false
         textBaselineMode = "normal"; textKerningMode = "metrics"; textAntiAlias = "smooth"
         textVarWght = 0f; textVarWdth = 0f; textVarSlnt = 0f
+        textPathStartPx = 0f; textPathFlip = false; textPathCircleRadiusNorm = 0.32f
         textSnapX = false; textSnapY = false
     }
     var cameraTick by mutableIntStateOf(0)
