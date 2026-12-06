@@ -24282,7 +24282,8 @@ LUT_3D_SIZE 2
             let ds = g.session.active().expect("doc");
             let aid = ds.active_layer().expect("active layer");
             if let Some(LayerContent::Text(t)) = ds.doc().layer(aid).map(|l| &l.content) {
-                let first = t.char_runs().first().expect("char run");
+                let runs = t.char_runs();
+                let first = runs.first().expect("char run");
                 assert!(!first.style.faux_bold, "faux_bold=false must disable previously enabled faux_bold");
                 assert!(!first.style.faux_italic, "faux_italic=false must disable previously enabled faux_italic");
             } else {
