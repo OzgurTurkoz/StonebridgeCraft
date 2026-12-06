@@ -279,7 +279,7 @@ impl VulkanRenderer {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("doc_nearest_sampler"),
             mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
 

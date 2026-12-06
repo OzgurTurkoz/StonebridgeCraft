@@ -871,23 +871,43 @@ val openDocLauncher = rememberLauncherForActivityResult(
             val finalScaleYPct = directTotalScaleYPct
             val finalRotDeg = directTotalRotDeg
             directDragging = false
-            directHasPendingTransform = false
-            directTotalDx = 0f
-            directTotalDy = 0f
-            directTotalScaleXPct = 100f
-            directTotalScaleYPct = 100f
-            directTotalRotDeg = 0f
-            directSmartGuides = emptyList()
             val moved = kotlin.math.abs(finalDx) >= 1f || kotlin.math.abs(finalDy) >= 1f
             val scaled = kotlin.math.abs(finalScaleXPct - 100f) >= 0.4f || kotlin.math.abs(finalScaleYPct - 100f) >= 0.4f
             val rotated = kotlin.math.abs(finalRotDeg) >= 0.4f
-            vm.clearActiveLayerPreview()
             if (moved || scaled || rotated) {
-                vm.transformActiveLayerXY(finalDx, finalDy, finalScaleXPct, finalScaleYPct, finalRotDeg, showBusyDialog = false)
+                vm.transformActiveLayerXY(
+                    finalDx,
+                    finalDy,
+                    finalScaleXPct,
+                    finalScaleYPct,
+                    finalRotDeg,
+                    showBusyDialog = false,
+                    onFinished = { newId ->
+                        if (directSelectedLayerId != null && newId != null) {
+                            directSelectedLayerId = newId
+                        }
+                        directHasPendingTransform = false
+                        directTotalDx = 0f
+                        directTotalDy = 0f
+                        directTotalScaleXPct = 100f
+                        directTotalScaleYPct = 100f
+                        directTotalRotDeg = 0f
+                        directSmartGuides = emptyList()
+                        afterCommit?.invoke()
+                    }
+                )
             } else {
+                directHasPendingTransform = false
+                directTotalDx = 0f
+                directTotalDy = 0f
+                directTotalScaleXPct = 100f
+                directTotalScaleYPct = 100f
+                directTotalRotDeg = 0f
+                directSmartGuides = emptyList()
+                vm.clearActiveLayerPreview()
                 vm.refreshAllLayerBounds()
+                afterCommit?.invoke()
             }
-            afterCommit?.invoke()
         }
         var directWasSnapX by remember { mutableStateOf(false) }
         var directWasSnapY by remember { mutableStateOf(false) }

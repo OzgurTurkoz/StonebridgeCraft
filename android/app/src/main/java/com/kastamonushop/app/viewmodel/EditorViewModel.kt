@@ -4640,7 +4640,8 @@ class EditorViewModel : ViewModel() {
         scaleXPct: Float,
         scaleYPct: Float,
         rotateDeg: Float,
-        showBusyDialog: Boolean = false
+        showBusyDialog: Boolean = false,
+        onFinished: ((ULong?) -> Unit)? = null
     ) {
         if (showBusyDialog) _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
@@ -4648,18 +4649,21 @@ class EditorViewModel : ViewModel() {
                 runCatching {
                     val info = engine.transformActiveLayerXy(dx, dy, scaleXPct, scaleYPct, rotateDeg)
                     val layers = engine.getLayers()
+                    val newActiveId = layers.firstOrNull { it.isActive }?.id
                     _activeLayerPreview.value = null
                     NativeSurfaceBridge.nativeRenderFrame()
                     val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
                     _uiState.update {
-                        if (showBusyDialog) it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false)
-                        else it.copy(docInfo = info, layers = layers, allLayerBounds = bounds)
+                        it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false)
                     }
+                    refreshLayerThumbnails(force = true)
                     showStatus("Katman taşındı / boyutlandırıldı", 1800L)
+                    viewModelScope.launch(Dispatchers.Main) { onFinished?.invoke(newActiveId) }
                 }.onFailure { err ->
                     _activeLayerPreview.value = null
                     if (showBusyDialog) _uiState.update { it.copy(isBusy = false) }
                     showStatus("Katman dönüştürme hatası: ${translateEngineErrorTr(err)}", 3800L)
+                    viewModelScope.launch(Dispatchers.Main) { onFinished?.invoke(null) }
                 }
             } finally {
                 if (showBusyDialog) _uiState.update { it.copy(isBusy = false) }
