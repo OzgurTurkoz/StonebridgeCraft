@@ -10077,7 +10077,7 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         guard.transform_hidden_layer = None;
 
-        let is_locked = {
+        let (is_locked, is_raster) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let id = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
                 detail: "Taşınacak aktif katman seçili değil".into(),
@@ -10086,8 +10086,11 @@ impl KastamonuEngine {
                 .layers
                 .iter()
                 .find(|l| l.id == id)
-                .map(|l| l.locks.pixels || l.locks.position || l.locks.all)
-                .unwrap_or(false)
+                .map(|l| (
+                    l.locks.pixels || l.locks.position || l.locks.all,
+                    matches!(l.content, LayerContent::Raster(_)),
+                ))
+                .unwrap_or((false, false))
         };
 
         if is_locked {
@@ -10096,30 +10099,37 @@ impl KastamonuEngine {
             });
         }
 
-        let sx = scale_x_pct.clamp(5.0, 500.0) as f64;
-        let sy = scale_y_pct.clamp(5.0, 500.0) as f64;
+        let sx = scale_x_pct.clamp(5.0, 2000.0) as f64;
+        let sy = scale_y_pct.clamp(5.0, 2000.0) as f64;
         let is_pure_translation = (sx - 100.0).abs() < 0.01
             && (sy - 100.0).abs() < 0.01
             && (rotate_deg as f64).abs() < 0.01;
-        let res = if is_pure_translation {
+        if is_pure_translation {
             let ix = (dx as f64).round();
             let iy = (dy as f64).round();
             if ix == 0.0 && iy == 0.0 {
                 return self.info_from_locked(&guard);
             }
-            guard.session.execute(
-                "edit.transform",
-                json!({
-                    "dx": ix,
-                    "dy": iy,
-                    "scaleX": 100.0,
-                    "scaleY": 100.0,
-                    "rotate": 0.0,
-                    "interpolation": "nearest"
-                }),
-            )
-        } else {
-            guard.session.execute(
+            guard
+                .session
+                .execute(
+                    "edit.transform",
+                    json!({
+                        "dx": ix,
+                        "dy": iy,
+                        "scaleX": 100.0,
+                        "scaleY": 100.0,
+                        "rotate": 0.0,
+                        "interpolation": "nearest"
+                    }),
+                )
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        } else if is_raster {
+            let before_past = history_past_len(&guard.session);
+            let _ = guard
+                .session
+                .execute("layer.smartObjects.convertToSmartObject", json!({}));
+            let res = guard.session.execute(
                 "edit.transform",
                 json!({
                     "dx": dx as f64,
@@ -10129,10 +10139,28 @@ impl KastamonuEngine {
                     "rotate": rotate_deg as f64,
                     "interpolation": "bicubic"
                 }),
-            )
-        };
-
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            );
+            if let Err(e) = res {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
+            collapse_history_since(&mut guard.session, before_past, Some("Dönüştür"));
+        } else {
+            guard
+                .session
+                .execute(
+                    "edit.transform",
+                    json!({
+                        "dx": dx as f64,
+                        "dy": dy as f64,
+                        "scaleX": sx,
+                        "scaleY": sy,
+                        "rotate": rotate_deg as f64,
+                        "interpolation": "bicubic"
+                    }),
+                )
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -24565,5 +24593,56 @@ LUT_3D_SIZE 2
         assert!(hit_val.get("index").is_some(), "hitTest must return character index");
         eng.replace_all_missing_fonts_pro().expect("replaceAllMissingFonts");
         eng.update_all_text_layers_pro().expect("updateAllTextLayers");
+    }
+
+    #[test]
+    fn test_v2973_lossless_smart_object_transform_and_single_undo() {
+        let eng = test_engine();
+        eng.new_document("lossless_smart_tx".into(), 200, 200).expect("new_doc");
+        eng.add_layer("Foto".into()).expect("add raster layer");
+        eng.fill_selection_pixels("#FF4422".into()).expect("fill raster");
+
+        let before_past = {
+            let g = eng.core.lock();
+            let ds = g.session.active().expect("active doc");
+            let aid = ds.active_layer().expect("active layer");
+            let l = ds.doc().layers.iter().find(|l| l.id == aid).expect("layer");
+            assert!(matches!(l.content, LayerContent::Raster(_)), "must start as Raster");
+            ds.history.past_len()
+        };
+
+        // 1. Scale down to 10% -> auto-converts to Smart Object and transforms in 1 Undo step
+        eng.transform_active_layer_xy(0.0, 0.0, 10.0, 10.0, 0.0).expect("scale down 10%");
+        {
+            let g = eng.core.lock();
+            let ds = g.session.active().expect("active doc");
+            let aid = ds.active_layer().expect("active layer");
+            let l = ds.doc().layers.iter().find(|l| l.id == aid).expect("layer");
+            assert!(matches!(l.content, LayerContent::Smart(_)), "raster must auto-convert to Smart on scale");
+            assert_eq!(ds.history.past_len(), before_past + 1, "convert + transform must collapse to 1 Undo step");
+        }
+
+        // 2. Scale back up 1000% -> stays Smart Object (lossless from original source)
+        eng.transform_active_layer_xy(0.0, 0.0, 1000.0, 1000.0, 0.0).expect("scale up 1000%");
+        {
+            let g = eng.core.lock();
+            let ds = g.session.active().expect("active doc");
+            let aid = ds.active_layer().expect("active layer");
+            let l = ds.doc().layers.iter().find(|l| l.id == aid).expect("layer");
+            assert!(matches!(l.content, LayerContent::Smart(_)), "layer must remain Smart on subsequent scale");
+            assert_eq!(ds.history.past_len(), before_past + 2, "second transform adds 1 Undo step");
+        }
+
+        // 3. Undo both steps -> returns to original Raster in exact 2 Undos (1 per transform)
+        eng.undo().expect("undo scale up");
+        eng.undo().expect("undo scale down + smart convert");
+        {
+            let g = eng.core.lock();
+            let ds = g.session.active().expect("active doc");
+            let aid = ds.active_layer().expect("active layer");
+            let l = ds.doc().layers.iter().find(|l| l.id == aid).expect("layer");
+            assert!(matches!(l.content, LayerContent::Raster(_)), "single undo must revert auto-Smart back to Raster");
+            assert_eq!(ds.history.past_len(), before_past);
+        }
     }
 }

@@ -94,6 +94,9 @@ class VulkanCanvasView(
     private var singlePanActive = false
     private var lastSinglePanX = 0f
     private var lastSinglePanY = 0f
+    private var singlePanDownX = 0f
+    private var singlePanDownY = 0f
+    private var singlePanTotalMove = 0f
     private var strokeActive = false
     private var pendingStrokeSample: StrokeSample? = null
     private var pendingStrokeDownMs = 0L
@@ -541,6 +544,9 @@ class VulkanCanvasView(
                     singlePanActive = true
                     lastSinglePanX = event.x
                     lastSinglePanY = event.y
+                    singlePanDownX = event.x
+                    singlePanDownY = event.y
+                    singlePanTotalMove = 0f
                 } else if (isMirrorDragActive()) {
                     mirrorDragActive = true
                     updateMirrorRatioFromScreen(event.x, event.y)
@@ -614,14 +620,19 @@ class VulkanCanvasView(
             }
             MotionEvent.ACTION_MOVE -> {
                 if (singlePanActive) {
-                    panX += (event.x - lastSinglePanX)
-                    panY += (event.y - lastSinglePanY)
-                    clampCameraBounds()
+                    val dx = event.x - lastSinglePanX
+                    val dy = event.y - lastSinglePanY
+                    singlePanTotalMove += hypot(dx.toDouble(), dy.toDouble()).toFloat()
                     lastSinglePanX = event.x
                     lastSinglePanY = event.y
-                    NativeSurfaceBridge.nativeSetCamera(panX, panY, zoom, rotationRad)
-                    NativeSurfaceBridge.nativeRenderFrame()
-                    onCameraChanged()
+                    if (singlePanTotalMove >= 10f) {
+                        panX += dx
+                        panY += dy
+                        clampCameraBounds()
+                        NativeSurfaceBridge.nativeSetCamera(panX, panY, zoom, rotationRad)
+                        NativeSurfaceBridge.nativeRenderFrame()
+                        onCameraChanged()
+                    }
                     return true
                 }
                 if (mirrorDragActive) {
@@ -738,7 +749,13 @@ class VulkanCanvasView(
             }
             MotionEvent.ACTION_UP -> {
                 onLoupePointer(0f, 0f, 0f, 0f, false)
+                val wasSinglePan = singlePanActive
                 singlePanActive = false
+                if (wasSinglePan && !isMultiTouch && singlePanTotalMove < 14f && isDirectSelectActive()) {
+                    val (docX, docY) = screenToDoc(event.x, event.y)
+                    onDirectTap(docX, docY)
+                }
+                singlePanTotalMove = 0f
                 mirrorDragActive = false
                 textDragActive = false
                 if (selectDragActive) {
@@ -803,6 +820,7 @@ class VulkanCanvasView(
             MotionEvent.ACTION_CANCEL -> {
                 onLoupePointer(0f, 0f, 0f, 0f, false)
                 singlePanActive = false
+                singlePanTotalMove = 0f
                 mirrorDragActive = false
                 textDragActive = false
                 if (colorSamplerActive) {

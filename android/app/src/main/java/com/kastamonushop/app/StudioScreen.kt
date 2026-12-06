@@ -1161,7 +1161,6 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     onCameraChanged = { s.cameraTick++ },
                     isDirectSelectActive = {
                         (currentPanelState == BottomPanel.DOCK || currentPanelState == BottomPanel.PEN_PATH_PRO_EDIT) &&
-                            !currentHandPanState &&
                             vm.uiState.value.activeTool == ActiveTool.NONE
                     },
                     onDirectTap = { dx, dy ->
