@@ -253,8 +253,8 @@ internal fun DirectManipulationOverlay(
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val rotArmPx = with(density) { 28.dp.toPx() }
-    val padPx = with(density) { 28.dp.toPx() }
-    val handleHitPx = with(density) { 30.dp.toPx() }
+    val twoFingerMarginPx = with(density) { 12.dp.toPx() }
+    val handleHitPx = with(density) { 20.dp.toPx() }
 
     // Rotation arm sits 28dp "above" pTop along the rotated box's local -Y axis
     val upVec = Offset(p0.x - p3.x, p0.y - p3.y)
@@ -291,6 +291,7 @@ internal fun DirectManipulationOverlay(
                     awaitPointerEventScope {
                         while (true) {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
                             val b = curBounds
                             val locked = curLocked
                             val initDx = curTotalDx
@@ -354,7 +355,7 @@ internal fun DirectManipulationOverlay(
                             val localY0 = relX0 * sinNeg + relY0 * cosNeg
                             val startInside = !locked && (
                                 grab >= 0 ||
-                                    (abs(localX0) <= screenHalfW + padPx && abs(localY0) <= screenHalfH + padPx)
+                                    (abs(localX0) <= screenHalfW && abs(localY0) <= screenHalfH)
                                 )
 
                             val initDist = hypot(relX0.toDouble(), relY0.toDouble()).toFloat().coerceAtLeast(24f)
@@ -374,6 +375,7 @@ internal fun DirectManipulationOverlay(
                             var wasSnapY = false
 
                             var twoFingerMode = 0 // 0=none, 1=layer pinch/rotate, 2=canvas pinch/pan
+                            var hadTwoFinger = false
                             var initTwoDist = 1f
                             var initTwoAng = 0f
                             var initTwoScaleX = initScaleX
@@ -396,7 +398,7 @@ internal fun DirectManipulationOverlay(
                                     if (gestureStarted) {
                                         // Release ONLY ends the drag state — keeps cumulative non-destructive preview!
                                         onGestureRelease()
-                                    } else if (twoFingerMode == 0 && totalSingleMove < 12f && !startInside) {
+                                    } else if (!hadTwoFinger && totalSingleMove < 12f && !startInside) {
                                         val (tapDocX, tapDocY) = canvasView.screenToDoc(down.position.x, down.position.y)
                                         onTapOutside(tapDocX, tapDocY)
                                     }
@@ -404,6 +406,7 @@ internal fun DirectManipulationOverlay(
                                 }
 
                                 if (pressed.size >= 2) {
+                                    hadTwoFinger = true
                                     val a0 = pressed[0].position
                                     val a1 = pressed[1].position
                                     val mid = Offset((a0.x + a1.x) * 0.5f, (a0.y + a1.y) * 0.5f)
@@ -411,14 +414,19 @@ internal fun DirectManipulationOverlay(
                                     val ang = atan2((a1.y - a0.y).toDouble(), (a1.x - a0.x).toDouble()).toFloat()
 
                                     if (twoFingerMode == 0) {
-                                        val mRelX = mid.x - boxCx
-                                        val mRelY = mid.y - boxCy
-                                        val mLocX = mRelX * cosNeg - mRelY * sinNeg
-                                        val mLocY = mRelX * sinNeg + mRelY * cosNeg
-                                        val midNearBox = !locked &&
-                                            abs(mLocX) <= screenHalfW + padPx * 1.4f &&
-                                            abs(mLocY) <= screenHalfH + padPx * 1.4f
-                                        twoFingerMode = if (startInside || midNearBox) 1 else 2
+                                        val a0RelX = a0.x - boxCx
+                                        val a0RelY = a0.y - boxCy
+                                        val a0LocX = a0RelX * cosNeg - a0RelY * sinNeg
+                                        val a0LocY = a0RelX * sinNeg + a0RelY * cosNeg
+                                        val a1RelX = a1.x - boxCx
+                                        val a1RelY = a1.y - boxCy
+                                        val a1LocX = a1RelX * cosNeg - a1RelY * sinNeg
+                                        val a1LocY = a1RelX * sinNeg + a1RelY * cosNeg
+                                        val p0In = abs(a0LocX) <= screenHalfW + twoFingerMarginPx &&
+                                            abs(a0LocY) <= screenHalfH + twoFingerMarginPx
+                                        val p1In = abs(a1LocX) <= screenHalfW + twoFingerMarginPx &&
+                                            abs(a1LocY) <= screenHalfH + twoFingerMarginPx
+                                        twoFingerMode = if (!locked && p0In && p1In) 1 else 2
                                         if (twoFingerMode == 1) ensureGestureStarted()
                                         initTwoDist = dist.coerceAtLeast(24f)
                                         initTwoAng = ang
@@ -450,7 +458,7 @@ internal fun DirectManipulationOverlay(
                                             curRotDeg = snapped
                                             onGestureUpdate(curDx, curDy, curScaleXPct, curScaleYPct, curRotDeg, emptyList())
                                         } else {
-                                            val step = (dist / prevTwoDist.coerceAtLeast(1f)).coerceIn(0.85f, 1.18f)
+                                            val step = (dist / prevTwoDist.coerceAtLeast(16f)).coerceIn(0.88f, 1.14f)
                                             canvasView.applyExternalPinchPan(step, dPan.x, dPan.y, mid.x, mid.y)
                                             onCameraChanged()
                                         }
@@ -458,7 +466,12 @@ internal fun DirectManipulationOverlay(
                                         prevMid = mid
                                     }
                                     pressed.forEach { it.consume() }
-                                } else if (twoFingerMode == 0) {
+                                } else if (twoFingerMode != 0) {
+                                    // Transitioning from 2 fingers down to 1 finger: cleanly reset so next pinch starts fresh!
+                                    twoFingerMode = 0
+                                    prevSingle = pressed[0].position
+                                    pressed[0].consume()
+                                } else {
                                     val ch = pressed[0]
                                     val pan = ch.position - prevSingle
                                     prevSingle = ch.position
