@@ -2836,6 +2836,22 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    private fun <T> runOnEngineBlocking(block: () -> T): T {
+        val future = java.util.concurrent.CompletableFuture<T>()
+        paintExecutor.execute {
+            try {
+                future.complete(block())
+            } catch (t: Throwable) {
+                future.completeExceptionally(t)
+            }
+        }
+        return try {
+            future.get()
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw (e.cause ?: e)
+        }
+    }
+
     suspend fun loadFilterProThumbnail(cmdId: String, paramsJson: String = "{}"): ImageBitmap? {
         val doc = _uiState.value.docInfo ?: return null
         val key = "${doc.name}_${doc.width}x${doc.height}_${doc.layerCount}_${cmdId}_${paramsJson}"
@@ -2844,7 +2860,7 @@ class EditorViewModel : ViewModel() {
         }
         return withContext(Dispatchers.IO) {
             runCatching {
-                val thumb = engine.renderFilterProThumbnail(cmdId, paramsJson, 88u)
+                val thumb = runOnEngineBlocking { engine.renderFilterProThumbnail(cmdId, paramsJson, 88u) }
                 val w = thumb.width.toInt().coerceAtLeast(1)
                 val h = thumb.height.toInt().coerceAtLeast(1)
                 val pixels = IntArray(w * h)
@@ -4477,7 +4493,7 @@ class EditorViewModel : ViewModel() {
 
     fun extractDominantPalette(count: Int = 6, onResult: (List<String>) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
-            val cols = runCatching { engine.extractDominantPalette(count.toUInt()) }.getOrDefault(emptyList())
+            val cols = runCatching { runOnEngineBlocking { engine.extractDominantPalette(count.toUInt()) } }.getOrDefault(emptyList())
             withContext(Dispatchers.Main) { onResult(cols) }
         }
     }
@@ -4630,29 +4646,39 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun transformActiveLayer(dx: Float, dy: Float, scalePct: Float, rotateDeg: Float) {
-        transformActiveLayerXY(dx, dy, scalePct, scalePct, rotateDeg)
+    fun transformActiveLayer(dx: Float, dy: Float, scalePct: Float, rotateDeg: Float, showBusyDialog: Boolean = false) {
+        transformActiveLayerXY(dx, dy, scalePct, scalePct, rotateDeg, showBusyDialog)
     }
 
-    fun transformActiveLayerXY(dx: Float, dy: Float, scaleXPct: Float, scaleYPct: Float, rotateDeg: Float) {
-        _uiState.update { it.copy(isBusy = true) }
+    fun transformActiveLayerXY(
+        dx: Float,
+        dy: Float,
+        scaleXPct: Float,
+        scaleYPct: Float,
+        rotateDeg: Float,
+        showBusyDialog: Boolean = false
+    ) {
+        if (showBusyDialog) _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             try {
-            runCatching {
-                val info = engine.transformActiveLayerXy(dx, dy, scaleXPct, scaleYPct, rotateDeg)
-                val layers = engine.getLayers()
-                _activeLayerPreview.value = null
-                NativeSurfaceBridge.nativeRenderFrame()
-                val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
-                _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
-                showStatus("Katman taşındı / boyutlandırıldı", 1800L)
-            }.onFailure { err ->
-                _activeLayerPreview.value = null
-                _uiState.update { it.copy(isBusy = false) }
-                showStatus("Katman dönüştürme hatası: ${translateEngineErrorTr(err)}", 3800L)
-            }
+                runCatching {
+                    val info = engine.transformActiveLayerXy(dx, dy, scaleXPct, scaleYPct, rotateDeg)
+                    val layers = engine.getLayers()
+                    _activeLayerPreview.value = null
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
+                    _uiState.update {
+                        if (showBusyDialog) it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false)
+                        else it.copy(docInfo = info, layers = layers, allLayerBounds = bounds)
+                    }
+                    showStatus("Katman taşındı / boyutlandırıldı", 1800L)
+                }.onFailure { err ->
+                    _activeLayerPreview.value = null
+                    if (showBusyDialog) _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Katman dönüştürme hatası: ${translateEngineErrorTr(err)}", 3800L)
+                }
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                if (showBusyDialog) _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -8612,19 +8638,7 @@ class EditorViewModel : ViewModel() {
             _uiState.update { it.copy(isBusy = true) }
             showStatus("Katman dışa aktarılıyor ($formatExt)...", 0L)
             runCatching {
-                val future = java.util.concurrent.CompletableFuture<ByteArray>()
-                paintExecutor.execute {
-                    try {
-                        future.complete(engine.exportLayerBytes(layerId, formatExt))
-                    } catch (t: Throwable) {
-                        future.completeExceptionally(t)
-                    }
-                }
-                val bytes = try {
-                    future.get()
-                } catch (e: java.util.concurrent.ExecutionException) {
-                    throw (e.cause ?: e)
-                }
+                val bytes = runOnEngineBlocking { engine.exportLayerBytes(layerId, formatExt) }
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                     ?: error("Hedef dosyaya yazılamadı")
                 _uiState.update { it.copy(isBusy = false) }
@@ -8700,12 +8714,7 @@ class EditorViewModel : ViewModel() {
             runCatching {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: error("Kartela dosyası okunamadı")
-                val fut = java.util.concurrent.CompletableFuture<String>()
-                paintExecutor.execute {
-                    try { fut.complete(engine.importSwatchesBytes(bytes, formatHint)) }
-                    catch (t: Throwable) { fut.completeExceptionally(t) }
-                }
-                try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                runOnEngineBlocking { engine.importSwatchesBytes(bytes, formatHint) }
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Renk kartelası içe aktarıldı (.aco/.ase)", 2400L)
                 withContext(Dispatchers.Main) { onDone() }
@@ -8724,16 +8733,7 @@ class EditorViewModel : ViewModel() {
             try {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
-                val fut = java.util.concurrent.CompletableFuture<ByteArray>()
-                paintExecutor.execute {
-                    try {
-                    try { fut.complete(engine.exportSwatchesBytes(formatExt, group)) }
-                    catch (t: Throwable) { fut.completeExceptionally(t) }
-                    } finally {
-                        _uiState.update { it.copy(isBusy = false) }
-                    }
-                }
-                val bytes = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                val bytes = runOnEngineBlocking { engine.exportSwatchesBytes(formatExt, group) }
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                     ?: error("Hedef dosyaya yazılamadı")
                 _uiState.update { it.copy(isBusy = false) }
@@ -8845,12 +8845,7 @@ class EditorViewModel : ViewModel() {
             runCatching {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: error(".grd dosyası okunamadı")
-                val fut = java.util.concurrent.CompletableFuture<String>()
-                paintExecutor.execute {
-                    try { fut.complete(engine.importGradientGrdBytes(bytes, "Özel Degrade")) }
-                    catch (t: Throwable) { fut.completeExceptionally(t) }
-                }
-                val raw = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                val raw = runOnEngineBlocking { engine.importGradientGrdBytes(bytes, "Özel Degrade") }
                 val count = runCatching { org.json.JSONObject(raw).optInt("count", 1) }.getOrDefault(1)
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus(".grd degrade paketi yüklendi ($count degrade)", 2600L)
@@ -8872,12 +8867,7 @@ class EditorViewModel : ViewModel() {
             runCatching {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: error(".pat dosyası okunamadı")
-                val fut = java.util.concurrent.CompletableFuture<String>()
-                paintExecutor.execute {
-                    try { fut.complete(engine.importPatternPatBytes(bytes)) }
-                    catch (t: Throwable) { fut.completeExceptionally(t) }
-                }
-                val raw = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                val raw = runOnEngineBlocking { engine.importPatternPatBytes(bytes) }
                 val count = runCatching { org.json.JSONObject(raw).optInt("count", 1) }.getOrDefault(1)
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus(".pat desen paketi yüklendi ($count desen)", 2600L)
@@ -8897,16 +8887,7 @@ class EditorViewModel : ViewModel() {
             try {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
-                val fut = java.util.concurrent.CompletableFuture<ByteArray>()
-                paintExecutor.execute {
-                    try {
-                    try { fut.complete(engine.exportPatternPatBytes()) }
-                    catch (t: Throwable) { fut.completeExceptionally(t) }
-                    } finally {
-                        _uiState.update { it.copy(isBusy = false) }
-                    }
-                }
-                val bytes = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                val bytes = runOnEngineBlocking { engine.exportPatternPatBytes() }
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                     ?: error("Hedef dosyaya yazılamadı")
                 _uiState.update { it.copy(isBusy = false) }
@@ -9119,12 +9100,7 @@ class EditorViewModel : ViewModel() {
             runCatching {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: error(".atn dosyası okunamadı")
-                val fut = java.util.concurrent.CompletableFuture<String>()
-                paintExecutor.execute {
-                    try { fut.complete(engine.actionsImportAtnBytes(bytes, "", false)) }
-                    catch (t: Throwable) { fut.completeExceptionally(t) }
-                }
-                val raw = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                val raw = runOnEngineBlocking { engine.actionsImportAtnBytes(bytes, "", false) }
                 val count = runCatching { org.json.JSONObject(raw).optJSONArray("actions")?.length() ?: 1 }.getOrDefault(1)
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus(".atn eylem paketi yüklendi ($count eylem)", 2600L)
@@ -9144,16 +9120,7 @@ class EditorViewModel : ViewModel() {
             try {
             _uiState.update { it.copy(isBusy = true) }
             runCatching {
-                val fut = java.util.concurrent.CompletableFuture<ByteArray>()
-                paintExecutor.execute {
-                    try {
-                    try { fut.complete(engine.actionsExportAtnBytes(setName)) }
-                    catch (t: Throwable) { fut.completeExceptionally(t) }
-                    } finally {
-                        _uiState.update { it.copy(isBusy = false) }
-                    }
-                }
-                val bytes = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                val bytes = runOnEngineBlocking { engine.actionsExportAtnBytes(setName) }
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                     ?: error("Hedef dosyaya yazılamadı")
                 _uiState.update { it.copy(isBusy = false) }
@@ -9380,12 +9347,7 @@ class EditorViewModel : ViewModel() {
             runCatching {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: error(".abr fırça dosyası okunamadı")
-                val fut = java.util.concurrent.CompletableFuture<String>()
-                paintExecutor.execute {
-                    try { fut.complete(engine.importBrushAbrBytes(bytes, "Özel .abr Fırçalar", true)) }
-                    catch (t: Throwable) { fut.completeExceptionally(t) }
-                }
-                val raw = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                val raw = runOnEngineBlocking { engine.importBrushAbrBytes(bytes, "Özel .abr Fırçalar", true) }
                 val count = runCatching { org.json.JSONObject(raw).optInt("count", 1) }.getOrDefault(1)
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus(".abr fırça paketi yüklendi ($count fırça — ilki seçildi)", 2800L)

@@ -831,9 +831,54 @@ val openDocLauncher = rememberLauncherForActivityResult(
         var directDragStartDocY by remember { mutableFloatStateOf(0f) }
         var directDragDx by remember { mutableFloatStateOf(0f) }
         var directDragDy by remember { mutableFloatStateOf(0f) }
-        var directScaleXPct by remember { mutableFloatStateOf(100f) }
-        var directScaleYPct by remember { mutableFloatStateOf(100f) }
-        var directRotDeg by remember { mutableFloatStateOf(0f) }
+        var directTotalDx by remember { mutableFloatStateOf(0f) }
+        var directTotalDy by remember { mutableFloatStateOf(0f) }
+        var directTotalScaleXPct by remember { mutableFloatStateOf(100f) }
+        var directTotalScaleYPct by remember { mutableFloatStateOf(100f) }
+        var directTotalRotDeg by remember { mutableFloatStateOf(0f) }
+        var directHasPendingTransform by remember { mutableStateOf(false) }
+
+        fun resetPendingDirectTransform() {
+            directDragging = false
+            directHasPendingTransform = false
+            directTotalDx = 0f
+            directTotalDy = 0f
+            directTotalScaleXPct = 100f
+            directTotalScaleYPct = 100f
+            directTotalRotDeg = 0f
+            directSmartGuides = emptyList()
+            vm.clearActiveLayerPreview()
+        }
+
+        fun commitPendingDirectTransform(afterCommit: (() -> Unit)? = null) {
+            if (!directHasPendingTransform) {
+                afterCommit?.invoke()
+                return
+            }
+            val finalDx = directTotalDx
+            val finalDy = directTotalDy
+            val finalScaleXPct = directTotalScaleXPct
+            val finalScaleYPct = directTotalScaleYPct
+            val finalRotDeg = directTotalRotDeg
+            directDragging = false
+            directHasPendingTransform = false
+            directTotalDx = 0f
+            directTotalDy = 0f
+            directTotalScaleXPct = 100f
+            directTotalScaleYPct = 100f
+            directTotalRotDeg = 0f
+            directSmartGuides = emptyList()
+            val moved = kotlin.math.abs(finalDx) >= 1f || kotlin.math.abs(finalDy) >= 1f
+            val scaled = kotlin.math.abs(finalScaleXPct - 100f) >= 0.4f || kotlin.math.abs(finalScaleYPct - 100f) >= 0.4f
+            val rotated = kotlin.math.abs(finalRotDeg) >= 0.4f
+            vm.clearActiveLayerPreview()
+            if (moved || scaled || rotated) {
+                vm.transformActiveLayerXY(finalDx, finalDy, finalScaleXPct, finalScaleYPct, finalRotDeg, showBusyDialog = false)
+            } else {
+                vm.refreshAllLayerBounds()
+            }
+            afterCommit?.invoke()
+        }
         var directSmartGuides by remember { mutableStateOf<List<SmartGuideLine>>(emptyList()) }
         var directWasSnapX by remember { mutableStateOf(false) }
         var directWasSnapY by remember { mutableStateOf(false) }
@@ -866,11 +911,11 @@ val openDocLauncher = rememberLauncherForActivityResult(
             if (s.activePanel == BottomPanel.DOCK) {
                 vm.refreshAllLayerBounds()
             } else {
+                if (directHasPendingTransform) {
+                    commitPendingDirectTransform()
+                }
                 directSelectedLayerId = null
                 directDragging = false
-                directScaleXPct = 100f
-                directScaleYPct = 100f
-                directRotDeg = 0f
                 directSmartGuides = emptyList()
             }
         }
@@ -1227,105 +1272,110 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 docWidth = state.docInfo?.width?.toInt() ?: 2048,
                 docHeight = state.docInfo?.height?.toInt() ?: 2048,
                 isDragging = directDragging,
-                dragDx = directDragDx,
-                dragDy = directDragDy,
-                dragScaleXPct = directScaleXPct,
-                dragScaleYPct = directScaleYPct,
-                dragRotDeg = directRotDeg,
+                hasPendingTransform = directHasPendingTransform,
+                dragDx = directTotalDx,
+                dragDy = directTotalDy,
+                dragScaleXPct = directTotalScaleXPct,
+                dragScaleYPct = directTotalScaleYPct,
+                dragRotDeg = directTotalRotDeg,
                 dragPreviewBitmap = directPreviewPair?.second,
                 smartGuides = directSmartGuides,
                 showFloatingBar = !s.showToolPopover && !s.showLayers,
                 isTextLayer = directSelectedBounds.layerKind == "text",
                 isLocked = directSelectedLayerSummary.locked,
                 canDelete = state.layers.size > 1,
+                onCommitTransform = { commitPendingDirectTransform() },
+                onResetTransform = { resetPendingDirectTransform() },
                 onEdit = {
                     val b = directSelectedBounds
-                    directSelectedLayerId = null
-                    if (b.layerKind == "text") {
-                        vm.inspectActiveTextLayer { style ->
-                            if (style != null) {
-                                s.textDraft = style.text
-                                s.textSizePx = style.sizePx
-                                s.textColorHex = style.colorHex
-                                s.textEditLayerId = b.layerId
+                    commitPendingDirectTransform {
+                        directSelectedLayerId = null
+                        if (b.layerKind == "text") {
+                            vm.inspectActiveTextLayer { style ->
+                                if (style != null) {
+                                    s.textDraft = style.text
+                                    s.textSizePx = style.sizePx
+                                    s.textColorHex = style.colorHex
+                                    s.textEditLayerId = b.layerId
+                                }
+                                s.activePanel = BottomPanel.TEXT_EDIT
                             }
-                            s.activePanel = BottomPanel.TEXT_EDIT
+                        } else {
+                            s.resetTransformPro()
+                            vm.beginProxyPreview()
+                            vm.loadActiveLayerPreview(hideOriginal = false)
+                            s.activePanel = BottomPanel.LAYER_TRANSFORM
                         }
-                    } else {
-                        s.resetTransformPro()
-                        vm.beginProxyPreview()
-                        vm.loadActiveLayerPreview(hideOriginal = false)
-                        s.activePanel = BottomPanel.LAYER_TRANSFORM
                     }
                 },
                 onFlipHorizontal = {
-                    vm.applyTransformPro(
-                        0f, 0f, 100f, 100f, 0f, 0f, 0f, 0f, 0f,
-                        true, false, "center", "bicubic"
-                    ) {
-                        vm.refreshAllLayerBounds()
+                    commitPendingDirectTransform {
+                        vm.applyTransformPro(
+                            0f, 0f, 100f, 100f, 0f, 0f, 0f, 0f, 0f,
+                            true, false, "center", "bicubic"
+                        ) {
+                            vm.refreshAllLayerBounds()
+                        }
                     }
                 },
                 onDuplicate = {
-                    vm.duplicateActiveLayer()
-                    vm.refreshAllLayerBounds()
+                    commitPendingDirectTransform {
+                        vm.duplicateActiveLayer()
+                        vm.refreshAllLayerBounds()
+                    }
                 },
                 onToggleLock = {
-                    vm.toggleLayerLocked(directSelectedLayerSummary.id, !directSelectedLayerSummary.locked)
-                    vm.refreshAllLayerBounds()
+                    commitPendingDirectTransform {
+                        vm.toggleLayerLocked(directSelectedLayerSummary.id, !directSelectedLayerSummary.locked)
+                        vm.refreshAllLayerBounds()
+                    }
                 },
                 onBringForward = {
-                    vm.moveLayerUp()
-                    vm.refreshAllLayerBounds()
+                    commitPendingDirectTransform {
+                        vm.moveLayerUp()
+                        vm.refreshAllLayerBounds()
+                    }
                 },
                 onDelete = {
+                    resetPendingDirectTransform()
                     directSelectedLayerId = null
                     vm.deleteActiveLayer()
                     vm.refreshAllLayerBounds()
                 },
                 onGestureBegin = {
                     directDragging = true
-                    directDragDx = 0f
-                    directDragDy = 0f
-                    directScaleXPct = 100f
-                    directScaleYPct = 100f
-                    directRotDeg = 0f
                     directSmartGuides = emptyList()
-                    vm.loadActiveLayerPreview()
-                },
-                onGestureUpdate = { dx, dy, scXPct, scYPct, rotDeg, guides ->
-                    directDragDx = dx
-                    directDragDy = dy
-                    directScaleXPct = scXPct
-                    directScaleYPct = scYPct
-                    directRotDeg = rotDeg
-                    directSmartGuides = guides
-                },
-                onGestureCommit = { finalDx, finalDy, finalScaleXPct, finalScaleYPct, finalRotDeg ->
-                    directDragging = false
-                    directSmartGuides = emptyList()
-                    directDragDx = 0f
-                    directDragDy = 0f
-                    directScaleXPct = 100f
-                    directScaleYPct = 100f
-                    directRotDeg = 0f
-                    vm.clearActiveLayerPreview()
-                    val moved = kotlin.math.abs(finalDx) >= 1f || kotlin.math.abs(finalDy) >= 1f
-                    val scaled = kotlin.math.abs(finalScaleXPct - 100f) >= 0.4f || kotlin.math.abs(finalScaleYPct - 100f) >= 0.4f
-                    val rotated = kotlin.math.abs(finalRotDeg) >= 0.4f
-                    if (moved || scaled || rotated) {
-                        vm.transformActiveLayerXY(finalDx, finalDy, finalScaleXPct, finalScaleYPct, finalRotDeg)
-                    } else {
-                        vm.refreshAllLayerBounds()
+                    if (!directHasPendingTransform) {
+                        directTotalDx = 0f
+                        directTotalDy = 0f
+                        directTotalScaleXPct = 100f
+                        directTotalScaleYPct = 100f
+                        directTotalRotDeg = 0f
+                        directHasPendingTransform = true
+                        vm.loadActiveLayerPreview(hideOriginal = true)
                     }
                 },
+                onGestureUpdate = { dx, dy, scXPct, scYPct, rotDeg, guides ->
+                    directTotalDx = dx
+                    directTotalDy = dy
+                    directTotalScaleXPct = scXPct
+                    directTotalScaleYPct = scYPct
+                    directTotalRotDeg = rotDeg
+                    directSmartGuides = guides
+                },
+                onGestureRelease = {
+                    directDragging = false
+                    directSmartGuides = emptyList()
+                },
                 onTapOutside = { tapDocX, tapDocY ->
-                    vm.hitTestAndSelectLayer(tapDocX, tapDocY) { entry ->
-                        val layers = vm.uiState.value.layers
-                        directSelectedLayerId = if (entry != null && (layers.size > 1 || entry.layerKind == "text")) {
-                            entry.layerId
-                        } else {
-                            null
+                    commitPendingDirectTransform {
+                        vm.hitTestAndSelectLayer(tapDocX, tapDocY) { entry ->
+                            val layers = vm.uiState.value.layers
+                            directSelectedLayerId = if (entry != null && (layers.size > 1 || entry.layerKind == "text")) {
+                                entry.layerId
+                            } else {
+                                null
+                            }
                         }
                     }
                 },
@@ -1655,21 +1705,34 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 drawCircle(color = Color.White, radius = 8f, center = Offset(line.startX, line.startY))
                 drawCircle(color = guideColor, radius = 8f, center = Offset(line.endX, line.endY))
             }
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = topHudOffset),
-                shape = RoundedCornerShape(14.dp),
-                color = if (line.isSnapped) Color(0xDD1E462F) else Color(0xDD1A2333)
-            ) {
-                Text(
-                    text = if (line.isSnapped) "Cetvel · ${line.angleDeg}° (Hizalandı)" else "Cetvel · ${line.angleDeg}°",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                )
+            val topStartBusyByHigherPriority = (directDragging || directHasPendingTransform) ||
+                s.activePanel == BottomPanel.TEXT_EDIT || s.activePanel == BottomPanel.SHAPE_EDIT
+            if (!topStartBusyByHigherPriority) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(top = topHudOffset, start = 12.dp, end = 160.dp)
+                        .heightIn(min = 36.dp)
+                        .widthIn(max = 172.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (line.isSnapped) Color(0xDD1E462F) else Color(0xDD1A2333)
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(
+                            text = if (line.isSnapped) "Cetvel · ${line.angleDeg}° (Hizalandı)" else "Cetvel · ${line.angleDeg}°",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
 

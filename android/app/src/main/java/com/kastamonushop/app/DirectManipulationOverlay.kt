@@ -185,6 +185,7 @@ internal fun DirectManipulationOverlay(
     docWidth: Int,
     docHeight: Int,
     isDragging: Boolean,
+    hasPendingTransform: Boolean,
     dragDx: Float,
     dragDy: Float,
     dragScaleXPct: Float,
@@ -196,6 +197,8 @@ internal fun DirectManipulationOverlay(
     isTextLayer: Boolean,
     isLocked: Boolean,
     canDelete: Boolean,
+    onCommitTransform: () -> Unit,
+    onResetTransform: () -> Unit,
     onEdit: () -> Unit,
     onFlipHorizontal: () -> Unit,
     onDuplicate: () -> Unit,
@@ -204,7 +207,7 @@ internal fun DirectManipulationOverlay(
     onDelete: () -> Unit,
     onGestureBegin: () -> Unit,
     onGestureUpdate: (dx: Float, dy: Float, scaleXPct: Float, scaleYPct: Float, rotDeg: Float, guides: List<SmartGuideLine>) -> Unit,
-    onGestureCommit: (finalDx: Float, finalDy: Float, finalScaleXPct: Float, finalScaleYPct: Float, finalRotDeg: Float) -> Unit,
+    onGestureRelease: () -> Unit,
     onTapOutside: (docX: Float, docY: Float) -> Unit,
     onCameraChanged: () -> Unit,
     modifier: Modifier = Modifier
@@ -217,11 +220,12 @@ internal fun DirectManipulationOverlay(
     val baseH = (activeBounds.y1 - activeBounds.y0).toFloat()
     if (baseW < 2f || baseH < 2f) return
 
-    val liveDx = if (isDragging) dragDx else 0f
-    val liveDy = if (isDragging) dragDy else 0f
-    val liveScaleX = if (isDragging) (dragScaleXPct / 100f).coerceIn(0.10f, 5.0f) else 1f
-    val liveScaleY = if (isDragging) (dragScaleYPct / 100f).coerceIn(0.10f, 5.0f) else 1f
-    val liveRotRad = Math.toRadians(if (isDragging) dragRotDeg.toDouble() else 0.0)
+    val activeSession = isDragging || hasPendingTransform
+    val liveDx = if (activeSession) dragDx else 0f
+    val liveDy = if (activeSession) dragDy else 0f
+    val liveScaleX = if (activeSession) (dragScaleXPct / 100f).coerceIn(0.10f, 5.0f) else 1f
+    val liveScaleY = if (activeSession) (dragScaleYPct / 100f).coerceIn(0.10f, 5.0f) else 1f
+    val liveRotRad = Math.toRadians(if (activeSession) dragRotDeg.toDouble() else 0.0)
 
     val cxDoc = (activeBounds.x0 + activeBounds.x1) * 0.5f + liveDx
     val cyDoc = (activeBounds.y0 + activeBounds.y1) * 0.5f + liveDy
@@ -252,7 +256,7 @@ internal fun DirectManipulationOverlay(
     val padPx = with(density) { 28.dp.toPx() }
     val handleHitPx = with(density) { 30.dp.toPx() }
 
-    // Rotation arm sits 28dp "above" pTop along the box's local -Y axis
+    // Rotation arm sits 28dp "above" pTop along the rotated box's local -Y axis
     val upVec = Offset(p0.x - p3.x, p0.y - p3.y)
     val upLen = hypot(upVec.x.toDouble(), upVec.y.toDouble()).toFloat().coerceAtLeast(1f)
     val pRot = Offset(pTop.x + (upVec.x / upLen) * rotArmPx, pTop.y + (upVec.y / upLen) * rotArmPx)
@@ -267,12 +271,19 @@ internal fun DirectManipulationOverlay(
     val curLocked by rememberUpdatedState(isLocked)
     val curDocW by rememberUpdatedState(docWidth.toFloat())
     val curDocH by rememberUpdatedState(docHeight.toFloat())
+    val curTotalDx by rememberUpdatedState(dragDx)
+    val curTotalDy by rememberUpdatedState(dragDy)
+    val curTotalScaleX by rememberUpdatedState(dragScaleXPct)
+    val curTotalScaleY by rememberUpdatedState(dragScaleYPct)
+    val curTotalRot by rememberUpdatedState(dragRotDeg)
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val viewW = with(density) { maxWidth.toPx() }
         val viewH = with(density) { maxHeight.toPx() }
 
-        // 0. Zero-Jump Direct Manipulation Touch Layer (8 Round Handles + Rotation Handle + 2-Finger Pinch/Rotate)
+        // 0. Non-Destructive Cumulative Direct Manipulation Touch Layer (v2.9.67):
+        //    - Every gesture builds on the cumulative directTotal* values without raster baking!
+        //    - Local rotated-box axes prevent any shear/diagonal collapse when stretching after rotation.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -282,32 +293,49 @@ internal fun DirectManipulationOverlay(
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val b = curBounds
                             val locked = curLocked
-                            val (c0x, c0y) = canvasView.docToScreen(b.x0.toFloat(), b.y0.toFloat())
-                            val (c1x, c1y) = canvasView.docToScreen(b.x1.toFloat(), b.y0.toFloat())
-                            val (c2x, c2y) = canvasView.docToScreen(b.x1.toFloat(), b.y1.toFloat())
-                            val (c3x, c3y) = canvasView.docToScreen(b.x0.toFloat(), b.y1.toFloat())
-                            val h0 = Offset(c0x, c0y)
-                            val h1 = Offset(c1x, c1y)
-                            val h2 = Offset(c2x, c2y)
-                            val h3 = Offset(c3x, c3y)
-                            val h4 = Offset((c0x + c1x) * 0.5f, (c0y + c1y) * 0.5f)
-                            val h5 = Offset((c1x + c2x) * 0.5f, (c1y + c2y) * 0.5f)
-                            val h6 = Offset((c2x + c3x) * 0.5f, (c2y + c3y) * 0.5f)
-                            val h7 = Offset((c3x + c0x) * 0.5f, (c3y + c0y) * 0.5f)
+                            val initDx = curTotalDx
+                            val initDy = curTotalDy
+                            val initScaleX = curTotalScaleX.coerceIn(10f, 500f)
+                            val initScaleY = curTotalScaleY.coerceIn(10f, 500f)
+                            val initRot = curTotalRot
+
+                            val bW = (b.x1 - b.x0).toFloat().coerceAtLeast(2f)
+                            val bH = (b.y1 - b.y0).toFloat().coerceAtLeast(2f)
+                            val initHalfW = bW * 0.5f * (initScaleX / 100f)
+                            val initHalfH = bH * 0.5f * (initScaleY / 100f)
+                            val initCxDoc = (b.x0 + b.x1) * 0.5f + initDx
+                            val initCyDoc = (b.y0 + b.y1) * 0.5f + initDy
+                            val initRotRad = Math.toRadians(initRot.toDouble())
+                            val cInit = cos(initRotRad).toFloat()
+                            val sInit = sin(initRotRad).toFloat()
+
+                            fun initCornerScreen(lx: Float, ly: Float): Offset {
+                                val rx = lx * cInit - ly * sInit
+                                val ry = lx * sInit + ly * cInit
+                                val (sx, sy) = canvasView.docToScreen(initCxDoc + rx, initCyDoc + ry)
+                                return Offset(sx, sy)
+                            }
+
+                            val h0 = initCornerScreen(-initHalfW, -initHalfH)
+                            val h1 = initCornerScreen(initHalfW, -initHalfH)
+                            val h2 = initCornerScreen(initHalfW, initHalfH)
+                            val h3 = initCornerScreen(-initHalfW, initHalfH)
+                            val h4 = Offset((h0.x + h1.x) * 0.5f, (h0.y + h1.y) * 0.5f)
+                            val h5 = Offset((h1.x + h2.x) * 0.5f, (h1.y + h2.y) * 0.5f)
+                            val h6 = Offset((h2.x + h3.x) * 0.5f, (h2.y + h3.y) * 0.5f)
+                            val h7 = Offset((h3.x + h0.x) * 0.5f, (h3.y + h0.y) * 0.5f)
                             val uV = Offset(h0.x - h3.x, h0.y - h3.y)
                             val uL = hypot(uV.x.toDouble(), uV.y.toDouble()).toFloat().coerceAtLeast(1f)
                             val h8 = Offset(h4.x + (uV.x / uL) * rotArmPx, h4.y + (uV.y / uL) * rotArmPx)
                             val handles = listOf(h0, h1, h2, h3, h4, h5, h6, h7, h8)
 
-                            val (boxCx, boxCy) = canvasView.docToScreen((b.x0 + b.x1) * 0.5f, (b.y0 + b.y1) * 0.5f)
-                            val boxRotRad = canvasView.getRotationRad().toDouble()
-                            val cosNeg = cos(-boxRotRad).toFloat()
-                            val sinNeg = sin(-boxRotRad).toFloat()
+                            val (boxCx, boxCy) = canvasView.docToScreen(initCxDoc, initCyDoc)
+                            val totalScreenRotRad = initRotRad + canvasView.getRotationRad().toDouble()
+                            val cosNeg = cos(-totalScreenRotRad).toFloat()
+                            val sinNeg = sin(-totalScreenRotRad).toFloat()
 
-                            val bMinX = min(min(c0x, c1x), min(c2x, c3x))
-                            val bMaxX = max(max(c0x, c1x), max(c2x, c3x))
-                            val bMinY = min(min(c0y, c1y), min(c2y, c3y))
-                            val bMaxY = max(max(c0y, c1y), max(c2y, c3y))
+                            val screenHalfW = hypot((h1.x - h0.x).toDouble(), (h1.y - h0.y).toDouble()).toFloat() * 0.5f
+                            val screenHalfH = hypot((h3.x - h0.x).toDouble(), (h3.y - h0.y).toDouble()).toFloat() * 0.5f
 
                             var grab = -1
                             var bestD = handleHitPx
@@ -320,39 +348,37 @@ internal fun DirectManipulationOverlay(
                                     }
                                 }
                             }
-                            val startInside = !locked && (
-                                grab >= 0 ||
-                                    (down.position.x >= bMinX - padPx && down.position.x <= bMaxX + padPx &&
-                                        down.position.y >= bMinY - padPx && down.position.y <= bMaxY + padPx)
-                                )
-
-                            // Fixed initial anchors for ZERO-JUMP ratio math!
-                            val initDist = hypot((down.position.x - boxCx).toDouble(), (down.position.y - boxCy).toDouble()).toFloat().coerceAtLeast(24f)
                             val relX0 = down.position.x - boxCx
                             val relY0 = down.position.y - boxCy
                             val localX0 = relX0 * cosNeg - relY0 * sinNeg
                             val localY0 = relX0 * sinNeg + relY0 * cosNeg
-                            val initAng = atan2((down.position.y - boxCy).toDouble(), (down.position.x - boxCx).toDouble()).toFloat()
+                            val startInside = !locked && (
+                                grab >= 0 ||
+                                    (abs(localX0) <= screenHalfW + padPx && abs(localY0) <= screenHalfH + padPx)
+                                )
+
+                            val initDist = hypot(relX0.toDouble(), relY0.toDouble()).toFloat().coerceAtLeast(24f)
+                            val initAng = atan2(relY0.toDouble(), relX0.toDouble()).toFloat()
 
                             var prevSingle = down.position
                             var totalSingleMove = 0f
                             var gestureStarted = false
-                            var rawDx = 0f
-                            var rawDy = 0f
-                            var curDx = 0f
-                            var curDy = 0f
-                            var curScaleXPct = 100f
-                            var curScaleYPct = 100f
-                            var curRotDeg = 0f
+                            var rawDx = initDx
+                            var rawDy = initDy
+                            var curDx = initDx
+                            var curDy = initDy
+                            var curScaleXPct = initScaleX
+                            var curScaleYPct = initScaleY
+                            var curRotDeg = initRot
                             var wasSnapX = false
                             var wasSnapY = false
 
                             var twoFingerMode = 0 // 0=none, 1=layer pinch/rotate, 2=canvas pinch/pan
                             var initTwoDist = 1f
                             var initTwoAng = 0f
-                            var initTwoScaleX = 100f
-                            var initTwoScaleY = 100f
-                            var initTwoRot = 0f
+                            var initTwoScaleX = initScaleX
+                            var initTwoScaleY = initScaleY
+                            var initTwoRot = initRot
                             var prevTwoDist = 1f
                             var prevMid = Offset.Zero
 
@@ -368,7 +394,8 @@ internal fun DirectManipulationOverlay(
                                 val pressed = ev.changes.filter { it.pressed }
                                 if (pressed.isEmpty()) {
                                     if (gestureStarted) {
-                                        onGestureCommit(curDx, curDy, curScaleXPct, curScaleYPct, curRotDeg)
+                                        // Release ONLY ends the drag state — keeps cumulative non-destructive preview!
+                                        onGestureRelease()
                                     } else if (twoFingerMode == 0 && totalSingleMove < 12f && !startInside) {
                                         val (tapDocX, tapDocY) = canvasView.screenToDoc(down.position.x, down.position.y)
                                         onTapOutside(tapDocX, tapDocY)
@@ -384,9 +411,13 @@ internal fun DirectManipulationOverlay(
                                     val ang = atan2((a1.y - a0.y).toDouble(), (a1.x - a0.x).toDouble()).toFloat()
 
                                     if (twoFingerMode == 0) {
+                                        val mRelX = mid.x - boxCx
+                                        val mRelY = mid.y - boxCy
+                                        val mLocX = mRelX * cosNeg - mRelY * sinNeg
+                                        val mLocY = mRelX * sinNeg + mRelY * cosNeg
                                         val midNearBox = !locked &&
-                                            mid.x >= bMinX - padPx * 1.4f && mid.x <= bMaxX + padPx * 1.4f &&
-                                            mid.y >= bMinY - padPx * 1.4f && mid.y <= bMaxY + padPx * 1.4f
+                                            abs(mLocX) <= screenHalfW + padPx * 1.4f &&
+                                            abs(mLocY) <= screenHalfH + padPx * 1.4f
                                         twoFingerMode = if (startInside || midNearBox) 1 else 2
                                         if (twoFingerMode == 1) ensureGestureStarted()
                                         initTwoDist = dist.coerceAtLeast(24f)
@@ -403,8 +434,11 @@ internal fun DirectManipulationOverlay(
                                             val factor = (dist / initTwoDist).coerceIn(0.10f, 5.0f)
                                             curScaleXPct = (initTwoScaleX * factor).coerceIn(10f, 500f)
                                             curScaleYPct = (initTwoScaleY * factor).coerceIn(10f, 500f)
-                                            rawDx += dPan.x / z
-                                            rawDy += dPan.y / z
+                                            val cRot = canvasView.getRotationRad()
+                                            val cR = cos(-cRot)
+                                            val sR = sin(-cRot)
+                                            rawDx += (dPan.x * cR - dPan.y * sR) / z
+                                            rawDy += (dPan.x * sR + dPan.y * cR) / z
                                             curDx = rawDx
                                             curDy = rawDy
 
@@ -436,39 +470,38 @@ internal fun DirectManipulationOverlay(
                                                 ensureGestureStarted()
                                                 when (grab) {
                                                     in 0..3 -> {
-                                                        // 4 Corners: proportional zero-jump scale relative to initDist
+                                                        // 4 Corners: proportional zero-jump scale on top of initScaleX/Y
                                                         val dNow = hypot((ch.position.x - boxCx).toDouble(), (ch.position.y - boxCy).toDouble()).toFloat()
                                                         val factor = (dNow / initDist).coerceIn(0.10f, 5.0f)
-                                                        val sc = (100f * factor).coerceIn(10f, 500f)
-                                                        curScaleXPct = sc
-                                                        curScaleYPct = sc
+                                                        curScaleXPct = (initScaleX * factor).coerceIn(10f, 500f)
+                                                        curScaleYPct = (initScaleY * factor).coerceIn(10f, 500f)
                                                         onGestureUpdate(curDx, curDy, curScaleXPct, curScaleYPct, curRotDeg, emptyList())
                                                     }
                                                     5, 7 -> {
-                                                        // Right / Left edge: horizontal-only X stretch
+                                                        // Right / Left green handles: local-X stretch (zero shear even when rotated!)
                                                         val rx = ch.position.x - boxCx
                                                         val ry = ch.position.y - boxCy
                                                         val localXNow = rx * cosNeg - ry * sinNeg
                                                         val factorX = (abs(localXNow) / abs(localX0).coerceAtLeast(20f)).coerceIn(0.10f, 5.0f)
-                                                        curScaleXPct = (100f * factorX).coerceIn(10f, 500f)
+                                                        curScaleXPct = (initScaleX * factorX).coerceIn(10f, 500f)
                                                         onGestureUpdate(curDx, curDy, curScaleXPct, curScaleYPct, curRotDeg, emptyList())
                                                     }
                                                     4, 6 -> {
-                                                        // Top / Bottom edge: vertical-only Y stretch
+                                                        // Top / Bottom green handles: local-Y stretch (zero shear even when rotated!)
                                                         val rx = ch.position.x - boxCx
                                                         val ry = ch.position.y - boxCy
                                                         val localYNow = rx * sinNeg + ry * cosNeg
                                                         val factorY = (abs(localYNow) / abs(localY0).coerceAtLeast(20f)).coerceIn(0.10f, 5.0f)
-                                                        curScaleYPct = (100f * factorY).coerceIn(10f, 500f)
+                                                        curScaleYPct = (initScaleY * factorY).coerceIn(10f, 500f)
                                                         onGestureUpdate(curDx, curDy, curScaleXPct, curScaleYPct, curRotDeg, emptyList())
                                                     }
                                                     8 -> {
-                                                        // Rotation arm handle: smooth 360° rotation with 4° snap at 0/±90/180
+                                                        // Rotation arm handle: smooth 360° cumulative rotation with 4° snap
                                                         val curAng = atan2((ch.position.y - boxCy).toDouble(), (ch.position.x - boxCx).toDouble()).toFloat()
                                                         var dAng = Math.toDegrees((curAng - initAng).toDouble()).toFloat()
                                                         if (dAng > 180f) dAng -= 360f
                                                         if (dAng < -180f) dAng += 360f
-                                                        val (snapped, trig) = snapAngle90(dAng, curRotDeg)
+                                                        val (snapped, trig) = snapAngle90(initRot + dAng, curRotDeg)
                                                         if (trig) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         curRotDeg = snapped
                                                         onGestureUpdate(curDx, curDy, curScaleXPct, curScaleYPct, curRotDeg, emptyList())
@@ -516,8 +549,8 @@ internal fun DirectManipulationOverlay(
                 }
         )
 
-        // 1. Live dragged / X-Y stretched / rotated layer bitmap preview (60 FPS)
-        if (isDragging && dragPreviewBitmap != null) {
+        // 1. Live non-destructive original-pixel layer bitmap preview (stays crisp across unlimited gestures!)
+        if (activeSession && dragPreviewBitmap != null) {
             val screenW = hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat().coerceAtLeast(4f)
             val screenH = hypot((p3.x - p0.x).toDouble(), (p3.y - p0.y).toDouble()).toFloat().coerceAtLeast(4f)
             val (scx, scy) = canvasView.docToScreen(cxDoc, cyDoc)
@@ -594,7 +627,7 @@ internal fun DirectManipulationOverlay(
                 drawCircle(color = accent, radius = 9f, center = c, style = Stroke(width = 2.5f))
             }
 
-            // 4 Edge Midpoint Round Handles (4..7): green fill + white ring (X/Y stretch)
+            // 4 Edge Midpoint Round Handles (4..7): green fill + white ring (local X/Y stretch)
             if (!isLocked) {
                 for (m in listOf(pTop, pRight, pBottom, pLeft)) {
                     drawCircle(color = greenStretch, radius = 8f, center = m)
@@ -603,8 +636,8 @@ internal fun DirectManipulationOverlay(
             }
         }
 
-        // 2b. Live Scale & Rotation HUD pill pinned to TopStart (same row as right Zoom/Compare HUD — zero overlap!)
-        if (isDragging && (abs(dragScaleXPct - 100f) >= 0.5f || abs(dragScaleYPct - 100f) >= 0.5f || abs(dragRotDeg) >= 0.5f)) {
+        // 2b. Live Scale & Rotation HUD pill pinned to TopStart (central TopStart HUD slot, zero overlap)
+        if (activeSession && (abs(dragScaleXPct - 100f) >= 0.5f || abs(dragScaleYPct - 100f) >= 0.5f || abs(dragRotDeg) >= 0.5f)) {
             val infoText = if (abs(dragScaleXPct - dragScaleYPct) < 1f) {
                 "${dragScaleXPct.roundToInt()}% • ${dragRotDeg.roundToInt()}°"
             } else {
@@ -614,7 +647,7 @@ internal fun DirectManipulationOverlay(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
-                    .padding(top = topHudOffset, start = 12.dp),
+                    .padding(top = topHudOffset, start = 12.dp, end = 160.dp),
                 contentAlignment = Alignment.TopStart
             ) {
                 Surface(
@@ -645,7 +678,7 @@ internal fun DirectManipulationOverlay(
 
         // 3. Floating Contextual Action Bar above (or below) the selected layer
         if (showFloatingBar && !isDragging) {
-            val barWpx = min(with(density) { 336.dp.toPx() }, (viewW - with(density) { 24.dp.toPx() }).coerceAtLeast(220f))
+            val barWpx = min(with(density) { 360.dp.toPx() }, (viewW - with(density) { 24.dp.toPx() }).coerceAtLeast(220f))
             val barHpx = with(density) { 42.dp.toPx() }
             val marginPx = with(density) { 12.dp.toPx() }
             val topSafePx = with(density) { 78.dp.toPx() }
@@ -680,10 +713,24 @@ internal fun DirectManipulationOverlay(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (hasPendingTransform) {
+                        FloatingContextActionButton(
+                            icon = Icons.Default.Check,
+                            label = "Bitti",
+                            tint = StudioDesignTokens.Accent,
+                            onClick = onCommitTransform
+                        )
+                        FloatingContextActionButton(
+                            icon = Icons.Default.Refresh,
+                            label = "↺",
+                            tint = StudioDesignTokens.TextPrimary,
+                            onClick = onResetTransform
+                        )
+                    }
                     FloatingContextActionButton(
                         icon = if (isTextLayer) Icons.Default.Edit else Icons.Default.OpenWith,
                         label = if (isTextLayer) "Yazı" else "Dönüştür",
-                        tint = StudioDesignTokens.Accent,
+                        tint = if (hasPendingTransform) StudioDesignTokens.TextPrimary else StudioDesignTokens.Accent,
                         onClick = onEdit
                     )
                     FloatingContextActionButton(
