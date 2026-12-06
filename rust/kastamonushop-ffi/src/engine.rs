@@ -10098,17 +10098,39 @@ impl KastamonuEngine {
 
         let sx = scale_x_pct.clamp(5.0, 500.0) as f64;
         let sy = scale_y_pct.clamp(5.0, 500.0) as f64;
-        let res = guard.session.execute(
-            "edit.transform",
-            json!({
-                "dx": dx as f64,
-                "dy": dy as f64,
-                "scaleX": sx,
-                "scaleY": sy,
-                "rotate": rotate_deg as f64,
-                "interpolation": "bicubic"
-            }),
-        );
+        let is_pure_translation = (sx - 100.0).abs() < 0.01
+            && (sy - 100.0).abs() < 0.01
+            && (rotate_deg as f64).abs() < 0.01;
+        let res = if is_pure_translation {
+            let ix = (dx as f64).round();
+            let iy = (dy as f64).round();
+            if ix == 0.0 && iy == 0.0 {
+                return self.info_from_locked(&guard);
+            }
+            guard.session.execute(
+                "edit.transform",
+                json!({
+                    "dx": ix,
+                    "dy": iy,
+                    "scaleX": 100.0,
+                    "scaleY": 100.0,
+                    "rotate": 0.0,
+                    "interpolation": "nearest"
+                }),
+            )
+        } else {
+            guard.session.execute(
+                "edit.transform",
+                json!({
+                    "dx": dx as f64,
+                    "dy": dy as f64,
+                    "scaleX": sx,
+                    "scaleY": sy,
+                    "rotate": rotate_deg as f64,
+                    "interpolation": "bicubic"
+                }),
+            )
+        };
 
         res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();

@@ -77,53 +77,60 @@ internal fun computeDirectSmartSnap(
     docW: Float,
     docH: Float,
     others: List<LayerBoundsEntry>,
-    zoom: Float
+    zoom: Float,
+    isPureMove: Boolean = true
 ): DirectSnapResult {
-    val thresh = (9f / zoom.coerceAtLeast(0.15f)).coerceIn(3f, 28f)
+    val safeZoom = zoom.coerceAtLeast(0.15f)
+    val canvasThresh = (14f / safeZoom).coerceIn(4f, 36f)
+    val layerThresh = (9f / safeZoom).coerceIn(3f, 28f)
 
-    val xTargets = mutableListOf<Pair<Float, Boolean>>()
-    xTargets.add(docW * 0.5f to true)
-    xTargets.add(0f to false)
-    xTargets.add(docW to false)
-    for (o in others) {
-        if (o.layerId == active.layerId) continue
-        val ox0 = o.x0.toFloat()
-        val ox1 = o.x1.toFloat()
-        if (ox1 - ox0 < 2f) continue
-        xTargets.add(ox0 to false)
-        xTargets.add((ox0 + ox1) * 0.5f to false)
-        xTargets.add(ox1 to false)
-    }
-
-    val yTargets = mutableListOf<Pair<Float, Boolean>>()
-    yTargets.add(docH * 0.5f to true)
-    yTargets.add(0f to false)
-    yTargets.add(docH to false)
-    for (o in others) {
-        if (o.layerId == active.layerId) continue
-        val oy0 = o.y0.toFloat()
-        val oy1 = o.y1.toFloat()
-        if (oy1 - oy0 < 2f) continue
-        yTargets.add(oy0 to false)
-        yTargets.add((oy0 + oy1) * 0.5f to false)
-        yTargets.add(oy1 to false)
-    }
+    val canvasXTargets = listOf(
+        docW * 0.5f to true,
+        0f to false,
+        docW to false
+    )
+    val canvasYTargets = listOf(
+        docH * 0.5f to true,
+        0f to false,
+        docH to false
+    )
 
     val aLeft = active.x0.toFloat() + rawDx
     val aCenterX = (active.x0 + active.x1) * 0.5f + rawDx
     val aRight = active.x1.toFloat() + rawDx
     val aAnchorsX = floatArrayOf(aCenterX, aLeft, aRight)
 
+    // 1. Canvas edge/center targets take strict priority over other layers
     var bestDxDelta = 0f
-    var bestXDist = thresh + 1f
+    var bestXDist = canvasThresh + 1f
     var bestXGuide: SmartGuideLine? = null
     for (ax in aAnchorsX) {
-        for ((tx, isCenter) in xTargets) {
+        for ((tx, isCenter) in canvasXTargets) {
             val d = abs(tx - ax)
-            if (d <= thresh && d < bestXDist) {
+            if (d <= canvasThresh && d < bestXDist) {
                 bestXDist = d
                 bestDxDelta = tx - ax
                 bestXGuide = SmartGuideLine(isVertical = true, docCoord = tx, isCanvasCenter = isCenter)
+            }
+        }
+    }
+    if (bestXGuide == null) {
+        var bestLayerXDist = layerThresh + 1f
+        for (o in others) {
+            if (o.layerId == active.layerId) continue
+            val ox0 = o.x0.toFloat()
+            val ox1 = o.x1.toFloat()
+            if (ox1 - ox0 < 2f) continue
+            val oTargets = floatArrayOf(ox0, (ox0 + ox1) * 0.5f, ox1)
+            for (ax in aAnchorsX) {
+                for (tx in oTargets) {
+                    val d = abs(tx - ax)
+                    if (d <= layerThresh && d < bestLayerXDist) {
+                        bestLayerXDist = d
+                        bestDxDelta = tx - ax
+                        bestXGuide = SmartGuideLine(isVertical = true, docCoord = tx, isCanvasCenter = false)
+                    }
+                }
             }
         }
     }
@@ -134,17 +141,46 @@ internal fun computeDirectSmartSnap(
     val aAnchorsY = floatArrayOf(aCenterY, aTop, aBottom)
 
     var bestDyDelta = 0f
-    var bestYDist = thresh + 1f
+    var bestYDist = canvasThresh + 1f
     var bestYGuide: SmartGuideLine? = null
     for (ay in aAnchorsY) {
-        for ((ty, isCenter) in yTargets) {
+        for ((ty, isCenter) in canvasYTargets) {
             val d = abs(ty - ay)
-            if (d <= thresh && d < bestYDist) {
+            if (d <= canvasThresh && d < bestYDist) {
                 bestYDist = d
                 bestDyDelta = ty - ay
                 bestYGuide = SmartGuideLine(isVertical = false, docCoord = ty, isCanvasCenter = isCenter)
             }
         }
+    }
+    if (bestYGuide == null) {
+        var bestLayerYDist = layerThresh + 1f
+        for (o in others) {
+            if (o.layerId == active.layerId) continue
+            val oy0 = o.y0.toFloat()
+            val oy1 = o.y1.toFloat()
+            if (oy1 - oy0 < 2f) continue
+            val oTargets = floatArrayOf(oy0, (oy0 + oy1) * 0.5f, oy1)
+            for (ay in aAnchorsY) {
+                for (ty in oTargets) {
+                    val d = abs(ty - ay)
+                    if (d <= layerThresh && d < bestLayerYDist) {
+                        bestLayerYDist = d
+                        bestDyDelta = ty - ay
+                        bestYGuide = SmartGuideLine(isVertical = false, docCoord = ty, isCanvasCenter = false)
+                    }
+                }
+            }
+        }
+    }
+
+    var finalDx = rawDx + bestDxDelta
+    var finalDy = rawDy + bestDyDelta
+    if (isPureMove) {
+        finalDx = finalDx.roundToInt().toFloat()
+        finalDy = finalDy.roundToInt().toFloat()
+        if (abs(finalDx) <= 1.5f) finalDx = 0f
+        if (abs(finalDy) <= 1.5f) finalDy = 0f
     }
 
     val guides = buildList {
@@ -152,8 +188,8 @@ internal fun computeDirectSmartSnap(
         bestYGuide?.let { add(it) }
     }
     return DirectSnapResult(
-        dx = rawDx + bestDxDelta,
-        dy = rawDy + bestDyDelta,
+        dx = finalDx,
+        dy = finalDy,
         guides = guides,
         snappedX = bestXGuide != null,
         snappedY = bestYGuide != null
@@ -527,6 +563,9 @@ internal fun DirectManipulationOverlay(
                                                         val sR = sin(-rotRad)
                                                         rawDx += (pan.x * cR - pan.y * sR) / z
                                                         rawDy += (pan.x * sR + pan.y * cR) / z
+                                                        val pureMove = abs(curScaleXPct - 100f) < 0.05f &&
+                                                            abs(curScaleYPct - 100f) < 0.05f &&
+                                                            abs(curRotDeg) < 0.05f
                                                         val snap = computeDirectSmartSnap(
                                                             active = b,
                                                             rawDx = rawDx,
@@ -534,7 +573,8 @@ internal fun DirectManipulationOverlay(
                                                             docW = curDocW,
                                                             docH = curDocH,
                                                             others = curOthers,
-                                                            zoom = z
+                                                            zoom = z,
+                                                            isPureMove = pureMove
                                                         )
                                                         if ((snap.snappedX && !wasSnapX) || (snap.snappedY && !wasSnapY)) {
                                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

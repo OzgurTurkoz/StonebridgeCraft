@@ -256,9 +256,11 @@ class VulkanCanvasView(
         val minZ = (fit * 0.45f).coerceIn(0.08f, 0.85f)
         val newZoom = (oldZoom * zoomFactor).coerceIn(minZ, 24f)
         val ratio = newZoom / oldZoom
-        // Keep the document pixel under (focusX, focusY) pinned under the user's fingers
-        panX = (focusX - cx) - ((focusX - cx) - panX) * ratio + panDx
-        panY = (focusY - cy) - ((focusY - cy) - panY) * ratio + panDy
+        // Keep the document pixel under (prevFocusX, prevFocusY) pinned under (focusX, focusY) with ZERO double-pan
+        val prevFocusX = focusX - panDx
+        val prevFocusY = focusY - panDy
+        panX = (focusX - cx) - ((prevFocusX - cx) - panX) * ratio
+        panY = (focusY - cy) - ((prevFocusY - cy) - panY) * ratio
         zoom = newZoom
         clampCameraBounds()
         NativeSurfaceBridge.nativeSetCamera(panX, panY, zoom, rotationRad)
@@ -468,15 +470,15 @@ class VulkanCanvasView(
                             rotationRad = targetRot
                         }
 
-                        // Focal-point zoom + rotation around exact finger midpoint (midX, midY)
-                        val vx = (midX - cx) - panX
-                        val vy = (midY - cy) - panY
+                        // Focal-point zoom + rotation around previous midpoint -> current midpoint (ZERO double-pan)
+                        val vx = (prevMidX - cx) - panX
+                        val vy = (prevMidY - cy) - panY
                         val cR = cos(dRot)
                         val sR = sin(dRot)
                         val rvx = (vx * cR - vy * sR) * ratio
                         val rvy = (vx * sR + vy * cR) * ratio
-                        panX = (midX - cx) - rvx + dMidX
-                        panY = (midY - cy) - rvy + dMidY
+                        panX = (midX - cx) - rvx
+                        panY = (midY - cy) - rvy
                         zoom = newZoom
                         clampCameraBounds()
 
