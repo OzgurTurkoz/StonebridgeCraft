@@ -381,6 +381,131 @@ internal fun TextProStudioPanel(
                 }
 
                 ColorSwatchRowV2(selectedHex = s.textColorHex, onSelect = { s.textColorHex = it })
+
+                // Stiller & Araçlar (v2.9.62)
+                var charStyles by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
+                var paraStyles by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
+                var showSaveStyleDialog by remember { mutableStateOf(false) }
+                var styleNameInput by remember { mutableStateOf("") }
+                var saveAsParagraph by remember { mutableStateOf(false) }
+                fun reloadTextStyles() {
+                    vm.listTextStylesPro(false) { charStyles = it }
+                    vm.listTextStylesPro(true) { paraStyles = it }
+                }
+                LaunchedEffect(s.textEditLayerId) { reloadTextStyles() }
+
+                Text("Stiller & Araçlar", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = StudioV2Colors.TextMuted)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TypographyTouchPill(
+                        selected = false,
+                        onClick = {
+                            if (s.textEditLayerId == null) {
+                                vm.showStatus("Önce 'Uygula' ile metni katmana ekleyin", 2200L)
+                            } else {
+                                styleNameInput = ""
+                                showSaveStyleDialog = true
+                            }
+                        },
+                        label = { Text("+ Stil Kaydet", fontSize = 10.5.sp, color = StudioV2Colors.Amber, fontWeight = FontWeight.Bold) }
+                    )
+                    TypographyTouchPill(
+                        selected = false,
+                        onClick = {
+                            if (s.textEditLayerId == null) vm.showStatus("Önce 'Uygula' ile metni katmana ekleyin", 2200L)
+                            else vm.saveOrLoadDefaultTypeStylesPro(true)
+                        },
+                        label = { Text("Varsayılan Yap", fontSize = 10.5.sp) }
+                    )
+                    TypographyTouchPill(
+                        selected = false,
+                        onClick = { vm.saveOrLoadDefaultTypeStylesPro(false) },
+                        label = { Text("Varsayılanı Yükle", fontSize = 10.5.sp) }
+                    )
+                    TypographyTouchPill(
+                        selected = false,
+                        onClick = { vm.pasteLoremIpsumPro() },
+                        label = { Text("Lorem Ipsum", fontSize = 10.5.sp) }
+                    )
+                    TypographyTouchPill(
+                        selected = false,
+                        onClick = { vm.replaceAllMissingFontsPro() },
+                        label = { Text("Eksik Fontları Düzelt", fontSize = 10.5.sp) }
+                    )
+                }
+
+                if (charStyles.isNotEmpty() || paraStyles.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        charStyles.forEach { (sid, sname) ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                TypographyTouchPill(
+                                    selected = false,
+                                    onClick = { vm.applyTextStylePro(false, sid, sname) },
+                                    label = { Text("K: $sname", fontSize = 10.5.sp) }
+                                )
+                                TypographyTouchPill(
+                                    selected = false,
+                                    onClick = { vm.deleteTextStylePro(false, sid) { reloadTextStyles() } },
+                                    label = { Text("×", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                )
+                            }
+                        }
+                        paraStyles.forEach { (sid, sname) ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                TypographyTouchPill(
+                                    selected = false,
+                                    onClick = { vm.applyTextStylePro(true, sid, sname) },
+                                    label = { Text("P: $sname", fontSize = 10.5.sp) }
+                                )
+                                TypographyTouchPill(
+                                    selected = false,
+                                    onClick = { vm.deleteTextStylePro(true, sid) { reloadTextStyles() } },
+                                    label = { Text("×", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (showSaveStyleDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showSaveStyleDialog = false },
+                        modifier = Modifier.imePadding(),
+                        title = { Text("Metin Stili Kaydet", fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = styleNameInput,
+                                    onValueChange = { styleNameInput = it },
+                                    singleLine = true,
+                                    label = { Text("Stil Adı", fontSize = 12.sp) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TypographyTouchPill(selected = !saveAsParagraph, onClick = { saveAsParagraph = false }, label = { Text("Karakter Stili", fontSize = 11.sp) })
+                                    TypographyTouchPill(selected = saveAsParagraph, onClick = { saveAsParagraph = true }, label = { Text("Paragraf Stili", fontSize = 11.sp) })
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                val nm = styleNameInput.trim().ifBlank { if (saveAsParagraph) "Paragraf Stili" else "Karakter Stili" }
+                                showSaveStyleDialog = false
+                                vm.createTextStylePro(saveAsParagraph, nm) { reloadTextStyles() }
+                            }) { Text("Kaydet") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showSaveStyleDialog = false }) { Text("İptal") }
+                        }
+                    )
+                }
             }
 
             // ================================================================
@@ -418,7 +543,7 @@ internal fun TextProStudioPanel(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("Boyut", "Döndür", "Opaklık", "Harf Ara", "Satır Ara", "Kutu Gen.", "Paragraf", "Taban", "Karışım", "Esnet", "Tipografi").forEachIndexed { idx, lbl ->
+                    listOf("Boyut", "Döndür", "Opaklık", "Harf Ara", "Satır Ara", "Kutu Gen.", "Paragraf", "Taban", "Karışım", "Esnet", "Tipografi", "OpenType").forEachIndexed { idx, lbl ->
                         if (idx >= 9) {
                             TypographyTouchPill(
                                 selected = formatParam == idx,
@@ -488,7 +613,7 @@ internal fun TextProStudioPanel(
                         CompactSliderRow("Yatay Ölçek", "%${s.textHScale.roundToInt()}", s.textHScale, 50f..200f, 100f) { s.textHScale = it }
                         CompactSliderRow("Dikey Ölçek", "%${s.textVScale.roundToInt()}", s.textVScale, 50f..200f, 100f) { s.textVScale = it }
                     }
-                    else -> {
+                    10 -> {
                         CompactSliderRow(
                             "Ağırlık",
                             if (s.textWeight < 100) "Oto" else "${s.textWeight}",
@@ -575,6 +700,95 @@ internal fun TextProStudioPanel(
                             -20f..20f,
                             0f
                         ) { s.textVarSlnt = it }
+                    }
+                    else -> {
+                        var activeOtFeatures by remember { mutableStateOf(setOf<String>()) }
+                        var activeNumeralStyle by remember { mutableStateOf("default") }
+                        val requireApplied: () -> Boolean = {
+                            if (s.textEditLayerId == null) {
+                                vm.showStatus("Önce 'Uygula' ile metni katmana ekleyin", 2200L)
+                                false
+                            } else true
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(
+                                "standardLigatures" to "Ligatür",
+                                "discretionaryLigatures" to "Özel Lig.",
+                                "swash" to "Swash",
+                                "ordinals" to "Sıra (1st)",
+                                "ornaments" to "Süsleme",
+                                "fractions" to "Kesirler",
+                                "titlingAlternates" to "Başlık",
+                                "contextualAlternates" to "Bağlamsal"
+                            ).forEach { (fid, lbl) ->
+                                val on = activeOtFeatures.contains(fid)
+                                TypographyTouchPill(
+                                    selected = on,
+                                    onClick = {
+                                        if (requireApplied()) {
+                                            val next = !on
+                                            activeOtFeatures = if (next) activeOtFeatures + fid else activeOtFeatures - fid
+                                            vm.typeOpenTypeTogglePro(fid, next)
+                                        }
+                                    },
+                                    label = { Text(lbl, fontSize = 10.5.sp) }
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Rakam", fontSize = 10.sp, color = StudioV2Colors.TextMuted)
+                            listOf(
+                                "default" to "Varsayılan",
+                                "tabular" to "Tablo (Tabular)",
+                                "lining" to "Hizalı (Lining)",
+                                "oldstyle" to "Eski Stil",
+                                "proportional" to "Orantılı"
+                            ).forEach { (nid, lbl) ->
+                                TypographyTouchPill(
+                                    selected = activeNumeralStyle == nid,
+                                    onClick = {
+                                        if (requireApplied()) {
+                                            activeNumeralStyle = nid
+                                            vm.setTextNumeralsPro(nid, lbl)
+                                        }
+                                    },
+                                    label = { Text(lbl, fontSize = 10.5.sp) }
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Set", fontSize = 10.sp, color = StudioV2Colors.TextMuted)
+                            for (setIdx in 1..20) {
+                                val fid = "set$setIdx"
+                                val lbl = String.format("SS%02d", setIdx)
+                                val on = activeOtFeatures.contains(fid)
+                                TypographyTouchPill(
+                                    selected = on,
+                                    onClick = {
+                                        if (requireApplied()) {
+                                            val next = !on
+                                            activeOtFeatures = if (next) activeOtFeatures + fid else activeOtFeatures - fid
+                                            vm.typeOpenTypeTogglePro(fid, next)
+                                        }
+                                    },
+                                    label = { Text(lbl, fontSize = 10.5.sp) }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -687,6 +901,14 @@ internal fun TextProStudioPanel(
                         color = StudioV2Colors.TextMuted
                     )
                 }
+                var pathPlacementDirty by remember { mutableStateOf(false) }
+                LaunchedEffect(s.textPathStartPx, s.textPathFlip, pathPlacementDirty) {
+                    if (pathPlacementDirty && s.textEditLayerId != null) {
+                        kotlinx.coroutines.delay(180L)
+                        vm.setTextPathPlacementPro(s.textPathStartPx, null, s.textPathFlip)
+                        pathPlacementDirty = false
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -696,22 +918,34 @@ internal fun TextProStudioPanel(
                 ) {
                     TypographyTouchPill(
                         selected = false,
-                        onClick = { vm.attachTextToCirclePathPro(s.textPathCircleRadiusNorm, s.textPathStartPx, s.textPathFlip) },
+                        onClick = {
+                            if (s.textEditLayerId == null) vm.showStatus("Önce 'Uygula' ile metni katmana ekleyin", 2200L)
+                            else vm.attachTextToCirclePathPro(s.textPathCircleRadiusNorm, s.textPathStartPx, s.textPathFlip)
+                        },
                         label = { Text("Daireye Sar", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold) }
                     )
                     TypographyTouchPill(
                         selected = false,
-                        onClick = { vm.typePathOrConvertPro("attachToPath", "Yola bağlama") },
+                        onClick = {
+                            if (s.textEditLayerId == null) vm.showStatus("Önce 'Uygula' ile metni katmana ekleyin", 2200L)
+                            else vm.typePathOrConvertPro("attachToPath", "Yola bağlama")
+                        },
                         label = { Text("Yola Bağla", fontSize = 10.5.sp) }
                     )
                     TypographyTouchPill(
                         selected = false,
-                        onClick = { vm.fillTextInPathPro() },
+                        onClick = {
+                            if (s.textEditLayerId == null) vm.showStatus("Önce 'Uygula' ile metni katmana ekleyin", 2200L)
+                            else vm.fillTextInPathPro()
+                        },
                         label = { Text("Şeklin İçine Doldur", fontSize = 10.5.sp) }
                     )
                     TypographyTouchPill(
                         selected = false,
-                        onClick = { vm.typePathOrConvertPro("detachFromPath", "Yoldan ayırma") },
+                        onClick = {
+                            if (s.textEditLayerId == null) vm.showStatus("Önce 'Uygula' ile metni katmana ekleyin", 2200L)
+                            else vm.typePathOrConvertPro("detachFromPath", "Yoldan ayırma")
+                        },
                         label = { Text("Yoldan Ayır", fontSize = 10.5.sp) }
                     )
                 }
@@ -725,7 +959,7 @@ internal fun TextProStudioPanel(
                         0f
                     ) { v ->
                         s.textPathStartPx = v
-                        vm.setTextPathPlacementPro(v, null, s.textPathFlip)
+                        pathPlacementDirty = true
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -736,7 +970,7 @@ internal fun TextProStudioPanel(
                             selected = s.textPathFlip,
                             onClick = {
                                 s.textPathFlip = !s.textPathFlip
-                                vm.setTextPathPlacementPro(s.textPathStartPx, null, s.textPathFlip)
+                                pathPlacementDirty = true
                             },
                             label = { Text(if (s.textPathFlip) "İç/Dış Çevir (Flip): Açık" else "İç/Dış Çevir (Flip)", fontSize = 10.5.sp) }
                         )

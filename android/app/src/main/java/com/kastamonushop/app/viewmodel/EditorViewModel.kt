@@ -880,19 +880,220 @@ class EditorViewModel : ViewModel() {
 
     fun setTextPathPlacementPro(startPx: Float, endPx: Float?, flip: Boolean, onSuccess: () -> Unit = {}) {
         invalidateProxyQueue()
+        paintExecutor.execute {
+            runCatching {
+                val info = engine.setTextPathPlacementPro(startPx, endPx, flip)
+                val layers = engine.getLayers()
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                refreshLayerThumbnails(force = false)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                showStatus("Yol yerleşim hatası: ${translateEngineErrorTr(err)}", 2400L)
+            }
+        }
+    }
+
+    fun setTextNumeralsPro(style: String, labelTr: String) {
+        invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             try {
                 runCatching {
-                    val info = engine.setTextPathPlacementPro(startPx, endPx, flip)
+                    val info = engine.setTextNumeralsPro(style)
                     val layers = engine.getLayers()
                     NativeSurfaceBridge.nativeRenderFrame()
                     _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                     refreshLayerThumbnails(force = false)
-                    viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+                    showStatus("Rakam biçimi: $labelTr", 1800L)
                 }.onFailure { err ->
                     _uiState.update { it.copy(isBusy = false) }
-                    showStatus("Yol yerleşim hatası: ${translateEngineErrorTr(err)}", 2600L)
+                    showStatus("Rakam biçimi hatası: ${translateEngineErrorTr(err)}", 2600L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun listTextStylesPro(paragraph: Boolean, onResult: (List<Pair<Int, String>>) -> Unit) {
+        paintExecutor.execute {
+            runCatching {
+                val raw = engine.listTextStylesJson(paragraph)
+                val obj = org.json.JSONObject(raw)
+                val arr = obj.optJSONArray("styles")
+                val out = mutableListOf<Pair<Int, String>>()
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val id = item.optInt("id", -1)
+                        val name = item.optString("name", "").trim()
+                        if (id > 0 && name.isNotEmpty()) out.add(id to name)
+                    }
+                }
+                viewModelScope.launch(Dispatchers.Main) { onResult(out) }
+            }.onFailure {
+                viewModelScope.launch(Dispatchers.Main) { onResult(emptyList()) }
+            }
+        }
+    }
+
+    fun createTextStylePro(paragraph: Boolean, name: String, onDone: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    engine.createTextStylePro(paragraph, name)
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Stil kaydedildi: ${name.ifBlank { "Yeni Stil" }}", 2000L)
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Stil kaydetme hatası: ${translateEngineErrorTr(err)}", 2600L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun applyTextStylePro(paragraph: Boolean, styleId: Int, name: String) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.applyTextStylePro(paragraph, styleId.toUInt())
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Stil uygulandı: $name", 1800L)
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Stil uygulama hatası: ${translateEngineErrorTr(err)}", 2600L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun deleteTextStylePro(paragraph: Boolean, styleId: Int, onDone: () -> Unit = {}) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    engine.deleteTextStylePro(paragraph, styleId.toUInt())
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Stil silindi", 1600L)
+                    viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Stil silme hatası: ${translateEngineErrorTr(err)}", 2400L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun saveOrLoadDefaultTypeStylesPro(save: Boolean) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.saveOrLoadDefaultTypeStylesPro(save)
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus(if (save) "Varsayılan metin stili kaydedildi" else "Varsayılan metin stili yüklendi", 2000L)
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Varsayılan stil hatası: ${translateEngineErrorTr(err)}", 2600L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun hitTestTextPro(docX: Float, docY: Float, onHit: (Int) -> Unit) {
+        paintExecutor.execute {
+            runCatching {
+                val raw = engine.hitTestTextPro(docX, docY)
+                val obj = org.json.JSONObject(raw)
+                val idx = obj.optInt("index", -1)
+                if (idx >= 0) {
+                    viewModelScope.launch(Dispatchers.Main) { onHit(idx) }
+                }
+            }
+        }
+    }
+
+    fun pasteLoremIpsumPro() {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.pasteLoremIpsumPro()
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Lorem Ipsum metni eklendi", 1800L)
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Lorem Ipsum hatası: ${translateEngineErrorTr(err)}", 2600L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun replaceAllMissingFontsPro() {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.replaceAllMissingFontsPro()
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Eksik fontlar düzeltildi", 2000L)
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Font düzeltme hatası: ${translateEngineErrorTr(err)}", 2600L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun updateAllTextLayersPro() {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.updateAllTextLayersPro()
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Tüm metin katmanları güncellendi", 1800L)
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Güncelleme hatası: ${translateEngineErrorTr(err)}", 2600L)
                 }
             } finally {
                 _uiState.update { it.copy(isBusy = false) }

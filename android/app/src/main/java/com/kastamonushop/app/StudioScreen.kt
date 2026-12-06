@@ -2472,6 +2472,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         val firstOnText = kotlin.math.abs(firstDown.position.x - tx0) <= hitHalfW &&
                                             kotlin.math.abs(firstDown.position.y - ty0) <= hitHalfH
                                         var prevSingle = firstDown.position
+                                        var totalSingleMove = 0f
                                         var twoFingerMode = 0 // 0=none, 1=text pinch/rotate, 2=canvas camera pinch/pan
                                         var prevDist = 0f
                                         var prevMid = Offset.Zero
@@ -2483,6 +2484,13 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                             if (pressed.isEmpty()) {
                                                 s.textSnapX = false
                                                 s.textSnapY = false
+                                                if (twoFingerMode == 0 && totalSingleMove < 12f && s.textEditLayerId != null) {
+                                                    val (hitDocX, hitDocY) = viewRef.screenToDoc(firstDown.position.x, firstDown.position.y)
+                                                    vm.hitTestTextPro(hitDocX, hitDocY) { charIdx ->
+                                                        s.textSelectionStart = charIdx
+                                                        s.textSelectionEnd = charIdx
+                                                    }
+                                                }
                                                 break
                                             }
                                             if (pressed.size >= 2) {
@@ -2547,6 +2555,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                             } else if (twoFingerMode == 0) {
                                                 val p = pressed[0]
                                                 val pan = p.position - prevSingle
+                                                totalSingleMove += pan.getDistance()
                                                 prevSingle = p.position
                                                 if (firstOnText && pan != Offset.Zero) {
                                                     val cz = viewRef.getCurrentZoom().coerceAtLeast(0.05f)

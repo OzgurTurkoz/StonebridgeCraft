@@ -8642,6 +8642,8 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
         let cmd = match feature.as_str() {
             "standardLigatures" => "type.openType.standardLigatures",
             "discretionaryLigatures" => "type.openType.discretionaryLigatures",
@@ -8651,12 +8653,202 @@ impl KastamonuEngine {
             "titlingAlternates" => "type.openType.titlingAlternates",
             "fractions" => "type.openType.fractions",
             "oldstyle" => "type.openType.oldstyle",
+            "ordinals" => "type.openType.ordinals",
+            "ornaments" => "type.openType.ornaments",
+            "set1" => "type.openType.stylisticSets.set1",
+            "set2" => "type.openType.stylisticSets.set2",
+            "set3" => "type.openType.stylisticSets.set3",
+            "set4" => "type.openType.stylisticSets.set4",
+            "set5" => "type.openType.stylisticSets.set5",
+            "set6" => "type.openType.stylisticSets.set6",
+            "set7" => "type.openType.stylisticSets.set7",
+            "set8" => "type.openType.stylisticSets.set8",
+            "set9" => "type.openType.stylisticSets.set9",
+            "set10" => "type.openType.stylisticSets.set10",
+            "set11" => "type.openType.stylisticSets.set11",
+            "set12" => "type.openType.stylisticSets.set12",
+            "set13" => "type.openType.stylisticSets.set13",
+            "set14" => "type.openType.stylisticSets.set14",
+            "set15" => "type.openType.stylisticSets.set15",
+            "set16" => "type.openType.stylisticSets.set16",
+            "set17" => "type.openType.stylisticSets.set17",
+            "set18" => "type.openType.stylisticSets.set18",
+            "set19" => "type.openType.stylisticSets.set19",
+            "set20" => "type.openType.stylisticSets.set20",
             _ => return Err(EngineError::InvalidParams { detail: format!("Bilinmeyen OpenType özelliği: {feature}") }),
         };
         guard
             .session
             .execute(cmd, json!({ "on": enabled }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        collapse_history_since(&mut guard.session, before_past, Some("OpenType Özelliği"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn set_text_numerals_pro(&self, style: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        let cmd = match style.as_str() {
+            "default" => "type.openType.numerals.default",
+            "lining" => "type.openType.numerals.lining",
+            "oldstyle" => "type.openType.numerals.oldstyle",
+            "proportional" => "type.openType.numerals.proportional",
+            "tabular" => "type.openType.numerals.tabular",
+            "proportionalLining" => "type.openType.numerals.proportionalLining",
+            "tabularLining" => "type.openType.numerals.tabularLining",
+            "proportionalOldstyle" => "type.openType.numerals.proportionalOldstyle",
+            "tabularOldstyle" => "type.openType.numerals.tabularOldstyle",
+            _ => return Err(EngineError::InvalidParams { detail: format!("Bilinmeyen rakam stili: {style}") }),
+        };
+        guard
+            .session
+            .execute(cmd, json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        collapse_history_since(&mut guard.session, before_past, Some("Rakam Biçimi"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn list_text_styles_json(&self, paragraph: bool) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let cmd = if paragraph { "type.paragraphStyle.list" } else { "type.characterStyle.list" };
+        let res = guard
+            .session
+            .execute(cmd, json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(res.to_string())
+    }
+
+    pub fn create_text_style_pro(&self, paragraph: bool, name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let before_past = history_past_len(&guard.session);
+        let cmd = if paragraph { "type.paragraphStyle.new" } else { "type.characterStyle.new" };
+        let trimmed = name.trim();
+        let params = if trimmed.is_empty() {
+            json!({ "fromSelection": true })
+        } else {
+            json!({ "name": trimmed, "fromSelection": true })
+        };
+        let res = guard
+            .session
+            .execute(cmd, params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        collapse_history_since(&mut guard.session, before_past, Some("Metin Stili Kaydet"));
+        Ok(res.to_string())
+    }
+
+    pub fn apply_text_style_pro(&self, paragraph: bool, style_id: u32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        let cmd = if paragraph { "type.paragraphStyle.apply" } else { "type.characterStyle.apply" };
+        guard
+            .session
+            .execute(cmd, json!({ "id": style_id }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        collapse_history_since(&mut guard.session, before_past, Some("Metin Stili Uygula"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn delete_text_style_pro(&self, paragraph: bool, style_id: u32) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let before_past = history_past_len(&guard.session);
+        let cmd = if paragraph { "type.paragraphStyle.delete" } else { "type.characterStyle.delete" };
+        let res = guard
+            .session
+            .execute(cmd, json!({ "id": style_id }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        collapse_history_since(&mut guard.session, before_past, Some("Metin Stili Sil"));
+        Ok(res.to_string())
+    }
+
+    pub fn save_or_load_default_type_styles_pro(&self, save: bool) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        let cmd = if save { "type.saveDefaultTypeStyles" } else { "type.loadDefaultTypeStyles" };
+        guard
+            .session
+            .execute(cmd, json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        collapse_history_since(
+            &mut guard.session,
+            before_past,
+            Some(if save { "Varsayılan Stil Kaydet" } else { "Varsayılan Stil Yükle" }),
+        );
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn hit_test_text_pro(&self, doc_x: f32, doc_y: f32) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let mut params = json!({
+            "x": if doc_x.is_finite() { doc_x as f64 } else { 0.0 },
+            "y": if doc_y.is_finite() { doc_y as f64 } else { 0.0 }
+        });
+        if let Some(aid) = guard.session.active().and_then(|ds| {
+            let id = ds.active_layer()?;
+            if matches!(ds.doc().layer(id).map(|l| &l.content), Some(LayerContent::Text(_))) {
+                Some(id.0)
+            } else {
+                None
+            }
+        }) {
+            params["layer"] = json!(aid);
+        }
+        let res = guard
+            .session
+            .execute("type.hitTest", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(res.to_string())
+    }
+
+    pub fn paste_lorem_ipsum_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        guard
+            .session
+            .execute("type.pasteLoremIpsum", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        collapse_history_since(&mut guard.session, before_past, Some("Lorem Ipsum"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn replace_all_missing_fonts_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        guard
+            .session
+            .execute("type.replaceAllMissingFonts", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        collapse_history_since(&mut guard.session, before_past, Some("Eksik Fontları Düzelt"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_all_text_layers_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        guard
+            .session
+            .execute("type.updateAllTextLayers", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        collapse_history_since(&mut guard.session, before_past, Some("Metin Katmanlarını Güncelle"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -24290,5 +24482,66 @@ LUT_3D_SIZE 2
                 panic!("active layer must be Text");
             }
         }
+    }
+
+    #[test]
+    fn test_v2962_text_opentype_styles_and_utilities() {
+        let eng = test_engine();
+        eng.new_document("text_ot_styles".into(), 260, 180).expect("new_doc");
+        eng.add_or_edit_text_layer(
+            None,
+            "Stonebridge 1st 2026".into(),
+            130.0,
+            90.0,
+            24.0,
+            "#FFFFFF".into(),
+            "center".into(),
+            "".into(),
+            false,
+            false,
+            false,
+            false,
+            "normal".into(),
+            100.0,
+            100.0,
+            0.0,
+            1.2,
+            false,
+            "none".into(),
+            0.0,
+            0.0,
+            0.0,
+        )
+        .expect("create text layer");
+
+        // 1. OpenType features (ordinals, ornaments, stylistic set 1, tabularLining numerals)
+        eng.type_opentype_toggle_pro("ordinals".into(), true).expect("ordinals");
+        eng.type_opentype_toggle_pro("ornaments".into(), true).expect("ornaments");
+        eng.type_opentype_toggle_pro("set1".into(), true).expect("set1");
+        eng.set_text_numerals_pro("tabularLining".into()).expect("tabularLining");
+
+        // 2. Character & Paragraph styles: create -> list -> apply -> delete
+        for is_para in [false, true] {
+            let label = if is_para { "Baslik Paragraf" } else { "Vurgu Karakter" };
+            let created_json = eng.create_text_style_pro(is_para, label.into()).expect("create style");
+            let created_val: Value = serde_json::from_str(&created_json).expect("parse created style");
+            let sid = created_val.get("id").and_then(Value::as_u64).expect("style id") as u32;
+            let list_json = eng.list_text_styles_json(is_para).expect("list styles");
+            assert!(list_json.contains(label), "listed styles must contain created style");
+            eng.apply_text_style_pro(is_para, sid).expect("apply style");
+            eng.delete_text_style_pro(is_para, sid).expect("delete style");
+        }
+
+        // 3. Default type styles save -> load
+        eng.save_or_load_default_type_styles_pro(true).expect("saveDefaultTypeStyles");
+        eng.save_or_load_default_type_styles_pro(false).expect("loadDefaultTypeStyles");
+
+        // 4. Utilities: pasteLoremIpsum, hitTest, replaceAllMissingFonts, updateAllTextLayers
+        eng.paste_lorem_ipsum_pro().expect("pasteLoremIpsum");
+        let hit_json = eng.hit_test_text_pro(130.0, 90.0).expect("hitTest");
+        let hit_val: Value = serde_json::from_str(&hit_json).expect("parse hitTest");
+        assert!(hit_val.get("index").is_some(), "hitTest must return character index");
+        eng.replace_all_missing_fonts_pro().expect("replaceAllMissingFonts");
+        eng.update_all_text_layers_pro().expect("updateAllTextLayers");
     }
 }
