@@ -460,6 +460,9 @@ internal class StudioSessionState {
     var textPathStartPx by mutableFloatStateOf(0f)
     var textPathFlip by mutableStateOf(false)
     var textPathCircleRadiusNorm by mutableFloatStateOf(0.32f)
+    // v2.9.63: Persistent OpenType UI selection state across tab switches
+    var textActiveOpenTypeFeatures by mutableStateOf<Set<String>>(emptySet())
+    var textActiveNumeralStyle by mutableStateOf("default")
 
     fun serializeTextVariationsJson(): String {
         val obj = org.json.JSONObject()
@@ -801,6 +804,7 @@ internal class StudioSessionState {
         textBaselineMode = "normal"; textKerningMode = "metrics"; textAntiAlias = "smooth"
         textVarWght = 0f; textVarWdth = 0f; textVarSlnt = 0f
         textPathStartPx = 0f; textPathFlip = false; textPathCircleRadiusNorm = 0.32f
+        textActiveOpenTypeFeatures = emptySet(); textActiveNumeralStyle = "default"
         textSnapX = false; textSnapY = false
     }
     var cameraTick by mutableIntStateOf(0)

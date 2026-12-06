@@ -1035,7 +1035,7 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun pasteLoremIpsumPro() {
+    fun pasteLoremIpsumPro(onTextSynced: ((String) -> Unit)? = null) {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
@@ -1043,10 +1043,14 @@ class EditorViewModel : ViewModel() {
                 runCatching {
                     val info = engine.pasteLoremIpsumPro()
                     val layers = engine.getLayers()
+                    val syncedText = runCatching { engine.getActiveTextLayerStyle().text }.getOrNull()
                     NativeSurfaceBridge.nativeRenderFrame()
                     _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                     refreshLayerThumbnails(force = false)
                     showStatus("Lorem Ipsum metni eklendi", 1800L)
+                    if (!syncedText.isNullOrEmpty()) {
+                        viewModelScope.launch(Dispatchers.Main) { onTextSynced?.invoke(syncedText) }
+                    }
                 }.onFailure { err ->
                     _uiState.update { it.copy(isBusy = false) }
                     showStatus("Lorem Ipsum hatası: ${translateEngineErrorTr(err)}", 2600L)
