@@ -838,6 +838,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
         var directTotalRotDeg by remember { mutableFloatStateOf(0f) }
         var directHasPendingTransform by remember { mutableStateOf(false) }
 
+        var directSmartGuides by remember { mutableStateOf<List<SmartGuideLine>>(emptyList()) }
+
         fun resetPendingDirectTransform() {
             directDragging = false
             directHasPendingTransform = false
@@ -879,7 +881,6 @@ val openDocLauncher = rememberLauncherForActivityResult(
             }
             afterCommit?.invoke()
         }
-        var directSmartGuides by remember { mutableStateOf<List<SmartGuideLine>>(emptyList()) }
         var directWasSnapX by remember { mutableStateOf(false) }
         var directWasSnapY by remember { mutableStateOf(false) }
         var focusMode by remember { mutableStateOf(false) }

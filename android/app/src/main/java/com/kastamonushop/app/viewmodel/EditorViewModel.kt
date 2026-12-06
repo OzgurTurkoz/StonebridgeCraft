@@ -2836,22 +2836,6 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    private fun <T> runOnEngineBlocking(block: () -> T): T {
-        val future = java.util.concurrent.CompletableFuture<T>()
-        paintExecutor.execute {
-            try {
-                future.complete(block())
-            } catch (t: Throwable) {
-                future.completeExceptionally(t)
-            }
-        }
-        return try {
-            future.get()
-        } catch (e: java.util.concurrent.ExecutionException) {
-            throw (e.cause ?: e)
-        }
-    }
-
     suspend fun loadFilterProThumbnail(cmdId: String, paramsJson: String = "{}"): ImageBitmap? {
         val doc = _uiState.value.docInfo ?: return null
         val key = "${doc.name}_${doc.width}x${doc.height}_${doc.layerCount}_${cmdId}_${paramsJson}"
