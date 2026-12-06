@@ -831,7 +831,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
         var directDragStartDocY by remember { mutableFloatStateOf(0f) }
         var directDragDx by remember { mutableFloatStateOf(0f) }
         var directDragDy by remember { mutableFloatStateOf(0f) }
-        var directScalePct by remember { mutableFloatStateOf(100f) }
+        var directScaleXPct by remember { mutableFloatStateOf(100f) }
+        var directScaleYPct by remember { mutableFloatStateOf(100f) }
         var directRotDeg by remember { mutableFloatStateOf(0f) }
         var directSmartGuides by remember { mutableStateOf<List<SmartGuideLine>>(emptyList()) }
         var directWasSnapX by remember { mutableStateOf(false) }
@@ -867,7 +868,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
             } else {
                 directSelectedLayerId = null
                 directDragging = false
-                directScalePct = 100f
+                directScaleXPct = 100f
+                directScaleYPct = 100f
                 directRotDeg = 0f
                 directSmartGuides = emptyList()
             }
@@ -1219,6 +1221,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
             DirectManipulationOverlay(
                 canvasView = s.canvasViewRef,
                 cameraRev = s.cameraTick,
+                topHudOffset = topHudOffset,
                 activeBounds = directSelectedBounds,
                 allLayerBounds = currentAllLayerBounds,
                 docWidth = state.docInfo?.width?.toInt() ?: 2048,
@@ -1226,7 +1229,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 isDragging = directDragging,
                 dragDx = directDragDx,
                 dragDy = directDragDy,
-                dragScalePct = directScalePct,
+                dragScaleXPct = directScaleXPct,
+                dragScaleYPct = directScaleYPct,
                 dragRotDeg = directRotDeg,
                 dragPreviewBitmap = directPreviewPair?.second,
                 smartGuides = directSmartGuides,
@@ -1283,31 +1287,34 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     directDragging = true
                     directDragDx = 0f
                     directDragDy = 0f
-                    directScalePct = 100f
+                    directScaleXPct = 100f
+                    directScaleYPct = 100f
                     directRotDeg = 0f
                     directSmartGuides = emptyList()
                     vm.loadActiveLayerPreview()
                 },
-                onGestureUpdate = { dx, dy, scPct, rotDeg, guides ->
+                onGestureUpdate = { dx, dy, scXPct, scYPct, rotDeg, guides ->
                     directDragDx = dx
                     directDragDy = dy
-                    directScalePct = scPct
+                    directScaleXPct = scXPct
+                    directScaleYPct = scYPct
                     directRotDeg = rotDeg
                     directSmartGuides = guides
                 },
-                onGestureCommit = { finalDx, finalDy, finalScalePct, finalRotDeg ->
+                onGestureCommit = { finalDx, finalDy, finalScaleXPct, finalScaleYPct, finalRotDeg ->
                     directDragging = false
                     directSmartGuides = emptyList()
                     directDragDx = 0f
                     directDragDy = 0f
-                    directScalePct = 100f
+                    directScaleXPct = 100f
+                    directScaleYPct = 100f
                     directRotDeg = 0f
                     vm.clearActiveLayerPreview()
                     val moved = kotlin.math.abs(finalDx) >= 1f || kotlin.math.abs(finalDy) >= 1f
-                    val scaled = kotlin.math.abs(finalScalePct - 100f) >= 0.4f
+                    val scaled = kotlin.math.abs(finalScaleXPct - 100f) >= 0.4f || kotlin.math.abs(finalScaleYPct - 100f) >= 0.4f
                     val rotated = kotlin.math.abs(finalRotDeg) >= 0.4f
                     if (moved || scaled || rotated) {
-                        vm.transformActiveLayer(finalDx, finalDy, finalScalePct, finalRotDeg)
+                        vm.transformActiveLayerXY(finalDx, finalDy, finalScaleXPct, finalScaleYPct, finalRotDeg)
                     } else {
                         vm.refreshAllLayerBounds()
                     }
@@ -1728,7 +1735,9 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     shape = RoundedCornerShape(18.dp),
                     color = if (isLevel) Color(0xE6143326) else Color(0xE6141720),
                     border = androidx.compose.foundation.BorderStroke(1.dp, if (isLevel) Color(0xFF10B981) else Color(0x55FFFFFF)),
-                    modifier = Modifier.heightIn(min = 36.dp)
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .widthIn(max = 172.dp)
                 ) {
                     Box(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -2578,6 +2587,9 @@ val openDocLauncher = rememberLauncherForActivityResult(
             if (viewRef != null && tick >= 0) {
                 var textBoxSelected by remember { mutableStateOf(true) }
                 val hapticText = androidx.compose.ui.platform.LocalHapticFeedback.current
+                val textHandleHitPx = with(density) { 30.dp.toPx() }
+                val textRotArmPx = with(density) { 28.dp.toPx() }
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -2590,24 +2602,61 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         val (tx0, ty0) = viewRef.docToScreen(docW * s.textNormX, docH * s.textNormY)
                                         val lineList = s.textDraft.ifBlank { "Metin" }.lines()
                                         val maxCols = (lineList.maxOfOrNull { it.length } ?: 5).coerceAtLeast(3)
-                                        val hitHalfW = (maxCols * s.textSizePx * 0.42f * zNow).coerceIn(96f, 340f)
-                                        val hitHalfH = (lineList.size.coerceAtLeast(1) * s.textSizePx * 0.78f * zNow).coerceIn(72f, 240f)
+                                        val hsFactor = (s.textHScale / 100f).coerceIn(0.25f, 3.0f)
+                                        val vsFactor = (s.textVScale / 100f).coerceIn(0.25f, 3.0f)
+                                        val hitHalfW = (maxCols * s.textSizePx * 0.42f * zNow * hsFactor).coerceIn(60f, 420f)
+                                        val hitHalfH = (lineList.size.coerceAtLeast(1) * s.textSizePx * 0.78f * zNow * vsFactor).coerceIn(48f, 340f)
                                         val tRad = Math.toRadians(s.textRotationDeg.toDouble()) + viewRef.getRotationRad().toDouble()
-                                        val tCos = kotlin.math.cos(-tRad).toFloat()
-                                        val tSin = kotlin.math.sin(-tRad).toFloat()
-                                        val relX = firstDown.position.x - tx0
-                                        val relY = firstDown.position.y - ty0
-                                        val localX = relX * tCos - relY * tSin
-                                        val localY = relX * tSin + relY * tCos
-                                        val firstOnText = kotlin.math.abs(localX) <= hitHalfW &&
-                                            kotlin.math.abs(localY) <= hitHalfH
+                                        val cosP = kotlin.math.cos(tRad).toFloat()
+                                        val sinP = kotlin.math.sin(tRad).toFloat()
+                                        val cosN = kotlin.math.cos(-tRad).toFloat()
+                                        val sinN = kotlin.math.sin(-tRad).toFloat()
+                                        fun tPt(lx: Float, ly: Float) = Offset(tx0 + lx * cosP - ly * sinP, ty0 + lx * sinP + ly * cosP)
+                                        // 0..3 corners, 4..7 edge midpoints, 8 top rotation handle
+                                        val tHandles = listOf(
+                                            tPt(-hitHalfW, -hitHalfH),
+                                            tPt(hitHalfW, -hitHalfH),
+                                            tPt(hitHalfW, hitHalfH),
+                                            tPt(-hitHalfW, hitHalfH),
+                                            tPt(0f, -hitHalfH),
+                                            tPt(hitHalfW, 0f),
+                                            tPt(0f, hitHalfH),
+                                            tPt(-hitHalfW, 0f),
+                                            tPt(0f, -hitHalfH - textRotArmPx)
+                                        )
+                                        var grab = -1
+                                        if (textBoxSelected) {
+                                            var bestD = textHandleHitPx
+                                            tHandles.forEachIndexed { idx, pt ->
+                                                val d = hypot((firstDown.position.x - pt.x).toDouble(), (firstDown.position.y - pt.y).toDouble()).toFloat()
+                                                if (d < bestD) { bestD = d; grab = idx }
+                                            }
+                                        }
+                                        val relX0 = firstDown.position.x - tx0
+                                        val relY0 = firstDown.position.y - ty0
+                                        val localX0 = relX0 * cosN - relY0 * sinN
+                                        val localY0 = relX0 * sinN + relY0 * cosN
+                                        val insideBody = kotlin.math.abs(localX0) <= hitHalfW && kotlin.math.abs(localY0) <= hitHalfH
+                                        val firstOnText = grab >= 0 || insideBody
+                                        // NEVER close selection box when grabbing any of the 9 handles!
                                         textBoxSelected = firstOnText
+
+                                        val initDist = hypot(relX0.toDouble(), relY0.toDouble()).toFloat().coerceAtLeast(24f)
+                                        val initAng = kotlin.math.atan2(relY0.toDouble(), relX0.toDouble()).toFloat()
+                                        val initSizePx = s.textSizePx
+                                        val initHScale = s.textHScale
+                                        val initVScale = s.textVScale
+                                        val initRotDeg = s.textRotationDeg
+
                                         var prevSingle = firstDown.position
                                         var totalSingleMove = 0f
                                         var twoFingerMode = 0 // 0=none, 1=text pinch/rotate, 2=canvas camera pinch/pan
-                                        var prevDist = 0f
+                                        var initTwoDist = 1f
+                                        var initTwoAng = 0f
+                                        var initTwoSize = s.textSizePx
+                                        var initTwoRot = s.textRotationDeg
+                                        var prevDist = 1f
                                         var prevMid = Offset.Zero
-                                        var prevAngle = 0f
 
                                         while (true) {
                                             val ev = awaitPointerEvent()
@@ -2615,7 +2664,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                             if (pressed.isEmpty()) {
                                                 s.textSnapX = false
                                                 s.textSnapY = false
-                                                if (firstOnText && twoFingerMode == 0 && totalSingleMove < 12f && s.textEditLayerId != null) {
+                                                if (grab < 0 && insideBody && twoFingerMode == 0 && totalSingleMove < 12f && s.textEditLayerId != null) {
                                                     val (hitDocX, hitDocY) = viewRef.screenToDoc(firstDown.position.x, firstDown.position.y)
                                                     vm.hitTestTextPro(hitDocX, hitDocY) { charIdx ->
                                                         s.textSelectionStart = charIdx
@@ -2632,12 +2681,14 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                                 val angle = kotlin.math.atan2((p1.y - p0.y).toDouble(), (p1.x - p0.x).toDouble()).toFloat()
                                                 if (twoFingerMode == 0) {
                                                     twoFingerMode = if (firstOnText) 1 else 2
-                                                    if (twoFingerMode == 1) textBoxSelected = true else textBoxSelected = false
+                                                    textBoxSelected = (twoFingerMode == 1)
+                                                    initTwoDist = dist.coerceAtLeast(24f)
+                                                    initTwoAng = angle
+                                                    initTwoSize = s.textSizePx
+                                                    initTwoRot = s.textRotationDeg
                                                     prevDist = dist
                                                     prevMid = mid
-                                                    prevAngle = angle
                                                 } else {
-                                                    val scale = (dist / prevDist.coerceAtLeast(1f)).coerceIn(0.82f, 1.22f)
                                                     val dPan = mid - prevMid
                                                     if (twoFingerMode == 1) {
                                                         val cz = viewRef.getCurrentZoom().coerceAtLeast(0.05f)
@@ -2645,38 +2696,35 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                                             s.textNormX = (s.textNormX + (dPan.x / cz) / docW).coerceIn(0.02f, 0.98f)
                                                             s.textNormY = (s.textNormY + (dPan.y / cz) / docH).coerceIn(0.02f, 0.98f)
                                                         }
-                                                        if (kotlin.math.abs(scale - 1f) > 0.002f) {
-                                                            s.textSizePx = (s.textSizePx * scale).coerceIn(12f, 520f)
-                                                        }
-                                                        var dAng = Math.toDegrees((angle - prevAngle).toDouble()).toFloat()
+                                                        val factor = (dist / initTwoDist).coerceIn(0.15f, 5.0f)
+                                                        s.textSizePx = (initTwoSize * factor).coerceIn(12f, 520f)
+                                                        var dAng = Math.toDegrees((angle - initTwoAng).toDouble()).toFloat()
                                                         if (dAng > 180f) dAng -= 360f
                                                         if (dAng < -180f) dAng += 360f
-                                                        if (kotlin.math.abs(dAng) > 0.1f) {
-                                                            var deg = (s.textRotationDeg + dAng) % 360f
-                                                            if (deg > 180f) deg -= 360f
-                                                            if (deg < -180f) deg += 360f
-                                                            val snapTargets = floatArrayOf(-180f, -90f, 0f, 90f, 180f)
-                                                            for (st in snapTargets) {
-                                                                if (kotlin.math.abs(deg - st) < 4.0f) {
-                                                                    if (kotlin.math.abs(s.textRotationDeg - st) >= 0.5f) {
-                                                                        hapticText.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                                                    }
-                                                                    deg = if (st == -180f) 180f else st
-                                                                    break
+                                                        var deg = (initTwoRot + dAng) % 360f
+                                                        if (deg > 180f) deg -= 360f
+                                                        if (deg < -180f) deg += 360f
+                                                        val snapTargets = floatArrayOf(-180f, -90f, 0f, 90f, 180f)
+                                                        for (st in snapTargets) {
+                                                            if (kotlin.math.abs(deg - st) < 4.0f) {
+                                                                val sn = if (st == -180f) 180f else st
+                                                                if (kotlin.math.abs(s.textRotationDeg - sn) >= 0.5f) {
+                                                                    hapticText.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                                                 }
+                                                                deg = sn
+                                                                break
                                                             }
-                                                            s.textRotationDeg = deg
                                                         }
+                                                        s.textRotationDeg = deg
                                                     } else {
-                                                        // Outside text bounds: smoothly zoom & pan the canvas camera!
+                                                        val scaleStep = (dist / prevDist.coerceAtLeast(1f)).coerceIn(0.82f, 1.22f)
                                                         s.textSnapX = false
                                                         s.textSnapY = false
-                                                        viewRef.applyExternalPinchPan(scale, dPan.x, dPan.y, mid.x, mid.y)
+                                                        viewRef.applyExternalPinchPan(scaleStep, dPan.x, dPan.y, mid.x, mid.y)
                                                         s.cameraTick++
                                                     }
                                                     prevDist = dist
                                                     prevMid = mid
-                                                    prevAngle = angle
                                                 }
                                                 pressed.forEach { it.consume() }
                                             } else if (twoFingerMode == 0) {
@@ -2685,7 +2733,52 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                                 totalSingleMove += pan.getDistance()
                                                 prevSingle = p.position
                                                 if (pan != Offset.Zero) {
-                                                    if (firstOnText) {
+                                                    if (grab in 0..8) {
+                                                        val rx = p.position.x - tx0
+                                                        val ry = p.position.y - ty0
+                                                        when (grab) {
+                                                            in 0..3 -> {
+                                                                // 4 Corners: proportional zero-jump font size
+                                                                val dNow = hypot(rx.toDouble(), ry.toDouble()).toFloat()
+                                                                s.textSizePx = (initSizePx * (dNow / initDist)).coerceIn(12f, 520f)
+                                                            }
+                                                            5, 7 -> {
+                                                                // Right/Left green handles: horizontal-only stretch (textHScale %)
+                                                                val localXNow = rx * cosN - ry * sinN
+                                                                val factorX = kotlin.math.abs(localXNow) / kotlin.math.abs(localX0).coerceAtLeast(20f)
+                                                                s.textHScale = (initHScale * factorX).coerceIn(25f, 300f)
+                                                            }
+                                                            4, 6 -> {
+                                                                // Top/Bottom green handles: vertical-only stretch (textVScale %)
+                                                                val localYNow = rx * sinN + ry * cosN
+                                                                val factorY = kotlin.math.abs(localYNow) / kotlin.math.abs(localY0).coerceAtLeast(20f)
+                                                                s.textVScale = (initVScale * factorY).coerceIn(25f, 300f)
+                                                            }
+                                                            8 -> {
+                                                                // Top rotation arm: 360° smooth rotation with 4° haptic snap
+                                                                val curAng = kotlin.math.atan2(ry.toDouble(), rx.toDouble()).toFloat()
+                                                                var dAng = Math.toDegrees((curAng - initAng).toDouble()).toFloat()
+                                                                if (dAng > 180f) dAng -= 360f
+                                                                if (dAng < -180f) dAng += 360f
+                                                                var deg = (initRotDeg + dAng) % 360f
+                                                                if (deg > 180f) deg -= 360f
+                                                                if (deg < -180f) deg += 360f
+                                                                val snapTargets = floatArrayOf(-180f, -90f, 0f, 90f, 180f)
+                                                                for (st in snapTargets) {
+                                                                    if (kotlin.math.abs(deg - st) < 4.0f) {
+                                                                        val sn = if (st == -180f) 180f else st
+                                                                        if (kotlin.math.abs(s.textRotationDeg - sn) >= 0.5f) {
+                                                                            hapticText.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                                        }
+                                                                        deg = sn
+                                                                        break
+                                                                    }
+                                                                }
+                                                                s.textRotationDeg = deg
+                                                            }
+                                                        }
+                                                        p.consume()
+                                                    } else if (firstOnText) {
                                                         val cz = viewRef.getCurrentZoom().coerceAtLeast(0.05f)
                                                         var nx = (s.textNormX + (pan.x / cz) / docW).coerceIn(0.02f, 0.98f)
                                                         var ny = (s.textNormY + (pan.y / cz) / docH).coerceIn(0.02f, 0.98f)
@@ -2701,7 +2794,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                                         s.textNormY = ny
                                                         p.consume()
                                                     } else {
-                                                        // Outside text bounds: 1-finger pans the canvas camera freely!
+                                                        // Outside text & all 9 handles: 1-finger pans the canvas camera freely!
                                                         s.textSnapX = false
                                                         s.textSnapY = false
                                                         viewRef.applyExternalPinchPan(1f, pan.x, pan.y)
@@ -2725,24 +2818,41 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                 val (tcx, tcy) = viewRef.docToScreen(docW * s.textNormX, docH * s.textNormY)
                                 val lns = s.textDraft.ifBlank { "Metin" }.lines()
                                 val mCols = (lns.maxOfOrNull { it.length } ?: 5).coerceAtLeast(3)
-                                val hw = (mCols * s.textSizePx * 0.42f * zDraw).coerceIn(96f, 340f)
-                                val hh = (lns.size.coerceAtLeast(1) * s.textSizePx * 0.78f * zDraw).coerceIn(72f, 240f)
+                                val hsF = (s.textHScale / 100f).coerceIn(0.25f, 3.0f)
+                                val vsF = (s.textVScale / 100f).coerceIn(0.25f, 3.0f)
+                                val hw = (mCols * s.textSizePx * 0.42f * zDraw * hsF).coerceIn(60f, 420f)
+                                val hh = (lns.size.coerceAtLeast(1) * s.textSizePx * 0.78f * zDraw * vsF).coerceIn(48f, 340f)
                                 val rad = Math.toRadians(s.textRotationDeg.toDouble()) + viewRef.getRotationRad().toDouble()
                                 val cR = kotlin.math.cos(rad).toFloat()
                                 val sR = kotlin.math.sin(rad).toFloat()
                                 fun rotPt(lx: Float, ly: Float) = Offset(tcx + lx * cR - ly * sR, tcy + lx * sR + ly * cR)
                                 val corners = listOf(rotPt(-hw, -hh), rotPt(hw, -hh), rotPt(hw, hh), rotPt(-hw, hh))
+                                val mids = listOf(rotPt(0f, -hh), rotPt(hw, 0f), rotPt(0f, hh), rotPt(-hw, 0f))
+                                val pTopMid = mids[0]
+                                val pRotArm = rotPt(0f, -hh - textRotArmPx)
                                 val accent = StudioDesignTokens.Accent
+                                val greenStretch = Color(0xFF10B981)
                                 for (i in 0..3) {
                                     val a = corners[i]
                                     val bPt = corners[(i + 1) % 4]
                                     drawLine(Color(0x88000000), a, bPt, strokeWidth = 3.5f)
                                     drawLine(accent, a, bPt, strokeWidth = 1.8f)
                                 }
-                                val hSize = 14f
+                                // Top rotation arm
+                                drawLine(Color(0x88000000), pTopMid, pRotArm, strokeWidth = 3.2f)
+                                drawLine(accent, pTopMid, pRotArm, strokeWidth = 1.8f)
+                                drawCircle(Color.White, radius = 10f, center = pRotArm)
+                                drawCircle(accent, radius = 10f, center = pRotArm, style = Stroke(width = 2.5f))
+                                drawCircle(accent, radius = 3.5f, center = pRotArm)
+                                // 4 Corner round handles (white + amber ring)
                                 for (c in corners) {
-                                    drawRect(Color.White, Offset(c.x - hSize * 0.5f, c.y - hSize * 0.5f), Size(hSize, hSize))
-                                    drawRect(accent, Offset(c.x - hSize * 0.5f, c.y - hSize * 0.5f), Size(hSize, hSize), style = Stroke(width = 2.2f))
+                                    drawCircle(Color.White, radius = 9f, center = c)
+                                    drawCircle(accent, radius = 9f, center = c, style = Stroke(width = 2.5f))
+                                }
+                                // 4 Edge midpoint round handles (green + white ring)
+                                for (m in mids) {
+                                    drawCircle(greenStretch, radius = 8f, center = m)
+                                    drawCircle(Color.White, radius = 8f, center = m, style = Stroke(width = 2f))
                                 }
                             }
                             if (s.textSnapX || s.textSnapY) {
@@ -3130,21 +3240,31 @@ val openDocLauncher = rememberLauncherForActivityResult(
                         modifier = Modifier
                             .fillMaxSize()
                             .statusBarsPadding()
-                            .padding(top = topHudOffset + 42.dp),
-                        contentAlignment = Alignment.TopCenter
+                            .padding(top = topHudOffset, start = 12.dp),
+                        contentAlignment = Alignment.TopStart
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
                             color = Color(0xE6143326),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF10B981))
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF10B981)),
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .widthIn(max = 172.dp)
                         ) {
-                            Text(
-                                text = badgeLabel,
-                                color = Color(0xFF6EE7B7),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
+                            Box(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Text(
+                                    text = badgeLabel,
+                                    color = Color(0xFF6EE7B7),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
