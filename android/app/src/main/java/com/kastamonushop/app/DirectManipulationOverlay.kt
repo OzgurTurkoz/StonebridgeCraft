@@ -2,7 +2,6 @@ package com.kastamonushop.app
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,17 +26,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kastamonushop.app.ui.canvas.VulkanCanvasView
@@ -602,33 +601,24 @@ internal fun DirectManipulationOverlay(
                 }
         )
 
-        // 1. Live non-destructive original-pixel layer bitmap preview (stays crisp across unlimited gestures!)
-        if (activeSession && dragPreviewBitmap != null) {
-            val screenW = hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat().coerceAtLeast(4f)
-            val screenH = hypot((p3.x - p0.x).toDouble(), (p3.y - p0.y).toDouble()).toFloat().coerceAtLeast(4f)
-            val (scx, scy) = canvasView.docToScreen(cxDoc, cyDoc)
-            val canvasRotDeg = Math.toDegrees(canvasView.getRotationRad().toDouble()).toFloat()
-            Image(
-                bitmap = dragPreviewBitmap,
-                contentDescription = null,
-                contentScale = ContentScale.FillBounds,
-                modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            (scx - screenW * 0.5f).roundToInt(),
-                            (scy - screenH * 0.5f).roundToInt()
-                        )
-                    }
-                    .size(
-                        width = with(density) { screenW.toDp() },
-                        height = with(density) { screenH.toDp() }
-                    )
-                    .graphicsLayer { rotationZ = canvasRotDeg + dragRotDeg }
-            )
-        }
-
-        // 2. Smart Guides + Crisp Selection Box + 8 Round Handles + Top Rotation Arm
+        // 1. Live non-destructive original-pixel layer bitmap preview + Smart Guides + Selection Box + 8 Round Handles + Top Rotation Arm
         Canvas(modifier = Modifier.fillMaxSize()) {
+            if (activeSession && dragPreviewBitmap != null) {
+                val screenW = hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat().coerceAtLeast(1f)
+                val screenH = hypot((p3.x - p0.x).toDouble(), (p3.y - p0.y).toDouble()).toFloat().coerceAtLeast(1f)
+                val (scx, scy) = canvasView.docToScreen(cxDoc, cyDoc)
+                val canvasRotDeg = Math.toDegrees(canvasView.getRotationRad().toDouble()).toFloat()
+                withTransform({
+                    translate(left = scx, top = scy)
+                    rotate(degrees = canvasRotDeg + dragRotDeg, pivot = Offset.Zero)
+                }) {
+                    drawImage(
+                        image = dragPreviewBitmap,
+                        dstOffset = IntOffset((-screenW * 0.5f).roundToInt(), (-screenH * 0.5f).roundToInt()),
+                        dstSize = IntSize(screenW.roundToInt().coerceAtLeast(1), screenH.roundToInt().coerceAtLeast(1))
+                    )
+                }
+            }
             val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
             for (g in smartGuides) {
                 val guideColor = if (g.isCanvasCenter) Color(0xFFFF3B9A) else Color(0xFF22D3EE)
