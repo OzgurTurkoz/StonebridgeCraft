@@ -11687,24 +11687,31 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun setGradientFillPro(paramsJson: String, onDone: (() -> Unit)? = null) {
+    fun setGradientFillPro(
+        paramsJson: String,
+        showBusyDialog: Boolean = false,
+        onDone: (() -> Unit)? = null
+    ) {
         invalidateProxyQueue()
-        _uiState.update { it.copy(isBusy = true) }
+        if (showBusyDialog) _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             try {
                 runCatching {
                     val info = engine.setGradientFillPro(paramsJson)
                     val layers = engine.getLayers()
                     NativeSurfaceBridge.nativeRenderFrame()
-                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    _uiState.update {
+                        if (showBusyDialog) it.copy(docInfo = info, layers = layers, isBusy = false)
+                        else it.copy(docInfo = info, layers = layers)
+                    }
                     refreshLayerThumbnails(force = false)
                     if (onDone != null) viewModelScope.launch(Dispatchers.Main) { onDone() }
                 }.onFailure { err ->
-                    _uiState.update { it.copy(isBusy = false) }
+                    if (showBusyDialog) _uiState.update { it.copy(isBusy = false) }
                     showStatus("Canlı degrade hatası: ${translateEngineErrorTr(err)}", 3400L)
                 }
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                if (showBusyDialog) _uiState.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -11716,32 +11723,36 @@ class EditorViewModel : ViewModel() {
         location: Float? = null,
         colorHex: String? = null,
         opacityPct: Float? = null,
+        showBusyDialog: Boolean = false,
         onDone: (() -> Unit)? = null
     ) {
         invalidateProxyQueue()
-        _uiState.update { it.copy(isBusy = true) }
+        if (showBusyDialog) _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             try {
                 runCatching {
                     val info = engine.editGradientFillStopPro(
                         action = action,
                         kind = kind,
-                        index = index?.toUInt(),
+                        index = index?.takeIf { it >= 0 }?.toUInt(),
                         location = location,
                         colorHex = colorHex,
                         opacityPct = opacityPct
                     )
                     val layers = engine.getLayers()
                     NativeSurfaceBridge.nativeRenderFrame()
-                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    _uiState.update {
+                        if (showBusyDialog) it.copy(docInfo = info, layers = layers, isBusy = false)
+                        else it.copy(docInfo = info, layers = layers)
+                    }
                     refreshLayerThumbnails(force = false)
                     if (onDone != null) viewModelScope.launch(Dispatchers.Main) { onDone() }
                 }.onFailure { err ->
-                    _uiState.update { it.copy(isBusy = false) }
+                    if (showBusyDialog) _uiState.update { it.copy(isBusy = false) }
                     showStatus("Degrade durak hatası: ${translateEngineErrorTr(err)}", 3400L)
                 }
             } finally {
-                _uiState.update { it.copy(isBusy = false) }
+                if (showBusyDialog) _uiState.update { it.copy(isBusy = false) }
             }
         }
     }

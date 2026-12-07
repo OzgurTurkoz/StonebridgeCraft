@@ -5193,7 +5193,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
         }
 
         // v1.7.2 FLOATING BRUSH / TOOL SETTINGS POPOVER (AUTO-CLOSES ON CANVAS TOUCH)
-        if (s.showToolPopover && (s.activePanel == BottomPanel.DRAW_MENU || s.activePanel == BottomPanel.RETOUCH_MENU)) {
+        if (false && s.showToolPopover && (s.activePanel == BottomPanel.DRAW_MENU || s.activePanel == BottomPanel.RETOUCH_MENU)) {
             ToolSettingsPopoverCard(
                 vm = vm,
                 state = state,

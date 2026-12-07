@@ -165,12 +165,24 @@ internal fun StudioBottomPanelHost(
                         activeWorkspace = s.activeWorkspaceV2,
                         onSelectWorkspace = { ws ->
                             s.showLayers = false
-                            if (ws == StudioWorkspace.SELECT) {
-                                s.activeWorkspaceV2 = null
-                                s.lastWorkspaceV2 = null
-                                s.activePanel = BottomPanel.SELECT_MENU
-                            } else {
-                                s.activeWorkspaceV2 = if (s.activeWorkspaceV2 == ws) null else ws
+                            when (ws) {
+                                StudioWorkspace.SELECT -> {
+                                    s.activeWorkspaceV2 = null
+                                    s.lastWorkspaceV2 = null
+                                    s.activePanel = BottomPanel.SELECT_MENU
+                                }
+                                StudioWorkspace.DRAW -> {
+                                    s.activeWorkspaceV2 = null
+                                    s.lastWorkspaceV2 = null
+                                    s.showToolPopover = false
+                                    s.activePanel = BottomPanel.DRAW_MENU
+                                    if (state.activeTool == ActiveTool.NONE) {
+                                        vm.setTool(ActiveTool.BRUSH)
+                                    }
+                                }
+                                else -> {
+                                    s.activeWorkspaceV2 = if (s.activeWorkspaceV2 == ws) null else ws
+                                }
                             }
                         },
                         onOpenSearch = {
@@ -181,41 +193,141 @@ internal fun StudioBottomPanelHost(
                     )
                 }
 
-                BottomPanel.DRAW_MENU -> CompactDrawBottomBar(
+                BottomPanel.DRAW_MENU -> DrawRetouchProStudioPanel(
                     vm = vm,
                     state = state,
-                    popoverOpen = s.showToolPopover,
-                    onTogglePopover = { s.showToolPopover = !s.showToolPopover },
+                    s = s,
+                    initialTab = 0,
                     onOpenColorWheel = {
                         s.showToolPopover = false
                         s.showQuickColorWheel = true
                     },
-                    onOpenToolPicker = {
+                    onOpenBrushPro = {
                         s.showToolPopover = false
-                        s.activeWorkspaceV2 = StudioWorkspace.DRAW
+                        s.activePanel = BottomPanel.BRUSH_DYNAMICS_PRO_EDIT
+                    },
+                    onOpenSymmetryPro = {
+                        s.showToolPopover = false
+                        s.activePanel = BottomPanel.SYMMETRY_PRO_EDIT
+                    },
+                    onOpenPenPath = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.PEN_PATH_PRO_EDIT
+                    },
+                    onOpenVectorNodes = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.VECTOR_NODE_PRO_EDIT
+                    },
+                    onOpenLiquify = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.LIQUIFY_EDIT
+                    },
+                    onOpenFacePortrait = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.FACE_PORTRAIT_PRO_EDIT
+                    },
+                    onOpenContentAwareFill = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.CONTENT_AWARE_FILL_EDIT
+                    },
+                    onOpenContentAwareMove = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.CONTENT_AWARE_MOVE_EDIT
+                    },
+                    onOpenPuppetWarp = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.PUPPET_WARP_EDIT
+                    },
+                    onOpenGradientEdit = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.GRADIENT_EDIT
+                    },
+                    onOpenPatternPro = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.PATTERN_FILL_PRO_EDIT
                     },
                     onClose = {
                         s.showToolPopover = false
                         vm.setTool(ActiveTool.NONE)
                         s.activePanel = BottomPanel.DOCK
-                        s.activeWorkspaceV2 = s.lastWorkspaceV2 ?: StudioWorkspace.DRAW
                     }
                 )
 
-                BottomPanel.RETOUCH_MENU -> CompactRetouchBottomBar(
+                BottomPanel.RETOUCH_MENU -> DrawRetouchProStudioPanel(
                     vm = vm,
                     state = state,
-                    popoverOpen = s.showToolPopover,
-                    onTogglePopover = { s.showToolPopover = !s.showToolPopover },
-                    onOpenToolPicker = {
+                    s = s,
+                    initialTab = 1,
+                    onOpenColorWheel = {
                         s.showToolPopover = false
-                        s.activeWorkspaceV2 = StudioWorkspace.DRAW
+                        s.showQuickColorWheel = true
+                    },
+                    onOpenBrushPro = {
+                        s.showToolPopover = false
+                        s.activePanel = BottomPanel.BRUSH_DYNAMICS_PRO_EDIT
+                    },
+                    onOpenSymmetryPro = {
+                        s.showToolPopover = false
+                        s.activePanel = BottomPanel.SYMMETRY_PRO_EDIT
+                    },
+                    onOpenPenPath = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.PEN_PATH_PRO_EDIT
+                    },
+                    onOpenVectorNodes = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.VECTOR_NODE_PRO_EDIT
+                    },
+                    onOpenLiquify = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.LIQUIFY_EDIT
+                    },
+                    onOpenFacePortrait = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.FACE_PORTRAIT_PRO_EDIT
+                    },
+                    onOpenContentAwareFill = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.CONTENT_AWARE_FILL_EDIT
+                    },
+                    onOpenContentAwareMove = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.CONTENT_AWARE_MOVE_EDIT
+                    },
+                    onOpenPuppetWarp = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.PUPPET_WARP_EDIT
+                    },
+                    onOpenGradientEdit = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.GRADIENT_EDIT
+                    },
+                    onOpenPatternPro = {
+                        s.showToolPopover = false
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.PATTERN_FILL_PRO_EDIT
                     },
                     onClose = {
                         s.showToolPopover = false
                         vm.setTool(ActiveTool.NONE)
                         s.activePanel = BottomPanel.DOCK
-                        s.activeWorkspaceV2 = s.lastWorkspaceV2 ?: StudioWorkspace.DRAW
                     }
                 )
 

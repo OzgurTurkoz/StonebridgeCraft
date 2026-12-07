@@ -20042,6 +20042,10 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         guard.dismiss_compare();
 
+        let clean_style = if style.trim().is_empty() { "linear".to_string() } else { style };
+        let clean_mode = if blend_mode.trim().is_empty() { "normal".to_string() } else { blend_mode };
+        let clean_target = if target.trim().is_empty() { "pixels".to_string() } else { target };
+
         let is_locked = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let aid = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
@@ -20051,7 +20055,13 @@ impl KastamonuEngine {
                 .layers
                 .iter()
                 .find(|l| l.id == aid)
-                .map(|l| l.locks.pixels || l.locks.all)
+                .map(|l| {
+                    if clean_target == "pixels" {
+                        l.locks.pixels || l.locks.all
+                    } else {
+                        l.locks.all
+                    }
+                })
                 .unwrap_or(false)
         };
         if is_locked {
@@ -20059,10 +20069,6 @@ impl KastamonuEngine {
                 detail: "Katman kilitli — degrade boyamak için önce Katmanlar panelinden kilidi açın".into(),
             });
         }
-
-        let clean_style = if style.trim().is_empty() { "linear".to_string() } else { style };
-        let clean_mode = if blend_mode.trim().is_empty() { "normal".to_string() } else { blend_mode };
-        let clean_target = if target.trim().is_empty() { "pixels".to_string() } else { target };
 
         let mut map = serde_json::Map::new();
         map.insert("from".into(), json!([x0 as f64, y0 as f64]));
