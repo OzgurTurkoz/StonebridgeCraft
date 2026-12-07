@@ -5185,7 +5185,10 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 onBrushSizePreview = { s.brushSizePreviewTick++ },
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(start = 6.dp)
+                    .padding(
+                        start = 6.dp,
+                        bottom = if (s.measuredBottomBarPx > 10f) with(density) { (s.measuredBottomBarPx * 0.5f).toDp() } else 90.dp
+                    )
             )
         }
 
