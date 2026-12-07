@@ -21456,6 +21456,8 @@ LUT_3D_SIZE 2
         let eng = test_engine();
         let rgba = vec![80u8, 160, 220, 255].repeat(64 * 64);
         eng.open_rgba_bytes("puppet_pro.png".into(), 64, 64, rgba).unwrap();
+        let bg_id = eng.get_layers().unwrap()[0].id;
+        eng.set_layer_locked(bg_id, false).unwrap();
         let pins = vec![
             PuppetPinPoint { src_x: 16.0, src_y: 32.0, dst_x: 16.0, dst_y: 32.0, rotate_deg: Some(25.0), depth: 1 },
             PuppetPinPoint { src_x: 48.0, src_y: 32.0, dst_x: 42.0, dst_y: 26.0, rotate_deg: None, depth: -1 },
@@ -22072,6 +22074,8 @@ LUT_3D_SIZE 2
         assert_eq!(l2[0].label_color, "red", "label_color must be red");
         eng.set_layer_lock(lid, "transparency".into(), false).unwrap();
 
+        // Unlock position before aligning Background to canvas
+        eng.set_layer_locked(lid, false).unwrap();
         // Align left edges to canvas
         eng.align_active_layer("leftEdges".into(), "canvas".into()).unwrap();
 
