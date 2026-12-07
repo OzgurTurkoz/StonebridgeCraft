@@ -195,6 +195,13 @@ internal fun computeDirectSmartSnap(
     )
 }
 
+private fun normalizeDeg(rawDeg: Float): Float {
+    var deg = rawDeg % 360f
+    if (deg > 180f) deg -= 360f
+    if (deg <= -180f) deg += 360f
+    return if (abs(deg) < 0.05f) 0f else deg
+}
+
 private fun snapAngle90(rawDeg: Float, prevDeg: Float): Pair<Float, Boolean> {
     var deg = rawDeg % 360f
     if (deg > 180f) deg -= 360f
@@ -251,23 +258,31 @@ internal fun DirectManipulationOverlay(
     @Suppress("UNUSED_VARIABLE")
     val rev = cameraRev
 
-    val baseW = (activeBounds.x1 - activeBounds.x0).toFloat()
-    val baseH = (activeBounds.y1 - activeBounds.y0).toFloat()
-    if (baseW < 2f || baseH < 2f) return
+    val aabbW = (activeBounds.x1 - activeBounds.x0).toFloat()
+    val aabbH = (activeBounds.y1 - activeBounds.y0).toFloat()
+    if (aabbW < 2f || aabbH < 2f) return
+
+    val baseW = if (activeBounds.orientedW >= 2f) activeBounds.orientedW else aabbW
+    val baseH = if (activeBounds.orientedH >= 2f) activeBounds.orientedH else aabbH
+    val baseCx = if (activeBounds.orientedW >= 2f) activeBounds.orientedCx else (activeBounds.x0 + activeBounds.x1) * 0.5f
+    val baseCy = if (activeBounds.orientedH >= 2f) activeBounds.orientedCy else (activeBounds.y0 + activeBounds.y1) * 0.5f
+    val baseRotDeg = activeBounds.rotDeg
 
     val activeSession = isDragging || hasPendingTransform
     val liveDx = if (activeSession) dragDx else 0f
     val liveDy = if (activeSession) dragDy else 0f
     val liveScaleX = if (activeSession) (dragScaleXPct / 100f).coerceIn(0.10f, 5.0f) else 1f
     val liveScaleY = if (activeSession) (dragScaleYPct / 100f).coerceIn(0.10f, 5.0f) else 1f
-    val liveRotRad = Math.toRadians(if (activeSession) dragRotDeg.toDouble() else 0.0)
+    val liveRotDeg = if (activeSession) dragRotDeg else 0f
+    val totalRotDeg = baseRotDeg + liveRotDeg
+    val totalRotRad = Math.toRadians(totalRotDeg.toDouble())
 
-    val cxDoc = (activeBounds.x0 + activeBounds.x1) * 0.5f + liveDx
-    val cyDoc = (activeBounds.y0 + activeBounds.y1) * 0.5f + liveDy
+    val cxDoc = baseCx + liveDx
+    val cyDoc = baseCy + liveDy
     val halfW = baseW * 0.5f * liveScaleX
     val halfH = baseH * 0.5f * liveScaleY
-    val cosL = cos(liveRotRad).toFloat()
-    val sinL = sin(liveRotRad).toFloat()
+    val cosL = cos(totalRotRad).toFloat()
+    val sinL = sin(totalRotRad).toFloat()
 
     fun transformedDocPt(lx: Float, ly: Float): Offset {
         val rx = lx * cosL - ly * sinL
@@ -335,13 +350,16 @@ internal fun DirectManipulationOverlay(
                             val initScaleY = curTotalScaleY.coerceIn(10f, 500f)
                             val initRot = curTotalRot
 
-                            val bW = (b.x1 - b.x0).toFloat().coerceAtLeast(2f)
-                            val bH = (b.y1 - b.y0).toFloat().coerceAtLeast(2f)
+                            val bW = if (b.orientedW >= 2f) b.orientedW else (b.x1 - b.x0).toFloat().coerceAtLeast(2f)
+                            val bH = if (b.orientedH >= 2f) b.orientedH else (b.y1 - b.y0).toFloat().coerceAtLeast(2f)
+                            val bBaseCx = if (b.orientedW >= 2f) b.orientedCx else (b.x0 + b.x1) * 0.5f
+                            val bBaseCy = if (b.orientedH >= 2f) b.orientedCy else (b.y0 + b.y1) * 0.5f
+                            val bBaseRot = b.rotDeg
                             val initHalfW = bW * 0.5f * (initScaleX / 100f)
                             val initHalfH = bH * 0.5f * (initScaleY / 100f)
-                            val initCxDoc = (b.x0 + b.x1) * 0.5f + initDx
-                            val initCyDoc = (b.y0 + b.y1) * 0.5f + initDy
-                            val initRotRad = Math.toRadians(initRot.toDouble())
+                            val initCxDoc = bBaseCx + initDx
+                            val initCyDoc = bBaseCy + initDy
+                            val initRotRad = Math.toRadians((bBaseRot + initRot).toDouble())
                             val cInit = cos(initRotRad).toFloat()
                             val sInit = sin(initRotRad).toFloat()
 
@@ -488,9 +506,9 @@ internal fun DirectManipulationOverlay(
                                             var dAng = Math.toDegrees((ang - initTwoAng).toDouble()).toFloat()
                                             if (dAng > 180f) dAng -= 360f
                                             if (dAng < -180f) dAng += 360f
-                                            val (snapped, trig) = snapAngle90(initTwoRot + dAng, curRotDeg)
+                                            val (snappedTotal, trig) = snapAngle90(bBaseRot + initTwoRot + dAng, normalizeDeg(bBaseRot + curRotDeg))
                                             if (trig) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            curRotDeg = snapped
+                                            curRotDeg = normalizeDeg(snappedTotal - bBaseRot)
                                             onGestureUpdate(curDx, curDy, curScaleXPct, curScaleYPct, curRotDeg, emptyList())
                                         } else {
                                             val step = (dist / prevTwoDist.coerceAtLeast(16f)).coerceIn(0.88f, 1.14f)
@@ -549,9 +567,9 @@ internal fun DirectManipulationOverlay(
                                                         var dAng = Math.toDegrees((curAng - initAng).toDouble()).toFloat()
                                                         if (dAng > 180f) dAng -= 360f
                                                         if (dAng < -180f) dAng += 360f
-                                                        val (snapped, trig) = snapAngle90(initRot + dAng, curRotDeg)
+                                                        val (snappedTotal, trig) = snapAngle90(bBaseRot + initRot + dAng, normalizeDeg(bBaseRot + curRotDeg))
                                                         if (trig) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        curRotDeg = snapped
+                                                        curRotDeg = normalizeDeg(snappedTotal - bBaseRot)
                                                         onGestureUpdate(curDx, curDy, curScaleXPct, curScaleYPct, curRotDeg, emptyList())
                                                     }
                                                     else -> {
@@ -604,18 +622,23 @@ internal fun DirectManipulationOverlay(
         // 1. Live non-destructive original-pixel layer bitmap preview + Smart Guides + Selection Box + 8 Round Handles + Top Rotation Arm
         Canvas(modifier = Modifier.fillMaxSize()) {
             if (activeSession && dragPreviewBitmap != null) {
-                val screenW = hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat().coerceAtLeast(1f)
-                val screenH = hypot((p3.x - p0.x).toDouble(), (p3.y - p0.y).toDouble()).toFloat().coerceAtLeast(1f)
-                val (scx, scy) = canvasView.docToScreen(cxDoc, cyDoc)
+                // dragPreviewBitmap is already rendered at baseRotDeg in its AABB (aabbW x aabbH),
+                // so draw it with ONLY the live delta rotation (liveRotDeg) to avoid double-rotation or cropping!
+                val z = canvasView.getCurrentZoom().coerceAtLeast(0.05f)
+                val previewScreenW = (aabbW * liveScaleX * z).coerceAtLeast(1f)
+                val previewScreenH = (aabbH * liveScaleY * z).coerceAtLeast(1f)
+                val aabbCxDoc = (activeBounds.x0 + activeBounds.x1) * 0.5f + liveDx
+                val aabbCyDoc = (activeBounds.y0 + activeBounds.y1) * 0.5f + liveDy
+                val (scx, scy) = canvasView.docToScreen(aabbCxDoc, aabbCyDoc)
                 val canvasRotDeg = Math.toDegrees(canvasView.getRotationRad().toDouble()).toFloat()
                 withTransform({
                     translate(left = scx, top = scy)
-                    rotate(degrees = canvasRotDeg + dragRotDeg, pivot = Offset.Zero)
+                    rotate(degrees = canvasRotDeg + liveRotDeg, pivot = Offset.Zero)
                 }) {
                     drawImage(
                         image = dragPreviewBitmap,
-                        dstOffset = IntOffset((-screenW * 0.5f).roundToInt(), (-screenH * 0.5f).roundToInt()),
-                        dstSize = IntSize(screenW.roundToInt().coerceAtLeast(1), screenH.roundToInt().coerceAtLeast(1))
+                        dstOffset = IntOffset((-previewScreenW * 0.5f).roundToInt(), (-previewScreenH * 0.5f).roundToInt()),
+                        dstSize = IntSize(previewScreenW.roundToInt().coerceAtLeast(1), previewScreenH.roundToInt().coerceAtLeast(1))
                     )
                 }
             }
@@ -681,10 +704,11 @@ internal fun DirectManipulationOverlay(
 
         // 2b. Live Scale & Rotation HUD pill pinned to TopStart (central TopStart HUD slot, zero overlap)
         if (activeSession && (abs(dragScaleXPct - 100f) >= 0.5f || abs(dragScaleYPct - 100f) >= 0.5f || abs(dragRotDeg) >= 0.5f)) {
+            val displayRotDeg = normalizeDeg(baseRotDeg + dragRotDeg).roundToInt()
             val infoText = if (abs(dragScaleXPct - dragScaleYPct) < 1f) {
-                "${dragScaleXPct.roundToInt()}% • ${dragRotDeg.roundToInt()}°"
+                "${dragScaleXPct.roundToInt()}% • ${displayRotDeg}°"
             } else {
-                "${dragScaleXPct.roundToInt()}%×${dragScaleYPct.roundToInt()}% • ${dragRotDeg.roundToInt()}°"
+                "${dragScaleXPct.roundToInt()}%×${dragScaleYPct.roundToInt()}% • ${displayRotDeg}°"
             }
             Box(
                 modifier = Modifier

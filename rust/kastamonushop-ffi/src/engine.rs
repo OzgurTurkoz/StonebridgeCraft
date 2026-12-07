@@ -131,6 +131,11 @@ pub struct LayerBoundsEntry {
     pub y0: i32,
     pub x1: i32,
     pub y1: i32,
+    pub oriented_cx: f32,
+    pub oriented_cy: f32,
+    pub oriented_w: f32,
+    pub oriented_h: f32,
+    pub rot_deg: f32,
 }
 
 
@@ -9957,6 +9962,42 @@ impl KastamonuEngine {
                 _ => continue,
             };
             if let Some(b) = exact_layer_bounds_locked(&doc, layer) {
+                let aabb_cx = (b.x0 + b.x1) as f32 * 0.5;
+                let aabb_cy = (b.y0 + b.y1) as f32 * 0.5;
+                let aabb_w = (b.x1 - b.x0).max(1) as f32;
+                let aabb_h = (b.y1 - b.y0).max(1) as f32;
+                let (oriented_cx, oriented_cy, oriented_w, oriented_h, rot_deg) = match &layer.content {
+                    LayerContent::Smart(sm) => {
+                        let [a, bm, c, d, e, f] = sm.transform.m;
+                        let det = a * d - bm * c;
+                        let raw_deg = bm.atan2(a).to_degrees();
+                        let clean_deg = if raw_deg.abs() < 0.01 { 0.0 } else { raw_deg as f32 };
+                        if det.abs() > 1e-6 {
+                            let dx = aabb_cx as f64 - e;
+                            let dy = aabb_cy as f64 - f;
+                            let half_src_w = (d * dx - c * dy) / det;
+                            let half_src_h = (-bm * dx + a * dy) / det;
+                            let src_w = (2.0 * half_src_w).abs();
+                            let src_h = (2.0 * half_src_h).abs();
+                            let ow = (a.hypot(bm) * src_w) as f32;
+                            let oh = (c.hypot(d) * src_h) as f32;
+                            if src_w >= 1.0 && src_h >= 1.0 && ow.is_finite() && oh.is_finite() && ow >= 2.0 && oh >= 2.0 {
+                                (aabb_cx, aabb_cy, ow, oh, clean_deg)
+                            } else {
+                                (aabb_cx, aabb_cy, aabb_w, aabb_h, 0.0)
+                            }
+                        } else {
+                            (aabb_cx, aabb_cy, aabb_w, aabb_h, 0.0)
+                        }
+                    }
+                    LayerContent::Text(tl) => {
+                        let [a, bm, ..] = tl.transform.m;
+                        let raw_deg = bm.atan2(a).to_degrees();
+                        let clean_deg = if raw_deg.abs() < 0.01 { 0.0 } else { raw_deg as f32 };
+                        (aabb_cx, aabb_cy, aabb_w, aabb_h, clean_deg)
+                    }
+                    _ => (aabb_cx, aabb_cy, aabb_w, aabb_h, 0.0),
+                };
                 out.push(LayerBoundsEntry {
                     layer_id: layer.id.0,
                     name: layer.name.clone(),
@@ -9966,6 +10007,11 @@ impl KastamonuEngine {
                     y0: b.y0,
                     x1: b.x1,
                     y1: b.y1,
+                    oriented_cx,
+                    oriented_cy,
+                    oriented_w,
+                    oriented_h,
+                    rot_deg,
                 });
             }
         }
@@ -24644,5 +24690,27 @@ LUT_3D_SIZE 2
             assert!(matches!(l.content, LayerContent::Raster(_)), "single undo must revert auto-Smart back to Raster");
             assert_eq!(ds.history.past_len(), before_past);
         }
+    }
+
+    #[test]
+    fn test_v2976_smart_object_oriented_bounds_and_rot_deg() {
+        let eng = test_engine();
+        eng.new_document("obb_smart_test".into(), 300, 300).expect("new_doc");
+        eng.add_layer("Obj".into()).expect("add layer");
+        eng.fill_selection_pixels("#3399FF".into()).expect("fill raster");
+
+        // Scale to 50% and rotate +30 deg -> auto-converts to Smart Object
+        eng.transform_active_layer_xy(0.0, 0.0, 50.0, 50.0, 30.0).expect("rotate +30");
+        let active_id = eng.get_layers().expect("layers").into_iter().find(|l| l.is_active).expect("active").id;
+        let bounds_30 = eng.get_all_layer_bounds().into_iter().find(|b| b.layer_id == active_id).expect("bounds 30");
+        assert_eq!(bounds_30.layer_kind, "smart");
+        assert!((bounds_30.rot_deg - 30.0).abs() < 1.0, "expected ~30 deg, got {}", bounds_30.rot_deg);
+        assert!(bounds_30.oriented_w >= 120.0 && bounds_30.oriented_w <= 180.0, "oriented_w={}", bounds_30.oriented_w);
+        assert!(bounds_30.oriented_h >= 120.0 && bounds_30.oriented_h <= 180.0, "oriented_h={}", bounds_30.oriented_h);
+
+        // Rotate back -30 deg -> rot_deg returns to ~0 deg
+        eng.transform_active_layer_xy(0.0, 0.0, 100.0, 100.0, -30.0).expect("rotate -30");
+        let bounds_0 = eng.get_all_layer_bounds().into_iter().find(|b| b.layer_id == active_id).expect("bounds 0");
+        assert!(bounds_0.rot_deg.abs() < 1.0, "expected ~0 deg after -30 undo rotation, got {}", bounds_0.rot_deg);
     }
 }

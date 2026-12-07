@@ -1191,9 +1191,14 @@ val openDocLauncher = rememberLauncherForActivityResult(
                         }
                         vm.hitTestAndSelectLayer(dx, dy) { entry ->
                             val layers = vm.uiState.value.layers
-                            // Avoid showing selection box on the single background layer when only 1 layer exists
-                            directSelectedLayerId = if (entry != null && (layers.size > 1 || entry.layerKind == "text")) {
-                                entry.layerId
+                            val matchedLayer = entry?.let { e -> layers.firstOrNull { it.id == e.layerId } }
+                            val isProtectedLockedBg = entry == null ||
+                                entry.locked ||
+                                matchedLayer?.locked == true ||
+                                (layers.size > 1 && matchedLayer?.isBackground == true && (matchedLayer.locked || matchedLayer.lockPosition))
+                            // Never directly select locked layers or locked Background on canvas tap
+                            directSelectedLayerId = if (!isProtectedLockedBg && (layers.size > 1 || entry!!.layerKind == "text")) {
+                                entry!!.layerId
                             } else {
                                 null
                             }
@@ -1399,8 +1404,13 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     commitPendingDirectTransform {
                         vm.hitTestAndSelectLayer(tapDocX, tapDocY) { entry ->
                             val layers = vm.uiState.value.layers
-                            directSelectedLayerId = if (entry != null && (layers.size > 1 || entry.layerKind == "text")) {
-                                entry.layerId
+                            val matchedLayer = entry?.let { e -> layers.firstOrNull { it.id == e.layerId } }
+                            val isProtectedLockedBg = entry == null ||
+                                entry.locked ||
+                                matchedLayer?.locked == true ||
+                                (layers.size > 1 && matchedLayer?.isBackground == true && (matchedLayer.locked || matchedLayer.lockPosition))
+                            directSelectedLayerId = if (!isProtectedLockedBg && (layers.size > 1 || entry!!.layerKind == "text")) {
+                                entry!!.layerId
                             } else {
                                 null
                             }
