@@ -5192,27 +5192,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
             )
         }
 
-        // v1.7.2 FLOATING BRUSH / TOOL SETTINGS POPOVER (AUTO-CLOSES ON CANVAS TOUCH)
-        if (false && s.showToolPopover && (s.activePanel == BottomPanel.DRAW_MENU || s.activePanel == BottomPanel.RETOUCH_MENU)) {
-            ToolSettingsPopoverCard(
-                vm = vm,
-                state = state,
-                bucketTolerance = s.bucketTolerance,
-                onBucketTolerance = { s.bucketTolerance = it },
-                bucketContiguous = s.bucketContiguous,
-                onBucketContiguous = { s.bucketContiguous = it },
-                onImportAbr = { importAbrLauncher.launch(arrayOf("*/*")) },
-                onDismiss = { s.showToolPopover = false },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(
-                        bottom = if (s.measuredBottomBarPx > 10f)
-                            with(density) { s.measuredBottomBarPx.toDp() + 14.dp }
-                        else 80.dp
-                    )
-            )
-        }
+        // Tool settings are now integrated directly into DrawRetouchProStudioPanel drawer (v2.9.84).
 
         // v1.7.2 DIRECT 1-TAP PRO HSV COLOR WHEEL DIALOG
         if (s.showQuickColorWheel) {

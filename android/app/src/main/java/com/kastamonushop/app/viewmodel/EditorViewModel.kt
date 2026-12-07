@@ -9374,13 +9374,84 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun selectBrushPresetPro(name: String) {
+    private fun syncBrushUiFromJson(
+        obj: org.json.JSONObject,
+        presetName: String? = null,
+        clearPreset: Boolean = false,
+        switchToBrush: Boolean = false
+    ) {
+        val brushObj = obj.optJSONObject("brush") ?: obj
+        _uiState.update { cur ->
+            val sz = if (brushObj.has("size")) brushObj.optDouble("size", cur.brushSize.toDouble()).toFloat().coerceIn(2f, 500f) else cur.brushSize
+            val hd = if (brushObj.has("hardness")) brushObj.optDouble("hardness", cur.brushHardness.toDouble()).toFloat().coerceIn(0f, 1f) else cur.brushHardness
+            val op = if (brushObj.has("opacity")) {
+                val r = brushObj.optDouble("opacity", cur.brushOpacity.toDouble()).toFloat()
+                (if (r > 1.0f) r / 100f else r).coerceIn(0.01f, 1f)
+            } else cur.brushOpacity
+            val fl = if (brushObj.has("flow")) {
+                val r = brushObj.optDouble("flow", cur.brushFlow.toDouble()).toFloat()
+                (if (r > 1.0f) r / 100f else r).coerceIn(0.01f, 1f)
+            } else cur.brushFlow
+            val sp = if (brushObj.has("spacing")) brushObj.optDouble("spacing", cur.brushSpacing.toDouble()).toFloat().coerceIn(0.05f, 2.0f) else cur.brushSpacing
+
+            val scatObj = brushObj.optJSONObject("scattering")
+            val sc = when {
+                scatObj?.optJSONObject("scatter")?.has("jitter") == true ->
+                    scatObj.optJSONObject("scatter")!!.optDouble("jitter", cur.brushScatter.toDouble()).toFloat().coerceIn(0f, 5f)
+                scatObj?.has("scatter") == true ->
+                    scatObj.optDouble("scatter", cur.brushScatter.toDouble()).toFloat().coerceIn(0f, 5f)
+                else -> cur.brushScatter
+            }
+            val shapeObj = brushObj.optJSONObject("shapeDynamics")
+            val szJit = shapeObj?.optJSONObject("size")?.let {
+                if (it.has("jitter")) it.optDouble("jitter", cur.brushSizeJitter.toDouble()).toFloat().coerceIn(0f, 1f) else null
+            } ?: cur.brushSizeJitter
+            val angJit = shapeObj?.optJSONObject("angle")?.let {
+                if (it.has("jitter")) it.optDouble("jitter", cur.brushAngleJitter.toDouble()).toFloat().coerceIn(0f, 1f) else null
+            } ?: cur.brushAngleJitter
+            val opJit = brushObj.optJSONObject("transfer")?.optJSONObject("opacity")?.let {
+                if (it.has("jitter")) it.optDouble("jitter", cur.brushOpacityJitter.toDouble()).toFloat().coerceIn(0f, 1f) else null
+            } ?: cur.brushOpacityJitter
+
+            val nextTool = if (switchToBrush && cur.activeTool != ActiveTool.BRUSH && cur.activeTool != ActiveTool.ERASER) {
+                ActiveTool.BRUSH
+            } else cur.activeTool
+
+            val nextPreset = when {
+                clearPreset -> null
+                presetName != null -> presetName
+                else -> cur.activeBrushPresetName
+            }
+
+            cur.copy(
+                brushSize = sz,
+                brushHardness = hd,
+                brushOpacity = op,
+                brushFlow = fl,
+                brushSpacing = sp,
+                brushScatter = sc,
+                brushSizeJitter = szJit,
+                brushAngleJitter = angJit,
+                brushOpacityJitter = opJit,
+                activeTool = nextTool,
+                activeBrushPresetName = nextPreset
+            )
+        }
+    }
+
+    fun selectBrushPresetPro(name: String, onSynced: ((org.json.JSONObject) -> Unit)? = null) {
         if (name.isBlank()) return
         paintExecutor.execute {
             runCatching {
-                engine.selectBrushPresetPro(name)
-                _uiState.update { it.copy(activeBrushPresetName = name) }
+                val raw = engine.selectBrushPresetPro(name)
+                val obj = runCatching { org.json.JSONObject(raw) }.getOrNull()
+                    ?: runCatching { org.json.JSONObject(engine.getBrushSettingsJson()) }.getOrNull()
+                    ?: org.json.JSONObject()
+                syncBrushUiFromJson(obj, presetName = name, switchToBrush = true)
                 showStatus("Fırça seçildi: '$name'", 1800L)
+                if (onSynced != null) {
+                    viewModelScope.launch(Dispatchers.Main) { onSynced(obj) }
+                }
             }.onFailure { err ->
                 showStatus("Fırça seçilemedi: ${translateEngineErrorTr(err)}", 4200L)
             }
@@ -9413,13 +9484,23 @@ class EditorViewModel : ViewModel() {
                 } finally {
                     scaled.recycle()
                 }
-                val fut = java.util.concurrent.CompletableFuture<String>()
+                val fut = java.util.concurrent.CompletableFuture<Pair<String, String?>>()
                 paintExecutor.execute {
-                    try { fut.complete(engine.importBrushImageBytes(bytes, "custom_brush.png", "Görsel Fırça")) }
-                    catch (t: Throwable) { fut.completeExceptionally(t) }
+                    try {
+                        val importedRaw = engine.importBrushImageBytes(bytes, "custom_brush.png", "Görsel Fırça")
+                        val brushRaw = runCatching { engine.getBrushSettingsJson() }.getOrNull()
+                        fut.complete(importedRaw to brushRaw)
+                    } catch (t: Throwable) {
+                        fut.completeExceptionally(t)
+                    }
                 }
-                val raw = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
+                val (raw, brushRaw) = try { fut.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) }
                 val nm = runCatching { org.json.JSONObject(raw).optString("name", "Görsel Fırça") }.getOrDefault("Görsel Fırça")
+                if (!brushRaw.isNullOrBlank()) {
+                    runCatching { org.json.JSONObject(brushRaw) }.getOrNull()?.let { obj ->
+                        syncBrushUiFromJson(obj, presetName = nm, switchToBrush = true)
+                    }
+                }
                 _uiState.update { it.copy(isBusy = false, activeBrushPresetName = nm) }
                 showStatus("Görselden fırça ucu oluşturuldu: '$nm'", 2600L)
                 withContext(Dispatchers.Main) { onDone() }
@@ -10735,24 +10816,35 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun selectToolPresetPro(presetName: String) {
+    fun selectToolPresetPro(presetName: String, onSynced: ((org.json.JSONObject) -> Unit)? = null) {
         paintExecutor.execute {
             runCatching {
                 val raw = engine.selectToolPresetPro(presetName)
                 val obj = org.json.JSONObject(raw)
-                val opts = obj.optJSONObject("options")
-                val brush = opts?.optJSONObject("brush")
-                if (brush != null) {
-                    val cur = _uiState.value
-                    val sz = brush.optDouble("size", cur.brushSize.toDouble()).toFloat().coerceIn(2f, 500f)
-                    val hd = brush.optDouble("hardness", cur.brushHardness.toDouble()).toFloat().coerceIn(0f, 1f)
-                    val rawOp = brush.optDouble("opacity", cur.brushOpacity.toDouble()).toFloat()
-                    val op = (if (rawOp > 1.0f) rawOp / 100f else rawOp).coerceIn(0.01f, 1f)
-                    val rawFl = brush.optDouble("flow", cur.brushFlow.toDouble()).toFloat()
-                    val fl = (if (rawFl > 1.0f) rawFl / 100f else rawFl).coerceIn(0.01f, 1f)
-                    _uiState.update { it.copy(brushSize = sz, brushHardness = hd, brushOpacity = op, brushFlow = fl) }
+                val toolStr = obj.optString("tool", "").lowercase()
+                val mappedTool = when (toolStr) {
+                    "brush" -> ActiveTool.BRUSH
+                    "eraser" -> ActiveTool.ERASER
+                    "pencil" -> ActiveTool.PENCIL
+                    "mixerbrush", "mixer_brush" -> ActiveTool.MIXER_BRUSH
+                    else -> null
+                }
+                val brushRaw = runCatching { engine.getBrushSettingsJson() }.getOrNull()
+                val brushObj = if (!brushRaw.isNullOrBlank()) {
+                    runCatching { org.json.JSONObject(brushRaw) }.getOrNull()
+                } else {
+                    obj.optJSONObject("options")?.optJSONObject("brush")
+                }
+                if (brushObj != null) {
+                    syncBrushUiFromJson(brushObj)
+                }
+                if (mappedTool != null) {
+                    _uiState.update { it.copy(activeTool = mappedTool) }
                 }
                 showActionHud("Araç şablonu: $presetName")
+                if (onSynced != null && brushObj != null) {
+                    viewModelScope.launch(Dispatchers.Main) { onSynced(brushObj) }
+                }
             }.onFailure { err ->
                 showStatus("Araç şablonu uygulanamadı: ${translateEngineErrorTr(err)}", 3800L)
             }
@@ -11629,6 +11721,9 @@ class EditorViewModel : ViewModel() {
         paintExecutor.execute {
             runCatching {
                 val json = engine.resetBrushSettingsPro()
+                runCatching { org.json.JSONObject(json) }.getOrNull()?.let { obj ->
+                    syncBrushUiFromJson(obj, clearPreset = true)
+                }
                 showActionHud("Fırça varsayılana sıfırlandı")
                 if (onResult != null) viewModelScope.launch(Dispatchers.Main) { onResult(json) }
             }.onFailure { err ->
@@ -11819,6 +11914,12 @@ class EditorViewModel : ViewModel() {
             try {
                 runCatching {
                     val savedName = engine.defineBrushFromSelectionPro(name)
+                    val brushRaw = runCatching { engine.getBrushSettingsJson() }.getOrNull()
+                    if (!brushRaw.isNullOrBlank()) {
+                        runCatching { org.json.JSONObject(brushRaw) }.getOrNull()?.let { obj ->
+                            syncBrushUiFromJson(obj, presetName = savedName, switchToBrush = true)
+                        }
+                    }
                     _uiState.update {
                         it.copy(
                             activeBrushPresetName = savedName,

@@ -320,24 +320,38 @@ internal fun DrawRetouchProStudioPanel(
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // 1. Üst İnce Bağlam Satırı (sadece ilgili sekmede/araçta)
+                // 1. Üst İnce Bağlam Satırı — Aktif araca & sekmeye göre tüm 8 araç ayarı + Karıştırıcı + Canlı Degrade
                 when {
-                    drawerTab == 2 -> {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            DrawContextToggleChip("Oto Yükle", mixerAutoLoad) {
-                                vm.mixerBrushTogglePro("autoLoad", !mixerAutoLoad) { mixerAutoLoad = it }
+                    drawerTab == 2 || state.activeTool == ActiveTool.MIXER_BRUSH -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                DrawContextToggleChip("Oto Yükle", mixerAutoLoad) {
+                                    vm.mixerBrushTogglePro("autoLoad", !mixerAutoLoad) { mixerAutoLoad = it }
+                                }
+                                DrawContextToggleChip("Oto Temizle", mixerAutoClean) {
+                                    vm.mixerBrushTogglePro("autoClean", !mixerAutoClean) { mixerAutoClean = it }
+                                }
+                                DrawContextToggleChip("Tüm Katmanlar", mixerSampleAll) {
+                                    vm.mixerBrushTogglePro("sampleAllLayers", !mixerSampleAll) { mixerSampleAll = it }
+                                }
                             }
-                            DrawContextToggleChip("Oto Temizle", mixerAutoClean) {
-                                vm.mixerBrushTogglePro("autoClean", !mixerAutoClean) { mixerAutoClean = it }
+                            CompactSliderRow("Islaklık", "${state.mixerWet.roundToInt()}%", state.mixerWet, 0f..100f, 55f) {
+                                vm.updateMixerParams(wet = it)
                             }
-                            DrawContextToggleChip("Tüm Katmanlar", mixerSampleAll) {
-                                vm.mixerBrushTogglePro("sampleAllLayers", !mixerSampleAll) { mixerSampleAll = it }
+                            CompactSliderRow("Yük", "${state.mixerLoad.roundToInt()}%", state.mixerLoad, 0f..100f, 50f) {
+                                vm.updateMixerParams(load = it)
+                            }
+                            CompactSliderRow("Karışım", "${state.mixerMix.roundToInt()}%", state.mixerMix, 0f..100f, 50f) {
+                                vm.updateMixerParams(mix = it)
+                            }
+                            CompactSliderRow("Akış", "${state.mixerFlow.roundToInt()}%", state.mixerFlow, 1f..100f, 100f) {
+                                vm.updateMixerParams(flow = it)
                             }
                         }
                     }
@@ -378,7 +392,108 @@ internal fun DrawRetouchProStudioPanel(
                             }
                         }
                     }
-                    isBucketOrMagic -> {
+                    state.activeTool == ActiveTool.BG_ERASER -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("contiguous" to "Bitişik", "discontiguous" to "Serbest", "findEdges" to "Kenar Bul").forEach { (k, lbl) ->
+                                    DrawContextToggleChip(lbl, state.bgEraserLimits == k) {
+                                        vm.updateV183ToolSettings(bgLimits = k)
+                                    }
+                                }
+                                DrawContextToggleChip("Ön Rengi Koru", state.bgEraserProtectFg) {
+                                    vm.updateV183ToolSettings(bgProtectFg = !state.bgEraserProtectFg)
+                                }
+                            }
+                            CompactSliderRow("Tolerans", "${state.bgEraserTolerance.roundToInt()}", state.bgEraserTolerance, 1f..100f, 50f) {
+                                vm.updateV183ToolSettings(bgTol = it)
+                            }
+                        }
+                    }
+                    state.activeTool == ActiveTool.MAGIC_ERASER -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                DrawContextToggleChip("Bitişik", state.magicEraserContiguous) {
+                                    vm.updateV183ToolSettings(magicContiguous = !state.magicEraserContiguous)
+                                }
+                                DrawContextToggleChip("Tüm Katmanlar", state.magicEraserSampleAll) {
+                                    vm.updateV183ToolSettings(magicSampleAll = !state.magicEraserSampleAll)
+                                }
+                            }
+                            CompactSliderRow("Tolerans", "${state.magicEraserTolerance.roundToInt()}", state.magicEraserTolerance, 1f..200f, 50f) {
+                                vm.updateV183ToolSettings(magicTol = it)
+                            }
+                        }
+                    }
+                    state.activeTool == ActiveTool.ADJUST_BRUSH -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                DrawContextToggleChip("Ekle (+)", !state.adjBrushSubtract) {
+                                    vm.updateV183ToolSettings(adjSubtract = false)
+                                }
+                                DrawContextToggleChip("Maskeden Sil (-)", state.adjBrushSubtract) {
+                                    vm.updateV183ToolSettings(adjSubtract = true)
+                                }
+                                listOf(
+                                    "exposure" to "Pozlama",
+                                    "levels" to "Düzeyler",
+                                    "curves" to "Eğriler",
+                                    "hueSat" to "Renk-Doyg.",
+                                    "colorBalance" to "Renk Dengesi"
+                                ).forEach { (k, lbl) ->
+                                    DrawContextToggleChip(lbl, state.adjBrushKind == k) {
+                                        vm.updateV183ToolSettings(adjKind = k)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    state.activeTool == ActiveTool.RED_EYE -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            CompactSliderRow("Göz Bebeği", "${state.redEyePupilSize.roundToInt()}%", state.redEyePupilSize, 1f..100f, 50f) {
+                                vm.updateRedEyeParams(pupilSize = it)
+                            }
+                            CompactSliderRow("Karartma", "${state.redEyeDarken.roundToInt()}%", state.redEyeDarken, 1f..100f, 55f) {
+                                vm.updateRedEyeParams(darken = it)
+                            }
+                        }
+                    }
+                    state.activeTool == ActiveTool.COLOR_REPLACE -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("color" to "Renk", "hue" to "Ton", "saturation" to "Doyg.", "luminosity" to "Işık").forEach { (k, lbl) ->
+                                    DrawContextToggleChip(lbl, state.colorReplaceMode == k) {
+                                        vm.updateColorReplaceParams(mode = k)
+                                    }
+                                }
+                            }
+                            CompactSliderRow("Tolerans", "${state.colorReplaceTolerance.roundToInt()}", state.colorReplaceTolerance, 1f..100f, 32f) {
+                                vm.updateColorReplaceParams(tolerance = it)
+                            }
+                        }
+                    }
+                    state.activeTool == ActiveTool.REMOVE_TOOL -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            DrawContextToggleChip("Yeni Katman", state.removeNewLayer) {
+                                vm.updateRemoveToolSettings(newLayer = !state.removeNewLayer)
+                            }
+                        }
+                    }
+                    state.activeTool == ActiveTool.BUCKET -> {
                         CompactSliderRow(
                             label = "Tolerans",
                             valueText = "${s.bucketTolerance.roundToInt()}",
@@ -387,6 +502,16 @@ internal fun DrawRetouchProStudioPanel(
                             defaultValue = 32f,
                             onChange = { s.bucketTolerance = it }
                         )
+                    }
+                    state.activeTool == ActiveTool.BRUSH || state.activeTool == ActiveTool.ERASER || state.activeTool == ActiveTool.PAINT_ERASER -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            CompactSliderRow("Sertlik", "${(state.brushHardness * 100f).roundToInt()}%", state.brushHardness, 0f..1f, 0.8f) {
+                                vm.updateBrush(hardness = it)
+                            }
+                            CompactSliderRow("Akış", "${(state.brushFlow * 100f).roundToInt()}%", state.brushFlow, 0.05f..1f, 1f) {
+                                vm.updateBrush(flow = it)
+                            }
+                        }
                     }
                 }
 
@@ -542,10 +667,34 @@ internal fun DrawRetouchProStudioPanel(
                                 vm.resetBrushSettingsPro()
                             }
                         }
+                        }
                     }
 
-                    // SEKME 3: FIRÇALAR (Parça 1 Özel Fırça Preset & Grup Yönetimi)
+                    // SEKME 3: FIRÇALAR (Görsel Fırça Kartları + Özel Fırça Preset & Grup Yönetimi)
                     3 -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (brushPresets.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    brushPresets.forEach { (bName, isBuiltin, _) ->
+                                        VisualBrushCard(
+                                            name = bName,
+                                            isCustom = !isBuiltin,
+                                            selected = state.activeBrushPresetName == bName,
+                                            onClick = {
+                                                vm.selectBrushPresetPro(bName) { obj ->
+                                                    syncSessionBrushFromJson(s, obj)
+                                                }
+                                                s.showToolPopover = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         DrawFadedIconStrip {
                             DrawIconToolItem(Icons.Default.Tune, "Fırça Pro") {
                                 s.showToolPopover = false

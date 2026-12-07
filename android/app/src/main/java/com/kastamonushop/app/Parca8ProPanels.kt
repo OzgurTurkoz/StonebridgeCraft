@@ -23,9 +23,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -459,6 +462,147 @@ private fun PaletteSwatchTile(hex: String, selected: Boolean, onClick: () -> Uni
 // =========================================================================
 // 2. BRUSH DYNAMICS PRO & CUSTOM BRUSH PRESET STUDIO
 // =========================================================================
+internal fun syncSessionBrushFromJson(s: StudioSessionState, rawObj: org.json.JSONObject) {
+    val obj = rawObj.optJSONObject("brush") ?: rawObj
+    if (obj.has("spacing")) s.brushSpacing = obj.optDouble("spacing", s.brushSpacing.toDouble()).toFloat().coerceIn(0.05f, 2.0f)
+    obj.optJSONObject("scattering")?.let { sc ->
+        val j = sc.optJSONObject("scatter")?.optDouble("jitter", Double.NaN)
+        if (j != null && !j.isNaN()) s.brushScatter = j.toFloat().coerceIn(0f, 5f)
+        else if (sc.has("scatter")) s.brushScatter = sc.optDouble("scatter", s.brushScatter.toDouble()).toFloat().coerceIn(0f, 5f)
+    }
+    obj.optJSONObject("shapeDynamics")?.let { sd ->
+        sd.optJSONObject("size")?.let { if (it.has("jitter")) s.brushSizeJitter = it.optDouble("jitter", s.brushSizeJitter.toDouble()).toFloat().coerceIn(0f, 1f) }
+        sd.optJSONObject("angle")?.let { if (it.has("jitter")) s.brushAngleJitter = it.optDouble("jitter", s.brushAngleJitter.toDouble()).toFloat().coerceIn(0f, 1f) }
+    }
+    obj.optJSONObject("transfer")?.optJSONObject("opacity")?.let {
+        if (it.has("jitter")) s.brushOpacityJitter = it.optDouble("jitter", s.brushOpacityJitter.toDouble()).toFloat().coerceIn(0f, 1f)
+    }
+    obj.optJSONObject("smoothing")?.let { sm ->
+        if (sm.has("amount")) s.brushSmoothing = sm.optDouble("amount", s.brushSmoothing.toDouble()).toFloat().coerceIn(0f, 1f)
+        if (sm.has("pulledString")) s.brushPulledString = sm.optBoolean("pulledString", s.brushPulledString)
+    }
+    if (obj.has("roundness")) s.brushRoundness = obj.optDouble("roundness", s.brushRoundness.toDouble()).toFloat().coerceIn(0.05f, 1f)
+    if (obj.has("wetEdges")) s.brushWetEdges = obj.optBoolean("wetEdges", s.brushWetEdges)
+    if (obj.has("noise")) s.brushNoise = obj.optBoolean("noise", s.brushNoise)
+    obj.optJSONObject("colorDynamics")?.let { cd ->
+        if (cd.has("hueJitter")) s.brushHueJitter = cd.optDouble("hueJitter", s.brushHueJitter.toDouble()).toFloat().coerceIn(0f, 1f)
+        if (cd.has("saturationJitter")) s.brushSatJitter = cd.optDouble("saturationJitter", s.brushSatJitter.toDouble()).toFloat().coerceIn(0f, 1f)
+        if (cd.has("brightnessJitter")) s.brushBrightJitter = cd.optDouble("brightnessJitter", s.brushBrightJitter.toDouble()).toFloat().coerceIn(0f, 1f)
+    }
+    obj.optJSONObject("dualBrush")?.let { db ->
+        if (db.has("enabled")) s.brushDualEnabled = db.optBoolean("enabled", s.brushDualEnabled)
+        if (db.has("size")) s.brushDualSize = db.optDouble("size", s.brushDualSize.toDouble()).toFloat().coerceIn(2f, 200f)
+        if (db.has("scatter")) s.brushDualScatter = db.optDouble("scatter", s.brushDualScatter.toDouble()).toFloat().coerceIn(0f, 5f)
+    }
+    obj.optJSONObject("texture")?.let { tx ->
+        if (tx.has("enabled")) s.brushTextureEnabled = tx.optBoolean("enabled", s.brushTextureEnabled)
+    }
+}
+
+@Composable
+internal fun VisualBrushCard(
+    name: String,
+    isCustom: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val lower = name.lowercase()
+    val isSoft = lower.contains("soft") || lower.contains("airbrush") || lower.contains("blur") || lower.contains("yumuşak")
+    val isCalligraphy = lower.contains("calligraphy") || lower.contains("flat") || lower.contains("chisel") || lower.contains("kaligrafi")
+    val isTextured = lower.contains("pencil") || lower.contains("chalk") || lower.contains("charcoal") ||
+        lower.contains("pastel") || lower.contains("spatter") || lower.contains("dry") || lower.contains("rough") ||
+        lower.contains("noise") || lower.contains("tebeşir") || lower.contains("kömür")
+    val isFine = lower.contains("fine") || lower.contains("thin") || lower.contains("ince")
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) StudioV2Colors.AmberSoft else Color(0xFF1A1E28),
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) StudioDesignTokens.Accent else Color(0x22FFFFFF)
+        ),
+        modifier = modifier
+            .width(76.dp)
+            .height(68.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+            ) {
+                val w = size.width
+                val h = size.height
+                val strokeColor = if (selected) StudioV2Colors.Amber else Color.White
+                val path = Path().apply {
+                    moveTo(w * 0.12f, h * 0.72f)
+                    cubicTo(w * 0.32f, h * 0.12f, w * 0.68f, h * 0.88f, w * 0.88f, h * 0.28f)
+                }
+                when {
+                    isSoft -> {
+                        drawPath(path, strokeColor.copy(alpha = 0.14f), style = Stroke(width = 14f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        drawPath(path, strokeColor.copy(alpha = 0.30f), style = Stroke(width = 9f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        drawPath(path, strokeColor.copy(alpha = 0.85f), style = Stroke(width = 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    }
+                    isCalligraphy -> {
+                        val steps = 16
+                        for (i in 0..steps) {
+                            val t = i / steps.toFloat()
+                            val x = w * (0.14f + 0.72f * t)
+                            val y = h * (0.5f + 0.26f * kotlin.math.sin((t * 2.0 * Math.PI).toFloat()))
+                            drawLine(
+                                color = strokeColor.copy(alpha = 0.9f),
+                                start = Offset(x - 4.5f, y + 3.2f),
+                                end = Offset(x + 4.5f, y - 3.2f),
+                                strokeWidth = 3.0f,
+                                cap = StrokeCap.Butt
+                            )
+                        }
+                    }
+                    isTextured -> {
+                        val steps = 22
+                        for (i in 0..steps) {
+                            val t = i / steps.toFloat()
+                            val cx = w * (0.12f + 0.76f * t)
+                            val cy = h * (0.5f + 0.28f * kotlin.math.sin((t * 2.0 * Math.PI).toFloat()))
+                            val jitterX = ((i * 7 % 5) - 2) * 1.4f
+                            val jitterY = ((i * 11 % 5) - 2) * 1.3f
+                            val rad = 1.6f + (i % 3) * 0.9f
+                            drawCircle(
+                                color = strokeColor.copy(alpha = 0.55f + (i % 4) * 0.11f),
+                                radius = rad,
+                                center = Offset(cx + jitterX, cy + jitterY)
+                            )
+                        }
+                    }
+                    else -> {
+                        val sw = if (isFine) 2.2f else 5.2f
+                        drawPath(path, strokeColor.copy(alpha = 0.92f), style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    }
+                }
+            }
+            Text(
+                text = if (isCustom) "★ $name" else name,
+                fontSize = 9.5.sp,
+                lineHeight = 11.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) StudioV2Colors.Amber else StudioDesignTokens.TextPrimary,
+                maxLines = 2,
+                textAlign = TextAlign.Center,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
 @Composable
 private fun BrushDynamicsProPanel(
     vm: EditorViewModel,
@@ -518,6 +662,11 @@ private fun BrushDynamicsProPanel(
         )
 
         LaunchedEffect(Unit) {
+            vm.getBrushSettingsJsonAsync { raw ->
+                runCatching { org.json.JSONObject(raw) }.getOrNull()?.let { obj ->
+                    syncSessionBrushFromJson(s, obj)
+                }
+            }
             if (s.patList.isEmpty()) {
                 vm.listPatternsAsync { items ->
                     s.patList = items
@@ -560,7 +709,12 @@ private fun BrushDynamicsProPanel(
         LaunchedEffect(s.brushPresetsRefreshTick) {
             vm.listBrushPresetsAsync { engineBrushPresets = it }
         }
-        LaunchedEffect(s.brushTextureEnabled, s.brushTexturePatternId, s.brushTextureScale) {
+        var textureScaleFirstRun by remember { mutableStateOf(true) }
+        LaunchedEffect(s.brushTextureScale) {
+            if (textureScaleFirstRun) {
+                textureScaleFirstRun = false
+                return@LaunchedEffect
+            }
             if (s.brushTextureEnabled && s.brushTexturePatternId.isNotBlank()) {
                 kotlinx.coroutines.delay(120L)
                 vm.setBrushTexturePatternPro(s.brushTexturePatternId, s.brushTextureScale, true, silent = true)
@@ -570,19 +724,17 @@ private fun BrushDynamicsProPanel(
             Text("İçe Aktarılan & Motor Fırçaları (${engineBrushPresets.size})", color = StudioDesignTokens.TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 engineBrushPresets.forEach { (bName, isBuiltin, _) ->
-                    ProPill(
+                    VisualBrushCard(
+                        name = bName,
+                        isCustom = !isBuiltin,
                         selected = state.activeBrushPresetName == bName,
-                        onClick = { vm.selectBrushPresetPro(bName) },
-                        label = {
-                            Text(
-                                if (!isBuiltin) "★ $bName" else bName,
-                                fontSize = 10.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        onClick = {
+                            vm.selectBrushPresetPro(bName) { obj ->
+                                syncSessionBrushFromJson(s, obj)
+                            }
                         }
                     )
                 }
@@ -765,7 +917,7 @@ private fun BrushDynamicsProPanel(
                             color = StudioDesignTokens.TextPrimary,
                             fontSize = 11.sp,
                             modifier = Modifier
-                                .clickable { vm.selectToolPresetPro(tp.name) }
+                                .clickable { vm.selectToolPresetPro(tp.name) { obj -> syncSessionBrushFromJson(s, obj) } }
                                 .padding(vertical = 8.dp)
                         )
                         IconButton(
@@ -778,7 +930,11 @@ private fun BrushDynamicsProPanel(
                             Icon(Icons.Default.Edit, contentDescription = "Yeniden Adlandır", tint = Color(0xFF93C5FD), modifier = Modifier.size(15.dp))
                         }
                         IconButton(
-                            onClick = { vm.deleteToolPresetPro(tp.name) { reloadToolPresets() } },
+                            onClick = {
+                                s.confirmDestructiveAction = "'${tp.name}' araç şablonu silinsin mi?" to {
+                                    vm.deleteToolPresetPro(tp.name) { reloadToolPresets() }
+                                }
+                            },
                             modifier = Modifier.size(44.dp)
                         ) {
                             Icon(Icons.Default.Close, contentDescription = "Sil", tint = Color(0xFFFF8A8A), modifier = Modifier.size(14.dp))
@@ -904,24 +1060,16 @@ private fun BrushDynamicsProPanel(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val preset = CustomBrushPreset(
-                        id = "br_${System.currentTimeMillis()}",
-                        name = brushNameDraft.ifBlank { "Fırçam" },
-                        size = state.brushSize,
-                        hardness = state.brushHardness,
-                        opacity = state.brushOpacity,
-                        flow = state.brushFlow,
-                        spacing = s.brushSpacing,
-                        scatter = s.brushScatter,
-                        sizeJitter = s.brushSizeJitter,
-                        angleJitter = s.brushAngleJitter,
-                        opacityJitter = s.brushOpacityJitter
-                    )
-                    val next = listOf(preset) + savedBrushes
-                    Parca8Stores.saveBrushes(ctx, next)
-                    savedBrushes = next
+                    val nm = brushNameDraft.trim().ifBlank { "Fırçam ${engineBrushPresets.size + 1}" }
                     showSaveDialog = false
-                    vm.showActionHud("Fırça kaydedildi: ${preset.name}")
+                    vm.saveBrushPresetPro(
+                        name = nm,
+                        captureSize = true,
+                        toolSettings = true,
+                        captureColor = false
+                    ) {
+                        s.brushPresetsRefreshTick++
+                    }
                 }) { Text("Kaydet", color = StudioDesignTokens.Accent, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {

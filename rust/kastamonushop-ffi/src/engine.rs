@@ -12546,6 +12546,9 @@ impl KastamonuEngine {
             b.dual_brush.size = dual_brush_size.clamp(2.0, 200.0);
             b.dual_brush.scatter = dual_brush_scatter.clamp(0.0, 5.0);
             b.dual_brush.both_axes = true;
+            b.dual_brush.hardness = 0.65;
+            b.dual_brush.spacing = 0.35;
+            b.dual_brush.count = if b.dual_brush.scatter > 0.05 { 3 } else { 2 };
         }
         guard.session.tools.brush_changed();
         Ok(())
@@ -17893,6 +17896,11 @@ impl KastamonuEngine {
         enabled: bool,
     ) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
+        if !enabled {
+            guard.session.tools.brush.texture.enabled = false;
+            guard.session.tools.brush_changed();
+            return Ok(json!({"enabled": false}).to_string());
+        }
         let val = guard
             .session
             .execute(
@@ -17900,10 +17908,11 @@ impl KastamonuEngine {
                 json!({
                     "pattern": pattern_id.trim(),
                     "scale": scale.clamp(1.0, 1000.0) as f64,
-                    "enabled": enabled
+                    "enabled": true
                 }),
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.session.tools.brush_changed();
         Ok(val.to_string())
     }
 
@@ -17931,10 +17940,12 @@ impl KastamonuEngine {
             return Err(EngineError::InvalidParams { detail: "Fırça şablonu adı boş olamaz".into() });
         }
         let mut guard = self.core.lock();
+        guard.live_stroke = None;
         let val = guard
             .session
-            .execute("brush.presets.setCurrent", json!({ "name": nm }))
+            .execute("tools.setBrush", json!({ "preset": nm }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.custom_brush_spacing = true;
         Ok(val.to_string())
     }
 
@@ -20221,8 +20232,9 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard
             .session
-            .execute("brush.presets.setCurrent", json!({ "name": clean_name }))
+            .execute("tools.setBrush", json!({ "preset": clean_name }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.custom_brush_spacing = true;
         Ok(clean_name)
     }
 
@@ -25535,5 +25547,67 @@ LUT_3D_SIZE 2
         eng.move_brush_preset_pro("GrupFirca".into(), Some(String::new()), None)
             .expect("move back to ungrouped root");
         eng.delete_brush_preset_pro("GrupFirca".into()).expect("cleanup GrupFirca");
+    }
+
+    #[test]
+    fn test_v2984_brush_preset_selection_changes_engine_and_rendered_pixels() {
+        let eng = test_engine();
+        eng.new_document("brush_presets_verify".into(), 128, 128).expect("new_doc");
+        eng.add_layer("Draw".into()).expect("add layer");
+
+        let mut snapshots: Vec<(f32, f32, f32, f32, bool)> = Vec::new();
+        for preset in ["Hard Round", "Soft Round", "Hard Round Fine", "Calligraphy Flat", "Chalk"] {
+            let raw = eng.select_brush_preset_pro(preset.into()).expect("select preset");
+            let parsed: Value = serde_json::from_str(&raw).expect("valid JSON");
+            assert!(parsed.is_object(), "tools.setBrush must return brush JSON for {preset}");
+            let g = eng.core.lock();
+            let b = &g.session.tools.brush;
+            snapshots.push((b.size, b.hardness, b.roundness, b.spacing, b.scattering.enabled));
+        }
+        // Verify distinct brush properties across the 5 built-in presets
+        assert!(
+            (snapshots[0].1 - snapshots[1].1).abs() > 0.3,
+            "Hard Round vs Soft Round hardness must differ: {:?} vs {:?}",
+            snapshots[0],
+            snapshots[1]
+        );
+        assert!(
+            (snapshots[0].0 - snapshots[2].0).abs() > 1.0,
+            "Hard Round vs Hard Round Fine size must differ: {:?} vs {:?}",
+            snapshots[0],
+            snapshots[2]
+        );
+        assert!(
+            snapshots[3].2 < 0.8,
+            "Calligraphy Flat roundness must be flat (< 0.8): {:?}",
+            snapshots[3]
+        );
+
+        // Draw identical stroke with Hard Round vs Soft Round and verify pixel buffers differ byte-for-byte
+        let render_with_preset = |preset_name: &str| -> Vec<u8> {
+            let e = test_engine();
+            e.new_document("cmp".into(), 128, 128).expect("new_doc");
+            e.add_layer("L".into()).expect("add layer");
+            e.select_brush_preset_pro(preset_name.into()).expect("select");
+            e.begin_live_stroke(
+                StrokeSample { x: 24.0, y: 64.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+                "#FF3300".into(),
+                false,
+            )
+            .expect("begin");
+            e.push_live_stroke(vec![
+                StrokeSample { x: 64.0, y: 64.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+                StrokeSample { x: 104.0, y: 64.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+            ])
+            .expect("push");
+            e.finish_live_stroke().expect("finish");
+            let g = e.core.lock();
+            let flat = photocraft_compose::flatten(g.active_document().unwrap().as_ref());
+            flat.px.iter().flat_map(|c| c.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect()
+        };
+
+        let hard_px = render_with_preset("Hard Round");
+        let soft_px = render_with_preset("Soft Round");
+        assert_ne!(hard_px, soft_px, "Hard Round and Soft Round strokes must produce distinct RGBA pixel buffers");
     }
 }
