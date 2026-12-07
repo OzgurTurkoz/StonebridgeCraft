@@ -11985,12 +11985,23 @@ impl KastamonuEngine {
         Ok(b)
     }
 
-    /// Edge-aware Quick Selection Brush (`select.quick` with `enhanceEdge: true`).
+    /// Edge-aware Quick Selection Brush (`select.quick`, defaults to `enhanceEdge: true`).
     pub fn select_quick_stroke(
         &self,
         samples: Vec<StrokeSample>,
         size: f32,
         subtract: bool,
+    ) -> Result<Option<SelectionBounds>, EngineError> {
+        self.select_quick_stroke_pro(samples, size, subtract, true)
+    }
+
+    /// Quick Selection Brush with configurable `enhanceEdge` (true = soft/refined edge, false = crisp hard edge for graphics/icons).
+    pub fn select_quick_stroke_pro(
+        &self,
+        samples: Vec<StrokeSample>,
+        size: f32,
+        subtract: bool,
+        enhance_edge: bool,
     ) -> Result<Option<SelectionBounds>, EngineError> {
         if samples.is_empty() {
             return Ok(self.get_selection_bounds());
@@ -12011,7 +12022,7 @@ impl KastamonuEngine {
                     "size": size.clamp(1.0, 400.0) as f64,
                     "mode": mode,
                     "sampleAllLayers": true,
-                    "enhanceEdge": true
+                    "enhanceEdge": enhance_edge
                 }),
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
@@ -19609,8 +19620,146 @@ impl KastamonuEngine {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
-        let _ = guard.session.execute("select.deselect", json!({}));
+        if let Err(e) = guard.session.execute("select.deselect", json!({})) {
+            eprintln!("[layer_via_cut_pro] select.deselect warning: {e}");
+        }
         collapse_history_since(&mut guard.session, before_past, Some("Katmana Kes"));
+        guard.mark_selection_dirty();
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    // =========================================================================
+    // v2.9.79 Seç & Maskele Uzmanlaştırma Parça 2 — 12 Upstream Motor Komutu
+    // =========================================================================
+
+    pub fn vector_mask_action_pro(&self, action: String) -> Result<DocumentInfo, EngineError> {
+        let (cmd, params) = match action.as_str() {
+            "revealAll" => ("layer.vectorMask.revealAll", json!({})),
+            "hideAll" => ("layer.vectorMask.hideAll", json!({})),
+            "currentPath" => ("layer.vectorMask.currentPath", json!({"name": "work"})),
+            "fromPath" => ("layer.vectorMask.fromPath", json!({"name": "work"})),
+            "toggleEnabled" => ("layer.vectorMask.enabled", json!({})),
+            "toggleLinked" => ("layer.vectorMask.linked", json!({})),
+            "invert" => ("layer.vectorMask.edit", json!({"invert": true})),
+            _ => {
+                return Err(EngineError::InvalidParams {
+                    detail: format!("Bilinmeyen vektör maske aksiyonu: {action}"),
+                });
+            }
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute(cmd, params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn edit_vector_mask_props_pro(
+        &self,
+        density_pct: f32,
+        feather_px: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute(
+                "layer.vectorMask.edit",
+                json!({
+                    "density": density_pct.clamp(0.0, 100.0) as f64,
+                    "feather": feather_px.clamp(0.0, 1000.0) as f64
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn get_vector_mask_info_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("layer.vectorMask.info", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        serde_json::to_string(&val)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })
+    }
+
+    pub fn selection_to_work_path_pro(&self, tolerance_px: f32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute(
+                "select.toWorkPath",
+                json!({"tolerance": tolerance_px.clamp(0.5, 10.0) as f64}),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn selection_to_shape_layer_pro(&self, tolerance_px: f32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute(
+                "select.convertToShape",
+                json!({"tolerance": tolerance_px.clamp(0.5, 10.0) as f64}),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn toggle_layer_mask_linked_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("layer.layerMask.linked", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn move_layer_mask_to_pro(
+        &self,
+        target_layer_id: u64,
+        copy_mask: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let src_id = guard
+            .session
+            .active()
+            .and_then(|ds| ds.active_layer())
+            .ok_or_else(|| EngineError::CommandFailed {
+                detail: "Aktif katman seçili değil".into(),
+            })?
+            .0;
+        guard
+            .session
+            .execute(
+                "layer.layerMask.moveTo",
+                json!({
+                    "layer": src_id,
+                    "to": target_layer_id,
+                    "copy": copy_mask
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -24803,5 +24952,52 @@ LUT_3D_SIZE 2
             let rot_deg = b.atan2(a).to_degrees();
             assert!((rot_deg - 30.0).abs() < 1.0, "SmartObject rot_deg must remain ~30 deg, got {rot_deg}");
         }
+    }
+
+    #[test]
+    fn test_v2979_select_mask_part2_vector_mask_workpath_and_linked() {
+        let eng = test_engine();
+        eng.new_document("select_mask_p2".into(), 200, 200).expect("new_doc");
+        eng.add_layer("Obj1".into()).expect("add layer 1");
+        eng.fill_selection_pixels("#FF5533".into()).expect("fill layer 1");
+
+        // 1. select_rect -> selection_to_work_path_pro -> vector_mask_action_pro("currentPath") -> edit props -> info -> toggles
+        eng.select_rect(30, 30, 100, 80, false, "replace".into()).expect("select_rect");
+        eng.selection_to_work_path_pro(2.0).expect("toWorkPath");
+        eng.vector_mask_action_pro("currentPath".into()).expect("vectorMask currentPath");
+        eng.edit_vector_mask_props_pro(75.0, 4.0).expect("edit vector mask props");
+        let vm_json = eng.get_vector_mask_info_json().expect("vector mask info");
+        let vm_val: Value = serde_json::from_str(&vm_json).expect("parse vm json");
+        let density = vm_val.get("density").and_then(Value::as_f64).unwrap_or(-1.0);
+        let feather = vm_val.get("feather").and_then(Value::as_f64).unwrap_or(-1.0);
+        assert!((density - 75.0).abs() < 1.0, "expected density ~75, got {density} ({vm_json})");
+        assert!((feather - 4.0).abs() < 0.5, "expected feather ~4, got {feather} ({vm_json})");
+        eng.vector_mask_action_pro("toggleEnabled".into()).expect("toggleEnabled");
+        eng.vector_mask_action_pro("toggleLinked".into()).expect("toggleLinked");
+
+        // 2. select_rect -> selection_to_shape_layer_pro -> new Shape layer created
+        let before_layers = eng.get_layers().expect("layers before shape").len();
+        eng.select_rect(40, 40, 80, 60, false, "replace".into()).expect("select_rect 2");
+        eng.selection_to_shape_layer_pro(2.0).expect("convertToShape");
+        let after_layers = eng.get_layers().expect("layers after shape");
+        assert!(after_layers.len() > before_layers, "selection_to_shape_layer_pro must create a new Shape layer");
+
+        // 3. add_layer_mask -> toggle_layer_mask_linked_pro -> move_layer_mask_to_pro(target_id, true)
+        eng.add_layer("Target".into()).expect("add target layer");
+        let target_id = eng.get_layers().expect("layers").into_iter().find(|l| l.is_active).expect("target").id;
+        eng.add_layer("MaskedSrc".into()).expect("add src layer");
+        eng.fill_selection_pixels("#33AAFF".into()).expect("fill src");
+        eng.add_layer_mask("revealAll".into()).expect("add mask");
+        eng.toggle_layer_mask_linked_pro().expect("toggle layer mask linked");
+        eng.move_layer_mask_to_pro(target_id, true).expect("copy layer mask to target");
+        let target_after = eng.get_layers().expect("layers").into_iter().find(|l| l.id == target_id).expect("target");
+        assert!(target_after.has_mask, "target layer must have copied mask");
+
+        // 4. layer_via_cut_pro clears selection_bounds and marks selection dirty
+        eng.add_layer("CutSrc".into()).expect("add cut src");
+        eng.fill_selection_pixels("#88CC22".into()).expect("fill cut src");
+        eng.select_rect(20, 20, 60, 60, false, "replace".into()).expect("select for cut");
+        eng.layer_via_cut_pro().expect("layer_via_cut_pro");
+        assert!(eng.get_selection_bounds().is_none(), "selection_bounds must be None after layer_via_cut_pro");
     }
 }

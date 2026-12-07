@@ -1045,7 +1045,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                         if (t == ActiveTool.SELECT_LASSO || t == ActiveTool.SELECT_MAGNETIC_LASSO) {
                             vm.applyLassoSelection(samples, magnetic = (t == ActiveTool.SELECT_MAGNETIC_LASSO))
                         } else if (t == ActiveTool.SELECT_QUICK || t == ActiveTool.SELECT_BRUSH_ADD || t == ActiveTool.SELECT_BRUSH_SUB) {
-                            vm.applySelectionStroke(samples)
+                            vm.applySelectionStroke(samples, enhanceEdge = s.quickSelectEnhanceEdge)
                         } else if (t == ActiveTool.PENCIL) {
                             vm.applyPencilStroke(samples)
                         } else if (t == ActiveTool.BG_ERASER) {
@@ -3470,67 +3470,74 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     shadowElevation = 6.dp
                 ) {
                     Row(
-                        modifier = Modifier
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // Pinned left: × Bırak never scrolls off-screen
                         Row(
                             modifier = Modifier
                                 .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0x2EFF5252))
                                 .clickable { vm.deselect() }
                                 .padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Seçimi Bırak", tint = Color(0xFFFF8A8A), modifier = Modifier.size(14.dp))
-                            Text("Seçimi Bırak", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.Default.Close, contentDescription = "Bırak", tint = Color(0xFFFF8A8A), modifier = Modifier.size(14.dp))
+                            Text("Bırak", color = Color(0xFFFFB4B4), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
-                        Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { vm.selectInverse() }
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center
+                        Spacer(Modifier.width(4.dp))
+                        Box(Modifier.width(1.dp).height(16.dp).background(Color(0x33FFFFFF)))
+                        Spacer(Modifier.width(4.dp))
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Ters Çevir", color = Color(0xFFF59E0B), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        }
-                        Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { vm.floatSelectionPro(copy = false) }
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("Yüzdür", color = Color(0xFF93C5FD), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        }
-                        Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { vm.floatSelectionPro(copy = true) }
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("Kopya", color = Color(0xFF6EE7B7), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        }
-                        Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { vm.dropFloatingSelectionPro() }
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("Sabitle", color = Color(0xFFE2E8F0), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { vm.selectInverse() }
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Ters Çevir", color = Color(0xFFF59E0B), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+                            }
+                            Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { vm.floatSelectionPro(copy = false) }
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Yüzdür", color = Color(0xFF93C5FD), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+                            }
+                            Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { vm.floatSelectionPro(copy = true) }
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Kopya", color = Color(0xFF6EE7B7), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+                            }
+                            Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { vm.dropFloatingSelectionPro() }
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Sabitle", color = Color(0xFFE2E8F0), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }

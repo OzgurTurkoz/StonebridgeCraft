@@ -212,6 +212,9 @@ internal class StudioSessionState {
 
     var maskDensity by mutableFloatStateOf(100f)
     var maskFeather by mutableFloatStateOf(0f)
+    var quickSelectEnhanceEdge by mutableStateOf(true)
+    var vectorMaskDensity by mutableFloatStateOf(100f)
+    var vectorMaskFeather by mutableFloatStateOf(0f)
 
     var mattingRadius by mutableFloatStateOf(2f)
     var mattingAmount by mutableFloatStateOf(80f)

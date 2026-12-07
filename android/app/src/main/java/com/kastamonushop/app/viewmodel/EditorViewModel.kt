@@ -1817,7 +1817,7 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun applySelectionStroke(samples: List<StrokeSample>) {
+    fun applySelectionStroke(samples: List<StrokeSample>, enhanceEdge: Boolean = true) {
         if (samples.isEmpty()) return
         val s = _uiState.value
         val tool = s.activeTool
@@ -1830,14 +1830,14 @@ class EditorViewModel : ViewModel() {
             try {
             runCatching {
                 val b = when (tool) {
-                    ActiveTool.SELECT_QUICK -> engine.selectQuickStroke(samples, size, sub)
+                    ActiveTool.SELECT_QUICK -> engine.selectQuickStrokePro(samples, size, sub, enhanceEdge)
                     ActiveTool.SELECT_BRUSH_ADD -> engine.paintSelectionStroke(samples, size, false)
                     ActiveTool.SELECT_BRUSH_SUB -> engine.paintSelectionStroke(samples, size, true)
                     else -> return@runCatching
                 }
                 val info = engine.getDocumentInfo()
-                _uiState.update { it.copy(docInfo = info, selectionBounds = b, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(docInfo = info, selectionBounds = b, isBusy = false) }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Seçim fırçası hatası: ${translateEngineErrorTr(err)}", 3000L)
@@ -7536,16 +7536,17 @@ class EditorViewModel : ViewModel() {
         enqueueProxyJob(ProxyJob.MaskProps(densityPct, featherPx))
     }
 
-    fun applyLayerMaskProps(densityPct: Float, featherPx: Float) {
+    fun applyLayerMaskProps(densityPct: Float, featherPx: Float, onDone: (() -> Unit)? = null) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             try {
             runCatching {
                 val info = engine.applyLayerMaskProps(densityPct, featherPx)
                 val layers = engine.getLayers()
-                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 showStatus("Maske ayarları uygulandı", 1600L)
+                if (onDone != null) viewModelScope.launch(Dispatchers.Main) { onDone() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Maske hatası: ${translateEngineErrorTr(err)}", 4200L)
@@ -11276,11 +11277,186 @@ class EditorViewModel : ViewModel() {
                             isBusy = false
                         )
                     }
-                    refreshLayerThumbnails(force = false)
+                    refreshLayerThumbnails(force = true)
                     showActionHud("Seçim yeni katmana kesildi")
                 }.onFailure { err ->
                     _uiState.update { it.copy(isBusy = false) }
                     showStatus("Katmana kesilemedi: ${translateEngineErrorTr(err)}", 3400L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    // =========================================================================
+    // v2.9.79 Seç & Maskele Uzmanlaştırma Parça 2 — Vektör Maske, Yol/Şekil, Maske Zinciri/Aktarım
+    // =========================================================================
+
+    fun vectorMaskActionPro(action: String, onDone: (() -> Unit)? = null) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.vectorMaskActionPro(action)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(_uiState.value.allLayerBounds)
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false)
+                    }
+                    refreshLayerThumbnails(force = true)
+                    val msg = when (action) {
+                        "revealAll" -> "Vektör maske: Tümünü Göster"
+                        "hideAll" -> "Vektör maske: Tümünü Gizle"
+                        "currentPath", "fromPath" -> "Çalışma yolundan vektör maske oluşturuldu"
+                        "toggleEnabled" -> "Vektör maske durumu değiştirildi"
+                        "toggleLinked" -> "Vektör maske zinciri değiştirildi"
+                        "invert" -> "Vektör maske ters çevrildi"
+                        else -> "Vektör maske güncellendi"
+                    }
+                    showActionHud(msg)
+                    if (onDone != null) viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Vektör maske hatası: ${translateEngineErrorTr(err)}", 3400L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun editVectorMaskPropsPro(densityPct: Float, featherPx: Float) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.editVectorMaskPropsPro(densityPct, featherPx)
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    showActionHud("Vektör maske ayarları uygulandı")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Vektör maske ayar hatası: ${translateEngineErrorTr(err)}", 3400L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun getVectorMaskInfoAsync(
+        onResult: (enabled: Boolean, linked: Boolean, density: Float, feather: Float, exists: Boolean) -> Unit
+    ) {
+        paintExecutor.execute {
+            val parsed = runCatching {
+                val raw = engine.getVectorMaskInfoJson()
+                val obj = org.json.JSONObject(raw)
+                val enabled = obj.optBoolean("enabled", true)
+                val linked = obj.optBoolean("linked", true)
+                val density = obj.optDouble("density", 100.0).toFloat()
+                val feather = obj.optDouble("feather", 0.0).toFloat()
+                Triple(Pair(enabled, linked), Pair(density, feather), true)
+            }.getOrElse {
+                Triple(Pair(true, true), Pair(100f, 0f), false)
+            }
+            viewModelScope.launch(Dispatchers.Main) {
+                onResult(
+                    parsed.first.first,
+                    parsed.first.second,
+                    parsed.second.first,
+                    parsed.second.second,
+                    parsed.third
+                )
+            }
+        }
+    }
+
+    fun selectionToWorkPathPro(tolerancePx: Float = 2f) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.selectionToWorkPathPro(tolerancePx)
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, isBusy = false) }
+                    showActionHud("Seçim çalışma yoluna çevrildi")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Yola çevirme hatası: ${translateEngineErrorTr(err)}", 3400L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun selectionToShapeLayerPro(tolerancePx: Float = 2f) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.selectionToShapeLayerPro(tolerancePx)
+                    val layers = engine.getLayers()
+                    val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(_uiState.value.allLayerBounds)
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update {
+                        it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false)
+                    }
+                    refreshLayerThumbnails(force = true)
+                    showActionHud("Seçimden vektör şekil katmanı oluşturuldu")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Şekle çevirme hatası: ${translateEngineErrorTr(err)}", 3400L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun toggleLayerMaskLinkedPro() {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.toggleLayerMaskLinkedPro()
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    showActionHud("Maske zinciri değiştirildi")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Maske zincir hatası: ${translateEngineErrorTr(err)}", 3400L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun moveLayerMaskToPro(targetLayerId: ULong, copy: Boolean) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.moveLayerMaskToPro(targetLayerId, copy)
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    refreshLayerThumbnails(force = true)
+                    showActionHud(if (copy) "Maske hedef katmana kopyalandı" else "Maske hedef katmana taşındı")
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Maske aktarım hatası: ${translateEngineErrorTr(err)}", 3400L)
                 }
             } finally {
                 _uiState.update { it.copy(isBusy = false) }
