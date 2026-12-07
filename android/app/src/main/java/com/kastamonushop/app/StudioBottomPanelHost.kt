@@ -2058,7 +2058,7 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.FACE_PORTRAIT_PRO_EDIT -> FacePortraitProPanel(
                     vm = vm,
                     s = s,
-                    onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
                 )
                 BottomPanel.COLOR_SAMPLERS_PRO_EDIT -> ColorSamplersProPanel(
                     vm = vm,

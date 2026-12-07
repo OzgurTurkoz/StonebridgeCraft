@@ -340,6 +340,10 @@ fun StonebridgeStudioScreen(
     var panelOpenProxyTick by remember { mutableLongStateOf(0L) }
     var panelListeningForProxy by remember { mutableStateOf(false) }
     LaunchedEffect(s.activePanel) {
+        if (s.activePanel == BottomPanel.DOCK) {
+            s.returnPanelAfterSubPanel = null
+            s.returnToolAfterSubPanel = null
+        }
         s.singleFingerPanMode = false
         s.panelHasUnsavedEdits = false
         panelListeningForProxy = false
@@ -347,6 +351,37 @@ fun StonebridgeStudioScreen(
         androidx.compose.runtime.withFrameNanos { }
         panelOpenProxyTick = state.proxyEditTick
         panelListeningForProxy = s.activePanel != BottomPanel.DOCK
+    }
+    LaunchedEffect(state.effectTargetChangeTick) {
+        if (state.effectTargetChangeTick <= 0) return@LaunchedEffect
+        when (s.activePanel) {
+            BottomPanel.CURVES_LIVE -> if (!s.isCurvesIdentity()) vm.updateProxyAdjustment("curves", s.buildCurvesProJson())
+            BottomPanel.LEVELS_LIVE -> vm.updateProxyAdjustment("levels", s.buildLevelsProJson())
+            BottomPanel.LIGHT_LIVE -> vm.updateProxyAdjustment(
+                "brightnessContrast",
+                """{"brightness":${s.brightnessVal.roundToInt()},"contrast":${s.contrastVal.roundToInt()}}"""
+            )
+            BottomPanel.COLOR_LIVE -> vm.updateProxyAdjustment(
+                "hueSaturation",
+                """{"hue":${s.hueVal.roundToInt()},"saturation":${s.saturationVal.roundToInt()},"lightness":0}"""
+            )
+            BottomPanel.CAMERA_LIGHT_LIVE -> vm.updateProxyCameraRawJson(buildCameraRawProJson(s))
+            BottomPanel.HSL_MIXER_LIVE -> vm.updateProxyHslMixer(s.hslHue, s.hslSat, s.hslLum)
+            BottomPanel.BLUR_EDIT -> vm.updateProxyBlur(s.blurRadiusVal)
+            BottomPanel.SHARPEN_EDIT -> vm.updateProxySharpen(s.sharpenAmountVal)
+            BottomPanel.PUPPET_WARP_EDIT -> if (s.puppetPins.isNotEmpty()) {
+                vm.updateProxyPuppetWarp(s.puppetPins, s.puppetMode, s.puppetDensity, s.puppetExpansion)
+            }
+            BottomPanel.COLOR_BAL_LIVE,
+            BottomPanel.LUT_IMPORT_EDIT,
+            BottomPanel.BW_PRO_EDIT,
+            BottomPanel.SELECTIVE_COLOR_EDIT,
+            BottomPanel.CHANNEL_MIXER_EDIT,
+            BottomPanel.GRADIENT_MAP_EDIT,
+            BottomPanel.PHOTO_FILTER_EDIT,
+            BottomPanel.TILT_IRIS_PRO_EDIT -> vm.replayLastProxyPreview()
+            else -> Unit
+        }
     }
     LaunchedEffect(state.proxyEditTick) {
         if (panelListeningForProxy &&
@@ -4522,6 +4557,27 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                     fontSize = 10.5.sp
                                 )
                             }
+                        )
+                    }
+
+                    // v2.9.88: Global Efekt Hedef Modu (Sadece Seçili Katman ↔ Tüm Katmanlar)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ProPill(
+                            selected = !state.effectTargetAllLayers,
+                            onClick = { vm.setEffectTargetAllLayers(false) },
+                            label = { Text("Sadece Seçili Katman", fontSize = 10.sp) }
+                        )
+                        ProPill(
+                            selected = state.effectTargetAllLayers,
+                            onClick = { vm.setEffectTargetAllLayers(true) },
+                            label = { Text("Tüm Katmanlar", fontSize = 10.sp) }
                         )
                     }
 

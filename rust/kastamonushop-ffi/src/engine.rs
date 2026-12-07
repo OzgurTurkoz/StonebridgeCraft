@@ -1500,6 +1500,7 @@ pub(crate) struct EngineCore {
     mask_paint_mode: bool,
     mask_view_mode: Option<String>,
     radial_symmetry: Option<RadialSymmetryConfig>,
+    pub effect_target_all_layers: bool,
 }
 
 impl EngineCore {
@@ -1558,6 +1559,7 @@ impl EngineCore {
             mask_paint_mode: false,
             mask_view_mode: None,
             radial_symmetry: None,
+            effect_target_all_layers: false,
         }
     }
 
@@ -2798,6 +2800,159 @@ fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_proxy: u32) -> 
         fs_blur_cache: None,
     });
     Ok(())
+}
+
+fn prepare_proxy_session_for_target(
+    proxy: &ProxyPreviewSession,
+    active_id: Option<LayerId>,
+    all_layers: bool,
+    for_adjustment_layer: bool,
+) -> Session {
+    let mut ps = Session::new();
+    ps.add_document((*proxy.base_doc).clone(), None);
+    ps.set_active(0);
+    if all_layers {
+        if for_adjustment_layer {
+            if let Some(top_id) = ps.active().and_then(|ds| ds.doc().layers.last().map(|l| l.id)) {
+                ps.set_active_layer(Some(top_id));
+            }
+        } else {
+            let _ = ps.execute("layer.stampVisible", json!({}));
+        }
+    } else {
+        if let Some(aid) = active_id {
+            ps.set_active_layer(Some(aid));
+        }
+        if !for_adjustment_layer {
+            let needs_rasterize = ps
+                .active()
+                .and_then(|ds| {
+                    let lid = ds.active_layer()?;
+                    ds.doc().layer(lid).map(|l| {
+                        matches!(
+                            l.content,
+                            LayerContent::Smart(_) | LayerContent::Text(_) | LayerContent::Shape(_)
+                        )
+                    })
+                })
+                .unwrap_or(false);
+            if needs_rasterize {
+                let _ = ps.execute("layer.rasterize.layer", json!({}));
+            }
+        }
+    }
+    ps
+}
+
+fn apply_adjustment_clipping_if_single(session: &mut Session, all_layers: bool) {
+    if !all_layers {
+        let has_layer_below = session
+            .active()
+            .and_then(|ds| {
+                let lid = ds.active_layer()?;
+                ds.doc()
+                    .layers
+                    .iter()
+                    .position(|l| l.id == lid)
+                    .map(|idx| idx > 0)
+            })
+            .unwrap_or(false);
+        if has_layer_below {
+            let _ = session.execute("layer.createClippingMask", json!({}));
+        }
+    }
+}
+
+fn prepare_commit_target_for_adjustment(session: &mut Session, all_layers: bool) {
+    if all_layers {
+        if let Some(top_id) = session.active().and_then(|ds| ds.doc().layers.last().map(|l| l.id)) {
+            session.set_active_layer(Some(top_id));
+        }
+    }
+}
+
+fn prepare_commit_target_for_filter(
+    session: &mut Session,
+    all_layers: bool,
+    require_raster: bool,
+) -> Result<LayerId, EngineError> {
+    if all_layers {
+        session
+            .execute("layer.stampVisible", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+    } else if require_raster {
+        let needs_rasterize = session
+            .active()
+            .and_then(|ds| {
+                let lid = ds.active_layer()?;
+                ds.doc().layer(lid).map(|l| {
+                    matches!(
+                        l.content,
+                        LayerContent::Smart(_) | LayerContent::Text(_) | LayerContent::Shape(_)
+                    )
+                })
+            })
+            .unwrap_or(false);
+        if needs_rasterize {
+            session
+                .execute("layer.rasterize.layer", json!({}))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
+    }
+    let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+    ds.active_layer()
+        .or_else(|| find_primary_photo_raster_layer(ds.doc(), None).map(|(id, _)| id))
+        .ok_or_else(|| EngineError::CommandFailed {
+            detail: "İşlem uygulanacak katman bulunamadı".into(),
+        })
+}
+
+fn execute_filter_cmd_with_target(
+    session: &mut Session,
+    all_layers: bool,
+    cmd: &str,
+    params: Value,
+    history_label: Option<&str>,
+) -> Result<(), EngineError> {
+    let before_past = history_past_len(session);
+    if all_layers {
+        session
+            .execute("layer.stampVisible", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = session.execute(cmd, params) {
+            rollback_history_to(session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        collapse_history_since(session, before_past, history_label);
+        return Ok(());
+    }
+    match session.execute(cmd, params.clone()) {
+        Ok(_) => Ok(()),
+        Err(first_err) => {
+            let can_rasterize = session
+                .active()
+                .and_then(|ds| {
+                    let lid = ds.active_layer()?;
+                    ds.doc().layer(lid).map(|l| {
+                        matches!(
+                            l.content,
+                            LayerContent::Smart(_) | LayerContent::Text(_) | LayerContent::Shape(_)
+                        )
+                    })
+                })
+                .unwrap_or(false);
+            if can_rasterize && session.execute("layer.rasterize.layer", json!({})).is_ok() {
+                if let Err(e2) = session.execute(cmd, params) {
+                    rollback_history_to(session, before_past);
+                    return Err(EngineError::CommandFailed { detail: e2.to_string() });
+                }
+                collapse_history_since(session, before_past, history_label);
+                Ok(())
+            } else {
+                Err(EngineError::CommandFailed { detail: first_err.to_string() })
+            }
+        }
+    }
 }
 
 fn run_hsl_mixer_on_doc(doc: &mut Document, target_id: LayerId, hsl_hue: &[f32], hsl_sat: &[f32], hsl_lum: &[f32]) {
@@ -4411,6 +4566,8 @@ impl KastamonuEngine {
         expansion: f32,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
@@ -4421,9 +4578,7 @@ impl KastamonuEngine {
             (p.dst_x - p.src_x).hypot(p.dst_y - p.src_y) > 0.5
                 || p.rotate_deg.is_some_and(|r| r.abs() > 0.1)
         });
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         if !pins.is_empty() && any_changed {
             let mode_str = match mode.as_str() {
                 "rigid" | "distort" | "normal" => mode.as_str(),
@@ -4450,10 +4605,7 @@ impl KastamonuEngine {
                     Value::Object(obj)
                 })
                 .collect();
-            let target_id = ps
-                .active()
-                .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id));
-            if let Some(tid) = target_id {
+            if let Some(tid) = ps.active().and_then(|ds| ds.active_layer()) {
                 ps.set_active_layer(Some(tid));
                 let _ = ps.execute(
                     "edit.puppetWarp",
@@ -4479,16 +4631,20 @@ impl KastamonuEngine {
         expansion: f32,
     ) -> Result<Vec<f32>, EngineError> {
         let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|d| d.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_ref() else {
             return Ok(Vec::new());
         };
         let scale = proxy.scale as f64;
         let inv_scale = if scale > 1e-5 { 1.0 / scale } else { 1.0 };
-        let doc = &proxy.base_doc;
-        let target_id = find_primary_photo_raster_layer(doc, guard.session.active().and_then(|d| d.active_layer()))
-            .map(|(id, _)| id);
-        let Some(tid) = target_id else {
+        let ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        let Some(ds) = ps.active() else {
+            return Ok(Vec::new());
+        };
+        let doc = ds.doc();
+        let Some(tid) = ds.active_layer() else {
             return Ok(Vec::new());
         };
         let Some(layer) = doc.layer(tid) else {
@@ -4581,27 +4737,19 @@ impl KastamonuEngine {
                 Value::Object(obj)
             })
             .collect();
-        let target_id = {
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            find_primary_photo_raster_layer(ds.doc(), ds.active_layer())
-                .map(|(id, _)| id)
-                .ok_or_else(|| EngineError::CommandFailed {
-                    detail: "Kukla bükme uygulanacak fotoğraf katmanı bulunamadı".into(),
-                })?
-        };
-        guard.session.set_active_layer(Some(target_id));
-        guard
-            .session
-            .execute(
-                "edit.puppetWarp",
-                json!({
-                    "pins": pin_json,
-                    "mode": mode_str,
-                    "density": dens_str,
-                    "expansion": (expansion as f64).clamp(-20.0, 60.0),
-                }),
-            )
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let all_layers = guard.effect_target_all_layers;
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "edit.puppetWarp",
+            json!({
+                "pins": pin_json,
+                "mode": mode_str,
+                "density": dens_str,
+                "expansion": (expansion as f64).clamp(-20.0, 60.0),
+            }),
+            Some("Kukla Bükme"),
+        )?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -5128,21 +5276,17 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.proxy_preview = None;
         guard.dismiss_compare();
-        let target_id = {
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            find_primary_photo_raster_layer(ds.doc(), ds.active_layer())
-                .map(|(id, _)| id)
-                .ok_or_else(|| EngineError::CommandFailed {
-                    detail: "Bulanıklaştırma uygulanacak fotoğraf katmanı bulunamadı".into(),
-                })?
-        };
-        guard
-            .session
-            .edit("Bulanıklaştırma", |doc, _| {
-                run_blur_on_doc(doc, target_id, r);
-                Ok(())
-            })
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let all_layers = guard.effect_target_all_layers;
+        let before_past = history_past_len(&guard.session);
+        let target_id = prepare_commit_target_for_filter(&mut guard.session, all_layers, true)?;
+        if let Err(e) = guard.session.edit("Bulanıklaştırma", |doc, _| {
+            run_blur_on_doc(doc, target_id, r);
+            Ok(())
+        }) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("Bulanıklaştırma"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -5154,21 +5298,17 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.proxy_preview = None;
         guard.dismiss_compare();
-        let target_id = {
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            find_primary_photo_raster_layer(ds.doc(), ds.active_layer())
-                .map(|(id, _)| id)
-                .ok_or_else(|| EngineError::CommandFailed {
-                    detail: "Keskinleştirme uygulanacak fotoğraf katmanı bulunamadı".into(),
-                })?
-        };
-        guard
-            .session
-            .edit("Keskinleştirme", |doc, _| {
-                run_sharpen_on_doc(doc, target_id, amt);
-                Ok(())
-            })
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let all_layers = guard.effect_target_all_layers;
+        let before_past = history_past_len(&guard.session);
+        let target_id = prepare_commit_target_for_filter(&mut guard.session, all_layers, true)?;
+        if let Err(e) = guard.session.edit("Keskinleştirme", |doc, _| {
+            run_sharpen_on_doc(doc, target_id, amt);
+            Ok(())
+        }) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("Keskinleştirme"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -5261,18 +5401,16 @@ impl KastamonuEngine {
         let cmd = format!("layer.newAdjustmentLayer.{kind}");
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        if active_id.is_some() {
-            ps.set_active_layer(active_id);
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, true);
+        if ps.execute(&cmd, params).is_ok() {
+            apply_adjustment_clipping_if_single(&mut ps, all_layers);
         }
-        let _ = ps.execute(&cmd, params);
         proxy.session = ps;
         guard.mark_full_dirty();
         Ok(())
@@ -5281,23 +5419,16 @@ impl KastamonuEngine {
     pub fn update_proxy_blur(&self, radius: f32) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        if active_id.is_some() {
-            ps.set_active_layer(active_id);
-        }
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let scaled_r = (radius.clamp(0.0, 80.0) * proxy.scale).clamp(0.0, 60.0);
         if scaled_r >= 0.5 {
-            let target_id = ps
-                .active()
-                .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id));
-            if let Some(tid) = target_id {
+            if let Some(tid) = ps.active().and_then(|ds| ds.active_layer()) {
                 let _ = ps.edit("Proxy Blur", |doc, _| {
                     run_blur_on_doc(doc, tid, scaled_r);
                     Ok(())
@@ -5312,22 +5443,15 @@ impl KastamonuEngine {
     pub fn update_proxy_sharpen(&self, amount: f32) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        if active_id.is_some() {
-            ps.set_active_layer(active_id);
-        }
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         if amount > 0.5 {
-            let target_id = ps
-                .active()
-                .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id));
-            if let Some(tid) = target_id {
+            if let Some(tid) = ps.active().and_then(|ds| ds.active_layer()) {
                 let _ = ps.edit("Proxy Sharpen", |doc, _| {
                     run_sharpen_on_doc(doc, tid, amount);
                     Ok(())
@@ -5710,34 +5834,24 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        if active_id.is_some() {
-            ps.set_active_layer(active_id);
-        }
-        let target_id = ps
-            .active()
-            .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id));
-        if let Some(tid) = target_id {
-            ps.set_active_layer(Some(tid));
-            let params = json!({
-                "exposure": exposure.clamp(-5.0, 5.0) as f64,
-                "shadows": shadows.clamp(-100.0, 100.0) as f64,
-                "highlights": highlights.clamp(-100.0, 100.0) as f64,
-                "vibrance": vibrance.clamp(-100.0, 100.0) as f64,
-                "temperature": temperature.clamp(-100.0, 100.0) as f64,
-                "tint": tint.clamp(-100.0, 100.0) as f64,
-                "clarity": clarity.clamp(-100.0, 100.0) as f64,
-                "dehaze": dehaze.clamp(-100.0, 100.0) as f64
-            });
-            let _ = ps.execute("filter.cameraRaw", params);
-        }
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        let params = json!({
+            "exposure": exposure.clamp(-5.0, 5.0) as f64,
+            "shadows": shadows.clamp(-100.0, 100.0) as f64,
+            "highlights": highlights.clamp(-100.0, 100.0) as f64,
+            "vibrance": vibrance.clamp(-100.0, 100.0) as f64,
+            "temperature": temperature.clamp(-100.0, 100.0) as f64,
+            "tint": tint.clamp(-100.0, 100.0) as f64,
+            "clarity": clarity.clamp(-100.0, 100.0) as f64,
+            "dehaze": dehaze.clamp(-100.0, 100.0) as f64
+        });
+        let _ = ps.execute("filter.cameraRaw", params);
         proxy.session = ps;
         guard.mark_full_dirty();
         Ok(())
@@ -5759,15 +5873,7 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.proxy_preview = None;
         guard.dismiss_compare();
-        let target_id = {
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            find_primary_photo_raster_layer(ds.doc(), ds.active_layer())
-                .map(|(id, _)| id)
-                .ok_or_else(|| EngineError::CommandFailed {
-                    detail: "Kamera Işık uygulanacak fotoğraf katmanı bulunamadı".into(),
-                })?
-        };
-        guard.session.set_active_layer(Some(target_id));
+        let all_layers = guard.effect_target_all_layers;
         let params = json!({
             "exposure": exposure.clamp(-5.0, 5.0) as f64,
             "shadows": shadows.clamp(-100.0, 100.0) as f64,
@@ -5778,10 +5884,7 @@ impl KastamonuEngine {
             "clarity": clarity.clamp(-100.0, 100.0) as f64,
             "dehaze": dehaze.clamp(-100.0, 100.0) as f64
         });
-        guard
-            .session
-            .execute("filter.cameraRaw", params)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        execute_filter_cmd_with_target(&mut guard.session, all_layers, "filter.cameraRaw", params, Some("Kamera Işık"))?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -6452,25 +6555,15 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        if active_id.is_some() {
-            ps.set_active_layer(active_id);
-        }
-        let target_id = ps
-            .active()
-            .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id));
-        if let Some(tid) = target_id {
-            ps.set_active_layer(Some(tid));
-            let params = build_cinema_look_params(&preset, intensity, vignette, grain);
-            let _ = ps.execute("filter.cameraRaw", params);
-        }
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        let params = build_cinema_look_params(&preset, intensity, vignette, grain);
+        let _ = ps.execute("filter.cameraRaw", params);
         proxy.session = ps;
         guard.mark_full_dirty();
         Ok(())
@@ -6488,20 +6581,9 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.proxy_preview = None;
         guard.dismiss_compare();
-        let target_id = {
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            find_primary_photo_raster_layer(ds.doc(), ds.active_layer())
-                .map(|(id, _)| id)
-                .ok_or_else(|| EngineError::CommandFailed {
-                    detail: "Sinema stili uygulanacak fotoğraf katmanı bulunamadı".into(),
-                })?
-        };
-        guard.session.set_active_layer(Some(target_id));
+        let all_layers = guard.effect_target_all_layers;
         let params = build_cinema_look_params(&preset, intensity, vignette, grain);
-        guard
-            .session
-            .execute("filter.cameraRaw", params)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        execute_filter_cmd_with_target(&mut guard.session, all_layers, "filter.cameraRaw", params, Some("Sinema Stili"))?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -6510,29 +6592,19 @@ impl KastamonuEngine {
     pub fn update_proxy_motion_blur(&self, angle: f32, distance: f32) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        if active_id.is_some() {
-            ps.set_active_layer(active_id);
-        }
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let scaled_dist = (distance.clamp(0.0, 200.0) * proxy.scale).round().clamp(0.0, 120.0);
         if scaled_dist >= 1.0 {
-            let target_id = ps
-                .active()
-                .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id));
-            if let Some(tid) = target_id {
-                ps.set_active_layer(Some(tid));
-                let _ = ps.execute(
-                    "filter.blur.motionBlur",
-                    json!({ "angle": angle.clamp(-180.0, 180.0) as f64, "distance": scaled_dist as f64 }),
-                );
-            }
+            let _ = ps.execute(
+                "filter.blur.motionBlur",
+                json!({ "angle": angle.clamp(-180.0, 180.0) as f64, "distance": scaled_dist as f64 }),
+            );
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -6545,25 +6617,17 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.proxy_preview = None;
         guard.dismiss_compare();
-        let target_id = {
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            find_primary_photo_raster_layer(ds.doc(), ds.active_layer())
-                .map(|(id, _)| id)
-                .ok_or_else(|| EngineError::CommandFailed {
-                    detail: "Hareket bulanıklığı uygulanacak fotoğraf katmanı bulunamadı".into(),
-                })?
-        };
-        guard.session.set_active_layer(Some(target_id));
-        guard
-            .session
-            .execute(
-                "filter.blur.motionBlur",
-                json!({
-                    "angle": angle.clamp(-180.0, 180.0) as f64,
-                    "distance": distance.clamp(1.0, 200.0) as f64
-                }),
-            )
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let all_layers = guard.effect_target_all_layers;
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "filter.blur.motionBlur",
+            json!({
+                "angle": angle.clamp(-180.0, 180.0) as f64,
+                "distance": distance.clamp(1.0, 200.0) as f64
+            }),
+            Some("Hareket Bulanıklığı"),
+        )?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -6572,30 +6636,20 @@ impl KastamonuEngine {
     pub fn update_proxy_radial_blur(&self, amount: f32, method: String) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        if active_id.is_some() {
-            ps.set_active_layer(active_id);
-        }
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let amt = amount.round().clamp(0.0, 100.0);
         if amt >= 1.0 {
-            let target_id = ps
-                .active()
-                .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id));
-            if let Some(tid) = target_id {
-                ps.set_active_layer(Some(tid));
-                let m = if method == "spin" { "spin" } else { "zoom" };
-                let _ = ps.execute(
-                    "filter.blur.radialBlur",
-                    json!({ "amount": amt as i64, "method": m, "quality": "draft", "centerX": 0.5, "centerY": 0.5 }),
-                );
-            }
+            let m = if method == "spin" { "spin" } else { "zoom" };
+            let _ = ps.execute(
+                "filter.blur.radialBlur",
+                json!({ "amount": amt as i64, "method": m, "quality": "draft", "centerX": 0.5, "centerY": 0.5 }),
+            );
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -6608,29 +6662,21 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.proxy_preview = None;
         guard.dismiss_compare();
-        let target_id = {
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            find_primary_photo_raster_layer(ds.doc(), ds.active_layer())
-                .map(|(id, _)| id)
-                .ok_or_else(|| EngineError::CommandFailed {
-                    detail: "Radyal bulanıklık uygulanacak fotoğraf katmanı bulunamadı".into(),
-                })?
-        };
-        guard.session.set_active_layer(Some(target_id));
+        let all_layers = guard.effect_target_all_layers;
         let m = if method == "spin" { "spin" } else { "zoom" };
-        guard
-            .session
-            .execute(
-                "filter.blur.radialBlur",
-                json!({
-                    "amount": amount.round().clamp(1.0, 100.0) as i64,
-                    "method": m,
-                    "quality": "good",
-                    "centerX": 0.5,
-                    "centerY": 0.5
-                }),
-            )
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "filter.blur.radialBlur",
+            json!({
+                "amount": amount.round().clamp(1.0, 100.0) as i64,
+                "method": m,
+                "quality": "good",
+                "centerX": 0.5,
+                "centerY": 0.5
+            }),
+            Some("Radyal Bulanıklık"),
+        )?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -6843,21 +6889,14 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        if active_id.is_some() {
-            ps.set_active_layer(active_id);
-        }
-        let target_id = ps
-            .active()
-            .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id));
-        if let Some(tid) = target_id {
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        if let Some(tid) = ps.active().and_then(|ds| ds.active_layer()) {
             let _ = ps.edit("Proxy HSL", |doc, _| {
                 run_hsl_mixer_on_doc(doc, tid, &hsl_hue, &hsl_sat, &hsl_lum);
                 Ok(())
@@ -6879,21 +6918,17 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.proxy_preview = None;
         guard.dismiss_compare();
-        let target_id = {
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            find_primary_photo_raster_layer(ds.doc(), ds.active_layer())
-                .map(|(id, _)| id)
-                .ok_or_else(|| EngineError::CommandFailed {
-                    detail: "HSL Mikser uygulanacak fotoğraf katmanı bulunamadı".into(),
-                })?
-        };
-        guard
-            .session
-            .edit("HSL Renk Mikseri", |doc, _| {
-                run_hsl_mixer_on_doc(doc, target_id, &hsl_hue, &hsl_sat, &hsl_lum);
-                Ok(())
-            })
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let all_layers = guard.effect_target_all_layers;
+        let before_past = history_past_len(&guard.session);
+        let target_id = prepare_commit_target_for_filter(&mut guard.session, all_layers, true)?;
+        if let Err(e) = guard.session.edit("HSL Renk Mikseri", |doc, _| {
+            run_hsl_mixer_on_doc(doc, target_id, &hsl_hue, &hsl_sat, &hsl_lum);
+            Ok(())
+        }) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("HSL Renk Mikseri"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -7008,25 +7043,15 @@ impl KastamonuEngine {
     pub fn update_proxy_gallery_filter(&self, kind: String, amount: f32, detail: f32) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        if active_id.is_some() {
-            ps.set_active_layer(active_id);
-        }
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         if let Some((cmd, params)) = build_gallery_filter_cmd(&kind, amount, detail, proxy.scale) {
-            let target_id = ps
-                .active()
-                .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id));
-            if let Some(tid) = target_id {
-                ps.set_active_layer(Some(tid));
-                let _ = ps.execute(cmd, params);
-            }
+            let _ = ps.execute(cmd, params);
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -7043,19 +7068,8 @@ impl KastamonuEngine {
             guard.mark_full_dirty();
             return self.info_from_locked(&guard);
         };
-        let target_id = {
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            find_primary_photo_raster_layer(ds.doc(), ds.active_layer())
-                .map(|(id, _)| id)
-                .ok_or_else(|| EngineError::CommandFailed {
-                    detail: "Filtre uygulanacak fotoğraf katmanı bulunamadı".into(),
-                })?
-        };
-        guard.session.set_active_layer(Some(target_id));
-        guard
-            .session
-            .execute(cmd, params)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let all_layers = guard.effect_target_all_layers;
+        execute_filter_cmd_with_target(&mut guard.session, all_layers, cmd, params, Some("Filtre Galerisi"))?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -7141,25 +7155,15 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        if active_id.is_some() {
-            ps.set_active_layer(active_id);
-        }
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         if let Some((cmd, params)) = build_light_distort_cmd(&kind, amount, detail, param_x, param_y, &variant, proxy.scale) {
-            let target_id = ps
-                .active()
-                .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id));
-            if let Some(tid) = target_id {
-                ps.set_active_layer(Some(tid));
-                let _ = ps.execute(cmd, params);
-            }
+            let _ = ps.execute(cmd, params);
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -7184,19 +7188,8 @@ impl KastamonuEngine {
             guard.mark_full_dirty();
             return self.info_from_locked(&guard);
         };
-        let target_id = {
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            find_primary_photo_raster_layer(ds.doc(), ds.active_layer())
-                .map(|(id, _)| id)
-                .ok_or_else(|| EngineError::CommandFailed {
-                    detail: "Efekt uygulanacak fotoğraf katmanı bulunamadı".into(),
-                })?
-        };
-        guard.session.set_active_layer(Some(target_id));
-        guard
-            .session
-            .execute(cmd, params)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let all_layers = guard.effect_target_all_layers;
+        execute_filter_cmd_with_target(&mut guard.session, all_layers, cmd, params, Some("Işık ve Bozulma"))?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -7434,15 +7427,10 @@ impl KastamonuEngine {
             }
         }
 
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let base = Arc::clone(&proxy.base_doc);
-            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
-            let mut fresh = Session::new();
-            fresh.add_document((*base).clone(), None);
-            fresh.set_active(0);
-            if active_id.is_some() {
-                fresh.set_active_layer(active_id);
-            }
+            let mut fresh = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
             let _ = fresh.execute("filter.vanishingPoint", params);
             proxy.session = fresh;
         }
@@ -7642,13 +7630,10 @@ impl KastamonuEngine {
                 }
             }
         }
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let base = Arc::clone(&proxy.base_doc);
-            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
-            let mut fresh = Session::new();
-            fresh.add_document((*base).clone(), None);
-            fresh.set_active(0);
-            if active_id.is_some() { fresh.set_active_layer(active_id); }
+            let mut fresh = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
             auto_unlock_background_if_active(&mut fresh);
             let _ = fresh.execute("edit.transform.warp", params);
             proxy.session = fresh;
@@ -7699,13 +7684,10 @@ impl KastamonuEngine {
                 }
             }
         }
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let base = Arc::clone(&proxy.base_doc);
-            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
-            let mut fresh = Session::new();
-            fresh.add_document((*base).clone(), None);
-            fresh.set_active(0);
-            if active_id.is_some() { fresh.set_active_layer(active_id); }
+            let mut fresh = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
             auto_unlock_background_if_active(&mut fresh);
             let _ = fresh.execute("edit.transform", params);
             proxy.session = fresh;
@@ -7784,13 +7766,10 @@ impl KastamonuEngine {
             "transparencyThreshold": f64::from(trans_thresh.clamp(0.0, 0.98)),
             "opacityThreshold": f64::from(opac_thresh.clamp(0.02, 1.0))
         });
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let base = Arc::clone(&proxy.base_doc);
-            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
-            let mut fresh = Session::new();
-            fresh.add_document((*base).clone(), None);
-            fresh.set_active(0);
-            if active_id.is_some() { fresh.set_active_layer(active_id); }
+            let mut fresh = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
             let _ = fresh.execute("filter.other.colorToAlpha", params);
             proxy.session = fresh;
         }
@@ -7832,13 +7811,10 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let base = Arc::clone(&proxy.base_doc);
-            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
-            let mut fresh = Session::new();
-            fresh.add_document((*base).clone(), None);
-            fresh.set_active(0);
-            if active_id.is_some() { fresh.set_active_layer(active_id); }
+            let mut fresh = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
             let _ = apply_cast_shadow_on_session(&mut fresh, angle_deg, length_pct, blur_px * scale, opacity, offset_y_px * scale, "Zemin Gölgesi");
             proxy.session = fresh;
         }
@@ -7867,13 +7843,10 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let base = Arc::clone(&proxy.base_doc);
-            let active_id = proxy.session.active().and_then(|ds| ds.active_layer());
-            let mut fresh = Session::new();
-            fresh.add_document((*base).clone(), None);
-            fresh.set_active(0);
-            if active_id.is_some() { fresh.set_active_layer(active_id); }
+            let mut fresh = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
             let _ = apply_light_wrap_on_session(&mut fresh, (radius_px * scale).max(1.0), strength, "Işık Sarma");
             proxy.session = fresh;
         }
@@ -10267,13 +10240,18 @@ impl KastamonuEngine {
         };
         let cmd = format!("layer.newAdjustmentLayer.{kind}");
         let mut guard = self.core.lock();
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         guard.live_stroke = None;
         guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        prepare_commit_target_for_adjustment(&mut guard.session, all_layers);
         guard
             .session
             .execute(&cmd, params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        apply_adjustment_clipping_if_single(&mut guard.session, all_layers);
+        collapse_history_since(&mut guard.session, before_past, None);
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -11081,17 +11059,13 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_sized_locked(&mut guard, 512)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        if active_id.is_some() {
-            ps.set_active_layer(active_id);
-        }
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let _ = ps.execute("filter.cameraRaw", params);
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -11103,13 +11077,11 @@ impl KastamonuEngine {
         let params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
         let mut guard = self.core.lock();
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         guard.live_stroke = None;
         guard.proxy_preview = None;
-        guard
-            .session
-            .execute("filter.cameraRaw", params)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        execute_filter_cmd_with_target(&mut guard.session, all_layers, "filter.cameraRaw", params, Some("Camera Raw"))?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -11165,17 +11137,13 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        if active_id.is_some() {
-            ps.set_active_layer(active_id);
-        }
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let _ = ps.execute(
             "filter.lensCorrection",
             json!({
@@ -11203,23 +11171,24 @@ impl KastamonuEngine {
         horizontal: f32,
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         guard.live_stroke = None;
         guard.proxy_preview = None;
-        guard
-            .session
-            .execute(
-                "filter.lensCorrection",
-                json!({
-                    "distortion": distortion.clamp(-100.0, 100.0) as f64,
-                    "vignetteAmount": vignette_amount.clamp(-100.0, 100.0) as f64,
-                    "redCyan": red_cyan.clamp(-100.0, 100.0) as f64,
-                    "blueYellow": blue_yellow.clamp(-100.0, 100.0) as f64,
-                    "vertical": vertical.clamp(-100.0, 100.0) as f64,
-                    "horizontal": horizontal.clamp(-100.0, 100.0) as f64
-                }),
-            )
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "filter.lensCorrection",
+            json!({
+                "distortion": distortion.clamp(-100.0, 100.0) as f64,
+                "vignetteAmount": vignette_amount.clamp(-100.0, 100.0) as f64,
+                "redCyan": red_cyan.clamp(-100.0, 100.0) as f64,
+                "blueYellow": blue_yellow.clamp(-100.0, 100.0) as f64,
+                "vertical": vertical.clamp(-100.0, 100.0) as f64,
+                "horizontal": horizontal.clamp(-100.0, 100.0) as f64
+            }),
+            Some("Lens Düzeltme"),
+        )?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -11227,18 +11196,19 @@ impl KastamonuEngine {
     /// Live 60 FPS proxy preview for imported `.cube` / `.3dl` / `.look` 3D LUT file.
     pub fn update_proxy_color_lookup(&self, file_name: String, lut_text: String, opacity: f32) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, true);
         if let Ok(out) = ps.execute(
             "layer.newAdjustmentLayer.colorLookup",
             json!({ "data": lut_text, "fileName": file_name, "lutFormat": "auto" }),
         ) {
+            apply_adjustment_clipping_if_single(&mut ps, all_layers);
             if let Some(lid) = out.get("layer").and_then(Value::as_u64) {
                 let _ = ps.execute(
                     "layer.setProps",
@@ -11257,18 +11227,19 @@ impl KastamonuEngine {
             return Ok(());
         }
         let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, true);
         if let Ok(out) = ps.execute(
             "layer.newAdjustmentLayer.colorLookup",
             json!({ "lut": lid_str }),
         ) {
+            apply_adjustment_clipping_if_single(&mut ps, all_layers);
             if let Some(lid) = out.get("layer").and_then(Value::as_u64) {
                 let _ = ps.execute(
                     "layer.setProps",
@@ -11284,9 +11255,12 @@ impl KastamonuEngine {
     /// Commits an imported `.cube` / `.3dl` / `.look` 3D LUT as a non-destructive Color Lookup adjustment layer.
     pub fn apply_color_lookup(&self, file_name: String, lut_text: String, opacity: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         guard.live_stroke = None;
         guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        prepare_commit_target_for_adjustment(&mut guard.session, all_layers);
         let out = guard
             .session
             .execute(
@@ -11294,6 +11268,7 @@ impl KastamonuEngine {
                 json!({ "data": lut_text, "fileName": file_name, "lutFormat": "auto" }),
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        apply_adjustment_clipping_if_single(&mut guard.session, all_layers);
         if let Some(lid) = out.get("layer").and_then(Value::as_u64) {
             if let Some(ds) = guard.session.active_mut() {
                 let doc = Arc::make_mut(ds.doc_mut());
@@ -11302,6 +11277,7 @@ impl KastamonuEngine {
                 }
             }
         }
+        collapse_history_since(&mut guard.session, before_past, Some("3D LUT"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -11331,9 +11307,27 @@ impl KastamonuEngine {
         self.get_layers()
     }
 
+    pub fn set_effect_target_all_layers(&self, all_layers: bool) -> Result<bool, EngineError> {
+        let mut guard = self.core.lock();
+        guard.effect_target_all_layers = all_layers;
+        if guard.proxy_preview.is_some() {
+            guard.proxy_preview = None;
+            guard.mark_full_dirty();
+        }
+        Ok(all_layers)
+    }
+
+    pub fn get_effect_target_all_layers(&self) -> bool {
+        self.core.lock().effect_target_all_layers
+    }
+
     pub fn select_layer(&self, layer_id: u64) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.session.set_active_layer(Some(LayerId(layer_id)));
+        if guard.proxy_preview.is_some() {
+            guard.proxy_preview = None;
+            guard.mark_full_dirty();
+        }
         Ok(())
     }
 
@@ -13884,15 +13878,14 @@ impl KastamonuEngine {
             });
         }
         guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
         let p_scale = proxy.scale;
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        let target_tid = ps.active().and_then(|ds| active_id.or_else(|| ds.active_layer()));
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        let target_tid = ps.active().and_then(|ds| ds.active_layer());
         if let Some(id) = target_tid {
             ensure_paint_target_unlocked_locked(&mut ps, id, 0)?;
         }
@@ -16116,10 +16109,11 @@ impl KastamonuEngine {
 
     pub fn update_proxy_rotate_arbitrary(&self, angle_deg: f32) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         ensure_proxy_preview_sized_locked(&mut guard, 512)?;
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
-        let mut ps = Session::new();
-        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         if angle_deg.abs() > 0.05 {
             let _ = ps.execute(
                 "image.rotation.arbitrary",
@@ -16408,6 +16402,7 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
         let (render_ox, render_oy, render_scale) = extract_render_transform_params(&cmd_id, &mut params);
         let mut guard = self.core.lock();
+        let all_layers = guard.effect_target_all_layers;
         ensure_proxy_preview_sized_locked(&mut guard, 512)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
@@ -16441,11 +16436,7 @@ impl KastamonuEngine {
                 }
             }
         }
-        let mut ps = Session::new();
-        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
-        if let Some(aid) = active_id {
-            ps.set_active_layer(Some(aid));
-        }
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         if ps.execute(&cmd_id, params).is_ok() {
             apply_render_transform_if_needed(&mut ps, render_ox, render_oy, render_scale);
         }
@@ -16460,11 +16451,11 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
         let (render_ox, render_oy, render_scale) = extract_render_transform_params(&cmd_id, &mut params);
         let mut guard = self.core.lock();
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         guard.proxy_preview = None;
         let before_past = history_past_len(&guard.session);
-        guard.session.execute(&cmd_id, params)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        execute_filter_cmd_with_target(&mut guard.session, all_layers, &cmd_id, params, None)?;
         if render_ox.abs() > 1e-4 || render_oy.abs() > 1e-4 || (render_scale - 1.0).abs() > 1e-3 {
             apply_render_transform_if_needed(&mut guard.session, render_ox, render_oy, render_scale);
             collapse_history_since(&mut guard.session, before_past, None);
@@ -16627,15 +16618,14 @@ impl KastamonuEngine {
         let params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
         let mut guard = self.core.lock();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
+        let all_layers = guard.effect_target_all_layers;
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
-        let mut ps = Session::new();
-        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
-        if let Some(aid) = active_id {
-            ps.set_active_layer(Some(aid));
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, true);
+        if ps.execute(&cmd, params).is_ok() {
+            apply_adjustment_clipping_if_single(&mut ps, all_layers);
         }
-        let _ = ps.execute(&cmd, params);
         proxy.session = ps;
         proxy.selection_only = false;
         guard.mark_full_dirty();
@@ -16647,12 +16637,17 @@ impl KastamonuEngine {
         let params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
         let mut guard = self.core.lock();
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        prepare_commit_target_for_adjustment(&mut guard.session, all_layers);
         guard
             .session
             .execute(&cmd, params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        apply_adjustment_clipping_if_single(&mut guard.session, all_layers);
+        collapse_history_since(&mut guard.session, before_past, None);
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -16660,11 +16655,12 @@ impl KastamonuEngine {
     pub fn update_proxy_frame_layer_pro(&self, x: i32, y: i32, width: i32, height: i32, shape: String) -> Result<(), EngineError> {
         let sh = if shape == "ellipse" { "ellipse" } else { "rectangle" };
         let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|d| d.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         ensure_proxy_preview_sized_locked(&mut guard, 512)?;
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05) as f64;
-        let mut ps = Session::new();
-        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let _ = ps.execute(
             "layer.new.frame",
             json!({
@@ -18109,13 +18105,16 @@ impl KastamonuEngine {
             return Err(EngineError::InvalidParams { detail: "LUT kimliği boş olamaz".into() });
         }
         let mut guard = self.core.lock();
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         guard.proxy_preview = None;
         let before_past = history_past_len(&guard.session);
+        prepare_commit_target_for_adjustment(&mut guard.session, all_layers);
         let out = guard
             .session
             .execute("layer.newAdjustmentLayer.colorLookup", json!({ "lut": lid_str }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        apply_adjustment_clipping_if_single(&mut guard.session, all_layers);
         if let Some(layer_id) = out.get("layer").and_then(Value::as_u64) {
             if let Err(e) = guard.session.execute(
                 "layer.setProps",
@@ -25609,5 +25608,155 @@ LUT_3D_SIZE 2
         let hard_px = render_with_preset("Hard Round");
         let soft_px = render_with_preset("Soft Round");
         assert_ne!(hard_px, soft_px, "Hard Round and Soft Round strokes must produce distinct RGBA pixel buffers");
+    }
+
+    #[test]
+    fn test_v2988_single_layer_vs_all_layers_adjustment_clipping() {
+        let e = test_engine();
+        e.new_document("v2988_clip".into(), 64, 64).expect("new_doc");
+        // Fill Background (Layer 0) solid blue #0000FF
+        {
+            let mut g = e.core.lock();
+            let bg_id = g.session.active().expect("doc").doc().layers[0].id;
+            g.session.edit("fill blue", |doc, _| {
+                if let Some(l) = doc.layer_mut(bg_id) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for c in px.chunks_exact_mut(4) {
+                        c[0] = 0; c[1] = 0; c[2] = 255; c[3] = 255;
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+                }
+                Ok(())
+            }).expect("fill blue");
+        }
+        // Add Layer 2 with centered 32x32 red #FF0000 square (16..48, 16..48) and transparent border
+        e.add_layer("RedSquare".into()).expect("add layer");
+        let top_id = {
+            let mut g = e.core.lock();
+            let tid = g.session.active().expect("doc").active_layer().expect("active");
+            g.session.edit("fill red square", |doc, _| {
+                if let Some(l) = doc.layer_mut(tid) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for y in 16..48 {
+                        for x in 16..48 {
+                            let o = (y * 64 + x) * 4;
+                            px[o] = 255; px[o + 1] = 0; px[o + 2] = 0; px[o + 3] = 255;
+                        }
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+                }
+                Ok(())
+            }).expect("fill red square");
+            tid.0
+        };
+        e.select_layer(top_id).expect("select top");
+
+        // Mode 1: Single Layer Only (false) -> invert only Layer 2, NOT Background
+        assert!(!e.set_effect_target_all_layers(false).expect("set false"));
+        e.update_proxy_adjustment("invert".into(), "{}".into()).expect("proxy invert single");
+        let (corner_s, center_s) = {
+            let g = e.core.lock();
+            let pdoc = g.proxy_preview.as_ref().expect("proxy").session.active().expect("pdoc").doc();
+            let flat = photocraft_compose::flatten(pdoc);
+            let sample = |x: usize, y: usize| -> [u8; 4] {
+                let p = flat.px[y * 64 + x];
+                [
+                    (p[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+                    (p[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+                    (p[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+                    (p[3].clamp(0.0, 1.0) * 255.0).round() as u8,
+                ]
+            };
+            (sample(2, 2), sample(32, 32))
+        };
+        assert!(corner_s[2] > 200 && corner_s[0] < 50, "Background corner must remain blue in single-layer mode: {:?}", corner_s);
+        assert!(center_s[0] < 50 && center_s[1] > 200 && center_s[2] > 200, "Top red square must invert to cyan in single-layer mode: {:?}", center_s);
+
+        // Mode 2: All Layers (true) -> invert BOTH Background and Layer 2
+        assert!(e.set_effect_target_all_layers(true).expect("set true"));
+        e.update_proxy_adjustment("invert".into(), "{}".into()).expect("proxy invert all");
+        let corner_all = {
+            let g = e.core.lock();
+            let pdoc = g.proxy_preview.as_ref().expect("proxy").session.active().expect("pdoc").doc();
+            let flat = photocraft_compose::flatten(pdoc);
+            let p = flat.px[2 * 64 + 2];
+            [
+                (p[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+                (p[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+                (p[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+                (p[3].clamp(0.0, 1.0) * 255.0).round() as u8,
+            ]
+        };
+        assert!(corner_all[0] > 200 && corner_all[2] < 50, "Background corner must also invert (yellow) in all-layers mode: {:?}", corner_all);
+    }
+
+    #[test]
+    fn test_v2988_puppet_warp_targets_selected_smart_object_not_background() {
+        let e = test_engine();
+        e.new_document("v2988_puppet_so".into(), 64, 64).expect("new_doc");
+        // Fill Background solid red #FF0000
+        {
+            let mut g = e.core.lock();
+            let bg_id = g.session.active().expect("doc").doc().layers[0].id;
+            g.session.edit("fill red bg", |doc, _| {
+                if let Some(l) = doc.layer_mut(bg_id) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for c in px.chunks_exact_mut(4) {
+                        c[0] = 255; c[1] = 0; c[2] = 0; c[3] = 255;
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+                }
+                Ok(())
+            }).expect("fill red bg");
+        }
+        // Add Layer 2 with green square (16..44, 16..44) and convert to Smart Object
+        e.add_layer("GreenSO".into()).expect("add layer");
+        let so_id = {
+            let mut g = e.core.lock();
+            let tid = g.session.active().expect("doc").active_layer().expect("active");
+            g.session.edit("fill green square", |doc, _| {
+                if let Some(l) = doc.layer_mut(tid) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for y in 16..44 {
+                        for x in 16..44 {
+                            let o = (y * 64 + x) * 4;
+                            px[o] = 0; px[o + 1] = 255; px[o + 2] = 0; px[o + 3] = 255;
+                        }
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+                }
+                Ok(())
+            }).expect("fill green square");
+            g.session.execute("layer.smartObjects.convertToSmartObject", json!({})).expect("convert SO");
+            g.session.active().expect("doc").active_layer().expect("so active").0
+        };
+        e.select_layer(so_id).expect("select SO");
+        e.set_effect_target_all_layers(false).expect("single mode");
+
+        // Warp the green Smart Object rightwards by +14px using 2 pins
+        let pins = vec![
+            PuppetPinPoint { src_x: 22.0, src_y: 30.0, dst_x: 22.0, dst_y: 30.0, rotate_deg: None, depth: 0 },
+            PuppetPinPoint { src_x: 38.0, src_y: 30.0, dst_x: 52.0, dst_y: 30.0, rotate_deg: None, depth: 0 },
+        ];
+        e.update_proxy_puppet_warp(pins, "normal".into(), "normal".into(), 2.0).expect("proxy puppet");
+
+        let (bg_corners_intact, green_moved_right) = {
+            let g = e.core.lock();
+            let pdoc = g.proxy_preview.as_ref().expect("proxy").session.active().expect("pdoc").doc();
+            let flat = photocraft_compose::flatten(pdoc);
+            let px = |x: usize, y: usize| flat.px[y * 64 + x];
+            // All 4 outer corners of Background must remain opaque solid red (not warped/transparent!)
+            let corners = [px(1, 1), px(62, 1), px(1, 62), px(62, 62)];
+            let bg_ok = corners.iter().all(|c| c[0] > 0.8 && c[1] < 0.2 && c[3] > 0.95);
+            // Green pixels should now appear to the right of the original x=44 boundary (e.g. x=48..54, y=30)
+            let moved = (46..56).any(|x| px(x, 30)[1] > 0.5);
+            (bg_ok, moved)
+        };
+        assert!(bg_corners_intact, "Background corners must remain untouched red when warping Smart Object");
+        assert!(green_moved_right, "Selected Smart Object green pixels must shift right under Puppet Warp");
     }
 }

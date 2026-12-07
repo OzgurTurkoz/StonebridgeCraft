@@ -259,7 +259,10 @@ data class EditorUiState(
     // v2.8.0 Parça 7: Smart Filters
     val activeSmartFilters: List<uniffi.kastamonushop_ffi.SmartFilterItem> = emptyList(),
     // v2.9.12: Async active layer transparency flag (computed on paintExecutor)
-    val activeLayerHasTransparency: Boolean = true
+    val activeLayerHasTransparency: Boolean = true,
+    // v2.9.88: Global layer effect targeting (false = Selected Layer Only, true = All Layers)
+    val effectTargetAllLayers: Boolean = false,
+    val effectTargetChangeTick: Int = 0
 )
 
 class EditorViewModel : ViewModel() {
@@ -518,6 +521,8 @@ class EditorViewModel : ViewModel() {
     private val pendingProxyJob = AtomicReference<StampedProxyJob?>(null)
     @Volatile
     private var lastEnqueuedProxyJob: ProxyJob? = null
+    @Volatile private var lastReplayProxyJob: ProxyJob? = null
+    @Volatile private var lastLambdaProxyBlock: (() -> Unit)? = null
     private val proxyDrainScheduled = AtomicBoolean(false)
 
     private fun invalidateProxyQueue(): Long {
@@ -527,12 +532,16 @@ class EditorViewModel : ViewModel() {
         pendingProxyJob.set(null)
         pendingLambdaProxy.set(null)
         lastEnqueuedProxyJob = null
+        lastReplayProxyJob = null
+        lastLambdaProxyBlock = null
         return g
     }
 
     private fun enqueueProxyJob(job: ProxyJob) {
         if (job == lastEnqueuedProxyJob) return
         lastEnqueuedProxyJob = job
+        lastReplayProxyJob = job
+        lastLambdaProxyBlock = null
         _uiState.update { it.copy(proxyEditTick = it.proxyEditTick + 1L) }
         val gen = proxyGeneration.get()
         pendingProxyJob.set(StampedProxyJob(gen, job))
@@ -2829,10 +2838,23 @@ class EditorViewModel : ViewModel() {
      * trailing-debounce starvation during continuous finger drags.
      */
     private fun launchLatestProxy(@Suppress("UNUSED_PARAMETER") conflateMs: Long = 0L, block: () -> Unit) {
+        lastLambdaProxyBlock = block
+        lastReplayProxyJob = null
         val gen = proxyGeneration.get()
         pendingLambdaProxy.set(gen to block)
         if (lambdaProxyDrainScheduled.compareAndSet(false, true)) {
             paintExecutor.execute { drainPendingLambdaProxy() }
+        }
+    }
+
+    fun replayLastProxyPreview() {
+        val job = lastReplayProxyJob
+        val lambda = lastLambdaProxyBlock
+        lastEnqueuedProxyJob = null
+        if (job != null) {
+            enqueueProxyJob(job)
+        } else if (lambda != null) {
+            launchLatestProxy(block = lambda)
         }
     }
 
@@ -5708,13 +5730,41 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    fun setEffectTargetAllLayers(allLayers: Boolean) {
+        lastEnqueuedProxyJob = null
+        paintExecutor.execute {
+            runCatching {
+                engine.setEffectTargetAllLayers(allLayers)
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update {
+                    it.copy(
+                        effectTargetAllLayers = allLayers,
+                        effectTargetChangeTick = it.effectTargetChangeTick + 1
+                    )
+                }
+                showStatus(
+                    if (allLayers) "Hedef: Tüm Katmanlar" else "Hedef: Sadece Seçili Katman",
+                    1800L
+                )
+            }
+        }
+    }
+
     fun selectLayer(layerId: ULong) {
+        lastEnqueuedProxyJob = null
         paintExecutor.execute {
             runCatching {
                 engine.selectLayer(layerId)
                 val info = engine.getDocumentInfo()
                 val layers = engine.getLayers()
-                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                _uiState.update {
+                    it.copy(
+                        docInfo = info,
+                        layers = layers,
+                        effectTargetChangeTick = it.effectTargetChangeTick + 1
+                    )
+                }
             }
         }
     }
