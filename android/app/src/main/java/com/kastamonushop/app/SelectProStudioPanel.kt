@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kastamonushop.app.viewmodel.ActiveTool
+import com.kastamonushop.app.viewmodel.ChannelItem
 import com.kastamonushop.app.viewmodel.EditorUiState
 import com.kastamonushop.app.viewmodel.EditorViewModel
 import kotlin.math.roundToInt
@@ -200,9 +201,56 @@ internal fun SelectProStudioPanel(
 ) {
     var mainTab by remember { mutableIntStateOf(0) } // 0=Akıllı, 1=Manuel, 2=İncelt, 3=Maske, 4=Gelişmiş
     var isCollapsed by remember { mutableStateOf(false) }
-    var refineSub by remember { mutableIntStateOf(0) } // 0=Temel, 1=Kenar
-    var maskSub by remember { mutableIntStateOf(0) } // 0=Katman, 1=Vektör
+    var refineSub by remember { mutableIntStateOf(0) } // 0=Temel, 1=Kenar, 2=Benzer
+    var maskSub by remember { mutableIntStateOf(0) } // 0=Katman, 1=Özellik, 2=Vektör
+    var advSub by remember { mutableIntStateOf(0) } // 0=Araçlar, 1=Kayıtlı
+    var growTol by remember { mutableFloatStateOf(32f) }
+    var sampleAll by remember { mutableStateOf(true) }
+    var savedChannels by remember { mutableStateOf<List<ChannelItem>>(emptyList()) }
+    var showSaveChannelDialog by remember { mutableStateOf(false) }
+    var saveChannelName by remember { mutableStateOf("") }
+    var maskProxyActive by remember { mutableStateOf(false) }
     var lastAddTool by remember { mutableStateOf(ActiveTool.SELECT_QUICK) }
+
+    val activeLayer = state.layers.firstOrNull { it.isActive }
+    val inMaskPropsTab = !isCollapsed && mainTab == 3 && maskSub == 1
+
+    fun reloadSavedChannels() {
+        vm.listChannelsAsync { list ->
+            savedChannels = list.filter { it.deletable }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        reloadSavedChannels()
+    }
+
+    LaunchedEffect(mainTab, advSub) {
+        if (mainTab == 4 && advSub == 1) {
+            reloadSavedChannels()
+        }
+    }
+
+    LaunchedEffect(inMaskPropsTab, activeLayer?.id, activeLayer?.hasMask) {
+        if (inMaskPropsTab && activeLayer?.hasMask == true) {
+            s.maskDensity = activeLayer.maskDensity
+            s.maskFeather = activeLayer.maskFeather
+            vm.beginProxyPreview()
+            maskProxyActive = true
+        } else if (maskProxyActive) {
+            vm.endProxyPreview()
+            maskProxyActive = false
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (maskProxyActive) {
+                vm.endProxyPreview()
+                maskProxyActive = false
+            }
+        }
+    }
 
     LaunchedEffect(state.activeTool) {
         if (state.activeTool == ActiveTool.SELECT_QUICK || state.activeTool == ActiveTool.SELECT_BRUSH_ADD) {
@@ -682,7 +730,7 @@ internal fun SelectProStudioPanel(
                     }
 
                     SelectSegmentedBar(
-                        labels = listOf("Temel", "Kenar"),
+                        labels = listOf("Temel", "Kenar", "Benzer"),
                         selectedIndex = refineSub,
                         onSelect = { refineSub = it }
                     )
@@ -732,7 +780,7 @@ internal fun SelectProStudioPanel(
                             onClick = { vm.reselectPro() },
                             modifier = Modifier.fillMaxWidth()
                         )
-                    } else {
+                    } else if (refineSub == 1) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -771,15 +819,81 @@ internal fun SelectProStudioPanel(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                    } else {
+                        CompactSliderRow(
+                            label = "Tolerans",
+                            valueText = "${growTol.roundToInt()}",
+                            value = growTol,
+                            range = 0f..100f,
+                            defaultValue = 32f,
+                            onChange = { growTol = it }
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF191D26))
+                                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Tüm Katmanlar",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = StudioV2Colors.TextPrimary
+                            )
+                            Switch(
+                                checked = sampleAll,
+                                onCheckedChange = { sampleAll = it },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color(0xFF111318),
+                                    checkedTrackColor = StudioV2Colors.Amber
+                                )
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SelectStudioActionCard(
+                                icon = Icons.Default.OpenInFull,
+                                label = "Bitişik Büyüt (Grow)",
+                                enabledLook = hasSelection,
+                                onClick = {
+                                    vm.applyGrowOrSimilarSelection(
+                                        similar = false,
+                                        tolerance = growTol,
+                                        sampleAllLayers = sampleAll
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SelectStudioActionCard(
+                                icon = Icons.Default.Colorize,
+                                label = "Benzer Renkler (Similar)",
+                                enabledLook = hasSelection,
+                                onClick = {
+                                    vm.applyGrowOrSimilarSelection(
+                                        similar = true,
+                                        tolerance = growTol,
+                                        sampleAllLayers = sampleAll
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
 
                 // =============================================================
-                // SEKME 3: MASKE (Katman | Vektör)
+                // SEKME 3: MASKE (Katman | Özellik | Vektör)
                 // =============================================================
                 3 -> {
                     SelectSegmentedBar(
-                        labels = listOf("Katman", "Vektör"),
+                        labels = listOf("Katman", "Özellik", "Vektör"),
                         selectedIndex = maskSub,
                         onSelect = { maskSub = it }
                     )
@@ -863,6 +977,210 @@ internal fun SelectProStudioPanel(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+
+                        Text(
+                            text = "Maske Oluştur & Yönet",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = StudioV2Colors.TextMuted,
+                            modifier = Modifier.padding(top = 2.dp, start = 2.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SelectStudioActionCard(
+                                icon = Icons.Default.Visibility,
+                                label = "Seçimi Göster",
+                                enabledLook = hasSelection,
+                                onClick = { vm.addLayerMask("revealSelection") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SelectStudioActionCard(
+                                icon = Icons.Default.VisibilityOff,
+                                label = "Seçimi Gizle",
+                                enabledLook = hasSelection,
+                                onClick = { vm.maskHideSelection() },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SelectStudioActionCard(
+                                icon = Icons.Default.CheckBoxOutlineBlank,
+                                label = "Beyaz Maske (Tümü)",
+                                onClick = { vm.addLayerMask("revealAll") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SelectStudioActionCard(
+                                icon = Icons.Default.IndeterminateCheckBox,
+                                label = "Siyah Maske (Gizle)",
+                                onClick = { vm.addLayerMask("hideAll") },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SelectStudioActionCard(
+                                icon = Icons.Default.Opacity,
+                                label = "Şeffaflıktan",
+                                onClick = { vm.maskFromTransparency() },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SelectStudioActionCard(
+                                icon = Icons.Default.AutoAwesome,
+                                label = "Tüm Nesneleri Maskele",
+                                onClick = { vm.maskAllObjects() },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        if (activeLayer?.hasMask == true) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SelectStudioActionCard(
+                                    icon = if (activeLayer.maskEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    label = if (activeLayer.maskEnabled) "Maske Açık" else "Maske Kapalı",
+                                    selected = activeLayer.maskEnabled,
+                                    onClick = { vm.toggleLayerMaskEnabled(activeLayer.id, !activeLayer.maskEnabled) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SelectStudioActionCard(
+                                    icon = Icons.Default.InvertColors,
+                                    label = "Ters Çevir",
+                                    onClick = { vm.invertActiveLayerMask() },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SelectStudioActionCard(
+                                    icon = Icons.Default.Check,
+                                    label = "Maskeyi Uygula",
+                                    onClick = {
+                                        if (state.maskViewMode != "off") vm.setMaskViewMode("off")
+                                        vm.applyActiveLayerMask()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SelectStudioActionCard(
+                                    icon = Icons.Default.DeleteOutline,
+                                    label = "Maskeyi Sil",
+                                    onClick = {
+                                        if (state.maskViewMode != "off") vm.setMaskViewMode("off")
+                                        vm.deleteActiveLayerMask()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    } else if (maskSub == 1) {
+                        if (activeLayer?.hasMask != true) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(StudioV2Colors.AmberSoft)
+                                    .border(1.dp, StudioV2Colors.AmberBorder, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Aktif katmanda maske yok",
+                                    fontSize = 11.sp,
+                                    color = StudioV2Colors.Amber,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = StudioV2Colors.Amber,
+                                    modifier = Modifier
+                                        .heightIn(min = 44.dp)
+                                        .clickable {
+                                            vm.addLayerMask(if (hasSelection) "revealSelection" else "revealAll")
+                                        }
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("Maske Ekle", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF111318))
+                                    }
+                                }
+                            }
+                        }
+
+                        val viewIdx = when (state.maskViewMode) {
+                            "overlay", "rubylith" -> 1
+                            "gray", "maskOnly" -> 2
+                            else -> 0
+                        }
+                        SelectSegmentedBar(
+                            labels = listOf("Normal", "Kırmızı", "Siyah/Beyaz"),
+                            selectedIndex = viewIdx,
+                            onSelect = { idx ->
+                                when (idx) {
+                                    0 -> vm.setMaskViewMode("off")
+                                    1 -> vm.setMaskViewMode("toggleOverlay")
+                                    else -> vm.setMaskViewMode("toggleGray")
+                                }
+                            }
+                        )
+
+                        CompactSliderRow(
+                            label = "Yoğunluk",
+                            valueText = "${s.maskDensity.roundToInt()}%",
+                            value = s.maskDensity,
+                            range = 0f..100f,
+                            defaultValue = 100f,
+                            onChange = {
+                                s.maskDensity = it
+                                vm.updateProxyMaskProps(s.maskDensity, s.maskFeather)
+                            }
+                        )
+                        CompactSliderRow(
+                            label = "Yumuşatma",
+                            valueText = "${s.maskFeather.roundToInt()}px",
+                            value = s.maskFeather,
+                            range = 0f..100f,
+                            defaultValue = 0f,
+                            onChange = {
+                                s.maskFeather = it
+                                vm.updateProxyMaskProps(s.maskDensity, s.maskFeather)
+                            }
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = StudioV2Colors.Amber,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
+                                .alpha(if (activeLayer?.hasMask == true) 1f else 0.5f)
+                                .clickable {
+                                    vm.applyLayerMaskProps(s.maskDensity, s.maskFeather)
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                Text(
+                                    text = "Özellikleri Uygula",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF111318)
+                                )
+                            }
+                        }
                     } else {
                         SelectStudioActionCard(
                             icon = Icons.Default.CropFree,
@@ -891,45 +1209,225 @@ internal fun SelectProStudioPanel(
                 }
 
                 // =============================================================
-                // SEKME 4: GELİŞMİŞ
+                // SEKME 4: GELİŞMİŞ (Araçlar | Kayıtlı)
                 // =============================================================
                 else -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        SelectStudioActionCard(
-                            icon = Icons.Default.Colorize,
-                            label = "Renk Aralığı",
-                            onClick = onOpenColorRange,
-                            modifier = Modifier.weight(1f)
-                        )
-                        SelectStudioActionCard(
-                            icon = Icons.Default.CenterFocusWeak,
-                            label = "Odak Alanı Seç",
-                            onClick = onOpenFocusArea,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        SelectStudioActionCard(
-                            icon = Icons.Default.WbSunny,
-                            label = "Işıklılığı Seç",
-                            onClick = { vm.loadLuminositySelectionPro() },
-                            modifier = Modifier.weight(1f)
-                        )
-                        SelectStudioActionCard(
-                            icon = Icons.Default.Opacity,
-                            label = "Renkten Şeffaflığa",
-                            onClick = onOpenColorToAlpha,
-                            modifier = Modifier.weight(1f)
-                        )
+                    SelectSegmentedBar(
+                        labels = listOf("Araçlar", "Kayıtlı"),
+                        selectedIndex = advSub,
+                        onSelect = { advSub = it }
+                    )
+
+                    if (advSub == 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SelectStudioActionCard(
+                                icon = Icons.Default.Colorize,
+                                label = "Renk Aralığı",
+                                onClick = onOpenColorRange,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SelectStudioActionCard(
+                                icon = Icons.Default.CenterFocusWeak,
+                                label = "Odak Alanı Seç",
+                                onClick = onOpenFocusArea,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SelectStudioActionCard(
+                                icon = Icons.Default.WbSunny,
+                                label = "Işıklılığı Seç",
+                                onClick = { vm.loadLuminositySelectionPro() },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SelectStudioActionCard(
+                                icon = Icons.Default.Opacity,
+                                label = "Renkten Şeffaflığa",
+                                onClick = onOpenColorToAlpha,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = StudioV2Colors.Amber,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
+                                .clickable {
+                                    saveChannelName = "Seçim ${savedChannels.size + 1}"
+                                    showSaveChannelDialog = true
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.BookmarkAdd,
+                                    contentDescription = "Seçimi Kaydet",
+                                    tint = Color(0xFF111318),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "+ Seçimi Kaydet",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF111318)
+                                )
+                            }
+                        }
+
+                        if (savedChannels.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF191D26))
+                                    .border(1.dp, Color(0x18FFFFFF), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = "Aktif seçimi alfa kanalı olarak kaydedip daha sonra tek dokunuşla geri yükleyebilirsin.",
+                                    fontSize = 11.sp,
+                                    color = StudioV2Colors.TextMuted,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                        } else {
+                            savedChannels.forEach { ch ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF191D26))
+                                        .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                        .padding(start = 10.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 44.dp)
+                                            .clickable { vm.loadChannelAsSelectionPro(ch.name, invert = false) },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Bookmark,
+                                            contentDescription = ch.name,
+                                            tint = StudioV2Colors.Amber,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = ch.name,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = StudioV2Colors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0xFF232836),
+                                        border = BorderStroke(1.dp, Color(0x24FFFFFF)),
+                                        modifier = Modifier
+                                            .heightIn(min = 44.dp)
+                                            .clickable { vm.loadChannelAsSelectionPro(ch.name, invert = true) }
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 10.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "Ters",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = StudioV2Colors.TextPrimary
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            vm.deleteChannelPro(ch.name) { reloadSavedChannels() }
+                                        },
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Sil",
+                                            tint = StudioV2Colors.TextMuted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (showSaveChannelDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveChannelDialog = false },
+            modifier = Modifier.imePadding(),
+            containerColor = Color(0xFF191D26),
+            title = {
+                Text(
+                    text = "Seçimi Kanal Olarak Kaydet",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = saveChannelName,
+                    onValueChange = { saveChannelName = it },
+                    singleLine = true,
+                    label = { Text("Kanal Adı", color = StudioV2Colors.TextMuted) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = StudioV2Colors.Amber,
+                        unfocusedBorderColor = Color(0x33FFFFFF)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = saveChannelName.trim().ifBlank { "Seçim ${savedChannels.size + 1}" }
+                        showSaveChannelDialog = false
+                        vm.saveSelectionAsChannelPro(trimmed) { reloadSavedChannels() }
+                    },
+                    modifier = Modifier.heightIn(min = 44.dp)
+                ) {
+                    Text("Kaydet", color = StudioV2Colors.Amber, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showSaveChannelDialog = false },
+                    modifier = Modifier.heightIn(min = 44.dp)
+                ) {
+                    Text("İptal", color = StudioV2Colors.TextMuted)
+                }
+            }
+        )
     }
 }
