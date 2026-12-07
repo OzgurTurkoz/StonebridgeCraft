@@ -19764,6 +19764,260 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
+    // =========================================================================
+    // v2.9.81 Çiz & Rötuş Uzmanlaştırma Parça 1 (Motor):
+    // Karıştırıcı Fırça (7) + Özel Fırça Preset & Grup (8) + Canlı Fırça Okuma/Sıfırlama (2)
+    // PERFORMANS KALKANI: Tuval pikselleri değişmez -> mark_full_dirty() ÇAĞRILMAZ (0 ms tepki)
+    // =========================================================================
+
+    pub fn mixer_brush_load_color_pro(&self, color_hex: Option<String>) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        let params = match color_hex.filter(|s| !s.trim().is_empty()) {
+            Some(hex) => json!({"color": hex}),
+            None => json!({}),
+        };
+        guard
+            .session
+            .execute("brush.mixer.load", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(())
+    }
+
+    pub fn mixer_brush_load_from_canvas_pro(
+        &self,
+        x: f32,
+        y: f32,
+        sample_all_layers: bool,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard
+            .session
+            .execute(
+                "paint.mixerLoad",
+                json!({
+                    "x": x as f64,
+                    "y": y as f64,
+                    "sampleAllLayers": sample_all_layers
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(())
+    }
+
+    pub fn mixer_brush_clean_pro(&self) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard
+            .session
+            .execute("brush.mixer.clean", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(())
+    }
+
+    pub fn mixer_brush_sample_stroke_pro(
+        &self,
+        samples: Vec<StrokeSample>,
+        size: f32,
+        sample_all_layers: bool,
+    ) -> Result<(), EngineError> {
+        let Some(pt) = samples.last() else {
+            return Ok(());
+        };
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard
+            .session
+            .execute(
+                "brush.mixer.sample",
+                json!({
+                    "points": [[pt.x as f64, pt.y as f64]],
+                    "size": size.clamp(1.0, 500.0) as f64,
+                    "sampleAllLayers": sample_all_layers
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(())
+    }
+
+    pub fn mixer_brush_toggle_pro(
+        &self,
+        setting: String,
+        on: Option<bool>,
+    ) -> Result<bool, EngineError> {
+        let cmd = match setting.as_str() {
+            "autoLoad" => "brush.mixer.autoLoad",
+            "autoClean" => "brush.mixer.autoClean",
+            "sampleAllLayers" => "brush.mixer.sampleAllLayers",
+            _ => {
+                return Err(EngineError::InvalidParams {
+                    detail: format!("Bilinmeyen karıştırıcı fırça ayarı: {setting}"),
+                });
+            }
+        };
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        let params = match on {
+            Some(v) => json!({"on": v}),
+            None => json!({}),
+        };
+        let res = guard
+            .session
+            .execute(cmd, params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(res.get("on").and_then(Value::as_bool).unwrap_or(false))
+    }
+
+    pub fn save_brush_preset_pro(
+        &self,
+        name: String,
+        capture_size: bool,
+        tool_settings: bool,
+        capture_color: bool,
+    ) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard
+            .session
+            .execute(
+                "brush.presets.save",
+                json!({
+                    "name": name,
+                    "captureSize": capture_size,
+                    "toolSettings": tool_settings,
+                    "color": capture_color
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let list_val = guard
+            .session
+            .execute("brush.presets.list", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        serde_json::to_string(&list_val)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })
+    }
+
+    pub fn update_brush_preset_pro(&self, name: Option<String>) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        let params = match name {
+            Some(n) if !n.trim().is_empty() => json!({"name": n}),
+            _ => json!({}),
+        };
+        guard
+            .session
+            .execute("brush.presets.update", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(())
+    }
+
+    pub fn rename_brush_preset_pro(&self, name: String, new_name: String) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard
+            .session
+            .execute("brush.presets.rename", json!({"name": name, "newName": new_name}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(())
+    }
+
+    pub fn delete_brush_preset_pro(&self, name: String) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard
+            .session
+            .execute("brush.presets.delete", json!({"name": name}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(())
+    }
+
+    pub fn move_brush_preset_pro(
+        &self,
+        name: String,
+        target_group: Option<String>,
+        before_name: Option<String>,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        let mut map = serde_json::Map::new();
+        map.insert("name".into(), json!(name));
+        if let Some(g) = target_group.filter(|s| !s.trim().is_empty()) {
+            map.insert("group".into(), json!(g));
+        }
+        if let Some(b) = before_name.filter(|s| !s.trim().is_empty()) {
+            map.insert("before".into(), json!(b));
+        }
+        guard
+            .session
+            .execute("brush.presets.move", Value::Object(map))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(())
+    }
+
+    pub fn brush_preset_group_action_pro(
+        &self,
+        action: String,
+        group: String,
+        new_name_or_target: Option<String>,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        let (cmd, params) = match action.as_str() {
+            "renameGroup" => (
+                "brush.presets.renameGroup",
+                json!({
+                    "group": group,
+                    "newName": new_name_or_target.unwrap_or_default()
+                }),
+            ),
+            "moveGroup" => {
+                let mut map = serde_json::Map::new();
+                map.insert("group".into(), json!(group));
+                if let Some(b) = new_name_or_target.filter(|s| !s.trim().is_empty()) {
+                    map.insert("before".into(), json!(b));
+                }
+                ("brush.presets.moveGroup", Value::Object(map))
+            }
+            "deleteGroup" => ("brush.presets.deleteGroup", json!({"group": group})),
+            _ => {
+                return Err(EngineError::InvalidParams {
+                    detail: format!("Bilinmeyen fırça grup aksiyonu: {action}"),
+                });
+            }
+        };
+        guard
+            .session
+            .execute(cmd, params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(())
+    }
+
+    pub fn get_brush_settings_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("brush.get", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        serde_json::to_string(&val)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })
+    }
+
+    pub fn reset_brush_settings_pro(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard
+            .session
+            .execute("tools.setBrush", json!({"reset": true}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let val = guard
+            .session
+            .execute("brush.get", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        serde_json::to_string(&val)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })
+    }
+
     /// Copies the merged visible composite (`edit.copyMerged`) and pastes it as a new layer (`edit.paste`)
     /// in a single Undo step, preserving all underlying layers untouched.
     pub fn copy_merged_to_new_layer_pro(&self) -> Result<DocumentInfo, EngineError> {
@@ -24999,5 +25253,45 @@ LUT_3D_SIZE 2
         eng.select_rect(20, 20, 60, 60, false, "replace".into()).expect("select for cut");
         eng.layer_via_cut_pro().expect("layer_via_cut_pro");
         assert!(eng.get_selection_bounds().is_none(), "selection_bounds must be None after layer_via_cut_pro");
+    }
+
+    #[test]
+    fn test_v2981_draw_retouch_part1_mixer_and_brush_presets() {
+        let eng = test_engine();
+        eng.new_document("draw_retouch_p1".into(), 128, 128).expect("new_doc");
+        eng.add_layer("Paint".into()).expect("add layer");
+        eng.fill_selection_pixels("#3366CC".into()).expect("fill layer");
+
+        // 1. Mixer Brush (7 commands): load color, load from canvas, sample (full + empty guard), clean, 3 toggles
+        eng.mixer_brush_load_color_pro(Some("#FF2200".into())).expect("mixer load color");
+        eng.mixer_brush_load_from_canvas_pro(32.0, 32.0, true).expect("mixer load from canvas");
+        eng.mixer_brush_sample_stroke_pro(Vec::new(), 24.0, true).expect("empty samples must early Ok(())");
+        eng.mixer_brush_sample_stroke_pro(
+            vec![StrokeSample { x: 48.0, y: 48.0, pressure: 1.0, tilt: 0.0, orientation: 0.0 }],
+            24.0,
+            true,
+        )
+        .expect("mixer sample stroke");
+        eng.mixer_brush_clean_pro().expect("mixer clean");
+        assert!(eng.mixer_brush_toggle_pro("autoLoad".into(), Some(true)).expect("autoLoad"));
+        assert!(eng.mixer_brush_toggle_pro("autoClean".into(), Some(true)).expect("autoClean"));
+        assert!(!eng.mixer_brush_toggle_pro("sampleAllLayers".into(), Some(false)).expect("sampleAllLayers"));
+
+        // 2. Brush Preset & Group Management
+        let list_json = eng
+            .save_brush_preset_pro("BenimFircam".into(), true, true, false)
+            .expect("save preset");
+        assert!(list_json.contains("BenimFircam"), "preset list must include saved preset");
+        eng.update_brush_preset_pro(Some("BenimFircam".into())).expect("update preset");
+        eng.rename_brush_preset_pro("BenimFircam".into(), "Firca2".into()).expect("rename preset");
+        eng.delete_brush_preset_pro("Firca2".into()).expect("delete preset");
+
+        // 3. Live Brush Read & Factory Reset
+        let brush_json = eng.get_brush_settings_json().expect("brush.get");
+        let parsed_get: Value = serde_json::from_str(&brush_json).expect("valid brush.get JSON");
+        assert!(parsed_get.is_object(), "brush.get must return JSON object");
+        let reset_json = eng.reset_brush_settings_pro().expect("reset brush");
+        let parsed_reset: Value = serde_json::from_str(&reset_json).expect("valid reset JSON");
+        assert!(parsed_reset.is_object(), "reset_brush_settings_pro must return valid JSON object");
     }
 }

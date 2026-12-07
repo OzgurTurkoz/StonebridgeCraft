@@ -11464,6 +11464,179 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    // =========================================================================
+    // v2.9.81 Çiz & Rötuş Uzmanlaştırma Parça 1 (Motor — 0 isBusy, 0 nativeRenderFrame)
+    // =========================================================================
+
+    fun mixerBrushLoadColorPro(colorHex: String? = null) {
+        paintExecutor.execute {
+            runCatching {
+                engine.mixerBrushLoadColorPro(colorHex)
+                showActionHud("Karıştırıcı fırçaya boya yüklendi")
+            }.onFailure { err ->
+                showStatus("Karıştırıcı boya yükleme hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+        }
+    }
+
+    fun mixerBrushLoadFromCanvasPro(x: Float, y: Float, sampleAllLayers: Boolean = true) {
+        paintExecutor.execute {
+            runCatching {
+                engine.mixerBrushLoadFromCanvasPro(x, y, sampleAllLayers)
+                showActionHud("Tuvalden boya alındı")
+            }.onFailure { err ->
+                showStatus("Tuvalden boya alma hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+        }
+    }
+
+    fun mixerBrushCleanPro() {
+        paintExecutor.execute {
+            runCatching {
+                engine.mixerBrushCleanPro()
+                showActionHud("Karıştırıcı fırça temizlendi")
+            }.onFailure { err ->
+                showStatus("Fırça temizleme hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+        }
+    }
+
+    fun mixerBrushSampleStrokePro(samples: List<StrokeSample>, size: Float, sampleAllLayers: Boolean = true) {
+        if (samples.isEmpty()) return
+        paintExecutor.execute {
+            runCatching {
+                engine.mixerBrushSampleStrokePro(samples, size, sampleAllLayers)
+                showActionHud("Fırça dokusu tuvalden örneklendi")
+            }.onFailure { err ->
+                showStatus("Karıştırıcı örnekleme hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+        }
+    }
+
+    fun mixerBrushTogglePro(setting: String, on: Boolean? = null, onResult: ((Boolean) -> Unit)? = null) {
+        paintExecutor.execute {
+            runCatching {
+                val nextVal = engine.mixerBrushTogglePro(setting, on)
+                if (onResult != null) {
+                    viewModelScope.launch(Dispatchers.Main) { onResult(nextVal) }
+                }
+            }.onFailure { err ->
+                showStatus("Karıştırıcı ayar hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+        }
+    }
+
+    fun saveBrushPresetPro(
+        name: String,
+        captureSize: Boolean = true,
+        toolSettings: Boolean = true,
+        captureColor: Boolean = false,
+        onDone: (() -> Unit)? = null
+    ) {
+        paintExecutor.execute {
+            runCatching {
+                engine.saveBrushPresetPro(name, captureSize, toolSettings, captureColor)
+                showActionHud("Fırça önayarı kaydedildi: $name")
+                if (onDone != null) viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Fırça kaydetme hatası: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        }
+    }
+
+    fun updateBrushPresetPro(name: String? = null, onDone: (() -> Unit)? = null) {
+        paintExecutor.execute {
+            runCatching {
+                engine.updateBrushPresetPro(name)
+                showActionHud("Fırça önayarı güncellendi")
+                if (onDone != null) viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Fırça güncelleme hatası: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        }
+    }
+
+    fun renameBrushPresetPro(name: String, newName: String, onDone: (() -> Unit)? = null) {
+        paintExecutor.execute {
+            runCatching {
+                engine.renameBrushPresetPro(name, newName)
+                showActionHud("Fırça yeniden adlandırıldı: $newName")
+                if (onDone != null) viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Fırça adlandırma hatası: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        }
+    }
+
+    fun deleteBrushPresetPro(name: String, onDone: (() -> Unit)? = null) {
+        paintExecutor.execute {
+            runCatching {
+                engine.deleteBrushPresetPro(name)
+                showActionHud("Fırça önayarı silindi")
+                if (onDone != null) viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Fırça silme hatası: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        }
+    }
+
+    fun moveBrushPresetPro(
+        name: String,
+        targetGroup: String? = null,
+        beforeName: String? = null,
+        onDone: (() -> Unit)? = null
+    ) {
+        paintExecutor.execute {
+            runCatching {
+                engine.moveBrushPresetPro(name, targetGroup, beforeName)
+                showActionHud("Fırça taşındı")
+                if (onDone != null) viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Fırça taşıma hatası: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        }
+    }
+
+    fun brushPresetGroupActionPro(
+        action: String,
+        group: String,
+        newNameOrTarget: String? = null,
+        onDone: (() -> Unit)? = null
+    ) {
+        paintExecutor.execute {
+            runCatching {
+                engine.brushPresetGroupActionPro(action, group, newNameOrTarget)
+                showActionHud("Fırça grubu güncellendi")
+                if (onDone != null) viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                showStatus("Fırça grubu hatası: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        }
+    }
+
+    fun getBrushSettingsJsonAsync(onResult: (String) -> Unit) {
+        paintExecutor.execute {
+            runCatching {
+                val json = engine.getBrushSettingsJson()
+                viewModelScope.launch(Dispatchers.Main) { onResult(json) }
+            }.onFailure { err ->
+                showStatus("Fırça okuma hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+        }
+    }
+
+    fun resetBrushSettingsPro(onResult: ((String) -> Unit)? = null) {
+        paintExecutor.execute {
+            runCatching {
+                val json = engine.resetBrushSettingsPro()
+                showActionHud("Fırça varsayılana sıfırlandı")
+                if (onResult != null) viewModelScope.launch(Dispatchers.Main) { onResult(json) }
+            }.onFailure { err ->
+                showStatus("Fırça sıfırlama hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+        }
+    }
+
     fun copyMergedToNewLayerPro() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }
