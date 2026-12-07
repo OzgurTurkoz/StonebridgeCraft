@@ -25267,7 +25267,7 @@ LUT_3D_SIZE 2
         eng.mixer_brush_load_from_canvas_pro(32.0, 32.0, true).expect("mixer load from canvas");
         eng.mixer_brush_sample_stroke_pro(Vec::new(), 24.0, true).expect("empty samples must early Ok(())");
         eng.mixer_brush_sample_stroke_pro(
-            vec![StrokeSample { x: 48.0, y: 48.0, pressure: 1.0, tilt: 0.0, orientation: 0.0 }],
+            vec![StrokeSample { x: 48.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 }],
             24.0,
             true,
         )
