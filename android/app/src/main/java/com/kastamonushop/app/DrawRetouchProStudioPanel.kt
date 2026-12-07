@@ -47,8 +47,8 @@ private fun DrawIconToolItem(
     selected: Boolean = false,
     enabledLook: Boolean = true,
     destructive: Boolean = false,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
     val iconTint = when {
         selected -> StudioV2Colors.Amber
