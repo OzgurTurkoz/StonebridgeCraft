@@ -466,9 +466,13 @@ internal fun syncSessionBrushFromJson(s: StudioSessionState, rawObj: org.json.JS
     val obj = rawObj.optJSONObject("brush") ?: rawObj
     if (obj.has("spacing")) s.brushSpacing = obj.optDouble("spacing", s.brushSpacing.toDouble()).toFloat().coerceIn(0.05f, 2.0f)
     obj.optJSONObject("scattering")?.let { sc ->
-        val j = sc.optJSONObject("scatter")?.optDouble("jitter", Double.NaN)
-        if (j != null && !j.isNaN()) s.brushScatter = j.toFloat().coerceIn(0f, 5f)
-        else if (sc.has("scatter")) s.brushScatter = sc.optDouble("scatter", s.brushScatter.toDouble()).toFloat().coerceIn(0f, 5f)
+        if (!sc.optBoolean("enabled", true)) {
+            s.brushScatter = 0f
+        } else {
+            val j = sc.optJSONObject("scatter")?.optDouble("jitter", Double.NaN)
+            if (j != null && !j.isNaN()) s.brushScatter = j.toFloat().coerceIn(0f, 5f)
+            else if (sc.has("scatter")) s.brushScatter = sc.optDouble("scatter", s.brushScatter.toDouble()).toFloat().coerceIn(0f, 5f)
+        }
     }
     obj.optJSONObject("shapeDynamics")?.let { sd ->
         sd.optJSONObject("size")?.let { if (it.has("jitter")) s.brushSizeJitter = it.optDouble("jitter", s.brushSizeJitter.toDouble()).toFloat().coerceIn(0f, 1f) }
@@ -478,8 +482,13 @@ internal fun syncSessionBrushFromJson(s: StudioSessionState, rawObj: org.json.JS
         if (it.has("jitter")) s.brushOpacityJitter = it.optDouble("jitter", s.brushOpacityJitter.toDouble()).toFloat().coerceIn(0f, 1f)
     }
     obj.optJSONObject("smoothing")?.let { sm ->
-        if (sm.has("amount")) s.brushSmoothing = sm.optDouble("amount", s.brushSmoothing.toDouble()).toFloat().coerceIn(0f, 1f)
-        if (sm.has("pulledString")) s.brushPulledString = sm.optBoolean("pulledString", s.brushPulledString)
+        if (!sm.optBoolean("enabled", true)) {
+            s.brushSmoothing = 0f
+            s.brushPulledString = false
+        } else {
+            if (sm.has("amount")) s.brushSmoothing = sm.optDouble("amount", s.brushSmoothing.toDouble()).toFloat().coerceIn(0f, 1f)
+            if (sm.has("pulledString")) s.brushPulledString = sm.optBoolean("pulledString", s.brushPulledString)
+        }
     }
     if (obj.has("roundness")) s.brushRoundness = obj.optDouble("roundness", s.brushRoundness.toDouble()).toFloat().coerceIn(0.05f, 1f)
     if (obj.has("wetEdges")) s.brushWetEdges = obj.optBoolean("wetEdges", s.brushWetEdges)
@@ -496,6 +505,7 @@ internal fun syncSessionBrushFromJson(s: StudioSessionState, rawObj: org.json.JS
     }
     obj.optJSONObject("texture")?.let { tx ->
         if (tx.has("enabled")) s.brushTextureEnabled = tx.optBoolean("enabled", s.brushTextureEnabled)
+        if (tx.has("scale")) s.brushTextureScale = (tx.optDouble("scale", 1.0).toFloat() * 100f).coerceIn(10f, 400f)
     }
 }
 
@@ -730,7 +740,7 @@ private fun BrushDynamicsProPanel(
                     VisualBrushCard(
                         name = bName,
                         isCustom = !isBuiltin,
-                        selected = state.activeBrushPresetName == bName,
+                        selected = state.activeBrushPresetName.equals(bName, ignoreCase = true),
                         onClick = {
                             vm.selectBrushPresetPro(bName) { obj ->
                                 syncSessionBrushFromJson(s, obj)
@@ -847,6 +857,13 @@ private fun BrushDynamicsProPanel(
                                     s.brushAngleJitter = b.angleJitter
                                     s.brushOpacityJitter = b.opacityJitter
                                     pushDynamics()
+                                    s.brushSmoothing = 0f
+                                    s.brushPulledString = false
+                                    s.brushRoundness = 1f
+                                    s.brushWetEdges = false
+                                    s.brushNoise = false
+                                    s.brushDualEnabled = false
+                                    pushProEngine()
                                     vm.showActionHud("Fırça yüklendi: ${b.name}")
                                 }
                                 .padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),

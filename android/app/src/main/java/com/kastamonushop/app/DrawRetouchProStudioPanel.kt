@@ -322,39 +322,6 @@ internal fun DrawRetouchProStudioPanel(
             ) {
                 // 1. Üst İnce Bağlam Satırı — Aktif araca & sekmeye göre tüm 8 araç ayarı + Karıştırıcı + Canlı Degrade
                 when {
-                    drawerTab == 2 || state.activeTool == ActiveTool.MIXER_BRUSH -> {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                DrawContextToggleChip("Oto Yükle", mixerAutoLoad) {
-                                    vm.mixerBrushTogglePro("autoLoad", !mixerAutoLoad) { mixerAutoLoad = it }
-                                }
-                                DrawContextToggleChip("Oto Temizle", mixerAutoClean) {
-                                    vm.mixerBrushTogglePro("autoClean", !mixerAutoClean) { mixerAutoClean = it }
-                                }
-                                DrawContextToggleChip("Tüm Katmanlar", mixerSampleAll) {
-                                    vm.mixerBrushTogglePro("sampleAllLayers", !mixerSampleAll) { mixerSampleAll = it }
-                                }
-                            }
-                            CompactSliderRow("Islaklık", "${state.mixerWet.roundToInt()}%", state.mixerWet, 0f..100f, 55f) {
-                                vm.updateMixerParams(wet = it)
-                            }
-                            CompactSliderRow("Yük", "${state.mixerLoad.roundToInt()}%", state.mixerLoad, 0f..100f, 50f) {
-                                vm.updateMixerParams(load = it)
-                            }
-                            CompactSliderRow("Karışım", "${state.mixerMix.roundToInt()}%", state.mixerMix, 0f..100f, 50f) {
-                                vm.updateMixerParams(mix = it)
-                            }
-                            CompactSliderRow("Akış", "${state.mixerFlow.roundToInt()}%", state.mixerFlow, 1f..100f, 100f) {
-                                vm.updateMixerParams(flow = it)
-                            }
-                        }
-                    }
                     drawerTab == 4 && hasLiveGradient -> {
                         val gradStyles = listOf(
                             "linear" to "Doğrusal",
@@ -392,6 +359,39 @@ internal fun DrawRetouchProStudioPanel(
                             }
                         }
                     }
+                    drawerTab != 4 && (drawerTab == 2 || state.activeTool == ActiveTool.MIXER_BRUSH) -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                DrawContextToggleChip("Oto Yükle", mixerAutoLoad) {
+                                    vm.mixerBrushTogglePro("autoLoad", !mixerAutoLoad) { mixerAutoLoad = it }
+                                }
+                                DrawContextToggleChip("Oto Temizle", mixerAutoClean) {
+                                    vm.mixerBrushTogglePro("autoClean", !mixerAutoClean) { mixerAutoClean = it }
+                                }
+                                DrawContextToggleChip("Tüm Katmanlar", mixerSampleAll) {
+                                    vm.mixerBrushTogglePro("sampleAllLayers", !mixerSampleAll) { mixerSampleAll = it }
+                                }
+                            }
+                            CompactSliderRow("Islaklık", "${state.mixerWet.roundToInt()}%", state.mixerWet, 0f..100f, 55f) {
+                                vm.updateMixerParams(wet = it)
+                            }
+                            CompactSliderRow("Yük", "${state.mixerLoad.roundToInt()}%", state.mixerLoad, 0f..100f, 50f) {
+                                vm.updateMixerParams(load = it)
+                            }
+                            CompactSliderRow("Karışım", "${state.mixerMix.roundToInt()}%", state.mixerMix, 0f..100f, 50f) {
+                                vm.updateMixerParams(mix = it)
+                            }
+                            CompactSliderRow("Akış", "${state.mixerFlow.roundToInt()}%", state.mixerFlow, 1f..100f, 100f) {
+                                vm.updateMixerParams(flow = it)
+                            }
+                        }
+                    }
                     state.activeTool == ActiveTool.BG_ERASER -> {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
@@ -425,7 +425,7 @@ internal fun DrawRetouchProStudioPanel(
                                     vm.updateV183ToolSettings(magicSampleAll = !state.magicEraserSampleAll)
                                 }
                             }
-                            CompactSliderRow("Tolerans", "${state.magicEraserTolerance.roundToInt()}", state.magicEraserTolerance, 1f..200f, 50f) {
+                            CompactSliderRow("Tolerans", "${state.magicEraserTolerance.roundToInt()}", state.magicEraserTolerance, 0f..255f, 32f) {
                                 vm.updateV183ToolSettings(magicTol = it)
                             }
                         }
@@ -446,7 +446,7 @@ internal fun DrawRetouchProStudioPanel(
                                     "exposure" to "Pozlama",
                                     "levels" to "Düzeyler",
                                     "curves" to "Eğriler",
-                                    "hueSat" to "Renk-Doyg.",
+                                    "hueSaturation" to "Renk-Doyg.",
                                     "colorBalance" to "Renk Dengesi"
                                 ).forEach { (k, lbl) ->
                                     DrawContextToggleChip(lbl, state.adjBrushKind == k) {
@@ -664,7 +664,9 @@ internal fun DrawRetouchProStudioPanel(
                                 vm.mixerBrushTogglePro("sampleAllLayers", !mixerSampleAll) { mixerSampleAll = it }
                             }
                             DrawIconToolItem(Icons.Default.RestartAlt, "Sıfırla") {
-                                vm.resetBrushSettingsPro()
+                                vm.resetBrushSettingsPro { raw ->
+                                    runCatching { org.json.JSONObject(raw) }.getOrNull()?.let { syncSessionBrushFromJson(s, it) }
+                                }
                             }
                         }
                     }
@@ -683,7 +685,7 @@ internal fun DrawRetouchProStudioPanel(
                                         VisualBrushCard(
                                             name = bName,
                                             isCustom = !isBuiltin,
-                                            selected = state.activeBrushPresetName == bName,
+                                            selected = state.activeBrushPresetName.equals(bName, ignoreCase = true),
                                             onClick = {
                                                 vm.selectBrushPresetPro(bName) { obj ->
                                                     syncSessionBrushFromJson(s, obj)
@@ -721,7 +723,9 @@ internal fun DrawRetouchProStudioPanel(
                                 showDefineFromSelDialog = true
                             }
                             DrawIconToolItem(Icons.Default.RestartAlt, "Sıfırla") {
-                                vm.resetBrushSettingsPro()
+                                vm.resetBrushSettingsPro { raw ->
+                                    runCatching { org.json.JSONObject(raw) }.getOrNull()?.let { syncSessionBrushFromJson(s, it) }
+                                }
                             }
                         }
                         }

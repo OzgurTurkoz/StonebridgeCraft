@@ -9382,7 +9382,7 @@ class EditorViewModel : ViewModel() {
     ) {
         val brushObj = obj.optJSONObject("brush") ?: obj
         _uiState.update { cur ->
-            val sz = if (brushObj.has("size")) brushObj.optDouble("size", cur.brushSize.toDouble()).toFloat().coerceIn(2f, 500f) else cur.brushSize
+            val sz = if (brushObj.has("size")) brushObj.optDouble("size", cur.brushSize.toDouble()).toFloat().coerceIn(1f, 1000f) else cur.brushSize
             val hd = if (brushObj.has("hardness")) brushObj.optDouble("hardness", cur.brushHardness.toDouble()).toFloat().coerceIn(0f, 1f) else cur.brushHardness
             val op = if (brushObj.has("opacity")) {
                 val r = brushObj.optDouble("opacity", cur.brushOpacity.toDouble()).toFloat()
