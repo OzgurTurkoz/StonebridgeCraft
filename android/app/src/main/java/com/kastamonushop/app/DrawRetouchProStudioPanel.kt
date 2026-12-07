@@ -667,7 +667,6 @@ internal fun DrawRetouchProStudioPanel(
                                 vm.resetBrushSettingsPro()
                             }
                         }
-                        }
                     }
 
                     // SEKME 3: FIRÇALAR (Görsel Fırça Kartları + Özel Fırça Preset & Grup Yönetimi)
@@ -724,6 +723,7 @@ internal fun DrawRetouchProStudioPanel(
                             DrawIconToolItem(Icons.Default.RestartAlt, "Sıfırla") {
                                 vm.resetBrushSettingsPro()
                             }
+                        }
                         }
                     }
 

@@ -1060,7 +1060,7 @@ private fun BrushDynamicsProPanel(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val nm = brushNameDraft.trim().ifBlank { "Fırçam ${engineBrushPresets.size + 1}" }
+                    val nm = brushNameDraft.trim().ifBlank { "Fırçam ${savedBrushes.size + 1}" }
                     showSaveDialog = false
                     vm.saveBrushPresetPro(
                         name = nm,
