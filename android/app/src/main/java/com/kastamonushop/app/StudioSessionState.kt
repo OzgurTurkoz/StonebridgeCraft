@@ -100,6 +100,8 @@ data class TextRunOverride(
 )
 
 internal class StudioSessionState {
+    var returnPanelAfterSubPanel by mutableStateOf<BottomPanel?>(null)
+    var returnToolAfterSubPanel by mutableStateOf<ActiveTool?>(null)
     var ldKind by mutableStateOf("none")
     var ldAmount by mutableStateOf(50f)
     var ldDetail by mutableStateOf(45f)

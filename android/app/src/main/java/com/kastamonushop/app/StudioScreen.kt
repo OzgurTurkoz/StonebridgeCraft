@@ -358,9 +358,12 @@ fun StonebridgeStudioScreen(
     }
 
     fun performCloseActivePanel() {
+        val closingPanel = s.activePanel
+        val backPanel = s.returnPanelAfterSubPanel
+        val backTool = s.returnToolAfterSubPanel
         s.singleFingerPanMode = false
         s.panelHasUnsavedEdits = false
-        when (s.activePanel) {
+        when (closingPanel) {
             BottomPanel.LEVELS_LIVE, BottomPanel.CURVES_LIVE -> {
                 s.curveOverlayExpanded = false; s.curveEyedropperMode = 0; vm.clearHistogram()
                 clearAdjustGpuPreviewOnly(); vm.endProxyPreview()
@@ -441,11 +444,23 @@ fun StonebridgeStudioScreen(
                 vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
             }
             BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT -> {
+                s.returnPanelAfterSubPanel = null
+                s.returnToolAfterSubPanel = null
                 if (state.maskViewMode != "off") vm.setMaskViewMode("off")
                 vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
             else -> {
                 s.tlPlaying = false; vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
+        }
+        if (backPanel != null && backPanel != closingPanel && closingPanel != BottomPanel.DRAW_MENU && closingPanel != BottomPanel.RETOUCH_MENU) {
+            s.returnPanelAfterSubPanel = null
+            s.returnToolAfterSubPanel = null
+            vm.endProxyPreview()
+            s.activePanel = backPanel
+            s.activeWorkspaceV2 = null
+            if (backTool != null && backTool != ActiveTool.NONE) {
+                vm.setTool(backTool)
             }
         }
     }

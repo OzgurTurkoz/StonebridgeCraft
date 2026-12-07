@@ -226,6 +226,11 @@ internal fun DrawRetouchProStudioPanel(
     var drawerTab by remember(initialTab) { mutableIntStateOf(initialTab) }
     var lastPaintTool by remember { mutableStateOf(ActiveTool.BRUSH) }
 
+    // CapCut/Lightroom tipi sabit yükseklikli tek-slider bağlam seçimleri
+    var selectedMixerParam by remember { mutableIntStateOf(0) }
+    var selectedBrushParam by remember { mutableIntStateOf(0) }
+    var selectedRedEyeParam by remember { mutableIntStateOf(0) }
+
     // Mixer Brush live toggle states
     var mixerAutoLoad by remember { mutableStateOf(true) }
     var mixerAutoClean by remember { mutableStateOf(false) }
@@ -290,9 +295,8 @@ internal fun DrawRetouchProStudioPanel(
         }
     }
 
-    fun pickToolAndCloseDrawer(tool: ActiveTool) {
+    fun pickTool(tool: ActiveTool) {
         vm.setTool(tool)
-        s.showToolPopover = false
     }
 
     val (activeIcon, activeLabel) = activeToolIconAndLabel(state.activeTool)
@@ -359,7 +363,7 @@ internal fun DrawRetouchProStudioPanel(
                             }
                         }
                     }
-                    drawerTab != 4 && (drawerTab == 2 || state.activeTool == ActiveTool.MIXER_BRUSH) -> {
+                    drawerTab != 4 && drawerTab != 3 && (drawerTab == 2 || state.activeTool == ActiveTool.MIXER_BRUSH) -> {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier
@@ -368,6 +372,18 @@ internal fun DrawRetouchProStudioPanel(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                DrawContextToggleChip("Islaklık ${state.mixerWet.roundToInt()}%", selectedMixerParam == 0) {
+                                    selectedMixerParam = 0
+                                }
+                                DrawContextToggleChip("Yük ${state.mixerLoad.roundToInt()}%", selectedMixerParam == 1) {
+                                    selectedMixerParam = 1
+                                }
+                                DrawContextToggleChip("Karışım ${state.mixerMix.roundToInt()}%", selectedMixerParam == 2) {
+                                    selectedMixerParam = 2
+                                }
+                                DrawContextToggleChip("Akış ${state.mixerFlow.roundToInt()}%", selectedMixerParam == 3) {
+                                    selectedMixerParam = 3
+                                }
                                 DrawContextToggleChip("Oto Yükle", mixerAutoLoad) {
                                     vm.mixerBrushTogglePro("autoLoad", !mixerAutoLoad) { mixerAutoLoad = it }
                                 }
@@ -378,21 +394,23 @@ internal fun DrawRetouchProStudioPanel(
                                     vm.mixerBrushTogglePro("sampleAllLayers", !mixerSampleAll) { mixerSampleAll = it }
                                 }
                             }
-                            CompactSliderRow("Islaklık", "${state.mixerWet.roundToInt()}%", state.mixerWet, 0f..100f, 55f) {
-                                vm.updateMixerParams(wet = it)
-                            }
-                            CompactSliderRow("Yük", "${state.mixerLoad.roundToInt()}%", state.mixerLoad, 0f..100f, 50f) {
-                                vm.updateMixerParams(load = it)
-                            }
-                            CompactSliderRow("Karışım", "${state.mixerMix.roundToInt()}%", state.mixerMix, 0f..100f, 50f) {
-                                vm.updateMixerParams(mix = it)
-                            }
-                            CompactSliderRow("Akış", "${state.mixerFlow.roundToInt()}%", state.mixerFlow, 1f..100f, 100f) {
-                                vm.updateMixerParams(flow = it)
+                            when (selectedMixerParam) {
+                                0 -> CompactSliderRow("Islaklık", "${state.mixerWet.roundToInt()}%", state.mixerWet, 0f..100f, 55f) {
+                                    vm.updateMixerParams(wet = it)
+                                }
+                                1 -> CompactSliderRow("Yük", "${state.mixerLoad.roundToInt()}%", state.mixerLoad, 0f..100f, 50f) {
+                                    vm.updateMixerParams(load = it)
+                                }
+                                2 -> CompactSliderRow("Karışım", "${state.mixerMix.roundToInt()}%", state.mixerMix, 0f..100f, 50f) {
+                                    vm.updateMixerParams(mix = it)
+                                }
+                                else -> CompactSliderRow("Akış", "${state.mixerFlow.roundToInt()}%", state.mixerFlow, 1f..100f, 100f) {
+                                    vm.updateMixerParams(flow = it)
+                                }
                             }
                         }
                     }
-                    state.activeTool == ActiveTool.BG_ERASER -> {
+                    drawerTab != 3 && state.activeTool == ActiveTool.BG_ERASER -> {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -412,7 +430,7 @@ internal fun DrawRetouchProStudioPanel(
                             }
                         }
                     }
-                    state.activeTool == ActiveTool.MAGIC_ERASER -> {
+                    drawerTab != 3 && state.activeTool == ActiveTool.MAGIC_ERASER -> {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -430,7 +448,7 @@ internal fun DrawRetouchProStudioPanel(
                             }
                         }
                     }
-                    state.activeTool == ActiveTool.ADJUST_BRUSH -> {
+                    drawerTab != 3 && state.activeTool == ActiveTool.ADJUST_BRUSH -> {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -456,17 +474,31 @@ internal fun DrawRetouchProStudioPanel(
                             }
                         }
                     }
-                    state.activeTool == ActiveTool.RED_EYE -> {
+                    drawerTab != 3 && state.activeTool == ActiveTool.RED_EYE -> {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            CompactSliderRow("Göz Bebeği", "${state.redEyePupilSize.roundToInt()}%", state.redEyePupilSize, 1f..100f, 50f) {
-                                vm.updateRedEyeParams(pupilSize = it)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                DrawContextToggleChip("Göz Bebeği ${state.redEyePupilSize.roundToInt()}%", selectedRedEyeParam == 0) {
+                                    selectedRedEyeParam = 0
+                                }
+                                DrawContextToggleChip("Karartma ${state.redEyeDarken.roundToInt()}%", selectedRedEyeParam == 1) {
+                                    selectedRedEyeParam = 1
+                                }
                             }
-                            CompactSliderRow("Karartma", "${state.redEyeDarken.roundToInt()}%", state.redEyeDarken, 1f..100f, 55f) {
-                                vm.updateRedEyeParams(darken = it)
+                            if (selectedRedEyeParam == 0) {
+                                CompactSliderRow("Göz Bebeği", "${state.redEyePupilSize.roundToInt()}%", state.redEyePupilSize, 1f..100f, 50f) {
+                                    vm.updateRedEyeParams(pupilSize = it)
+                                }
+                            } else {
+                                CompactSliderRow("Karartma", "${state.redEyeDarken.roundToInt()}%", state.redEyeDarken, 1f..100f, 55f) {
+                                    vm.updateRedEyeParams(darken = it)
+                                }
                             }
                         }
                     }
-                    state.activeTool == ActiveTool.COLOR_REPLACE -> {
+                    drawerTab != 3 && state.activeTool == ActiveTool.COLOR_REPLACE -> {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -483,7 +515,7 @@ internal fun DrawRetouchProStudioPanel(
                             }
                         }
                     }
-                    state.activeTool == ActiveTool.REMOVE_TOOL -> {
+                    drawerTab != 3 && state.activeTool == ActiveTool.REMOVE_TOOL -> {
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -493,7 +525,7 @@ internal fun DrawRetouchProStudioPanel(
                             }
                         }
                     }
-                    state.activeTool == ActiveTool.BUCKET -> {
+                    drawerTab != 3 && state.activeTool == ActiveTool.BUCKET -> {
                         CompactSliderRow(
                             label = "Tolerans",
                             valueText = "${s.bucketTolerance.roundToInt()}",
@@ -503,13 +535,27 @@ internal fun DrawRetouchProStudioPanel(
                             onChange = { s.bucketTolerance = it }
                         )
                     }
-                    state.activeTool == ActiveTool.BRUSH || state.activeTool == ActiveTool.ERASER || state.activeTool == ActiveTool.PAINT_ERASER -> {
+                    drawerTab != 3 && (state.activeTool == ActiveTool.BRUSH || state.activeTool == ActiveTool.ERASER || state.activeTool == ActiveTool.PAINT_ERASER) -> {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            CompactSliderRow("Sertlik", "${(state.brushHardness * 100f).roundToInt()}%", state.brushHardness, 0f..1f, 0.8f) {
-                                vm.updateBrush(hardness = it)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                DrawContextToggleChip("Sertlik ${(state.brushHardness * 100f).roundToInt()}%", selectedBrushParam == 0) {
+                                    selectedBrushParam = 0
+                                }
+                                DrawContextToggleChip("Akış ${(state.brushFlow * 100f).roundToInt()}%", selectedBrushParam == 1) {
+                                    selectedBrushParam = 1
+                                }
                             }
-                            CompactSliderRow("Akış", "${(state.brushFlow * 100f).roundToInt()}%", state.brushFlow, 0.05f..1f, 1f) {
-                                vm.updateBrush(flow = it)
+                            if (selectedBrushParam == 0) {
+                                CompactSliderRow("Sertlik", "${(state.brushHardness * 100f).roundToInt()}%", state.brushHardness, 0f..1f, 0.8f) {
+                                    vm.updateBrush(hardness = it)
+                                }
+                            } else {
+                                CompactSliderRow("Akış", "${(state.brushFlow * 100f).roundToInt()}%", state.brushFlow, 0.05f..1f, 1f) {
+                                    vm.updateBrush(flow = it)
+                                }
                             }
                         }
                     }
@@ -521,45 +567,44 @@ internal fun DrawRetouchProStudioPanel(
                     0 -> {
                         DrawFadedIconStrip {
                             DrawIconToolItem(Icons.Default.Brush, "Fırça", state.activeTool == ActiveTool.BRUSH) {
-                                pickToolAndCloseDrawer(ActiveTool.BRUSH)
+                                pickTool(ActiveTool.BRUSH)
                             }
                             DrawIconToolItem(Icons.Default.AutoFixNormal, "Boya Silgi", state.activeTool == ActiveTool.PAINT_ERASER) {
-                                pickToolAndCloseDrawer(ActiveTool.PAINT_ERASER)
+                                pickTool(ActiveTool.PAINT_ERASER)
                             }
                             DrawIconToolItem(Icons.Default.CleaningServices, "Silgi", state.activeTool == ActiveTool.ERASER) {
-                                pickToolAndCloseDrawer(ActiveTool.ERASER)
+                                pickTool(ActiveTool.ERASER)
                             }
                             DrawIconToolItem(Icons.Default.Edit, "Kalem", state.activeTool == ActiveTool.PENCIL) {
-                                pickToolAndCloseDrawer(ActiveTool.PENCIL)
+                                pickTool(ActiveTool.PENCIL)
                             }
                             DrawIconToolItem(Icons.Default.AutoFixHigh, "Arka Silgi", state.activeTool == ActiveTool.BG_ERASER) {
-                                pickToolAndCloseDrawer(ActiveTool.BG_ERASER)
+                                pickTool(ActiveTool.BG_ERASER)
                             }
                             DrawIconToolItem(Icons.Default.AutoAwesome, "Sihirli Sil", state.activeTool == ActiveTool.MAGIC_ERASER) {
-                                pickToolAndCloseDrawer(ActiveTool.MAGIC_ERASER)
+                                pickTool(ActiveTool.MAGIC_ERASER)
                             }
                             DrawIconToolItem(Icons.Default.ColorLens, "Renk Değ.", state.activeTool == ActiveTool.COLOR_REPLACE) {
-                                pickToolAndCloseDrawer(ActiveTool.COLOR_REPLACE)
+                                pickTool(ActiveTool.COLOR_REPLACE)
                             }
                             DrawIconToolItem(Icons.Default.Tune, "Ayar Fırça", state.activeTool == ActiveTool.ADJUST_BRUSH) {
-                                pickToolAndCloseDrawer(ActiveTool.ADJUST_BRUSH)
+                                pickTool(ActiveTool.ADJUST_BRUSH)
                             }
                             DrawIconToolItem(Icons.Default.History, "Geçmiş", state.activeTool == ActiveTool.HISTORY_BRUSH) {
-                                pickToolAndCloseDrawer(ActiveTool.HISTORY_BRUSH)
+                                pickTool(ActiveTool.HISTORY_BRUSH)
                             }
                             DrawIconToolItem(Icons.Default.Palette, "Sanat Geç.", state.activeTool == ActiveTool.ART_HISTORY_BRUSH) {
-                                pickToolAndCloseDrawer(ActiveTool.ART_HISTORY_BRUSH)
+                                pickTool(ActiveTool.ART_HISTORY_BRUSH)
                             }
                             DrawIconToolItem(Icons.Default.Straighten, "Cetvel", state.rulerEnabled) {
                                 vm.toggleRuler()
-                                s.showToolPopover = false
                             }
                             DrawIconToolItem(Icons.Default.AutoAwesomeMosaic, "Simetri") {
                                 s.showToolPopover = false
                                 onOpenSymmetryPro()
                             }
                             DrawIconToolItem(Icons.Default.Colorize, "Damlalık", state.activeTool == ActiveTool.EYEDROPPER) {
-                                pickToolAndCloseDrawer(ActiveTool.EYEDROPPER)
+                                pickTool(ActiveTool.EYEDROPPER)
                             }
                             DrawIconToolItem(Icons.Default.Create, "Vektör Kal.") {
                                 s.showToolPopover = false
@@ -576,19 +621,19 @@ internal fun DrawRetouchProStudioPanel(
                     1 -> {
                         DrawFadedIconStrip {
                             DrawIconToolItem(Icons.Default.Healing, "Nokta Onar", state.activeTool == ActiveTool.SPOT_HEAL) {
-                                pickToolAndCloseDrawer(ActiveTool.SPOT_HEAL)
+                                pickTool(ActiveTool.SPOT_HEAL)
                             }
                             DrawIconToolItem(Icons.Default.Backspace, "Kaldır", state.activeTool == ActiveTool.REMOVE_TOOL) {
-                                pickToolAndCloseDrawer(ActiveTool.REMOVE_TOOL)
+                                pickTool(ActiveTool.REMOVE_TOOL)
                             }
                             DrawIconToolItem(Icons.Default.ContentCopy, "Klon", state.activeTool == ActiveTool.CLONE_STAMP) {
-                                pickToolAndCloseDrawer(ActiveTool.CLONE_STAMP)
+                                pickTool(ActiveTool.CLONE_STAMP)
                             }
                             DrawIconToolItem(Icons.Default.Healing, "Onarım", state.activeTool == ActiveTool.HEALING_BRUSH) {
-                                pickToolAndCloseDrawer(ActiveTool.HEALING_BRUSH)
+                                pickTool(ActiveTool.HEALING_BRUSH)
                             }
                             DrawIconToolItem(Icons.Default.GridOn, "Yama", state.activeTool == ActiveTool.PATCH) {
-                                pickToolAndCloseDrawer(ActiveTool.PATCH)
+                                pickTool(ActiveTool.PATCH)
                             }
                             DrawIconToolItem(Icons.Default.Waves, "Sıvılaştır") {
                                 s.showToolPopover = false
@@ -611,28 +656,28 @@ internal fun DrawRetouchProStudioPanel(
                                 onOpenPuppetWarp()
                             }
                             DrawIconToolItem(Icons.Default.Gesture, "Dağıt", state.activeTool == ActiveTool.SMUDGE) {
-                                pickToolAndCloseDrawer(ActiveTool.SMUDGE)
+                                pickTool(ActiveTool.SMUDGE)
                             }
                             DrawIconToolItem(Icons.Default.BlurOn, "Bulanık", state.activeTool == ActiveTool.BLUR_BRUSH) {
-                                pickToolAndCloseDrawer(ActiveTool.BLUR_BRUSH)
+                                pickTool(ActiveTool.BLUR_BRUSH)
                             }
                             DrawIconToolItem(Icons.Default.Details, "Keskin", state.activeTool == ActiveTool.SHARPEN_BRUSH) {
-                                pickToolAndCloseDrawer(ActiveTool.SHARPEN_BRUSH)
+                                pickTool(ActiveTool.SHARPEN_BRUSH)
                             }
                             DrawIconToolItem(Icons.Default.WbSunny, "Aydınlat", state.activeTool == ActiveTool.DODGE) {
-                                pickToolAndCloseDrawer(ActiveTool.DODGE)
+                                pickTool(ActiveTool.DODGE)
                             }
                             DrawIconToolItem(Icons.Default.DarkMode, "Koyulaştır", state.activeTool == ActiveTool.BURN) {
-                                pickToolAndCloseDrawer(ActiveTool.BURN)
+                                pickTool(ActiveTool.BURN)
                             }
                             DrawIconToolItem(Icons.Default.InvertColors, "Sünger +", state.activeTool == ActiveTool.SPONGE_SAT) {
-                                pickToolAndCloseDrawer(ActiveTool.SPONGE_SAT)
+                                pickTool(ActiveTool.SPONGE_SAT)
                             }
                             DrawIconToolItem(Icons.Default.Opacity, "Sünger -", state.activeTool == ActiveTool.SPONGE_DESAT) {
-                                pickToolAndCloseDrawer(ActiveTool.SPONGE_DESAT)
+                                pickTool(ActiveTool.SPONGE_DESAT)
                             }
                             DrawIconToolItem(Icons.Default.RemoveRedEye, "Kırmızı Göz", state.activeTool == ActiveTool.RED_EYE) {
-                                pickToolAndCloseDrawer(ActiveTool.RED_EYE)
+                                pickTool(ActiveTool.RED_EYE)
                             }
                         }
                     }
@@ -641,7 +686,7 @@ internal fun DrawRetouchProStudioPanel(
                     2 -> {
                         DrawFadedIconStrip {
                             DrawIconToolItem(Icons.Default.WaterDrop, "Karıştırıcı", state.activeTool == ActiveTool.MIXER_BRUSH) {
-                                pickToolAndCloseDrawer(ActiveTool.MIXER_BRUSH)
+                                pickTool(ActiveTool.MIXER_BRUSH)
                             }
                             DrawIconToolItem(Icons.Default.Colorize, "Boya Yükle") {
                                 vm.mixerBrushLoadColorPro(state.colorHex)
@@ -690,7 +735,6 @@ internal fun DrawRetouchProStudioPanel(
                                                 vm.selectBrushPresetPro(bName) { obj ->
                                                     syncSessionBrushFromJson(s, obj)
                                                 }
-                                                s.showToolPopover = false
                                             }
                                         )
                                     }
@@ -735,7 +779,7 @@ internal fun DrawRetouchProStudioPanel(
                     else -> {
                         DrawFadedIconStrip {
                             DrawIconToolItem(Icons.Default.FormatColorFill, "Boya Kovası", state.activeTool == ActiveTool.BUCKET) {
-                                pickToolAndCloseDrawer(ActiveTool.BUCKET)
+                                pickTool(ActiveTool.BUCKET)
                             }
                             DrawIconToolItem(Icons.Default.Gradient, "Canlı Deg.") {
                                 s.showToolPopover = false
@@ -759,7 +803,7 @@ internal fun DrawRetouchProStudioPanel(
                                 s.showToolPopover = false
                             }
                             DrawIconToolItem(Icons.Default.Pattern, "Desen Damga", state.activeTool == ActiveTool.PATTERN_STAMP) {
-                                pickToolAndCloseDrawer(ActiveTool.PATTERN_STAMP)
+                                pickTool(ActiveTool.PATTERN_STAMP)
                             }
                             DrawIconToolItem(Icons.Default.GridView, "Desen Dolgu") {
                                 s.showToolPopover = false
