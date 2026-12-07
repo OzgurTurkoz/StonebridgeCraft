@@ -11637,6 +11637,131 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    // =========================================================================
+    // v2.9.82 Çiz & Rötuş Uzmanlaştırma Parça 2 (Motor %100):
+    // paint.gradient, gradient.fill.get/set/stop, pattern.export
+    // =========================================================================
+
+    fun paintGradientPro(
+        x0: Float,
+        y0: Float,
+        x1: Float,
+        y1: Float,
+        style: String,
+        stopsJson: String,
+        reverse: Boolean,
+        dither: Boolean,
+        opacityPct: Float,
+        blendMode: String = "normal",
+        target: String = "pixels",
+        onDone: (() -> Unit)? = null
+    ) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.paintGradientPro(
+                        x0, y0, x1, y1, style, stopsJson, reverse, dither, opacityPct, blendMode, target
+                    )
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    refreshLayerThumbnails(force = true)
+                    showActionHud("Degrade uygulandı")
+                    if (onDone != null) viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Degrade boyama hatası: ${translateEngineErrorTr(err)}", 3400L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun getGradientFillJsonAsync(onResult: (String?) -> Unit) {
+        paintExecutor.execute {
+            val res = runCatching { engine.getGradientFillJson() }.getOrNull()
+            viewModelScope.launch(Dispatchers.Main) { onResult(res) }
+        }
+    }
+
+    fun setGradientFillPro(paramsJson: String, onDone: (() -> Unit)? = null) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.setGradientFillPro(paramsJson)
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    if (onDone != null) viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Canlı degrade hatası: ${translateEngineErrorTr(err)}", 3400L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun editGradientFillStopPro(
+        action: String,
+        kind: String = "color",
+        index: Int? = null,
+        location: Float? = null,
+        colorHex: String? = null,
+        opacityPct: Float? = null,
+        onDone: (() -> Unit)? = null
+    ) {
+        invalidateProxyQueue()
+        _uiState.update { it.copy(isBusy = true) }
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.editGradientFillStopPro(
+                        action = action,
+                        kind = kind,
+                        index = index?.toUInt(),
+                        location = location,
+                        colorHex = colorHex,
+                        opacityPct = opacityPct
+                    )
+                    val layers = engine.getLayers()
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                    refreshLayerThumbnails(force = false)
+                    if (onDone != null) viewModelScope.launch(Dispatchers.Main) { onDone() }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Degrade durak hatası: ${translateEngineErrorTr(err)}", 3400L)
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun exportPatternsPatPro(
+        outPath: String,
+        patternNames: List<String> = emptyList(),
+        onResult: ((String) -> Unit)? = null
+    ) {
+        paintExecutor.execute {
+            runCatching {
+                val json = engine.exportPatternsPatPro(outPath, patternNames)
+                showActionHud("Desenler (.pat) dışa aktarıldı")
+                if (onResult != null) viewModelScope.launch(Dispatchers.Main) { onResult(json) }
+            }.onFailure { err ->
+                showStatus("Desen dışa aktarma hatası: ${translateEngineErrorTr(err)}", 3400L)
+            }
+        }
+    }
+
     fun copyMergedToNewLayerPro() {
         invalidateProxyQueue()
         _uiState.update { it.copy(isBusy = true) }

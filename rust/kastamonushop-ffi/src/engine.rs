@@ -19942,7 +19942,7 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         let mut map = serde_json::Map::new();
         map.insert("name".into(), json!(name));
-        if let Some(g) = target_group.filter(|s| !s.trim().is_empty()) {
+        if let Some(g) = target_group {
             map.insert("group".into(), json!(g));
         }
         if let Some(b) = before_name.filter(|s| !s.trim().is_empty()) {
@@ -20013,6 +20013,154 @@ impl KastamonuEngine {
         let val = guard
             .session
             .execute("brush.get", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        serde_json::to_string(&val)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })
+    }
+
+    // =========================================================================
+    // v2.9.82 Çiz & Rötuş Uzmanlaştırma Parça 2 (Motor %100):
+    // Doğrudan Degrade Boyama (paint.gradient), Canlı Degrade Düzenleme (gradient.fill.*), Desen Dışa Aktarma (pattern.export)
+    // =========================================================================
+
+    pub fn paint_gradient_pro(
+        &self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        style: String,
+        stops_json: String,
+        reverse: bool,
+        dither: bool,
+        opacity_pct: f32,
+        blend_mode: String,
+        target: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+
+        let is_locked = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let aid = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
+                detail: "Boyanacak aktif katman seçili değil".into(),
+            })?;
+            ds.doc()
+                .layers
+                .iter()
+                .find(|l| l.id == aid)
+                .map(|l| l.locks.pixels || l.locks.all)
+                .unwrap_or(false)
+        };
+        if is_locked {
+            return Err(EngineError::CommandFailed {
+                detail: "Katman kilitli — degrade boyamak için önce Katmanlar panelinden kilidi açın".into(),
+            });
+        }
+
+        let clean_style = if style.trim().is_empty() { "linear".to_string() } else { style };
+        let clean_mode = if blend_mode.trim().is_empty() { "normal".to_string() } else { blend_mode };
+        let clean_target = if target.trim().is_empty() { "pixels".to_string() } else { target };
+
+        let mut map = serde_json::Map::new();
+        map.insert("from".into(), json!([x0 as f64, y0 as f64]));
+        map.insert("to".into(), json!([x1 as f64, y1 as f64]));
+        map.insert("style".into(), json!(clean_style));
+        map.insert("reverse".into(), json!(reverse));
+        map.insert("dither".into(), json!(dither));
+        map.insert("opacity".into(), json!(opacity_pct.clamp(1.0, 100.0) as f64));
+        map.insert("mode".into(), json!(clean_mode));
+        map.insert("target".into(), json!(clean_target));
+        if !stops_json.trim().is_empty() {
+            let stops_val: Value = serde_json::from_str(&stops_json)
+                .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
+            map.insert("stops".into(), stops_val);
+        }
+
+        guard
+            .session
+            .execute("paint.gradient", Value::Object(map))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn get_gradient_fill_json(&self) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute("gradient.fill.get", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        serde_json::to_string(&val)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })
+    }
+
+    pub fn set_gradient_fill_pro(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
+        let params: Value = serde_json::from_str(&params_json)
+            .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("gradient.fill.set", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn edit_gradient_fill_stop_pro(
+        &self,
+        action: String,
+        kind: String,
+        index: Option<u32>,
+        location: Option<f32>,
+        color_hex: Option<String>,
+        opacity_pct: Option<f32>,
+    ) -> Result<DocumentInfo, EngineError> {
+        let clean_kind = if kind.trim().is_empty() { "color".to_string() } else { kind };
+        let mut map = serde_json::Map::new();
+        map.insert("action".into(), json!(action));
+        map.insert("kind".into(), json!(clean_kind));
+        if let Some(i) = index {
+            map.insert("index".into(), json!(i));
+        }
+        if let Some(loc) = location {
+            map.insert("location".into(), json!(loc.clamp(0.0, 1.0) as f64));
+        }
+        if let Some(c) = color_hex.filter(|s| !s.trim().is_empty()) {
+            map.insert("color".into(), json!(c));
+        }
+        if let Some(op) = opacity_pct {
+            map.insert("opacity".into(), json!(op.clamp(0.0, 100.0) as f64));
+        }
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("gradient.fill.stop", Value::Object(map))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn export_patterns_pat_pro(
+        &self,
+        out_path: String,
+        pattern_names: Vec<String>,
+    ) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let params = if pattern_names.is_empty() {
+            json!({"path": out_path})
+        } else {
+            json!({"path": out_path, "patterns": pattern_names})
+        };
+        let val = guard
+            .session
+            .execute("pattern.export", params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         serde_json::to_string(&val)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })
@@ -25293,5 +25441,93 @@ LUT_3D_SIZE 2
         let reset_json = eng.reset_brush_settings_pro().expect("reset brush");
         let parsed_reset: Value = serde_json::from_str(&reset_json).expect("valid reset JSON");
         assert!(parsed_reset.is_object(), "reset_brush_settings_pro must return valid JSON object");
+    }
+
+    #[test]
+    fn test_v2982_draw_retouch_part2_gradient_pattern_and_brush_groups() {
+        let eng = test_engine();
+        eng.new_document("draw_retouch_p2".into(), 128, 128).expect("new_doc");
+        eng.add_layer("Canvas".into()).expect("add layer");
+        eng.fill_selection_pixels("#111111".into()).expect("fill dark");
+
+        // 1. paint_gradient_pro mutates pixels on unlocked raster layer & refuses locked layer
+        let before = {
+            let g = eng.core.lock();
+            photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+        };
+        eng.paint_gradient_pro(
+            0.0,
+            0.0,
+            128.0,
+            128.0,
+            "linear".into(),
+            r#"[[0.0,"#FF0000"],[1.0,"#0000FF"]]"#.into(),
+            false,
+            true,
+            100.0,
+            "normal".into(),
+            "pixels".into(),
+        )
+        .expect("paint_gradient_pro");
+        let after = {
+            let g = eng.core.lock();
+            photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+        };
+        let diff = before.iter().zip(after.iter()).filter(|(a, b)| (a[0] - b[0]).abs() > 0.1 || (a[2] - b[2]).abs() > 0.1).count();
+        assert!(diff > 500, "paint_gradient_pro must paint pixels (diff={diff})");
+
+        let active_id = eng.get_layers().expect("layers").into_iter().find(|l| l.is_active).expect("active").id;
+        eng.set_layer_locked(active_id, true).expect("lock layer");
+        let locked_res = eng.paint_gradient_pro(
+            0.0, 0.0, 64.0, 64.0, "linear".into(), String::new(), false, true, 100.0, "normal".into(), "pixels".into(),
+        );
+        assert!(locked_res.is_err(), "paint_gradient_pro must refuse pixel-locked layer");
+        eng.set_layer_locked(active_id, false).expect("unlock layer");
+
+        // 2. Live Gradient Fill layer: create -> get -> set -> stop(add) -> verify radial + reverse
+        {
+            let mut g = eng.core.lock();
+            g.session
+                .execute("gradient.fill.create", json!({"from": [0.0, 0.0], "to": [128.0, 128.0], "style": "linear"}))
+                .expect("gradient.fill.create");
+        }
+        let gf0 = eng.get_gradient_fill_json().expect("gradient.fill.get");
+        let gf0_val: Value = serde_json::from_str(&gf0).expect("valid gf0 json");
+        assert!(gf0_val.is_object());
+        eng.set_gradient_fill_pro(r#"{"style":"radial","angle":45.0,"reverse":true}"#.into())
+            .expect("gradient.fill.set");
+        eng.edit_gradient_fill_stop_pro(
+            "add".into(),
+            "color".into(),
+            None,
+            Some(0.5),
+            Some("#00FF88".into()),
+            None,
+        )
+        .expect("gradient.fill.stop add");
+        let gf1 = eng.get_gradient_fill_json().expect("gradient.fill.get after");
+        let gf1_val: Value = serde_json::from_str(&gf1).expect("valid gf1 json");
+        assert_eq!(gf1_val.get("style").and_then(Value::as_str), Some("radial"), "expected radial style: {gf1}");
+        assert_eq!(gf1_val.get("reverse").and_then(Value::as_bool), Some(true), "expected reverse=true: {gf1}");
+
+        // 3. export_patterns_pat_pro writes non-empty .pat file
+        let tmp_pat = std::env::temp_dir().join("stonebridge_test_v2982.pat");
+        let tmp_pat_str = tmp_pat.to_string_lossy().to_string();
+        let _ = std::fs::remove_file(&tmp_pat);
+        let pat_res = eng.export_patterns_pat_pro(tmp_pat_str.clone(), Vec::new()).expect("pattern.export");
+        let pat_val: Value = serde_json::from_str(&pat_res).expect("valid pat json");
+        assert!(pat_val.is_object());
+        let meta = std::fs::metadata(&tmp_pat).expect("exported .pat file must exist");
+        assert!(meta.len() > 0, "exported .pat file must be non-empty");
+        let _ = std::fs::remove_file(&tmp_pat);
+
+        // 4. Part 1 audit: brush preset group move -> renameGroup -> move back to ungrouped root ("") -> delete
+        eng.save_brush_preset_pro("GrupFirca".into(), true, true, false).expect("save GrupFirca");
+        eng.move_brush_preset_pro("GrupFirca".into(), Some("OzelGrup".into()), None).expect("move to OzelGrup");
+        eng.brush_preset_group_action_pro("renameGroup".into(), "OzelGrup".into(), Some("YeniGrup".into()))
+            .expect("renameGroup");
+        eng.move_brush_preset_pro("GrupFirca".into(), Some(String::new()), None)
+            .expect("move back to ungrouped root");
+        eng.delete_brush_preset_pro("GrupFirca".into()).expect("cleanup GrupFirca");
     }
 }
