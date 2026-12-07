@@ -1195,7 +1195,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             val isProtectedLockedBg = entry == null ||
                                 entry.locked ||
                                 matchedLayer?.locked == true ||
-                                (layers.size > 1 && matchedLayer?.isBackground == true && (matchedLayer.locked || matchedLayer.lockPosition))
+                                matchedLayer?.lockPosition == true
                             // Never directly select locked layers or locked Background on canvas tap
                             directSelectedLayerId = if (!isProtectedLockedBg && (layers.size > 1 || entry!!.layerKind == "text")) {
                                 entry!!.layerId
@@ -1408,7 +1408,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             val isProtectedLockedBg = entry == null ||
                                 entry.locked ||
                                 matchedLayer?.locked == true ||
-                                (layers.size > 1 && matchedLayer?.isBackground == true && (matchedLayer.locked || matchedLayer.lockPosition))
+                                matchedLayer?.lockPosition == true
                             directSelectedLayerId = if (!isProtectedLockedBg && (layers.size > 1 || entry!!.layerKind == "text")) {
                                 entry!!.layerId
                             } else {

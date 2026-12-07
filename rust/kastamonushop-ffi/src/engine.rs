@@ -3162,6 +3162,15 @@ impl KastamonuEngine {
         let imported = photocraft_io::import(&file_name, &bytes)
             .map_err(|e| EngineError::IoFailed { detail: e.to_string() })?;
         let mut doc = imported.document;
+        let lower_name = file_name.to_ascii_lowercase();
+        let is_project_file = lower_name.ends_with(".pcraft") || lower_name.ends_with(".psd") || lower_name.ends_with(".psb");
+        if !is_project_file && doc.layers.len() == 1 {
+            if let Some(bg) = doc.layers.first_mut() {
+                if !bg.locks.all && !bg.locks.pixels {
+                    bg.locks.position = true;
+                }
+            }
+        }
         if doc.name.is_empty() {
             doc.name = file_name;
         }
@@ -3205,7 +3214,8 @@ impl KastamonuEngine {
         let rect = Rect::new(0, 0, w as i32, h as i32);
         let surf = Surface::from_interleaved(PixelFormat::RGBA8, rect, &rgba_bytes[..expected]);
         let mut doc = Document::new(file_name, Size::new(w, h), ColorMode::Rgb, SampleType::U8);
-        let bg = Layer::new("Background", LayerContent::Raster(surf));
+        let mut bg = Layer::new("Background", LayerContent::Raster(surf));
+        bg.locks.position = true;
         let bg_id = bg.id;
         doc.layers.push(bg);
 
@@ -10123,20 +10133,30 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         guard.transform_hidden_layer = None;
 
-        let (is_locked, is_raster) = {
+        let (is_locked, is_raster, smart_local_info) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let id = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
                 detail: "Taşınacak aktif katman seçili değil".into(),
             })?;
-            ds.doc()
-                .layers
+            let doc = ds.doc();
+            doc.layers
                 .iter()
                 .find(|l| l.id == id)
-                .map(|l| (
-                    l.locks.pixels || l.locks.position || l.locks.all,
-                    matches!(l.content, LayerContent::Raster(_)),
-                ))
-                .unwrap_or((false, false))
+                .map(|l| {
+                    let locked = l.locks.pixels || l.locks.position || l.locks.all;
+                    let raster = matches!(l.content, LayerContent::Raster(_));
+                    let smart_info = match &l.content {
+                        LayerContent::Smart(sm) => {
+                            let theta = sm.transform.m[1].atan2(sm.transform.m[0]);
+                            exact_layer_bounds_locked(&doc, l).map(|b| {
+                                (theta, (b.x0 + b.x1) as f64 * 0.5, (b.y0 + b.y1) as f64 * 0.5)
+                            })
+                        }
+                        _ => None,
+                    };
+                    (locked, raster, smart_info)
+                })
+                .unwrap_or((false, false, None))
         };
 
         if is_locked {
@@ -10191,6 +10211,32 @@ impl KastamonuEngine {
                 return Err(EngineError::CommandFailed { detail: e.to_string() });
             }
             collapse_history_since(&mut guard.session, before_past, Some("Dönüştür"));
+        } else if let Some((theta, cx, cy)) =
+            smart_local_info.filter(|(th, _, _)| th.abs() > 1e-4 && (sx - sy).abs() > 0.01)
+        {
+            let rot_rad = (rotate_deg as f64).to_radians();
+            let c0 = (-theta).cos();
+            let s0 = (-theta).sin();
+            let c1 = (theta + rot_rad).cos();
+            let s1 = (theta + rot_rad).sin();
+            let fx = sx / 100.0;
+            let fy = sy / 100.0;
+            let a = c1 * fx * c0 - s1 * fy * s0;
+            let b = s1 * fx * c0 + c1 * fy * s0;
+            let c = -c1 * fx * s0 - s1 * fy * c0;
+            let d = -s1 * fx * s0 + c1 * fy * c0;
+            let tx = (cx + dx as f64) - (a * cx + c * cy);
+            let ty = (cy + dy as f64) - (b * cx + d * cy);
+            guard
+                .session
+                .execute(
+                    "edit.transform",
+                    json!({
+                        "matrix": [a, b, c, d, tx, ty],
+                        "interpolation": "bicubic"
+                    }),
+                )
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         } else {
             guard
                 .session
@@ -10509,7 +10555,7 @@ impl KastamonuEngine {
                 blend_mode: format!("{:?}", layer.blend),
                 is_group: matches!(layer.content, LayerContent::Group(_)),
                 is_active: active_id == Some(layer.id),
-                locked: layer.locks.pixels || layer.locks.all,
+                locked: layer.locks.pixels || layer.locks.position || layer.locks.all,
                 is_background: is_bg,
                 has_mask,
                 mask_enabled,
@@ -11335,6 +11381,10 @@ impl KastamonuEngine {
             .find(|l| l.id.0 == layer_id)
             .ok_or_else(|| EngineError::CommandFailed { detail: "Katman bulunamadı".into() })?;
         layer.locks.pixels = locked;
+        layer.locks.position = locked;
+        if !locked {
+            layer.locks.all = false;
+        }
         Ok(())
     }
 
@@ -21030,6 +21080,7 @@ mod v08_automated_tests {
         let rgba = vec![80u8, 160, 240, 255].repeat(80 * 40);
         let _ = eng.open_rgba_bytes("wide.png".into(), 80, 40, rgba).unwrap();
         let bg = eng.get_layers().unwrap()[0].id;
+        eng.set_layer_locked(bg, false).unwrap();
         let prev = eng.get_layer_bounds_preview(bg, 256).unwrap().expect("bounds preview");
         assert_eq!((prev.width, prev.height), (80, 40));
 
@@ -22087,6 +22138,8 @@ LUT_3D_SIZE 2
             }
         }
         eng.open_rgba_bytes("p4_tx.png".into(), 64, 64, rgba).unwrap();
+        let bg_id = eng.get_layers().unwrap()[0].id;
+        eng.set_layer_locked(bg_id, false).unwrap();
         let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
 
         // Transform Pro with skew + perspective + rotation + pivot
@@ -24712,5 +24765,39 @@ LUT_3D_SIZE 2
         eng.transform_active_layer_xy(0.0, 0.0, 100.0, 100.0, -30.0).expect("rotate -30");
         let bounds_0 = eng.get_all_layer_bounds().into_iter().find(|b| b.layer_id == active_id).expect("bounds 0");
         assert!(bounds_0.rot_deg.abs() < 1.0, "expected ~0 deg after -30 undo rotation, got {}", bounds_0.rot_deg);
+    }
+
+    #[test]
+    fn test_v2977_local_axis_smart_stretch_zero_shear_and_locked_bg_on_open() {
+        let eng = test_engine();
+        // 1. Newly opened photo starts with locked Background (layers[0].locked == true)
+        let rgba = vec![120u8, 180, 220, 255].repeat(64 * 64);
+        eng.open_rgba_bytes("bg_lock_check.png".into(), 64, 64, rgba).expect("open photo");
+        let layers = eng.get_layers().expect("layers");
+        assert_eq!(layers.len(), 1);
+        assert!(layers[0].locked, "Background layer must start locked on photo open");
+        assert!(layers[0].lock_position, "Background layer must start with position lock");
+
+        // 2. Rotated +30 deg SmartObject stretched non-uniformly (100% X, 200% Y) keeps orthogonal axes (zero shear) & ~30 deg
+        eng.new_document("local_stretch_zero_shear".into(), 300, 300).expect("new_doc");
+        eng.add_layer("Card".into()).expect("add layer");
+        eng.fill_selection_pixels("#FF8800".into()).expect("fill raster");
+        eng.transform_active_layer_xy(0.0, 0.0, 40.0, 40.0, 30.0).expect("scale 40% + rot 30");
+        eng.transform_active_layer_xy(0.0, 0.0, 100.0, 200.0, 0.0).expect("local Y stretch 200%");
+
+        let active_id = eng.get_layers().expect("layers").into_iter().find(|l| l.is_active).expect("active").id;
+        {
+            let g = eng.core.lock();
+            let ds = g.session.active().expect("active doc");
+            let l = ds.doc().layers.iter().find(|l| l.id.0 == active_id).expect("smart layer");
+            let LayerContent::Smart(sm) = &l.content else {
+                panic!("expected SmartObject");
+            };
+            let [a, b, c, d, _, _] = sm.transform.m;
+            let dot = a * c + b * d;
+            assert!(dot.abs() < 1e-3, "SmartObject axes must stay orthogonal (zero shear), dot={dot}");
+            let rot_deg = b.atan2(a).to_degrees();
+            assert!((rot_deg - 30.0).abs() < 1.0, "SmartObject rot_deg must remain ~30 deg, got {rot_deg}");
+        }
     }
 }

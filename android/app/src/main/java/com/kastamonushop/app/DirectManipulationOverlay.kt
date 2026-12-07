@@ -625,20 +625,22 @@ internal fun DirectManipulationOverlay(
                 // dragPreviewBitmap is already rendered at baseRotDeg in its AABB (aabbW x aabbH),
                 // so draw it with ONLY the live delta rotation (liveRotDeg) to avoid double-rotation or cropping!
                 val z = canvasView.getCurrentZoom().coerceAtLeast(0.05f)
-                val previewScreenW = (aabbW * liveScaleX * z).coerceAtLeast(1f)
-                val previewScreenH = (aabbH * liveScaleY * z).coerceAtLeast(1f)
+                val basePreviewW = (aabbW * z).coerceAtLeast(1f)
+                val basePreviewH = (aabbH * z).coerceAtLeast(1f)
                 val aabbCxDoc = (activeBounds.x0 + activeBounds.x1) * 0.5f + liveDx
                 val aabbCyDoc = (activeBounds.y0 + activeBounds.y1) * 0.5f + liveDy
                 val (scx, scy) = canvasView.docToScreen(aabbCxDoc, aabbCyDoc)
                 val canvasRotDeg = Math.toDegrees(canvasView.getRotationRad().toDouble()).toFloat()
                 withTransform({
                     translate(left = scx, top = scy)
-                    rotate(degrees = canvasRotDeg + liveRotDeg, pivot = Offset.Zero)
+                    rotate(degrees = canvasRotDeg + baseRotDeg + liveRotDeg, pivot = Offset.Zero)
+                    scale(scaleX = liveScaleX, scaleY = liveScaleY, pivot = Offset.Zero)
+                    rotate(degrees = -baseRotDeg, pivot = Offset.Zero)
                 }) {
                     drawImage(
                         image = dragPreviewBitmap,
-                        dstOffset = IntOffset((-previewScreenW * 0.5f).roundToInt(), (-previewScreenH * 0.5f).roundToInt()),
-                        dstSize = IntSize(previewScreenW.roundToInt().coerceAtLeast(1), previewScreenH.roundToInt().coerceAtLeast(1))
+                        dstOffset = IntOffset((-basePreviewW * 0.5f).roundToInt(), (-basePreviewH * 0.5f).roundToInt()),
+                        dstSize = IntSize(basePreviewW.roundToInt().coerceAtLeast(1), basePreviewH.roundToInt().coerceAtLeast(1))
                     )
                 }
             }
