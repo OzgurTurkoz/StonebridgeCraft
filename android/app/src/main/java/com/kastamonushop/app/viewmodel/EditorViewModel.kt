@@ -9396,6 +9396,7 @@ class EditorViewModel : ViewModel() {
 
             val scatObj = brushObj.optJSONObject("scattering")
             val sc = when {
+                scatObj?.optBoolean("enabled", true) == false -> 0f
                 scatObj?.optJSONObject("scatter")?.has("jitter") == true ->
                     scatObj.optJSONObject("scatter")!!.optDouble("jitter", cur.brushScatter.toDouble()).toFloat().coerceIn(0f, 5f)
                 scatObj?.has("scatter") == true ->
@@ -9403,13 +9404,14 @@ class EditorViewModel : ViewModel() {
                 else -> cur.brushScatter
             }
             val shapeObj = brushObj.optJSONObject("shapeDynamics")
-            val szJit = shapeObj?.optJSONObject("size")?.let {
+            val szJit = if (shapeObj?.optBoolean("enabled", true) == false) 0f else shapeObj?.optJSONObject("size")?.let {
                 if (it.has("jitter")) it.optDouble("jitter", cur.brushSizeJitter.toDouble()).toFloat().coerceIn(0f, 1f) else null
             } ?: cur.brushSizeJitter
-            val angJit = shapeObj?.optJSONObject("angle")?.let {
+            val angJit = if (shapeObj?.optBoolean("enabled", true) == false) 0f else shapeObj?.optJSONObject("angle")?.let {
                 if (it.has("jitter")) it.optDouble("jitter", cur.brushAngleJitter.toDouble()).toFloat().coerceIn(0f, 1f) else null
             } ?: cur.brushAngleJitter
-            val opJit = brushObj.optJSONObject("transfer")?.optJSONObject("opacity")?.let {
+            val transferObj = brushObj.optJSONObject("transfer")
+            val opJit = if (transferObj?.optBoolean("enabled", true) == false) 0f else transferObj?.optJSONObject("opacity")?.let {
                 if (it.has("jitter")) it.optDouble("jitter", cur.brushOpacityJitter.toDouble()).toFloat().coerceIn(0f, 1f) else null
             } ?: cur.brushOpacityJitter
 

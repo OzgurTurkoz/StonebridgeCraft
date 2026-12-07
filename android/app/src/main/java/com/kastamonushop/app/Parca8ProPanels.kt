@@ -475,11 +475,22 @@ internal fun syncSessionBrushFromJson(s: StudioSessionState, rawObj: org.json.JS
         }
     }
     obj.optJSONObject("shapeDynamics")?.let { sd ->
-        sd.optJSONObject("size")?.let { if (it.has("jitter")) s.brushSizeJitter = it.optDouble("jitter", s.brushSizeJitter.toDouble()).toFloat().coerceIn(0f, 1f) }
-        sd.optJSONObject("angle")?.let { if (it.has("jitter")) s.brushAngleJitter = it.optDouble("jitter", s.brushAngleJitter.toDouble()).toFloat().coerceIn(0f, 1f) }
+        if (!sd.optBoolean("enabled", true)) {
+            s.brushSizeJitter = 0f
+            s.brushAngleJitter = 0f
+        } else {
+            sd.optJSONObject("size")?.let { if (it.has("jitter")) s.brushSizeJitter = it.optDouble("jitter", s.brushSizeJitter.toDouble()).toFloat().coerceIn(0f, 1f) }
+            sd.optJSONObject("angle")?.let { if (it.has("jitter")) s.brushAngleJitter = it.optDouble("jitter", s.brushAngleJitter.toDouble()).toFloat().coerceIn(0f, 1f) }
+        }
     }
-    obj.optJSONObject("transfer")?.optJSONObject("opacity")?.let {
-        if (it.has("jitter")) s.brushOpacityJitter = it.optDouble("jitter", s.brushOpacityJitter.toDouble()).toFloat().coerceIn(0f, 1f)
+    obj.optJSONObject("transfer")?.let { tr ->
+        if (!tr.optBoolean("enabled", true)) {
+            s.brushOpacityJitter = 0f
+        } else {
+            tr.optJSONObject("opacity")?.let {
+                if (it.has("jitter")) s.brushOpacityJitter = it.optDouble("jitter", s.brushOpacityJitter.toDouble()).toFloat().coerceIn(0f, 1f)
+            }
+        }
     }
     obj.optJSONObject("smoothing")?.let { sm ->
         if (!sm.optBoolean("enabled", true)) {
@@ -494,9 +505,15 @@ internal fun syncSessionBrushFromJson(s: StudioSessionState, rawObj: org.json.JS
     if (obj.has("wetEdges")) s.brushWetEdges = obj.optBoolean("wetEdges", s.brushWetEdges)
     if (obj.has("noise")) s.brushNoise = obj.optBoolean("noise", s.brushNoise)
     obj.optJSONObject("colorDynamics")?.let { cd ->
-        if (cd.has("hueJitter")) s.brushHueJitter = cd.optDouble("hueJitter", s.brushHueJitter.toDouble()).toFloat().coerceIn(0f, 1f)
-        if (cd.has("saturationJitter")) s.brushSatJitter = cd.optDouble("saturationJitter", s.brushSatJitter.toDouble()).toFloat().coerceIn(0f, 1f)
-        if (cd.has("brightnessJitter")) s.brushBrightJitter = cd.optDouble("brightnessJitter", s.brushBrightJitter.toDouble()).toFloat().coerceIn(0f, 1f)
+        if (!cd.optBoolean("enabled", true)) {
+            s.brushHueJitter = 0f
+            s.brushSatJitter = 0f
+            s.brushBrightJitter = 0f
+        } else {
+            if (cd.has("hueJitter")) s.brushHueJitter = cd.optDouble("hueJitter", s.brushHueJitter.toDouble()).toFloat().coerceIn(0f, 1f)
+            if (cd.has("saturationJitter")) s.brushSatJitter = cd.optDouble("saturationJitter", s.brushSatJitter.toDouble()).toFloat().coerceIn(0f, 1f)
+            if (cd.has("brightnessJitter")) s.brushBrightJitter = cd.optDouble("brightnessJitter", s.brushBrightJitter.toDouble()).toFloat().coerceIn(0f, 1f)
+        }
     }
     obj.optJSONObject("dualBrush")?.let { db ->
         if (db.has("enabled")) s.brushDualEnabled = db.optBoolean("enabled", s.brushDualEnabled)
@@ -719,14 +736,11 @@ private fun BrushDynamicsProPanel(
         LaunchedEffect(s.brushPresetsRefreshTick) {
             vm.listBrushPresetsAsync { engineBrushPresets = it }
         }
-        var textureScaleFirstRun by remember { mutableStateOf(true) }
-        LaunchedEffect(s.brushTextureScale) {
-            if (textureScaleFirstRun) {
-                textureScaleFirstRun = false
-                return@LaunchedEffect
-            }
+        var textureScaleUserTick by remember { mutableIntStateOf(0) }
+        LaunchedEffect(textureScaleUserTick) {
+            if (textureScaleUserTick == 0) return@LaunchedEffect
+            kotlinx.coroutines.delay(120L)
             if (s.brushTextureEnabled && s.brushTexturePatternId.isNotBlank()) {
-                kotlinx.coroutines.delay(120L)
                 vm.setBrushTexturePatternPro(s.brushTexturePatternId, s.brushTextureScale, true, silent = true)
             }
         }
@@ -772,7 +786,7 @@ private fun BrushDynamicsProPanel(
                 value = s.brushTextureScale,
                 range = 10f..400f,
                 defaultValue = 100f,
-                onChange = { s.brushTextureScale = it }
+                onChange = { s.brushTextureScale = it; textureScaleUserTick++ }
             )
         }
 
@@ -862,6 +876,9 @@ private fun BrushDynamicsProPanel(
                                     s.brushRoundness = 1f
                                     s.brushWetEdges = false
                                     s.brushNoise = false
+                                    s.brushHueJitter = 0f
+                                    s.brushSatJitter = 0f
+                                    s.brushBrightJitter = 0f
                                     s.brushDualEnabled = false
                                     pushProEngine()
                                     vm.showActionHud("Fırça yüklendi: ${b.name}")
