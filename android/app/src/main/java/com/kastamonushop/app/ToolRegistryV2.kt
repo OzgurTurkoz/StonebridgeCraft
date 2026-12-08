@@ -368,8 +368,8 @@ internal object ToolRegistryV2 {
         StudioToolSpec(
             id = "palette_studio_pro",
             title = "Renk Paleti & Uyum",
-            workspace = StudioWorkspace.LIGHT,
-            group = "Gelişmiş & Matbaa",
+            workspace = StudioWorkspace.DRAW,
+            group = "Özel Fırça & Renk",
             icon = Icons.Default.ColorLens,
             keywords = listOf("palet", "uyum", "dominant", "marka", "renk", "palette", "harmony"),
             pipeline = EnginePipeline.INSTANT_OP
@@ -392,8 +392,8 @@ internal object ToolRegistryV2 {
         StudioToolSpec(
             id = "channels_print_pro",
             title = "Kanallar & Baskı (Trap)",
-            workspace = StudioWorkspace.LIGHT,
-            group = "Gelişmiş & Matbaa",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Gelişmiş, Otomasyon & Sistem",
             icon = Icons.Default.Layers,
             keywords = listOf("kanal", "channel", "alfa", "spot", "multichannel", "trap", "cmyk", "baskı"),
             pipeline = EnginePipeline.INSTANT_OP
@@ -521,8 +521,8 @@ internal object ToolRegistryV2 {
         StudioToolSpec(
             id = "face_portrait_pro",
             title = "Yüz & Portre (AI)",
-            workspace = StudioWorkspace.DRAW,
-            group = "Rötuş & Portre",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Portre & Filtreler",
             icon = Icons.Default.FaceRetouchingNatural,
             keywords = listOf("yüz", "portre", "cilt", "göz", "diş", "face", "portrait", "beauty", "yunet", "rötuş"),
             pipeline = EnginePipeline.INSTANT_OP
@@ -559,8 +559,8 @@ internal object ToolRegistryV2 {
         StudioToolSpec(
             id = "ca_fill",
             title = "İçeriğe Uygun Dolgu",
-            workspace = StudioWorkspace.DRAW,
-            group = "Rötuş & Portre",
+            workspace = StudioWorkspace.SELECT,
+            group = "Seçim İşlemleri & Maske",
             icon = Icons.Default.AutoFixHigh,
             keywords = listOf("içeriğe uygun", "content aware", "dolgu", "fill"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -689,8 +689,8 @@ internal object ToolRegistryV2 {
         StudioToolSpec(
             id = "bg_eraser",
             title = "Arka Plan Silgi",
-            workspace = StudioWorkspace.DRAW,
-            group = "Özel Fırça & Vektör",
+            workspace = StudioWorkspace.SELECT,
+            group = "Seçim İşlemleri & Maske",
             icon = Icons.Default.ContentCut,
             keywords = listOf("arka plan silgi", "background eraser", "şeffaf"),
             pipeline = EnginePipeline.LIVE_60FPS
@@ -702,8 +702,8 @@ internal object ToolRegistryV2 {
         StudioToolSpec(
             id = "magic_eraser",
             title = "Sihirli Silgi",
-            workspace = StudioWorkspace.DRAW,
-            group = "Özel Fırça & Vektör",
+            workspace = StudioWorkspace.SELECT,
+            group = "Seçim İşlemleri & Maske",
             icon = Icons.Default.AutoAwesome,
             keywords = listOf("sihirli silgi", "magic eraser", "tek tık sil"),
             pipeline = EnginePipeline.INSTANT_OP
@@ -741,8 +741,8 @@ internal object ToolRegistryV2 {
         StudioToolSpec(
             id = "adjust_brush",
             title = "Ayar Fırçası",
-            workspace = StudioWorkspace.DRAW,
-            group = "Özel Fırça & Vektör",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Tonlama & Bölgesel",
             icon = Icons.Default.Flare,
             keywords = listOf("ayar fırçası", "adjustment brush", "bölgesel pozlama"),
             pipeline = EnginePipeline.LIVE_60FPS
@@ -781,8 +781,8 @@ internal object ToolRegistryV2 {
         StudioToolSpec(
             id = "pen_path_pro",
             title = "Vektör Kalem (Pen)",
-            workspace = StudioWorkspace.DRAW,
-            group = "Özel Fırça & Vektör",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Vektör & Şekiller",
             icon = Icons.Default.Draw,
             keywords = listOf("kalem", "pen", "bezier", "yol", "path", "vektör", "çizim"),
             pipeline = EnginePipeline.INSTANT_OP
@@ -793,8 +793,8 @@ internal object ToolRegistryV2 {
         StudioToolSpec(
             id = "ca_move",
             title = "İçeriğe Uygun Taşı",
-            workspace = StudioWorkspace.DRAW,
-            group = "Gelişmiş & Niş",
+            workspace = StudioWorkspace.SELECT,
+            group = "Seçim İşlemleri & Maske",
             icon = Icons.Default.OpenWith,
             keywords = listOf("taşı", "content aware move", "uzat", "extend"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -861,8 +861,8 @@ internal object ToolRegistryV2 {
         StudioToolSpec(
             id = "pattern_fill_pro",
             title = "Desen Dolgu & Tanımla",
-            workspace = StudioWorkspace.DRAW,
-            group = "Gelişmiş & Niş",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Temel Tasarım & Kırp",
             icon = Icons.Default.GridView,
             keywords = listOf("desen", "pattern", "dolgu", "doku", "tekrar", "motif", "tanımla"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -899,8 +899,8 @@ internal object ToolRegistryV2 {
         StudioToolSpec(
             id = "vector_node_pro",
             title = "Düğüm & SVG",
-            workspace = StudioWorkspace.DRAW,
-            group = "Gelişmiş & Niş",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Vektör & Şekiller",
             icon = Icons.Default.Timeline,
             keywords = listOf("düğüm", "node", "köşe", "bezier", "vektör", "yol", "svg", "kalem"),
             pipeline = EnginePipeline.INSTANT_OP
@@ -1176,7 +1176,7 @@ internal object ToolRegistryV2 {
             id = "color_to_alpha_pro",
             title = "Renkten Şeffaflığa",
             workspace = StudioWorkspace.SELECT,
-            group = "Gelişmiş & Niş",
+            group = "Tek Dokunuş & Akıllı",
             icon = Icons.Default.Opacity,
             keywords = listOf("renkten şeffaflığa", "color to alpha", "arka plan", "beyaz sil", "imza", "logo"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -1551,7 +1551,7 @@ internal object ToolRegistryV2 {
             id = "transform_pro",
             title = "Dönüştür Pro",
             workspace = StudioWorkspace.STUDIO,
-            group = "Dönüşüm & Fotoğraf",
+            group = "Dönüştür & Bükme",
             icon = Icons.Default.Transform,
             keywords = listOf("dönüştür", "transform", "skew", "eğme", "perspektif", "pivot", "çevir"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -1610,7 +1610,7 @@ internal object ToolRegistryV2 {
             id = "warp_pro",
             title = "Şablon Bükme (Yay/Dalga)",
             workspace = StudioWorkspace.STUDIO,
-            group = "Dönüşüm & Fotoğraf",
+            group = "Dönüştür & Bükme",
             icon = Icons.Default.Waves,
             keywords = listOf("warp", "bükme", "yay", "bayrak", "dalga", "silindir", "mesh"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -1698,7 +1698,7 @@ internal object ToolRegistryV2 {
             id = "ca_scale",
             title = "Akıllı Ölçek",
             workspace = StudioWorkspace.STUDIO,
-            group = "Gelişmiş, Otomasyon & Sistem",
+            group = "Dönüştür & Bükme",
             icon = Icons.Default.AspectRatio,
             keywords = listOf("akıllı ölçek", "content aware scale", "seam"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -1712,7 +1712,7 @@ internal object ToolRegistryV2 {
             id = "mesh_warp_pro",
             title = "Kafes Bükme (Mesh)",
             workspace = StudioWorkspace.STUDIO,
-            group = "Gelişmiş, Otomasyon & Sistem",
+            group = "Dönüştür & Bükme",
             icon = Icons.Default.GridOn,
             keywords = listOf("kafes", "mesh", "warp", "bükme", "ızgara", "nokta", "kukla"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -1727,7 +1727,7 @@ internal object ToolRegistryV2 {
             id = "free_distort_pro",
             title = "4 Köşe Çarpıtma",
             workspace = StudioWorkspace.STUDIO,
-            group = "Gelişmiş, Otomasyon & Sistem",
+            group = "Dönüştür & Bükme",
             icon = Icons.Default.Transform,
             keywords = listOf("çarpıtma", "distort", "4 köşe", "perspektif", "serbest", "ekran", "tabela"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -1741,8 +1741,8 @@ internal object ToolRegistryV2 {
         StudioToolSpec(
             id = "layer_matting",
             title = "Kenar Temizle (Matting)",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Gelişmiş, Otomasyon & Sistem",
+            workspace = StudioWorkspace.SELECT,
+            group = "Seçim İşlemleri & Maske",
             icon = Icons.Default.AutoFixHigh,
             keywords = listOf("defringe", "matting", "saçak", "hale", "siyah mat", "beyaz mat"),
             pipeline = EnginePipeline.INSTANT_OP
@@ -1754,7 +1754,7 @@ internal object ToolRegistryV2 {
             id = "freq_sep_pro",
             title = "Frekans Ayrıştırma",
             workspace = StudioWorkspace.STUDIO,
-            group = "Gelişmiş, Otomasyon & Sistem",
+            group = "Portre & Filtreler",
             icon = Icons.Default.Grain,
             keywords = listOf("frekans", "ayrıştırma", "frequency", "separation", "portre", "cilt", "doku", "rötuş"),
             pipeline = EnginePipeline.COALESCED_PROXY
@@ -1780,7 +1780,7 @@ internal object ToolRegistryV2 {
             id = "opentype_pro",
             title = "OpenType & Yol Metni",
             workspace = StudioWorkspace.STUDIO,
-            group = "Gelişmiş, Otomasyon & Sistem",
+            group = "Temel Tasarım & Kırp",
             icon = Icons.Default.TextFields,
             keywords = listOf("opentype", "ligatür", "swash", "tipografi", "metin", "yol", "vektör", "logo"),
             pipeline = EnginePipeline.INSTANT_OP
@@ -1816,7 +1816,7 @@ internal object ToolRegistryV2 {
             id = "vanishing_point_pro",
             title = "3D Perspektif (VP)",
             workspace = StudioWorkspace.STUDIO,
-            group = "Gelişmiş, Otomasyon & Sistem",
+            group = "Dönüştür & Bükme",
             icon = Icons.Default.ViewInAr,
             keywords = listOf("vanishing point", "3d", "perspektif", "düzlem", "mockup", "duvar", "klon"),
             pipeline = EnginePipeline.INSTANT_OP

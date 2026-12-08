@@ -207,19 +207,19 @@ internal fun DrawRetouchProStudioPanel(
     vm: EditorViewModel,
     state: EditorUiState,
     s: StudioSessionState,
-    initialTab: Int = 0, // 0=Çiz, 1=Rötuş, 2=Karıştır, 3=Fırçalar, 4=Dolgu
+    initialTab: Int = 0, // 0=Çiz, 1=Rötuş, 2=Karıştır, 3=Fırçalar
     onOpenColorWheel: () -> Unit,
     onOpenBrushPro: () -> Unit,
     onOpenSymmetryPro: () -> Unit,
-    onOpenPenPath: () -> Unit,
-    onOpenVectorNodes: () -> Unit,
-    onOpenLiquify: () -> Unit,
-    onOpenFacePortrait: () -> Unit,
-    onOpenContentAwareFill: () -> Unit,
-    onOpenContentAwareMove: () -> Unit,
-    onOpenPuppetWarp: () -> Unit,
-    onOpenGradientEdit: () -> Unit,
-    onOpenPatternPro: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onOpenPenPath: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenVectorNodes: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenLiquify: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenFacePortrait: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenContentAwareFill: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenContentAwareMove: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenPuppetWarp: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenGradientEdit: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenPatternPro: () -> Unit = {},
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -235,11 +235,6 @@ internal fun DrawRetouchProStudioPanel(
     var mixerAutoLoad by remember { mutableStateOf(true) }
     var mixerAutoClean by remember { mutableStateOf(false) }
     var mixerSampleAll by remember { mutableStateOf(false) }
-
-    // Live Gradient Fill state (Dolgu tab)
-    var hasLiveGradient by remember { mutableStateOf(false) }
-    var liveGradStyle by remember { mutableStateOf("linear") }
-    var liveGradReverse by remember { mutableStateOf(false) }
 
     // Brush Preset dialogs
     var brushPresets by remember { mutableStateOf<List<Triple<String, Boolean, String>>>(emptyList()) }
@@ -269,29 +264,9 @@ internal fun DrawRetouchProStudioPanel(
         vm.listBrushPresetsAsync { list -> brushPresets = list }
     }
 
-    fun reloadLiveGradientInfo() {
-        vm.getGradientFillJsonAsync { raw ->
-            if (raw.isNullOrBlank()) {
-                hasLiveGradient = false
-            } else {
-                runCatching {
-                    val obj = org.json.JSONObject(raw)
-                    liveGradStyle = obj.optString("style", "linear")
-                    liveGradReverse = obj.optBoolean("reverse", false)
-                    hasLiveGradient = true
-                }.onFailure {
-                    hasLiveGradient = false
-                }
-            }
-        }
-    }
-
     LaunchedEffect(s.showToolPopover, drawerTab, state.layers) {
-        if (s.showToolPopover) {
-            when (drawerTab) {
-                3 -> reloadBrushPresets()
-                4 -> reloadLiveGradientInfo()
-            }
+        if (s.showToolPopover && drawerTab == 3) {
+            reloadBrushPresets()
         }
     }
 
@@ -303,7 +278,7 @@ internal fun DrawRetouchProStudioPanel(
     val isEraserActive = state.activeTool == ActiveTool.ERASER || state.activeTool == ActiveTool.PAINT_ERASER
     val isCloneOrHeal = state.activeTool == ActiveTool.CLONE_STAMP || state.activeTool == ActiveTool.HEALING_BRUSH
     val isBucketOrMagic = state.activeTool == ActiveTool.BUCKET || state.activeTool == ActiveTool.MAGIC_ERASER
-    val drawerCategories = remember { listOf("Çiz", "Rötuş", "Karıştır", "Fırçalar", "Dolgu") }
+    val drawerCategories = remember { listOf("Çiz", "Rötuş", "Karıştır", "Fırçalar") }
 
     Column(
         modifier = Modifier
@@ -326,44 +301,7 @@ internal fun DrawRetouchProStudioPanel(
             ) {
                 // 1. Üst İnce Bağlam Satırı — Aktif araca & sekmeye göre tüm 8 araç ayarı + Karıştırıcı + Canlı Degrade
                 when {
-                    drawerTab == 4 && hasLiveGradient -> {
-                        val gradStyles = listOf(
-                            "linear" to "Doğrusal",
-                            "radial" to "Radyal",
-                            "angle" to "Açı",
-                            "reflected" to "Yansıma",
-                            "diamond" to "Elmas"
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            gradStyles.forEach { (key, lbl) ->
-                                DrawContextToggleChip(lbl, liveGradStyle == key) {
-                                    liveGradStyle = key
-                                    vm.setGradientFillPro("""{"style":"$key"}""", showBusyDialog = false)
-                                }
-                            }
-                            DrawContextToggleChip("Ters", liveGradReverse) {
-                                val nextRev = !liveGradReverse
-                                liveGradReverse = nextRev
-                                vm.setGradientFillPro("""{"reverse":$nextRev}""", showBusyDialog = false)
-                            }
-                            DrawContextToggleChip("+ Durak", false) {
-                                vm.editGradientFillStopPro(
-                                    action = "add",
-                                    kind = "color",
-                                    location = 0.5f,
-                                    colorHex = state.colorHex,
-                                    showBusyDialog = false
-                                )
-                            }
-                        }
-                    }
-                    drawerTab != 4 && drawerTab != 3 && (drawerTab == 2 || state.activeTool == ActiveTool.MIXER_BRUSH) -> {
+                    drawerTab != 3 && (drawerTab == 2 || state.activeTool == ActiveTool.MIXER_BRUSH) -> {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier
@@ -563,7 +501,7 @@ internal fun DrawRetouchProStudioPanel(
 
                 // 2. Orta Yatay Kenarlıksız İkon Şeridi (68dp)
                 when (drawerTab) {
-                    // SEKME 0: ÇİZ (15 araç)
+                    // SEKME 0: ÇİZ (Saf Boyama & Çizim Araçları)
                     0 -> {
                         DrawFadedIconStrip {
                             DrawIconToolItem(Icons.Default.Brush, "Fırça", state.activeTool == ActiveTool.BRUSH) {
@@ -578,17 +516,14 @@ internal fun DrawRetouchProStudioPanel(
                             DrawIconToolItem(Icons.Default.Edit, "Kalem", state.activeTool == ActiveTool.PENCIL) {
                                 pickTool(ActiveTool.PENCIL)
                             }
-                            DrawIconToolItem(Icons.Default.AutoFixHigh, "Arka Silgi", state.activeTool == ActiveTool.BG_ERASER) {
-                                pickTool(ActiveTool.BG_ERASER)
+                            DrawIconToolItem(Icons.Default.FormatColorFill, "Boya Kovası", state.activeTool == ActiveTool.BUCKET) {
+                                pickTool(ActiveTool.BUCKET)
                             }
-                            DrawIconToolItem(Icons.Default.AutoAwesome, "Sihirli Sil", state.activeTool == ActiveTool.MAGIC_ERASER) {
-                                pickTool(ActiveTool.MAGIC_ERASER)
+                            DrawIconToolItem(Icons.Default.Pattern, "Desen Damga", state.activeTool == ActiveTool.PATTERN_STAMP) {
+                                pickTool(ActiveTool.PATTERN_STAMP)
                             }
                             DrawIconToolItem(Icons.Default.ColorLens, "Renk Değ.", state.activeTool == ActiveTool.COLOR_REPLACE) {
                                 pickTool(ActiveTool.COLOR_REPLACE)
-                            }
-                            DrawIconToolItem(Icons.Default.Tune, "Ayar Fırça", state.activeTool == ActiveTool.ADJUST_BRUSH) {
-                                pickTool(ActiveTool.ADJUST_BRUSH)
                             }
                             DrawIconToolItem(Icons.Default.History, "Geçmiş", state.activeTool == ActiveTool.HISTORY_BRUSH) {
                                 pickTool(ActiveTool.HISTORY_BRUSH)
@@ -606,18 +541,10 @@ internal fun DrawRetouchProStudioPanel(
                             DrawIconToolItem(Icons.Default.Colorize, "Damlalık", state.activeTool == ActiveTool.EYEDROPPER) {
                                 pickTool(ActiveTool.EYEDROPPER)
                             }
-                            DrawIconToolItem(Icons.Default.Create, "Vektör Kal.") {
-                                s.showToolPopover = false
-                                onOpenPenPath()
-                            }
-                            DrawIconToolItem(Icons.Default.Gesture, "Düğüm/SVG") {
-                                s.showToolPopover = false
-                                onOpenVectorNodes()
-                            }
                         }
                     }
 
-                    // SEKME 1: RÖTUŞ (18 araç)
+                    // SEKME 1: RÖTUŞ (Saf Fırça Rötuşu)
                     1 -> {
                         DrawFadedIconStrip {
                             DrawIconToolItem(Icons.Default.Healing, "Nokta Onar", state.activeTool == ActiveTool.SPOT_HEAL) {
@@ -634,18 +561,6 @@ internal fun DrawRetouchProStudioPanel(
                             }
                             DrawIconToolItem(Icons.Default.GridOn, "Yama", state.activeTool == ActiveTool.PATCH) {
                                 pickTool(ActiveTool.PATCH)
-                            }
-                            DrawIconToolItem(Icons.Default.Person, "Yüz/Portre") {
-                                s.showToolPopover = false
-                                onOpenFacePortrait()
-                            }
-                            DrawIconToolItem(Icons.Default.AutoAwesome, "İçerik Dolgu") {
-                                s.showToolPopover = false
-                                onOpenContentAwareFill()
-                            }
-                            DrawIconToolItem(Icons.Default.OpenWith, "İçerik Taşı") {
-                                s.showToolPopover = false
-                                onOpenContentAwareMove()
                             }
                             DrawIconToolItem(Icons.Default.Gesture, "Dağıt", state.activeTool == ActiveTool.SMUDGE) {
                                 pickTool(ActiveTool.SMUDGE)
@@ -674,7 +589,7 @@ internal fun DrawRetouchProStudioPanel(
                         }
                     }
 
-                    // SEKME 2: KARIŞTIR (Parça 1 Karıştırıcı Fırça 7 komut + Sıfırla)
+                    // SEKME 2: KARIŞTIR (Kopyasız temiz Karıştırıcı Fırça komutları)
                     2 -> {
                         DrawFadedIconStrip {
                             DrawIconToolItem(Icons.Default.WaterDrop, "Karıştırıcı", state.activeTool == ActiveTool.MIXER_BRUSH) {
@@ -691,15 +606,6 @@ internal fun DrawRetouchProStudioPanel(
                                 val cy = (state.docInfo?.height?.toFloat() ?: 512f) * 0.5f
                                 vm.mixerBrushLoadFromCanvasPro(cx, cy, mixerSampleAll)
                             }
-                            DrawIconToolItem(Icons.Default.Refresh, "Oto Yükle", mixerAutoLoad) {
-                                vm.mixerBrushTogglePro("autoLoad", !mixerAutoLoad) { mixerAutoLoad = it }
-                            }
-                            DrawIconToolItem(Icons.Default.DeleteSweep, "Oto Temizle", mixerAutoClean) {
-                                vm.mixerBrushTogglePro("autoClean", !mixerAutoClean) { mixerAutoClean = it }
-                            }
-                            DrawIconToolItem(Icons.Default.Layers, "Tüm Katman", mixerSampleAll) {
-                                vm.mixerBrushTogglePro("sampleAllLayers", !mixerSampleAll) { mixerSampleAll = it }
-                            }
                             DrawIconToolItem(Icons.Default.RestartAlt, "Sıfırla") {
                                 vm.resetBrushSettingsPro { raw ->
                                     runCatching { org.json.JSONObject(raw) }.getOrNull()?.let { syncSessionBrushFromJson(s, it) }
@@ -709,7 +615,7 @@ internal fun DrawRetouchProStudioPanel(
                     }
 
                     // SEKME 3: FIRÇALAR (Görsel Fırça Kartları + Özel Fırça Preset & Grup Yönetimi)
-                    3 -> {
+                    else -> {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (brushPresets.isNotEmpty()) {
                                 Row(
@@ -764,48 +670,6 @@ internal fun DrawRetouchProStudioPanel(
                                 }
                             }
                         }
-                        }
-                    }
-
-                    // SEKME 4: DOLGU (Parça 2 Degrade & Desen %100)
-                    else -> {
-                        DrawFadedIconStrip {
-                            DrawIconToolItem(Icons.Default.FormatColorFill, "Boya Kovası", state.activeTool == ActiveTool.BUCKET) {
-                                pickTool(ActiveTool.BUCKET)
-                            }
-                            DrawIconToolItem(Icons.Default.Gradient, "Canlı Deg.") {
-                                s.showToolPopover = false
-                                onOpenGradientEdit()
-                            }
-                            DrawIconToolItem(Icons.Default.FormatColorFill, "Degrade Boya") {
-                                val docW = state.docInfo?.width?.toFloat() ?: 1024f
-                                val docH = state.docInfo?.height?.toFloat() ?: 1024f
-                                val stopsJson = """[[0.0,"${state.colorHex}"],[1.0,"#000000"]]"""
-                                vm.paintGradientPro(
-                                    x0 = 0f,
-                                    y0 = docH * 0.5f,
-                                    x1 = docW,
-                                    y1 = docH * 0.5f,
-                                    style = liveGradStyle,
-                                    stopsJson = stopsJson,
-                                    reverse = liveGradReverse,
-                                    dither = true,
-                                    opacityPct = (state.brushOpacity * 100f).coerceIn(1f, 100f)
-                                )
-                                s.showToolPopover = false
-                            }
-                            DrawIconToolItem(Icons.Default.Pattern, "Desen Damga", state.activeTool == ActiveTool.PATTERN_STAMP) {
-                                pickTool(ActiveTool.PATTERN_STAMP)
-                            }
-                            DrawIconToolItem(Icons.Default.GridView, "Desen Dolgu") {
-                                s.showToolPopover = false
-                                onOpenPatternPro()
-                            }
-                            DrawIconToolItem(Icons.Default.IosShare, ".pat Kaydet") {
-                                val outDir = File(context.cacheDir, "exported_patterns").apply { mkdirs() }
-                                val outFile = File(outDir, "stonebridge_patterns_${System.currentTimeMillis()}.pat")
-                                vm.exportPatternsPatPro(outFile.absolutePath)
-                            }
                         }
                     }
                 }
@@ -944,9 +808,9 @@ internal fun DrawRetouchProStudioPanel(
                 isBucketOrMagic -> {
                     quickIcon = Icons.Default.Tune
                     quickDesc = "Ayar"
-                    quickSelected = s.showToolPopover && drawerTab == 4
+                    quickSelected = s.showToolPopover && drawerTab == 0
                     quickAction = {
-                        drawerTab = 4
+                        drawerTab = 0
                         s.showToolPopover = true
                     }
                 }

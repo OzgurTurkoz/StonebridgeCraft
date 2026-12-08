@@ -2995,6 +2995,14 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                                         val cz = viewRef.getCurrentZoom().coerceAtLeast(0.05f)
                                                         val cosC = kotlin.math.cos(-viewRef.getRotationRad().toDouble()).toFloat()
                                                         val sinC = kotlin.math.sin(-viewRef.getRotationRad().toDouble()).toFloat()
+                                                        val optDxDoc = (liveTextDxPx * cosC - liveTextDyPx * sinC) / cz
+                                                        val optDyDoc = (liveTextDxPx * sinC + liveTextDyPx * cosC) / cz
+                                                        vm.applyOptimisticLiveTextBounds(
+                                                            dxDoc = optDxDoc,
+                                                            dyDoc = optDyDoc,
+                                                            scaleX = liveTextScaleX,
+                                                            scaleY = liveTextScaleY
+                                                        )
                                                         if (kotlin.math.abs(liveTextDxPx) > 0.25f || kotlin.math.abs(liveTextDyPx) > 0.25f) {
                                                             val docDx = (liveTextDxPx * cosC - liveTextDyPx * sinC) / cz
                                                             val docDy = (liveTextDxPx * sinC + liveTextDyPx * cosC) / cz

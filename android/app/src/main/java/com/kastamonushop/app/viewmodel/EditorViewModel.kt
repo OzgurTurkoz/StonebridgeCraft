@@ -572,6 +572,17 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    fun applyOptimisticLiveTextBounds(dxDoc: Float, dyDoc: Float, scaleX: Float, scaleY: Float) {
+        _uiState.update { cur ->
+            val b = cur.liveTextBoundsDoc ?: return@update cur
+            val cx = (b.x0 + b.x1) * 0.5f + dxDoc
+            val cy = (b.y0 + b.y1) * 0.5f + dyDoc
+            val hw = ((b.x1 - b.x0) * 0.5f * scaleX).coerceAtLeast(2f)
+            val hh = ((b.y1 - b.y0) * 0.5f * scaleY).coerceAtLeast(2f)
+            cur.copy(liveTextBoundsDoc = b.copy(x0 = cx - hw, y0 = cy - hh, x1 = cx + hw, y1 = cy + hh))
+        }
+    }
+
     @Volatile
     private var currentSavedPhotoId: String? = null
     @Volatile
