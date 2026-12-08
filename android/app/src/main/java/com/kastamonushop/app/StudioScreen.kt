@@ -1929,14 +1929,16 @@ val openDocLauncher = rememberLauncherForActivityResult(
             )
         }
 
-        // v2.9.89 Google Photos-Grade Smooth 8-Handle Crop Overlay (4 corners + 4 edges + grabOffset + auto-fit)
+        // v2.9.90 Root-Fixed Crop Physics (Zero Auto-Zoom, Signed Projection, Dynamic Hit Area, Outer Pan)
         if (s.activePanel == BottomPanel.CROP_RATIO_EDIT) {
             val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
             val docH = (state.docInfo?.height?.toInt() ?: 2048).toFloat()
             val viewRef = s.canvasViewRef
             val tick = s.cameraTick
             val cropHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-            val hitPx = with(density) { 52.dp.toPx() }
+            val outerHitPx = with(density) { 52.dp.toPx() }
+            val minCornerInnerPx = with(density) { 18.dp.toPx() }
+            val minEdgeInnerPx = with(density) { 14.dp.toPx() }
             if (viewRef != null && tick >= 0) {
                 val (sx0, sy0) = viewRef.docToScreen(docW * s.cropNormL, docH * s.cropNormT)
                 val (sx1, sy1) = viewRef.docToScreen(docW * s.cropNormR, docH * s.cropNormB)
@@ -1947,7 +1949,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(docW, docH, s.cropFreeMode, s.selectedCropPreset, hitPx) {
+                        .then(if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(docW, docH, s.cropFreeMode, s.selectedCropPreset, outerHitPx) {
                             awaitPointerEventScope {
                                 while (true) {
                                     val firstDown = awaitFirstDown(requireUnconsumed = false)
@@ -1958,6 +1960,19 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                     val cT = min(curY0, curY1)
                                     val cR = kotlin.math.max(curX0, curX1)
                                     val cB = kotlin.math.max(curY0, curY1)
+                                    val curW = (cR - cL).coerceAtLeast(1f)
+                                    val curH = (cB - cT).coerceAtLeast(1f)
+                                    val isInsideBox = pos0.x in cL..cR && pos0.y in cT..cB
+                                    val cornerHit = if (isInsideBox) {
+                                        min(outerHitPx, min(curW, curH) * 0.28f).coerceAtLeast(minCornerInnerPx)
+                                    } else {
+                                        outerHitPx
+                                    }
+                                    val edgeBand = if (isInsideBox) {
+                                        min(outerHitPx * 0.65f, min(curW, curH) * 0.20f).coerceAtLeast(minEdgeInnerPx)
+                                    } else {
+                                        outerHitPx * 0.80f
+                                    }
                                     val midX = (cL + cR) * 0.5f
                                     val midY = (cT + cB) * 0.5f
                                     val corners = listOf(Offset(cL, cT), Offset(cR, cT), Offset(cR, cB), Offset(cL, cB))
@@ -1968,24 +1983,22 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         8 to Offset(cL, midY)
                                     )
                                     var bestTarget = -1
-                                    var bestDist = hitPx
+                                    var bestDist = cornerHit
                                     corners.forEachIndexed { i, c ->
                                         val d = kotlin.math.hypot((pos0.x - c.x).toDouble(), (pos0.y - c.y).toDouble()).toFloat()
                                         if (d < bestDist) { bestDist = d; bestTarget = i }
                                     }
                                     if (bestTarget == -1) {
-                                        var bestEdgeDist = hitPx
+                                        var bestEdgeDist = edgeBand
                                         edges.forEach { (id, pt) ->
                                             val d = kotlin.math.hypot((pos0.x - pt.x).toDouble(), (pos0.y - pt.y).toDouble()).toFloat()
                                             if (d < bestEdgeDist) { bestEdgeDist = d; bestTarget = id }
                                         }
-                                        // Also allow grabbing along the edge line within 65% of hitPx
                                         if (bestTarget == -1) {
-                                            val edgeBand = hitPx * 0.65f
-                                            val dTop = if (pos0.x in cL..cR) abs(pos0.y - cT) else Float.MAX_VALUE
-                                            val dRight = if (pos0.y in cT..cB) abs(pos0.x - cR) else Float.MAX_VALUE
-                                            val dBottom = if (pos0.x in cL..cR) abs(pos0.y - cB) else Float.MAX_VALUE
-                                            val dLeft = if (pos0.y in cT..cB) abs(pos0.x - cL) else Float.MAX_VALUE
+                                            val dTop = if (pos0.x in (cL - edgeBand)..(cR + edgeBand)) abs(pos0.y - cT) else Float.MAX_VALUE
+                                            val dRight = if (pos0.y in (cT - edgeBand)..(cB + edgeBand)) abs(pos0.x - cR) else Float.MAX_VALUE
+                                            val dBottom = if (pos0.x in (cL - edgeBand)..(cR + edgeBand)) abs(pos0.y - cB) else Float.MAX_VALUE
+                                            val dLeft = if (pos0.y in (cT - edgeBand)..(cB + edgeBand)) abs(pos0.x - cL) else Float.MAX_VALUE
                                             val minE = min(min(dTop, dRight), min(dBottom, dLeft))
                                             if (minE < edgeBand) {
                                                 bestTarget = when (minE) {
@@ -2000,15 +2013,16 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                     val (dx0, dy0) = viewRef.screenToDoc(pos0.x, pos0.y)
                                     var lastDocX = dx0
                                     var lastDocY = dy0
+                                    var lastScreenX = pos0.x
+                                    var lastScreenY = pos0.y
                                     val dragTarget = when {
                                         bestTarget in 0..3 || bestTarget in 5..8 -> bestTarget
-                                        pos0.x in cL..cR && pos0.y in cT..cB -> 4
+                                        isInsideBox -> 4
                                         else -> -1
                                     }
                                     if (dragTarget in 0..3 || dragTarget in 5..8) {
                                         cropHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                     }
-                                    // Zero-jump grab offset in document space between finger touch and grabbed handle
                                     val handleDocX = when (dragTarget) {
                                         0, 3, 8 -> s.cropNormL * docW
                                         1, 2, 6 -> s.cropNormR * docW
@@ -2024,35 +2038,11 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                     var pinchActive = false
                                     var prevDist = 0f
                                     var prevCentroid = Offset.Zero
-                                    var didResize = false
 
                                     while (true) {
                                         val ev = awaitPointerEvent()
                                         val pressed = ev.changes.filter { it.pressed }
-                                        if (pressed.isEmpty()) {
-                                            // Smooth Auto-Fit: zoom camera softly onto small crop boxes (<55%) on release
-                                            if (!pinchActive && didResize) {
-                                                val wFrac = (s.cropNormR - s.cropNormL).coerceAtLeast(0.05f)
-                                                val hFrac = (s.cropNormB - s.cropNormT).coerceAtLeast(0.05f)
-                                                if (kotlin.math.max(wFrac, hFrac) < 0.55f) {
-                                                    val (bx0, by0) = viewRef.docToScreen(docW * s.cropNormL, docH * s.cropNormT)
-                                                    val (bx1, by1) = viewRef.docToScreen(docW * s.cropNormR, docH * s.cropNormB)
-                                                    val curBW = abs(bx1 - bx0).coerceAtLeast(1f)
-                                                    val curBH = abs(by1 - by0).coerceAtLeast(1f)
-                                                    val targetW = viewRef.width.toFloat() * 0.72f
-                                                    val targetH = viewRef.height.toFloat() * 0.62f
-                                                    val zf = min(targetW / curBW, targetH / curBH).coerceIn(1.0f, 3.5f)
-                                                    if (zf > 1.06f) {
-                                                        val boxCx = (bx0 + bx1) * 0.5f
-                                                        val boxCy = (by0 + by1) * 0.5f
-                                                        val viewCx = viewRef.width.toFloat() * 0.5f
-                                                        val viewCy = viewRef.height.toFloat() * 0.45f
-                                                        viewRef.applyExternalPinchPan(zf, viewCx - boxCx, viewCy - boxCy, viewCx, viewCy)
-                                                    }
-                                                }
-                                            }
-                                            break
-                                        }
+                                        if (pressed.isEmpty()) break
                                         if (pressed.size >= 2) {
                                             val p0 = pressed[0].position
                                             val p1 = pressed[1].position
@@ -2066,7 +2056,17 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                             prevCentroid = centroid
                                             pinchActive = true
                                             pressed.forEach { it.consume() }
-                                        } else if (!pinchActive && dragTarget != -1) {
+                                        } else if (!pinchActive && dragTarget == -1) {
+                                            val ch = pressed[0]
+                                            ch.consume()
+                                            val panDx = ch.position.x - lastScreenX
+                                            val panDy = ch.position.y - lastScreenY
+                                            lastScreenX = ch.position.x
+                                            lastScreenY = ch.position.y
+                                            if (abs(panDx) > 0.25f || abs(panDy) > 0.25f) {
+                                                viewRef.applyExternalPinchPan(1f, panDx, panDy, ch.position.x, ch.position.y)
+                                            }
+                                        } else if (!pinchActive) {
                                             val ch = pressed[0]
                                             ch.consume()
                                             val (dx, dy) = viewRef.screenToDoc(ch.position.x, ch.position.y)
@@ -2084,7 +2084,6 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                                 s.cropNormL = nl; s.cropNormR = nl + wFrac
                                                 s.cropNormT = nt; s.cropNormB = nt + hFrac
                                             } else {
-                                                didResize = true
                                                 val adjX = dx - grabOffsetDocX
                                                 val adjY = dy - grabOffsetDocY
                                                 val nx = (adjX / docW).coerceIn(0f, 1f)
@@ -2103,15 +2102,15 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                                 } else if (dragTarget in 0..3) {
                                                     val anchorX = if (dragTarget == 0 || dragTarget == 3) s.cropNormR * docW else s.cropNormL * docW
                                                     val anchorY = if (dragTarget == 0 || dragTarget == 1) s.cropNormB * docH else s.cropNormT * docH
-                                                    val rawWFromX = abs(adjX - anchorX)
-                                                    val rawWFromY = abs(adjY - anchorY) * lockedRatio
-                                                    val rawW = kotlin.math.max(rawWFromX, rawWFromY).coerceAtLeast(docW * minFrac)
-                                                    val rawH = (rawW / lockedRatio).coerceAtLeast(docH * minFrac)
+                                                    val signedW = if (dragTarget == 0 || dragTarget == 3) (anchorX - adjX) else (adjX - anchorX)
+                                                    val signedH = if (dragTarget == 0 || dragTarget == 1) (anchorY - adjY) else (adjY - anchorY)
+                                                    val projW = ((signedW + signedH * lockedRatio) * 0.5f).coerceAtLeast(docW * minFrac)
+                                                    val projH = (projW / lockedRatio).coerceAtLeast(docH * minFrac)
                                                     val maxW = if (dragTarget == 0 || dragTarget == 3) anchorX else (docW - anchorX)
                                                     val maxH = if (dragTarget == 0 || dragTarget == 1) anchorY else (docH - anchorY)
-                                                    val scaleFit = min(1f, min(maxW / rawW.coerceAtLeast(1f), maxH / rawH.coerceAtLeast(1f)))
-                                                    val fw = (rawW * scaleFit) / docW
-                                                    val fh = (rawH * scaleFit) / docH
+                                                    val scaleFit = min(1f, min(maxW / projW.coerceAtLeast(1f), maxH / projH.coerceAtLeast(1f)))
+                                                    val fw = (projW * scaleFit) / docW
+                                                    val fh = (projH * scaleFit) / docH
                                                     when (dragTarget) {
                                                         0 -> { s.cropNormL = (s.cropNormR - fw).coerceIn(0f, 1f); s.cropNormT = (s.cropNormB - fh).coerceIn(0f, 1f) }
                                                         1 -> { s.cropNormR = (s.cropNormL + fw).coerceIn(0f, 1f); s.cropNormT = (s.cropNormB - fh).coerceIn(0f, 1f) }
@@ -2119,18 +2118,18 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                                         3 -> { s.cropNormL = (s.cropNormR - fw).coerceIn(0f, 1f); s.cropNormB = (s.cropNormT + fh).coerceIn(0f, 1f) }
                                                     }
                                                 } else {
-                                                    // Locked-aspect edge drag: scale perpendicular axis symmetrically around center
+                                                    // Locked-aspect edge drag with signed distance (never flips across opposite edge)
                                                     when (dragTarget) {
                                                         5, 7 -> {
                                                             val anchorY = if (dragTarget == 5) s.cropNormB * docH else s.cropNormT * docH
                                                             val maxH = if (dragTarget == 5) anchorY else (docH - anchorY)
                                                             val centerX = (s.cropNormL + s.cropNormR) * 0.5f * docW
                                                             val maxW = min(centerX, docW - centerX) * 2f
-                                                            val rawH = abs(adjY - anchorY).coerceAtLeast(docH * minFrac)
-                                                            val rawW = (rawH * lockedRatio).coerceAtLeast(docW * minFrac)
-                                                            val scaleFit = min(1f, min(maxW / rawW.coerceAtLeast(1f), maxH / rawH.coerceAtLeast(1f)))
+                                                            val signedH = (if (dragTarget == 5) (anchorY - adjY) else (adjY - anchorY)).coerceAtLeast(docH * minFrac)
+                                                            val rawW = (signedH * lockedRatio).coerceAtLeast(docW * minFrac)
+                                                            val scaleFit = min(1f, min(maxW / rawW.coerceAtLeast(1f), maxH / signedH.coerceAtLeast(1f)))
                                                             val fw = (rawW * scaleFit) / docW
-                                                            val fh = (rawH * scaleFit) / docH
+                                                            val fh = (signedH * scaleFit) / docH
                                                             val cnx = (s.cropNormL + s.cropNormR) * 0.5f
                                                             s.cropNormL = (cnx - fw * 0.5f).coerceIn(0f, (1f - fw).coerceAtLeast(0f))
                                                             s.cropNormR = (s.cropNormL + fw).coerceIn(0f, 1f)
@@ -2142,10 +2141,10 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                                             val maxW = if (dragTarget == 8) anchorX else (docW - anchorX)
                                                             val centerY = (s.cropNormT + s.cropNormB) * 0.5f * docH
                                                             val maxH = min(centerY, docH - centerY) * 2f
-                                                            val rawW = abs(adjX - anchorX).coerceAtLeast(docW * minFrac)
-                                                            val rawH = (rawW / lockedRatio).coerceAtLeast(docH * minFrac)
-                                                            val scaleFit = min(1f, min(maxW / rawW.coerceAtLeast(1f), maxH / rawH.coerceAtLeast(1f)))
-                                                            val fw = (rawW * scaleFit) / docW
+                                                            val signedW = (if (dragTarget == 8) (anchorX - adjX) else (adjX - anchorX)).coerceAtLeast(docW * minFrac)
+                                                            val rawH = (signedW / lockedRatio).coerceAtLeast(docH * minFrac)
+                                                            val scaleFit = min(1f, min(maxW / signedW.coerceAtLeast(1f), maxH / rawH.coerceAtLeast(1f)))
+                                                            val fw = (signedW * scaleFit) / docW
                                                             val fh = (rawH * scaleFit) / docH
                                                             val cny = (s.cropNormT + s.cropNormB) * 0.5f
                                                             s.cropNormT = (cny - fh * 0.5f).coerceIn(0f, (1f - fh).coerceAtLeast(0f))
