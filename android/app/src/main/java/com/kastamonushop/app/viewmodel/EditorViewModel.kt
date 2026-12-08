@@ -262,7 +262,9 @@ data class EditorUiState(
     val activeLayerHasTransparency: Boolean = true,
     // v2.9.88: Global layer effect targeting (false = Selected Layer Only, true = All Layers)
     val effectTargetAllLayers: Boolean = false,
-    val effectTargetChangeTick: Int = 0
+    val effectTargetChangeTick: Int = 0,
+    // v2.9.91: Exact unrotated document-space bounds of live text preview
+    val liveTextBoundsDoc: uniffi.kastamonushop_ffi.LayerBounds? = null
 )
 
 class EditorViewModel : ViewModel() {
@@ -2180,12 +2182,18 @@ class EditorViewModel : ViewModel() {
                     is ProxyJob.ModifySelection -> engine.updateProxyModifySelection(
                         job.op, job.radius
                     )
-                    is ProxyJob.TextProPreview -> engine.updateProxyTextProPreview(
-                        job.editLayerId, job.text, job.x, job.y, job.sizePx, job.colorHex, job.align, job.fontFamily,
-                        job.bold, job.italic, job.underline, job.strikethrough, job.caps, job.hScale, job.vScale,
-                        job.tracking, job.lineHeight, job.vertical, job.warpStyle, job.warpBend, job.warpHDist, job.warpVDist,
-                        job.extras
-                    )
+                    is ProxyJob.TextProPreview -> {
+                        engine.updateProxyTextProPreview(
+                            job.editLayerId, job.text, job.x, job.y, job.sizePx, job.colorHex, job.align, job.fontFamily,
+                            job.bold, job.italic, job.underline, job.strikethrough, job.caps, job.hScale, job.vScale,
+                            job.tracking, job.lineHeight, job.vertical, job.warpStyle, job.warpBend, job.warpHDist, job.warpVDist,
+                            job.extras
+                        )
+                        if (stamped.gen == proxyGeneration.get()) {
+                            val bounds = engine.getLiveTextBoundsDoc()
+                            _uiState.update { it.copy(liveTextBoundsDoc = bounds) }
+                        }
+                    }
                     is ProxyJob.ContentAwareMove -> engine.updateProxyContentAwareMove(
                         job.dx, job.dy, job.mode,
                         job.structure.coerceIn(1, 7).toUByte(),
@@ -2755,6 +2763,7 @@ class EditorViewModel : ViewModel() {
     fun endProxyPreview() {
         invalidateProxyQueue()
         histogramRefreshPending.set(false)
+        _uiState.update { it.copy(liveTextBoundsDoc = null) }
         paintExecutor.execute {
             runCatching {
                 engine.endProxyPreview()

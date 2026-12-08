@@ -121,6 +121,14 @@ pub struct SelectionBounds {
     pub y1: i32,
 }
 
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct LayerBounds {
+    pub x0: f32,
+    pub y0: f32,
+    pub x1: f32,
+    pub y1: f32,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct LayerBoundsEntry {
     pub layer_id: u64,
@@ -1501,6 +1509,7 @@ pub(crate) struct EngineCore {
     mask_view_mode: Option<String>,
     radial_symmetry: Option<RadialSymmetryConfig>,
     pub effect_target_all_layers: bool,
+    pub live_text_bounds_doc: Option<LayerBounds>,
 }
 
 impl EngineCore {
@@ -1560,6 +1569,7 @@ impl EngineCore {
             mask_view_mode: None,
             radial_symmetry: None,
             effect_target_all_layers: false,
+            live_text_bounds_doc: None,
         }
     }
 
@@ -4323,6 +4333,7 @@ impl KastamonuEngine {
             return Ok(());
         };
         let sc = proxy.scale;
+        let mut computed_text_bounds: Option<LayerBounds> = None;
         let mut ps = Session::new();
         ps.add_document((*proxy.base_doc).clone(), None);
         ps.set_active(0);
@@ -4471,6 +4482,22 @@ impl KastamonuEngine {
                         let _ = ps.execute("layer.layerStyle.replace", json!({ "layer": lid, "effects": effects }));
                     }
 
+                    // Measure exact unrotated bounds BEFORE edit.transform rotation so OBB fits at any angle
+                    computed_text_bounds = ps.active().and_then(|ds| {
+                        let layer = ds.doc().layer(LayerId(lid))?;
+                        let b = exact_layer_bounds_locked(ds.doc(), layer)?;
+                        if b.is_empty() {
+                            return None;
+                        }
+                        let inv_sc = if sc > 0.001 { 1.0 / sc } else { 1.0 };
+                        Some(LayerBounds {
+                            x0: (b.x0 as f32) * inv_sc,
+                            y0: (b.y0 as f32) * inv_sc,
+                            x1: (b.x1 as f32) * inv_sc,
+                            y1: (b.y1 as f32) * inv_sc,
+                        })
+                    });
+
                     if extras.rotation_deg.abs() > 0.25 {
                         let _ = ps.execute(
                             "edit.transform",
@@ -4520,8 +4547,13 @@ impl KastamonuEngine {
         }
         proxy.selection_only = false;
         proxy.session = ps;
+        guard.live_text_bounds_doc = computed_text_bounds;
         guard.mark_full_dirty();
         Ok(())
+    }
+
+    pub fn get_live_text_bounds_doc(&self) -> Option<LayerBounds> {
+        self.core.lock().live_text_bounds_doc.clone()
     }
 
     /// Creates an anti-aliased glyph-shaped selection mask (`type.createSelection`) without leaving a text layer behind.
@@ -7272,6 +7304,7 @@ impl KastamonuEngine {
 
     pub fn end_proxy_preview(&self) {
         let mut guard = self.core.lock();
+        guard.live_text_bounds_doc = None;
         if guard.proxy_preview.take().is_some() {
             guard.mark_full_dirty();
         }

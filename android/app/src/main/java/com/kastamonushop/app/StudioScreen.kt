@@ -2876,6 +2876,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 val hapticText = androidx.compose.ui.platform.LocalHapticFeedback.current
                 val textHandleHitPx = with(density) { 30.dp.toPx() }
                 val textRotArmPx = with(density) { 28.dp.toPx() }
+                val latestLiveTextBounds by rememberUpdatedState(state.liveTextBoundsDoc)
 
                 Box(
                     modifier = Modifier
@@ -2886,13 +2887,26 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                     while (true) {
                                         val firstDown = awaitFirstDown(requireUnconsumed = false)
                                         val zNow = viewRef.getCurrentZoom().coerceAtLeast(0.05f)
-                                        val (tx0, ty0) = viewRef.docToScreen(docW * s.textNormX, docH * s.textNormY)
+                                        val liveB = latestLiveTextBounds?.takeIf { it.x1 > it.x0 && it.y1 > it.y0 }
+                                        val (tx0, ty0) = if (liveB != null) {
+                                            viewRef.docToScreen((liveB.x0 + liveB.x1) * 0.5f, (liveB.y0 + liveB.y1) * 0.5f)
+                                        } else {
+                                            viewRef.docToScreen(docW * s.textNormX, docH * s.textNormY)
+                                        }
                                         val lineList = s.textDraft.ifBlank { "Metin" }.lines()
                                         val maxCols = (lineList.maxOfOrNull { it.length } ?: 5).coerceAtLeast(3)
-                                        val hsFactor = (s.textHScale / 100f).coerceIn(0.25f, 3.0f)
-                                        val vsFactor = (s.textVScale / 100f).coerceIn(0.25f, 3.0f)
-                                        val hitHalfW = (maxCols * s.textSizePx * 0.42f * zNow * hsFactor).coerceIn(60f, 420f)
-                                        val hitHalfH = (lineList.size.coerceAtLeast(1) * s.textSizePx * 0.78f * zNow * vsFactor).coerceIn(48f, 340f)
+                                        val hsFactor = (s.textHScale / 100f).coerceIn(0.5f, 2.0f)
+                                        val vsFactor = (s.textVScale / 100f).coerceIn(0.5f, 2.0f)
+                                        val hitHalfW = if (liveB != null) {
+                                            (((liveB.x1 - liveB.x0) * 0.5f) * zNow + 10f).coerceAtLeast(24f)
+                                        } else {
+                                            (maxCols * s.textSizePx * 0.42f * zNow * hsFactor).coerceIn(60f, 420f)
+                                        }
+                                        val hitHalfH = if (liveB != null) {
+                                            (((liveB.y1 - liveB.y0) * 0.5f) * zNow + 8f).coerceAtLeast(20f)
+                                        } else {
+                                            (lineList.size.coerceAtLeast(1) * s.textSizePx * 0.78f * zNow * vsFactor).coerceIn(48f, 340f)
+                                        }
                                         val tRad = Math.toRadians(s.textRotationDeg.toDouble()) + viewRef.getRotationRad().toDouble()
                                         val cosP = kotlin.math.cos(tRad).toFloat()
                                         val sinP = kotlin.math.sin(tRad).toFloat()
@@ -3030,16 +3044,20 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                                                 s.textSizePx = (initSizePx * (dNow / initDist)).coerceIn(12f, 520f)
                                                             }
                                                             5, 7 -> {
-                                                                // Right/Left green handles: horizontal-only stretch (textHScale %)
+                                                                // Right/Left green handles: signed horizontal stretch (50%..200%, zero bounce-back)
                                                                 val localXNow = rx * cosN - ry * sinN
-                                                                val factorX = kotlin.math.abs(localXNow) / kotlin.math.abs(localX0).coerceAtLeast(20f)
-                                                                s.textHScale = (initHScale * factorX).coerceIn(25f, 300f)
+                                                                val signedX = if (grab == 5) localXNow else -localXNow
+                                                                val initSignedX = (if (grab == 5) localX0 else -localX0).coerceAtLeast(20f)
+                                                                val factorX = (signedX / initSignedX).coerceAtLeast(0.05f)
+                                                                s.textHScale = (initHScale * factorX).coerceIn(50f, 200f)
                                                             }
                                                             4, 6 -> {
-                                                                // Top/Bottom green handles: vertical-only stretch (textVScale %)
+                                                                // Top/Bottom green handles: signed vertical stretch (50%..200%, zero bounce-back)
                                                                 val localYNow = rx * sinN + ry * cosN
-                                                                val factorY = kotlin.math.abs(localYNow) / kotlin.math.abs(localY0).coerceAtLeast(20f)
-                                                                s.textVScale = (initVScale * factorY).coerceIn(25f, 300f)
+                                                                val signedY = if (grab == 6) localYNow else -localYNow
+                                                                val initSignedY = (if (grab == 6) localY0 else -localY0).coerceAtLeast(20f)
+                                                                val factorY = (signedY / initSignedY).coerceAtLeast(0.05f)
+                                                                s.textVScale = (initVScale * factorY).coerceIn(50f, 200f)
                                                             }
                                                             8 -> {
                                                                 // Top rotation arm: 360° smooth rotation with 4° haptic snap
@@ -3102,13 +3120,26 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             if (_camTick < 0) return@Canvas
                             if (textBoxSelected) {
                                 val zDraw = viewRef.getCurrentZoom().coerceAtLeast(0.05f)
-                                val (tcx, tcy) = viewRef.docToScreen(docW * s.textNormX, docH * s.textNormY)
+                                val liveB = state.liveTextBoundsDoc?.takeIf { it.x1 > it.x0 && it.y1 > it.y0 }
+                                val (tcx, tcy) = if (liveB != null) {
+                                    viewRef.docToScreen((liveB.x0 + liveB.x1) * 0.5f, (liveB.y0 + liveB.y1) * 0.5f)
+                                } else {
+                                    viewRef.docToScreen(docW * s.textNormX, docH * s.textNormY)
+                                }
                                 val lns = s.textDraft.ifBlank { "Metin" }.lines()
                                 val mCols = (lns.maxOfOrNull { it.length } ?: 5).coerceAtLeast(3)
-                                val hsF = (s.textHScale / 100f).coerceIn(0.25f, 3.0f)
-                                val vsF = (s.textVScale / 100f).coerceIn(0.25f, 3.0f)
-                                val hw = (mCols * s.textSizePx * 0.42f * zDraw * hsF).coerceIn(60f, 420f)
-                                val hh = (lns.size.coerceAtLeast(1) * s.textSizePx * 0.78f * zDraw * vsF).coerceIn(48f, 340f)
+                                val hsF = (s.textHScale / 100f).coerceIn(0.5f, 2.0f)
+                                val vsF = (s.textVScale / 100f).coerceIn(0.5f, 2.0f)
+                                val hw = if (liveB != null) {
+                                    (((liveB.x1 - liveB.x0) * 0.5f) * zDraw + 10f).coerceAtLeast(24f)
+                                } else {
+                                    (mCols * s.textSizePx * 0.42f * zDraw * hsF).coerceIn(60f, 420f)
+                                }
+                                val hh = if (liveB != null) {
+                                    (((liveB.y1 - liveB.y0) * 0.5f) * zDraw + 8f).coerceAtLeast(20f)
+                                } else {
+                                    (lns.size.coerceAtLeast(1) * s.textSizePx * 0.78f * zDraw * vsF).coerceIn(48f, 340f)
+                                }
                                 val rad = Math.toRadians(s.textRotationDeg.toDouble()) + viewRef.getRotationRad().toDouble()
                                 val cR = kotlin.math.cos(rad).toFloat()
                                 val sR = kotlin.math.sin(rad).toFloat()
