@@ -2812,6 +2812,43 @@ fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_proxy: u32) -> 
     Ok(())
 }
 
+fn center_align_point_text_layer_if_needed(session: &mut Session, lid: u64, target_cx: f32, align_str: &str) {
+    if align_str != "center" {
+        return;
+    }
+    let dx_opt = session.active().and_then(|ds| {
+        let layer = ds.doc().layer(LayerId(lid))?;
+        let is_point = matches!(
+            &layer.content,
+            LayerContent::Text(t) if matches!(t.shape, photocraft_doc::text::TextShape::Point)
+        );
+        if !is_point {
+            return None;
+        }
+        let b = exact_layer_bounds_locked(ds.doc(), layer)?;
+        if b.is_empty() {
+            return None;
+        }
+        let real_cx = ((b.x0 + b.x1) as f32) * 0.5;
+        let dx = target_cx - real_cx;
+        if dx.abs() > 1.0 { Some(dx) } else { None }
+    });
+    if let Some(dx) = dx_opt {
+        session.set_active_layer(Some(LayerId(lid)));
+        let _ = session.execute(
+            "edit.transform",
+            json!({
+                "dx": dx as f64,
+                "dy": 0.0,
+                "scaleX": 100.0,
+                "scaleY": 100.0,
+                "rotate": 0.0,
+                "interpolation": "bicubic"
+            }),
+        );
+    }
+}
+
 fn stamp_visible_and_hide_below(session: &mut Session) -> Result<(), EngineError> {
     session
         .execute("layer.stampVisible", json!({}))
@@ -3636,8 +3673,8 @@ impl KastamonuEngine {
                 _ => "normal".to_string(),
             })
             .unwrap_or_else(|| "normal".to_string());
-        let h_scale = st.map(|s| if s.horizontal_scale <= 5.0 { s.horizontal_scale * 100.0 } else { s.horizontal_scale }).unwrap_or(100.0).clamp(50.0, 200.0);
-        let v_scale = st.map(|s| if s.vertical_scale <= 5.0 { s.vertical_scale * 100.0 } else { s.vertical_scale }).unwrap_or(100.0).clamp(50.0, 200.0);
+        let h_scale = st.map(|s| if s.horizontal_scale <= 5.0 { s.horizontal_scale * 100.0 } else { s.horizontal_scale }).unwrap_or(100.0).clamp(25.0, 400.0);
+        let v_scale = st.map(|s| if s.vertical_scale <= 5.0 { s.vertical_scale * 100.0 } else { s.vertical_scale }).unwrap_or(100.0).clamp(25.0, 400.0);
         let tracking = st.map(|s| s.tracking).unwrap_or(0.0);
         let line_height = st
             .and_then(|s| s.leading_pt)
@@ -3751,8 +3788,8 @@ impl KastamonuEngine {
             "all" | "small" => caps.as_str(),
             _ => "normal",
         };
-        let hs = h_scale.clamp(50.0, 200.0);
-        let vs = v_scale.clamp(50.0, 200.0);
+        let hs = h_scale.clamp(25.0, 400.0);
+        let vs = v_scale.clamp(25.0, 400.0);
         let orient_str = if vertical { "vertical" } else { "horizontal" };
         let chosen_font = font_family.trim().to_string();
 
@@ -3855,6 +3892,7 @@ impl KastamonuEngine {
             } else if can_edit_existing.is_some() {
                 let _ = guard.session.execute("type.warpText", json!({ "layer": lid, "style": "none" }));
             }
+            center_align_point_text_layer_if_needed(&mut guard.session, lid, x, align_str);
         }
 
         collapse_history_since(
@@ -4160,8 +4198,8 @@ impl KastamonuEngine {
                 "underline": underline,
                 "strikethrough": strikethrough,
                 "caps": caps_str,
-                "horizontalScale": h_scale.clamp(50.0, 200.0),
-                "verticalScale": v_scale.clamp(50.0, 200.0),
+                "horizontalScale": h_scale.clamp(25.0, 400.0),
+                "verticalScale": v_scale.clamp(25.0, 400.0),
                 "color": color_hex,
                 "align": align_str,
                 "tracking": tracking.clamp(-100.0, 600.0),
@@ -4380,8 +4418,8 @@ impl KastamonuEngine {
                 "underline": underline,
                 "strikethrough": strikethrough,
                 "caps": caps_str,
-                "horizontalScale": h_scale.clamp(50.0, 200.0),
-                "verticalScale": v_scale.clamp(50.0, 200.0),
+                "horizontalScale": h_scale.clamp(25.0, 400.0),
+                "verticalScale": v_scale.clamp(25.0, 400.0),
                 "color": color_hex,
                 "align": align_str,
                 "tracking": tracking.clamp(-100.0, 600.0),
@@ -4482,6 +4520,9 @@ impl KastamonuEngine {
                         let _ = ps.execute("layer.layerStyle.replace", json!({ "layer": lid, "effects": effects }));
                     }
 
+                    if extras.box_width_norm < 0.05 {
+                        center_align_point_text_layer_if_needed(&mut ps, lid, px_x, align_str);
+                    }
                     // Measure exact unrotated bounds BEFORE edit.transform rotation so OBB fits at any angle
                     computed_text_bounds = ps.active().and_then(|ds| {
                         let layer = ds.doc().layer(LayerId(lid))?;
@@ -4616,8 +4657,8 @@ impl KastamonuEngine {
             "italic": italic,
             "fauxItalic": italic,
             "caps": caps_str,
-            "horizontalScale": h_scale.clamp(50.0, 200.0),
-            "verticalScale": v_scale.clamp(50.0, 200.0),
+            "horizontalScale": h_scale.clamp(25.0, 400.0),
+            "verticalScale": v_scale.clamp(25.0, 400.0),
             "align": align_str,
             "tracking": tracking.clamp(-100.0, 600.0),
             "leading": leading_val,

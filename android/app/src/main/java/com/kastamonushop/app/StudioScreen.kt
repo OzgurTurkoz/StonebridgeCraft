@@ -593,6 +593,7 @@ fun StonebridgeStudioScreen(
         s.textKerningMode, s.textAntiAlias, s.textVarWght, s.textVarWdth, s.textVarSlnt
     ) {
         if (s.activePanel == BottomPanel.TEXT_EDIT) {
+            kotlinx.coroutines.delay(24L)
             val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
             val docH = (state.docInfo?.height?.toInt() ?: 2048).toFloat()
             val finalTxt = s.textDraft
@@ -2895,8 +2896,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         }
                                         val lineList = s.textDraft.ifBlank { "Metin" }.lines()
                                         val maxCols = (lineList.maxOfOrNull { it.length } ?: 5).coerceAtLeast(3)
-                                        val hsFactor = (s.textHScale / 100f).coerceIn(0.5f, 2.0f)
-                                        val vsFactor = (s.textVScale / 100f).coerceIn(0.5f, 2.0f)
+                                        val hsFactor = (s.textHScale / 100f).coerceIn(0.25f, 4.0f)
+                                        val vsFactor = (s.textVScale / 100f).coerceIn(0.25f, 4.0f)
                                         val hitHalfW = if (liveB != null) {
                                             (((liveB.x1 - liveB.x0) * 0.5f) * zNow + 10f).coerceAtLeast(24f)
                                         } else {
@@ -2925,12 +2926,19 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                             tPt(-hitHalfW, 0f),
                                             tPt(0f, -hitHalfH - textRotArmPx)
                                         )
+                                        val cornerHit = min(textHandleHitPx, min(hitHalfW, hitHalfH) * 0.65f).coerceAtLeast(with(density) { 16.dp.toPx() })
+                                        val edgeHit = min(textHandleHitPx, min(hitHalfW, hitHalfH) * 0.75f).coerceAtLeast(with(density) { 18.dp.toPx() })
                                         var grab = -1
                                         if (textBoxSelected) {
-                                            var bestD = textHandleHitPx
+                                            var bestD = Float.MAX_VALUE
                                             tHandles.forEachIndexed { idx, pt ->
+                                                val limit = when (idx) {
+                                                    in 0..3 -> cornerHit
+                                                    in 4..7 -> edgeHit
+                                                    else -> textHandleHitPx
+                                                }
                                                 val d = hypot((firstDown.position.x - pt.x).toDouble(), (firstDown.position.y - pt.y).toDouble()).toFloat()
-                                                if (d < bestD) { bestD = d; grab = idx }
+                                                if (d < limit && d < bestD) { bestD = d; grab = idx }
                                             }
                                         }
                                         val relX0 = firstDown.position.x - tx0
@@ -2942,7 +2950,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                         // NEVER close selection box when grabbing any of the 9 handles!
                                         textBoxSelected = firstOnText
 
-                                        val initDist = hypot(relX0.toDouble(), relY0.toDouble()).toFloat().coerceAtLeast(24f)
+                                        val initDist = hypot(relX0.toDouble(), relY0.toDouble()).toFloat().coerceAtLeast(36f)
                                         val initAng = kotlin.math.atan2(relY0.toDouble(), relX0.toDouble()).toFloat()
                                         val initSizePx = s.textSizePx
                                         val initHScale = s.textHScale
@@ -3049,15 +3057,15 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                                                 val signedX = if (grab == 5) localXNow else -localXNow
                                                                 val initSignedX = (if (grab == 5) localX0 else -localX0).coerceAtLeast(20f)
                                                                 val factorX = (signedX / initSignedX).coerceAtLeast(0.05f)
-                                                                s.textHScale = (initHScale * factorX).coerceIn(50f, 200f)
+                                                                s.textHScale = (initHScale * factorX).coerceIn(25f, 400f)
                                                             }
                                                             4, 6 -> {
-                                                                // Top/Bottom green handles: signed vertical stretch (50%..200%, zero bounce-back)
+                                                                // Top/Bottom green handles: signed vertical stretch (25%..400%, zero bounce-back)
                                                                 val localYNow = rx * sinN + ry * cosN
                                                                 val signedY = if (grab == 6) localYNow else -localYNow
                                                                 val initSignedY = (if (grab == 6) localY0 else -localY0).coerceAtLeast(20f)
                                                                 val factorY = (signedY / initSignedY).coerceAtLeast(0.05f)
-                                                                s.textVScale = (initVScale * factorY).coerceIn(50f, 200f)
+                                                                s.textVScale = (initVScale * factorY).coerceIn(25f, 400f)
                                                             }
                                                             8 -> {
                                                                 // Top rotation arm: 360° smooth rotation with 4° haptic snap
@@ -3128,8 +3136,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                 }
                                 val lns = s.textDraft.ifBlank { "Metin" }.lines()
                                 val mCols = (lns.maxOfOrNull { it.length } ?: 5).coerceAtLeast(3)
-                                val hsF = (s.textHScale / 100f).coerceIn(0.5f, 2.0f)
-                                val vsF = (s.textVScale / 100f).coerceIn(0.5f, 2.0f)
+                                val hsF = (s.textHScale / 100f).coerceIn(0.25f, 4.0f)
+                                val vsF = (s.textVScale / 100f).coerceIn(0.25f, 4.0f)
                                 val hw = if (liveB != null) {
                                     (((liveB.x1 - liveB.x0) * 0.5f) * zDraw + 10f).coerceAtLeast(24f)
                                 } else {
