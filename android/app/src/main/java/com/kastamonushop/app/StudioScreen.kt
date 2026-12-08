@@ -3244,7 +3244,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                             color = bgCol,
                                             topLeft = Offset(-rawHalfW - bgPadX, -rawHalfH - bgPadY),
                                             size = Size((rawHalfW + bgPadX) * 2f, (rawHalfH + bgPadY) * 2f),
-                                            cornerRadius = CornerRadius(bgRad, bgRad)
+                                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(bgRad, bgRad)
                                         )
                                     }
                                     drawImage(
