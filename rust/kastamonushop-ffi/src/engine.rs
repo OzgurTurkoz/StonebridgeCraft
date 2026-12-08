@@ -4424,10 +4424,19 @@ impl KastamonuEngine {
 
         if let Some(eid) = edit_layer_id {
             if let Some(ds) = ps.active_mut() {
+                let old_bg_name = format!("Metin Arka Planı #{eid}");
                 let doc = Arc::make_mut(ds.doc_mut());
-                if let Some(l) = doc.layers.iter_mut().find(|l| l.id.0 == eid) {
-                    l.visible = false;
+                fn hide_matching_layers(layers: &mut [photocraft_doc::Layer], eid: u64, old_bg_name: &str) {
+                    for l in layers.iter_mut() {
+                        if l.id.0 == eid || l.name == old_bg_name {
+                            l.visible = false;
+                        }
+                        if let Some(children) = l.children_mut() {
+                            hide_matching_layers(children, eid, old_bg_name);
+                        }
+                    }
                 }
+                hide_matching_layers(&mut doc.layers, eid, &old_bg_name);
             }
         }
 
@@ -26147,5 +26156,97 @@ LUT_3D_SIZE 2
         assert!((bg_cx - text_cx).abs() <= 6.0, "bg_cx={bg_cx} must wrap moved text_cx={text_cx}");
         assert!((bg_cy - text_cy).abs() <= 6.0, "bg_cy={bg_cy} must wrap moved text_cy={text_cy}");
         assert!(bg_cx > 280.0 && bg_cy > 280.0, "bg must have moved to new position (~360, 360), got ({bg_cx}, {bg_cy})");
+    }
+
+    #[test]
+    fn test_v2997_proxy_hides_old_text_bg_while_editing() {
+        let eng = test_engine();
+        eng.new_document("ProxyHideOldBg.png".into(), 512, 512).unwrap();
+        let mut extras = TextProExtras::default();
+        extras.bg_enabled = true;
+        extras.bg_color = "#111111".into();
+        extras.bg_opacity = 0.85;
+        extras.bg_padding = 14.0;
+        extras.bg_radius = 10.0;
+
+        // 1. Commit text + background box at (150, 150)
+        eng.add_or_edit_text_layer(
+            None,
+            "Stonebridge".into(),
+            150.0,
+            150.0,
+            40.0,
+            "#FFFFFF".into(),
+            "center".into(),
+            "".into(),
+            true,
+            false,
+            false,
+            false,
+            "normal".into(),
+            100.0,
+            100.0,
+            0.0,
+            1.2,
+            false,
+            "none".into(),
+            0.0,
+            0.0,
+            0.0,
+        )
+        .unwrap();
+        eng.apply_text_pro_extras("#FFFFFF".into(), extras.clone()).unwrap();
+
+        let text_layer_id = eng
+            .get_layers()
+            .unwrap()
+            .into_iter()
+            .find(|l| l.is_active)
+            .expect("active text layer must exist")
+            .id;
+        let old_bg_name = format!("Metin Arka Planı #{text_layer_id}");
+
+        // 2. Start proxy preview and move same edit_layer_id to new position (350, 350)
+        eng.begin_proxy_preview().unwrap();
+        eng.update_proxy_text_pro_preview(
+            Some(text_layer_id),
+            "Stonebridge".into(),
+            350.0,
+            350.0,
+            40.0,
+            "#FFFFFF".into(),
+            "center".into(),
+            "".into(),
+            true,
+            false,
+            false,
+            false,
+            "normal".into(),
+            100.0,
+            100.0,
+            0.0,
+            1.2,
+            false,
+            "none".into(),
+            0.0,
+            0.0,
+            0.0,
+            extras,
+        )
+        .unwrap();
+
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy must be active");
+        let pdoc = proxy.session.active().expect("proxy doc").doc();
+        let old_bg_layers: Vec<_> = pdoc
+            .walk()
+            .into_iter()
+            .filter_map(|(_, _, l)| if l.name == old_bg_name { Some(l) } else { None })
+            .collect();
+        assert!(!old_bg_layers.is_empty(), "old bg layer must exist in proxy base doc");
+        assert!(
+            old_bg_layers.iter().all(|l| !l.visible),
+            "old bg layer '{old_bg_name}' must be hidden (visible == false) while editing in proxy"
+        );
     }
 }

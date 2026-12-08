@@ -592,7 +592,7 @@ fun StonebridgeStudioScreen(
         s.textSpaceBefore, s.textSpaceAfter, s.textDirection, s.textHyphenate,
         s.textWeight, s.textFauxBold, s.textFauxItalic, s.textBaselineMode,
         s.textKerningMode, s.textAntiAlias, s.textVarWght, s.textVarWdth, s.textVarSlnt,
-        s.textGestureInProgress
+        s.textGestureInProgress, s.textProxyRefreshTick
     ) {
         if (s.textGestureInProgress) return@LaunchedEffect
         if (s.activePanel == BottomPanel.TEXT_EDIT) {
