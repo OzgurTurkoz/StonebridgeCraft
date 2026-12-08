@@ -573,22 +573,6 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.CONTENT_AWARE_FILL_EDIT
         },
         StudioToolSpec(
-            id = "liquify",
-            title = "Sıvılaştır (Liquify)",
-            workspace = StudioWorkspace.DRAW,
-            group = "Rötuş & Portre",
-            icon = Icons.Default.Waves,
-            keywords = listOf("sıvılaştır", "liquify", "bük", "şekillendir", "yüz"),
-            pipeline = EnginePipeline.LIVE_60FPS
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            val docMax = maxOf(state.docInfo?.width?.toInt() ?: 1024, state.docInfo?.height?.toInt() ?: 1024).toFloat()
-            s.liquifySize = (docMax * 0.14f).coerceIn(48f, 220f)
-            s.liquifyPressure = 75f
-            vm.beginLiquify()
-            s.activePanel = BottomPanel.LIQUIFY_EDIT
-        },
-        StudioToolSpec(
             id = "clone_stamp",
             title = "Klon Damgası",
             workspace = StudioWorkspace.DRAW,
@@ -821,22 +805,6 @@ internal object ToolRegistryV2 {
             vm.setTool(ActiveTool.NONE)
             vm.beginProxyPreview()
             s.activePanel = BottomPanel.CONTENT_AWARE_MOVE_EDIT
-        },
-        StudioToolSpec(
-            id = "puppet_warp",
-            title = "Kukla Bük (Puppet)",
-            workspace = StudioWorkspace.DRAW,
-            group = "Gelişmiş & Niş",
-            icon = Icons.Default.Hub,
-            keywords = listOf("kukla", "puppet", "warp", "iğne", "pin"),
-            pipeline = EnginePipeline.COALESCED_PROXY
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.puppetMode = "normal"
-            s.puppetUndoStack = emptyList()
-            s.puppetRedoStack = emptyList()
-            vm.beginProxyPreview()
-            s.activePanel = BottomPanel.PUPPET_WARP_EDIT
         },
         StudioToolSpec(
             id = "smudge_tool",
@@ -1228,6 +1196,38 @@ internal object ToolRegistryV2 {
         ) {
             vm.setTool(ActiveTool.NONE)
             s.activePanel = BottomPanel.VECTOR_MASK_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "liquify",
+            title = "Sıvılaştır (Liquify)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Dönüştür & Bükme",
+            icon = Icons.Default.Waves,
+            keywords = listOf("sıvılaştır", "liquify", "bük", "şekillendir", "yüz"),
+            pipeline = EnginePipeline.LIVE_60FPS
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            val docMax = maxOf(state.docInfo?.width?.toInt() ?: 1024, state.docInfo?.height?.toInt() ?: 1024).toFloat()
+            s.liquifySize = (docMax * 0.14f).coerceIn(48f, 220f)
+            s.liquifyPressure = 75f
+            vm.beginLiquify()
+            s.activePanel = BottomPanel.LIQUIFY_EDIT
+        },
+        StudioToolSpec(
+            id = "puppet_warp",
+            title = "Kukla Bük (Puppet)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Dönüştür & Bükme",
+            icon = Icons.Default.Hub,
+            keywords = listOf("kukla", "puppet", "warp", "iğne", "pin"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.puppetMode = "normal"
+            s.puppetUndoStack = emptyList()
+            s.puppetRedoStack = emptyList()
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.PUPPET_WARP_EDIT
         },
         StudioToolSpec(
             id = "crop_ratio",

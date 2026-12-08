@@ -2802,6 +2802,28 @@ fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_proxy: u32) -> 
     Ok(())
 }
 
+fn stamp_visible_and_hide_below(session: &mut Session) -> Result<(), EngineError> {
+    session
+        .execute("layer.stampVisible", json!({}))
+        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+    let stamp_id = session.active().and_then(|ds| ds.active_layer());
+    let to_hide: Vec<LayerId> = session
+        .active()
+        .map(|ds| {
+            ds.doc()
+                .layers
+                .iter()
+                .filter(|l| l.visible && Some(l.id) != stamp_id)
+                .map(|l| l.id)
+                .collect()
+        })
+        .unwrap_or_default();
+    for lid in to_hide {
+        let _ = session.execute("layer.setProps", json!({ "layer": lid.0, "visible": false }));
+    }
+    Ok(())
+}
+
 fn prepare_proxy_session_for_target(
     proxy: &ProxyPreviewSession,
     active_id: Option<LayerId>,
@@ -2817,7 +2839,7 @@ fn prepare_proxy_session_for_target(
                 ps.set_active_layer(Some(top_id));
             }
         } else {
-            let _ = ps.execute("layer.stampVisible", json!({}));
+            let _ = stamp_visible_and_hide_below(&mut ps);
         }
     } else {
         if let Some(aid) = active_id {
@@ -2877,9 +2899,7 @@ fn prepare_commit_target_for_filter(
     require_raster: bool,
 ) -> Result<LayerId, EngineError> {
     if all_layers {
-        session
-            .execute("layer.stampVisible", json!({}))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        stamp_visible_and_hide_below(session)?;
     } else if require_raster {
         let needs_rasterize = session
             .active()
@@ -2907,6 +2927,64 @@ fn prepare_commit_target_for_filter(
         })
 }
 
+fn extract_proxy_target_rgba(
+    proxy: &ProxyPreviewSession,
+    active_id: Option<LayerId>,
+    all_layers: bool,
+) -> (usize, usize, Vec<[f32; 4]>) {
+    let w = proxy.base_doc.size.width.max(1) as usize;
+    let h = proxy.base_doc.size.height.max(1) as usize;
+    let ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+    if !all_layers {
+        if let Some(ds) = ps.active() {
+            if let Some(tid) = ds.active_layer() {
+                if let Some(layer) = ds.doc().layer(tid) {
+                    if let LayerContent::Raster(ref surf) = layer.content {
+                        let mut px = vec![[0.0f32; 4]; w * h];
+                        for y in 0..h {
+                            let row = y * w;
+                            for x in 0..w {
+                                px[row + x] = surf.rgba(x as i32, y as i32);
+                            }
+                        }
+                        return (w, h, px);
+                    }
+                }
+            }
+        }
+    }
+    let flat = ps
+        .active()
+        .map(|ds| photocraft_compose::flatten(ds.doc()))
+        .unwrap_or_else(|| photocraft_compose::flatten(&proxy.base_doc));
+    let mut base_px = flat.px;
+    base_px.resize(w * h, [0.0f32; 4]);
+    (w, h, base_px)
+}
+
+fn write_proxy_target_surface(
+    proxy: &mut ProxyPreviewSession,
+    active_id: Option<LayerId>,
+    all_layers: bool,
+    surf: Surface,
+    label: &str,
+) {
+    let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+    if let Some(ds) = ps.active_mut() {
+        let tid = ds.active_layer();
+        let doc = Arc::make_mut(ds.doc_mut());
+        if all_layers {
+            doc.layers.clear();
+            doc.layers.push(Layer::new(label, LayerContent::Raster(surf)));
+        } else if let Some(id) = tid {
+            if let Some(layer) = doc.layer_mut(id) {
+                layer.content = LayerContent::Raster(surf);
+            }
+        }
+    }
+    proxy.session = ps;
+}
+
 fn execute_filter_cmd_with_target(
     session: &mut Session,
     all_layers: bool,
@@ -2916,9 +2994,7 @@ fn execute_filter_cmd_with_target(
 ) -> Result<(), EngineError> {
     let before_past = history_past_len(session);
     if all_layers {
-        session
-            .execute("layer.stampVisible", json!({}))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        stamp_visible_and_hide_below(session)?;
         if let Err(e) = session.execute(cmd, params) {
             rollback_history_to(session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
@@ -7884,16 +7960,13 @@ impl KastamonuEngine {
         clarity: f32,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             if proxy.tilt_base_rgba.is_none() {
-                let w = proxy.base_doc.size.width.max(1) as usize;
-                let h = proxy.base_doc.size.height.max(1) as usize;
-                let flat = photocraft_compose::flatten(&proxy.base_doc);
-                let mut base_px = flat.px.clone();
-                base_px.resize(w * h, [0.0f32; 4]);
-                proxy.tilt_base_rgba = Some((w, h, base_px));
+                proxy.tilt_base_rgba = Some(extract_proxy_target_rgba(proxy, active_id, all_layers));
             }
             let (doc_w, doc_h, ref work) = *proxy.tilt_base_rgba.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() })?;
             let n = doc_w * doc_h;
@@ -7989,11 +8062,7 @@ impl KastamonuEngine {
             let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
             let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
             let surf = Surface::from_interleaved(fmt, rect, &out_u8);
-            if let Some(ds) = proxy.session.active_mut() {
-                let doc = Arc::make_mut(ds.doc_mut());
-                doc.layers.clear();
-                doc.layers.push(Layer::new("Local Light Preview", LayerContent::Raster(surf)));
-            }
+            write_proxy_target_surface(proxy, active_id, all_layers, surf, "Local Light Preview");
         }
         guard.mark_full_dirty();
         Ok(())
@@ -8032,17 +8101,14 @@ impl KastamonuEngine {
         preview_mode: String,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             if proxy.tilt_base_rgba.is_none() {
-                let w = proxy.base_doc.size.width.max(1) as usize;
-                let h = proxy.base_doc.size.height.max(1) as usize;
-                let flat = photocraft_compose::flatten(&proxy.base_doc);
-                let mut base_px = flat.px.clone();
-                base_px.resize(w * h, [0.0f32; 4]);
-                proxy.tilt_base_rgba = Some((w, h, base_px));
+                proxy.tilt_base_rgba = Some(extract_proxy_target_rgba(proxy, active_id, all_layers));
             }
             let (doc_w, doc_h, ref orig) = *proxy.tilt_base_rgba.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() })?;
             let rad = (radius_px * scale).round().clamp(1.0, 32.0) as usize;
@@ -8097,11 +8163,7 @@ impl KastamonuEngine {
             let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
             let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
             let surf = Surface::from_interleaved(fmt, rect, &out_u8);
-            if let Some(ds) = proxy.session.active_mut() {
-                let doc = Arc::make_mut(ds.doc_mut());
-                doc.layers.clear();
-                doc.layers.push(Layer::new("FS Preview", LayerContent::Raster(surf)));
-            }
+            write_proxy_target_surface(proxy, active_id, all_layers, surf, "FS Preview");
         }
         guard.mark_full_dirty();
         Ok(())
@@ -9604,18 +9666,15 @@ impl KastamonuEngine {
         feather: f32,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         // Fast 384px interactive proxy + cached separable blur for 60 FPS handle & slider response
         ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             if proxy.tilt_base_rgba.is_none() {
-                let w = proxy.base_doc.size.width.max(1) as usize;
-                let h = proxy.base_doc.size.height.max(1) as usize;
-                let flat = photocraft_compose::flatten(&proxy.base_doc);
-                let mut base_px = flat.px.clone();
-                base_px.resize(w * h, [0.0f32; 4]);
-                proxy.tilt_base_rgba = Some((w, h, base_px));
+                proxy.tilt_base_rgba = Some(extract_proxy_target_rgba(proxy, active_id, all_layers));
             }
             let (w, h, ref sharp) = *proxy.tilt_base_rgba.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() })?;
             let rad = ((blur_px * scale).round() as usize).clamp(1, 32);
@@ -9672,11 +9731,7 @@ impl KastamonuEngine {
             let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
             let rect = Rect::new(0, 0, w as i32, h as i32);
             let surf = Surface::from_interleaved(fmt, rect, &out_u8);
-            if let Some(ds) = proxy.session.active_mut() {
-                let doc = Arc::make_mut(ds.doc_mut());
-                doc.layers.clear();
-                doc.layers.push(Layer::new("DOF Preview", LayerContent::Raster(surf)));
-            }
+            write_proxy_target_surface(proxy, active_id, all_layers, surf, "DOF Preview");
         }
         guard.mark_full_dirty();
         Ok(())
@@ -9694,6 +9749,7 @@ impl KastamonuEngine {
         feather: f32,
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         guard.proxy_preview = None;
         let cmd = if mode == "irisBlur" { "filter.blurGallery.irisBlur" } else { "filter.blurGallery.tiltShift" };
@@ -9706,10 +9762,7 @@ impl KastamonuEngine {
             "blur": f64::from(blur_px).clamp(1.0, 100.0),
             "feather": f64::from(feather.clamp(0.05, 1.0))
         });
-        guard
-            .session
-            .execute(cmd, params)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        execute_filter_cmd_with_target(&mut guard.session, all_layers, cmd, params, Some("Alan Derinliği"))?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -13138,25 +13191,15 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        let target_info = ps.active().and_then(|ds| find_primary_photo_raster_layer(ds.doc(), active_id));
-        if let Some((target_id, was_locked)) = target_info {
-            ps.set_active_layer(Some(target_id));
-            if was_locked {
-                let _ = ps.execute(
-                    "layer.setProps",
-                    json!({ "layer": target_id.0, "locks": { "pixels": false } }),
-                );
-            }
-        } else if active_id.is_some() {
-            ps.set_active_layer(active_id);
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        if let Some(tid) = ps.active().and_then(|ds| ds.active_layer()) {
+            let _ = ps.execute("layer.setProps", json!({ "layer": tid.0, "locks": { "pixels": false } }));
         }
         let _ = output;
         let params = json!({
@@ -13419,25 +13462,15 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        let target_info = ps.active().and_then(|ds| find_primary_photo_raster_layer(ds.doc(), active_id));
-        if let Some((target_id, was_locked)) = target_info {
-            ps.set_active_layer(Some(target_id));
-            if was_locked {
-                let _ = ps.execute(
-                    "layer.setProps",
-                    json!({ "layer": target_id.0, "locks": { "pixels": false } }),
-                );
-            }
-        } else if active_id.is_some() {
-            ps.set_active_layer(active_id);
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        if let Some(tid) = ps.active().and_then(|ds| ds.active_layer()) {
+            let _ = ps.execute("layer.setProps", json!({ "layer": tid.0, "locks": { "pixels": false } }));
         }
         let _ = ps.execute(
             "edit.contentAwareScale",
@@ -15045,20 +15078,16 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
         let sc = proxy.scale;
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        if let Some((target_id, was_locked)) = ps.active().and_then(|ds| find_primary_photo_raster_layer(ds.doc(), active_id)) {
-            ps.set_active_layer(Some(target_id));
-            if was_locked {
-                let _ = ps.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-            }
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        if let Some(tid) = ps.active().and_then(|ds| ds.active_layer()) {
+            let _ = ps.execute("layer.setProps", json!({ "layer": tid.0, "locks": { "pixels": false } }));
         }
         let has_add = sampling_strokes.iter().any(|st| st.add && !st.points.is_empty());
         let eff_sampling = if sampling == "custom" && has_add {
@@ -15173,20 +15202,16 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_sized_locked(&mut guard, 480)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
         let sc = proxy.scale;
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        if let Some((target_id, was_locked)) = ps.active().and_then(|ds| find_primary_photo_raster_layer(ds.doc(), active_id)) {
-            ps.set_active_layer(Some(target_id));
-            if was_locked {
-                let _ = ps.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }));
-            }
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        if let Some(tid) = ps.active().and_then(|ds| ds.active_layer()) {
+            let _ = ps.execute("layer.setProps", json!({ "layer": tid.0, "locks": { "pixels": false } }));
         }
         let has_protect = paint_cas_protect_channel(&mut ps, &protect_strokes, sc);
         let mut params = json!({
@@ -25758,5 +25783,68 @@ LUT_3D_SIZE 2
         };
         assert!(bg_corners_intact, "Background corners must remain untouched red when warping Smart Object");
         assert!(green_moved_right, "Selected Smart Object green pixels must shift right under Puppet Warp");
+    }
+
+    #[test]
+    fn test_v2989_all_layers_puppet_warp_has_no_ghost_underneath() {
+        let e = test_engine();
+        e.new_document("v2989_no_ghost".into(), 64, 64).expect("new_doc");
+        // Fill Background solid red #FF0000
+        {
+            let mut g = e.core.lock();
+            let bg_id = g.session.active().expect("doc").doc().layers[0].id;
+            g.session.edit("fill red bg", |doc, _| {
+                if let Some(l) = doc.layer_mut(bg_id) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for c in px.chunks_exact_mut(4) {
+                        c[0] = 255; c[1] = 0; c[2] = 0; c[3] = 255;
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+                }
+                Ok(())
+            }).expect("fill red bg");
+        }
+        // Add Layer 2 with green square
+        e.add_layer("GreenTop".into()).expect("add layer");
+        {
+            let mut g = e.core.lock();
+            let tid = g.session.active().expect("doc").active_layer().expect("active");
+            g.session.edit("fill green square", |doc, _| {
+                if let Some(l) = doc.layer_mut(tid) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for y in 16..48 {
+                        for x in 16..48 {
+                            let o = (y * 64 + x) * 4;
+                            px[o] = 0; px[o + 1] = 255; px[o + 2] = 0; px[o + 3] = 255;
+                        }
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+                }
+                Ok(())
+            }).expect("fill green square");
+        }
+        e.set_effect_target_all_layers(true).expect("all layers mode");
+
+        // Shift entire composite downward by +28px using 2 puppet pins
+        let pins = vec![
+            PuppetPinPoint { src_x: 16.0, src_y: 16.0, dst_x: 16.0, dst_y: 44.0, rotate_deg: None, depth: 0 },
+            PuppetPinPoint { src_x: 48.0, src_y: 16.0, dst_x: 48.0, dst_y: 44.0, rotate_deg: None, depth: 0 },
+        ];
+        e.update_proxy_puppet_warp(pins, "normal".into(), "normal".into(), 2.0).expect("proxy puppet all");
+
+        let top_alpha = {
+            let g = e.core.lock();
+            let pdoc = g.proxy_preview.as_ref().expect("proxy").session.active().expect("pdoc").doc();
+            let flat = photocraft_compose::flatten(pdoc);
+            let p = flat.px[2 * 64 + 32];
+            (p[3].clamp(0.0, 1.0) * 255.0).round() as u8
+        };
+        assert!(
+            top_alpha < 15,
+            "Top pixel (32, 2) must be transparent after downward all-layers Puppet Warp (no red background ghost underneath), got alpha={}",
+            top_alpha
+        );
     }
 }

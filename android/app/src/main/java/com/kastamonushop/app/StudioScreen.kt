@@ -357,20 +357,31 @@ fun StonebridgeStudioScreen(
         when (s.activePanel) {
             BottomPanel.CURVES_LIVE -> if (!s.isCurvesIdentity()) vm.updateProxyAdjustment("curves", s.buildCurvesProJson())
             BottomPanel.LEVELS_LIVE -> vm.updateProxyAdjustment("levels", s.buildLevelsProJson())
-            BottomPanel.LIGHT_LIVE -> vm.updateProxyAdjustment(
-                "brightnessContrast",
-                """{"brightness":${s.brightnessVal.roundToInt()},"contrast":${s.contrastVal.roundToInt()}}"""
-            )
-            BottomPanel.COLOR_LIVE -> vm.updateProxyAdjustment(
-                "hueSaturation",
-                """{"hue":${s.hueVal.roundToInt()},"saturation":${s.saturationVal.roundToInt()},"lightness":0}"""
-            )
+            BottomPanel.LIGHT_LIVE -> if (abs(s.brightnessVal) > 0.5f || abs(s.contrastVal) > 0.5f) {
+                vm.updateProxyAdjustment(
+                    "brightnessContrast",
+                    """{"brightness":${s.brightnessVal.roundToInt()},"contrast":${s.contrastVal.roundToInt()}}"""
+                )
+            }
+            BottomPanel.COLOR_LIVE -> if (abs(s.hueVal) > 0.5f || abs(s.saturationVal) > 0.5f) {
+                vm.updateProxyAdjustment(
+                    "hueSaturation",
+                    """{"hue":${s.hueVal.roundToInt()},"saturation":${s.saturationVal.roundToInt()},"lightness":0}"""
+                )
+            }
             BottomPanel.CAMERA_LIGHT_LIVE -> vm.updateProxyCameraRawJson(buildCameraRawProJson(s))
             BottomPanel.HSL_MIXER_LIVE -> vm.updateProxyHslMixer(s.hslHue, s.hslSat, s.hslLum)
-            BottomPanel.BLUR_EDIT -> vm.updateProxyBlur(s.blurRadiusVal)
-            BottomPanel.SHARPEN_EDIT -> vm.updateProxySharpen(s.sharpenAmountVal)
-            BottomPanel.PUPPET_WARP_EDIT -> if (s.puppetPins.isNotEmpty()) {
-                vm.updateProxyPuppetWarp(s.puppetPins, s.puppetMode, s.puppetDensity, s.puppetExpansion)
+            BottomPanel.BLUR_EDIT -> if (s.blurRadiusVal > 0.5f) vm.updateProxyBlur(s.blurRadiusVal)
+            BottomPanel.SHARPEN_EDIT -> if (s.sharpenAmountVal > 0.5f) vm.updateProxySharpen(s.sharpenAmountVal)
+            BottomPanel.PUPPET_WARP_EDIT -> {
+                if (s.puppetPins.isNotEmpty()) {
+                    vm.updateProxyPuppetWarp(s.puppetPins, s.puppetMode, s.puppetDensity, s.puppetExpansion)
+                }
+                if (s.puppetShowMesh) {
+                    vm.fetchPuppetMeshSegments(s.puppetPins, s.puppetMode, s.puppetDensity, s.puppetExpansion) {
+                        s.puppetMeshSegments = it
+                    }
+                }
             }
             BottomPanel.COLOR_BAL_LIVE,
             BottomPanel.LUT_IMPORT_EDIT,
@@ -1918,12 +1929,14 @@ val openDocLauncher = rememberLauncherForActivityResult(
             )
         }
 
-        // v1.0.0 Interactive 4-Corner Draggable & Movable Normal Crop Overlay
+        // v2.9.89 Google Photos-Grade Smooth 8-Handle Crop Overlay (4 corners + 4 edges + grabOffset + auto-fit)
         if (s.activePanel == BottomPanel.CROP_RATIO_EDIT) {
             val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
             val docH = (state.docInfo?.height?.toInt() ?: 2048).toFloat()
             val viewRef = s.canvasViewRef
             val tick = s.cameraTick
+            val cropHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+            val hitPx = with(density) { 52.dp.toPx() }
             if (viewRef != null && tick >= 0) {
                 val (sx0, sy0) = viewRef.docToScreen(docW * s.cropNormL, docH * s.cropNormT)
                 val (sx1, sy1) = viewRef.docToScreen(docW * s.cropNormR, docH * s.cropNormB)
@@ -1934,7 +1947,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(docW, docH, s.cropFreeMode, s.selectedCropPreset) {
+                        .then(if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(docW, docH, s.cropFreeMode, s.selectedCropPreset, hitPx) {
                             awaitPointerEventScope {
                                 while (true) {
                                     val firstDown = awaitFirstDown(requireUnconsumed = false)
@@ -1945,36 +1958,102 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                     val cT = min(curY0, curY1)
                                     val cR = kotlin.math.max(curX0, curX1)
                                     val cB = kotlin.math.max(curY0, curY1)
+                                    val midX = (cL + cR) * 0.5f
+                                    val midY = (cT + cB) * 0.5f
                                     val corners = listOf(Offset(cL, cT), Offset(cR, cT), Offset(cR, cB), Offset(cL, cB))
-                                    var bestIdx = -1
-                                    var bestDist = 72f
+                                    val edges = listOf(
+                                        5 to Offset(midX, cT),
+                                        6 to Offset(cR, midY),
+                                        7 to Offset(midX, cB),
+                                        8 to Offset(cL, midY)
+                                    )
+                                    var bestTarget = -1
+                                    var bestDist = hitPx
                                     corners.forEachIndexed { i, c ->
                                         val d = kotlin.math.hypot((pos0.x - c.x).toDouble(), (pos0.y - c.y).toDouble()).toFloat()
-                                        if (d < bestDist) { bestDist = d; bestIdx = i }
+                                        if (d < bestDist) { bestDist = d; bestTarget = i }
+                                    }
+                                    if (bestTarget == -1) {
+                                        var bestEdgeDist = hitPx
+                                        edges.forEach { (id, pt) ->
+                                            val d = kotlin.math.hypot((pos0.x - pt.x).toDouble(), (pos0.y - pt.y).toDouble()).toFloat()
+                                            if (d < bestEdgeDist) { bestEdgeDist = d; bestTarget = id }
+                                        }
+                                        // Also allow grabbing along the edge line within 65% of hitPx
+                                        if (bestTarget == -1) {
+                                            val edgeBand = hitPx * 0.65f
+                                            val dTop = if (pos0.x in cL..cR) abs(pos0.y - cT) else Float.MAX_VALUE
+                                            val dRight = if (pos0.y in cT..cB) abs(pos0.x - cR) else Float.MAX_VALUE
+                                            val dBottom = if (pos0.x in cL..cR) abs(pos0.y - cB) else Float.MAX_VALUE
+                                            val dLeft = if (pos0.y in cT..cB) abs(pos0.x - cL) else Float.MAX_VALUE
+                                            val minE = min(min(dTop, dRight), min(dBottom, dLeft))
+                                            if (minE < edgeBand) {
+                                                bestTarget = when (minE) {
+                                                    dTop -> 5
+                                                    dRight -> 6
+                                                    dBottom -> 7
+                                                    else -> 8
+                                                }
+                                            }
+                                        }
                                     }
                                     val (dx0, dy0) = viewRef.screenToDoc(pos0.x, pos0.y)
                                     var lastDocX = dx0
                                     var lastDocY = dy0
-                                    var dragTarget = when {
-                                        bestIdx in 0..3 -> bestIdx
+                                    val dragTarget = when {
+                                        bestTarget in 0..3 || bestTarget in 5..8 -> bestTarget
                                         pos0.x in cL..cR && pos0.y in cT..cB -> 4
                                         else -> -1
                                     }
+                                    if (dragTarget in 0..3 || dragTarget in 5..8) {
+                                        cropHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                    }
+                                    // Zero-jump grab offset in document space between finger touch and grabbed handle
+                                    val handleDocX = when (dragTarget) {
+                                        0, 3, 8 -> s.cropNormL * docW
+                                        1, 2, 6 -> s.cropNormR * docW
+                                        else -> dx0
+                                    }
+                                    val handleDocY = when (dragTarget) {
+                                        0, 1, 5 -> s.cropNormT * docH
+                                        2, 3, 7 -> s.cropNormB * docH
+                                        else -> dy0
+                                    }
+                                    val grabOffsetDocX = dx0 - handleDocX
+                                    val grabOffsetDocY = dy0 - handleDocY
                                     var pinchActive = false
                                     var prevDist = 0f
                                     var prevCentroid = Offset.Zero
+                                    var didResize = false
 
                                     while (true) {
                                         val ev = awaitPointerEvent()
                                         val pressed = ev.changes.filter { it.pressed }
                                         if (pressed.isEmpty()) {
-                                            s.loupeScreenPos = null
-                                            vm.hideLoupe()
+                                            // Smooth Auto-Fit: zoom camera softly onto small crop boxes (<55%) on release
+                                            if (!pinchActive && didResize) {
+                                                val wFrac = (s.cropNormR - s.cropNormL).coerceAtLeast(0.05f)
+                                                val hFrac = (s.cropNormB - s.cropNormT).coerceAtLeast(0.05f)
+                                                if (kotlin.math.max(wFrac, hFrac) < 0.55f) {
+                                                    val (bx0, by0) = viewRef.docToScreen(docW * s.cropNormL, docH * s.cropNormT)
+                                                    val (bx1, by1) = viewRef.docToScreen(docW * s.cropNormR, docH * s.cropNormB)
+                                                    val curBW = abs(bx1 - bx0).coerceAtLeast(1f)
+                                                    val curBH = abs(by1 - by0).coerceAtLeast(1f)
+                                                    val targetW = viewRef.width.toFloat() * 0.72f
+                                                    val targetH = viewRef.height.toFloat() * 0.62f
+                                                    val zf = min(targetW / curBW, targetH / curBH).coerceIn(1.0f, 3.5f)
+                                                    if (zf > 1.06f) {
+                                                        val boxCx = (bx0 + bx1) * 0.5f
+                                                        val boxCy = (by0 + by1) * 0.5f
+                                                        val viewCx = viewRef.width.toFloat() * 0.5f
+                                                        val viewCy = viewRef.height.toFloat() * 0.45f
+                                                        viewRef.applyExternalPinchPan(zf, viewCx - boxCx, viewCy - boxCy, viewCx, viewCy)
+                                                    }
+                                                }
+                                            }
                                             break
                                         }
                                         if (pressed.size >= 2) {
-                                            s.loupeScreenPos = null
-                                            vm.hideLoupe()
                                             val p0 = pressed[0].position
                                             val p1 = pressed[1].position
                                             val dist = kotlin.math.hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat().coerceAtLeast(1f)
@@ -2005,19 +2084,28 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                                 s.cropNormL = nl; s.cropNormR = nl + wFrac
                                                 s.cropNormT = nt; s.cropNormB = nt + hFrac
                                             } else {
-                                                val nx = (dx / docW).coerceIn(0f, 1f)
-                                                val ny = (dy / docH).coerceIn(0f, 1f)
+                                                didResize = true
+                                                val adjX = dx - grabOffsetDocX
+                                                val adjY = dy - grabOffsetDocY
+                                                val nx = (adjX / docW).coerceIn(0f, 1f)
+                                                val ny = (adjY / docH).coerceIn(0f, 1f)
                                                 if (lockedRatio == null) {
                                                     when (dragTarget) {
                                                         0 -> { s.cropNormL = nx.coerceAtMost(s.cropNormR - minFrac); s.cropNormT = ny.coerceAtMost(s.cropNormB - minFrac) }
                                                         1 -> { s.cropNormR = nx.coerceAtLeast(s.cropNormL + minFrac); s.cropNormT = ny.coerceAtMost(s.cropNormB - minFrac) }
                                                         2 -> { s.cropNormR = nx.coerceAtLeast(s.cropNormL + minFrac); s.cropNormB = ny.coerceAtLeast(s.cropNormT + minFrac) }
                                                         3 -> { s.cropNormL = nx.coerceAtMost(s.cropNormR - minFrac); s.cropNormB = ny.coerceAtLeast(s.cropNormT + minFrac) }
+                                                        5 -> { s.cropNormT = ny.coerceAtMost(s.cropNormB - minFrac) }
+                                                        6 -> { s.cropNormR = nx.coerceAtLeast(s.cropNormL + minFrac) }
+                                                        7 -> { s.cropNormB = ny.coerceAtLeast(s.cropNormT + minFrac) }
+                                                        8 -> { s.cropNormL = nx.coerceAtMost(s.cropNormR - minFrac) }
                                                     }
-                                                } else {
+                                                } else if (dragTarget in 0..3) {
                                                     val anchorX = if (dragTarget == 0 || dragTarget == 3) s.cropNormR * docW else s.cropNormL * docW
                                                     val anchorY = if (dragTarget == 0 || dragTarget == 1) s.cropNormB * docH else s.cropNormT * docH
-                                                    val rawW = abs(dx - anchorX).coerceAtLeast(docW * minFrac)
+                                                    val rawWFromX = abs(adjX - anchorX)
+                                                    val rawWFromY = abs(adjY - anchorY) * lockedRatio
+                                                    val rawW = kotlin.math.max(rawWFromX, rawWFromY).coerceAtLeast(docW * minFrac)
                                                     val rawH = (rawW / lockedRatio).coerceAtLeast(docH * minFrac)
                                                     val maxW = if (dragTarget == 0 || dragTarget == 3) anchorX else (docW - anchorX)
                                                     val maxH = if (dragTarget == 0 || dragTarget == 1) anchorY else (docH - anchorY)
@@ -2030,11 +2118,43 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                                         2 -> { s.cropNormR = (s.cropNormL + fw).coerceIn(0f, 1f); s.cropNormB = (s.cropNormT + fh).coerceIn(0f, 1f) }
                                                         3 -> { s.cropNormL = (s.cropNormR - fw).coerceIn(0f, 1f); s.cropNormB = (s.cropNormT + fh).coerceIn(0f, 1f) }
                                                     }
+                                                } else {
+                                                    // Locked-aspect edge drag: scale perpendicular axis symmetrically around center
+                                                    when (dragTarget) {
+                                                        5, 7 -> {
+                                                            val anchorY = if (dragTarget == 5) s.cropNormB * docH else s.cropNormT * docH
+                                                            val maxH = if (dragTarget == 5) anchorY else (docH - anchorY)
+                                                            val centerX = (s.cropNormL + s.cropNormR) * 0.5f * docW
+                                                            val maxW = min(centerX, docW - centerX) * 2f
+                                                            val rawH = abs(adjY - anchorY).coerceAtLeast(docH * minFrac)
+                                                            val rawW = (rawH * lockedRatio).coerceAtLeast(docW * minFrac)
+                                                            val scaleFit = min(1f, min(maxW / rawW.coerceAtLeast(1f), maxH / rawH.coerceAtLeast(1f)))
+                                                            val fw = (rawW * scaleFit) / docW
+                                                            val fh = (rawH * scaleFit) / docH
+                                                            val cnx = (s.cropNormL + s.cropNormR) * 0.5f
+                                                            s.cropNormL = (cnx - fw * 0.5f).coerceIn(0f, (1f - fw).coerceAtLeast(0f))
+                                                            s.cropNormR = (s.cropNormL + fw).coerceIn(0f, 1f)
+                                                            if (dragTarget == 5) s.cropNormT = (s.cropNormB - fh).coerceIn(0f, 1f)
+                                                            else s.cropNormB = (s.cropNormT + fh).coerceIn(0f, 1f)
+                                                        }
+                                                        6, 8 -> {
+                                                            val anchorX = if (dragTarget == 8) s.cropNormR * docW else s.cropNormL * docW
+                                                            val maxW = if (dragTarget == 8) anchorX else (docW - anchorX)
+                                                            val centerY = (s.cropNormT + s.cropNormB) * 0.5f * docH
+                                                            val maxH = min(centerY, docH - centerY) * 2f
+                                                            val rawW = abs(adjX - anchorX).coerceAtLeast(docW * minFrac)
+                                                            val rawH = (rawW / lockedRatio).coerceAtLeast(docH * minFrac)
+                                                            val scaleFit = min(1f, min(maxW / rawW.coerceAtLeast(1f), maxH / rawH.coerceAtLeast(1f)))
+                                                            val fw = (rawW * scaleFit) / docW
+                                                            val fh = (rawH * scaleFit) / docH
+                                                            val cny = (s.cropNormT + s.cropNormB) * 0.5f
+                                                            s.cropNormT = (cny - fh * 0.5f).coerceIn(0f, (1f - fh).coerceAtLeast(0f))
+                                                            s.cropNormB = (s.cropNormT + fh).coerceIn(0f, 1f)
+                                                            if (dragTarget == 8) s.cropNormL = (s.cropNormR - fw).coerceIn(0f, 1f)
+                                                            else s.cropNormR = (s.cropNormL + fw).coerceIn(0f, 1f)
+                                                        }
+                                                    }
                                                 }
-                                                s.loupeScreenPos = ch.position
-                                                val cxDoc = if (dragTarget == 0 || dragTarget == 3) s.cropNormL * docW else s.cropNormR * docW
-                                                val cyDoc = if (dragTarget == 0 || dragTarget == 1) s.cropNormT * docH else s.cropNormB * docH
-                                                vm.updateLoupe(cxDoc, cyDoc, (min(docW, docH) * 0.035f).coerceIn(16f, 64f))
                                             }
                                         }
                                     }
@@ -2071,17 +2191,34 @@ val openDocLauncher = rememberLauncherForActivityResult(
                         }
                         else -> Unit
                     }
-                    drawRect(color = Color.White, topLeft = Offset(left, top), size = Size(boxW, boxH), style = Stroke(width = 3.5f))
-                    // 4 crisp interactive corner handles
-                    listOf(
-                        Offset(left, top),
-                        Offset(left + boxW, top),
-                        Offset(left + boxW, top + boxH),
-                        Offset(left, top + boxH)
-                    ).forEach { corner ->
-                        drawCircle(Color.White, radius = 15f, center = corner)
-                        drawCircle(Color(0xFF4F9CFF), radius = 10f, center = corner)
-                    }
+                    drawRect(color = Color(0xDDFFFFFF), topLeft = Offset(left, top), size = Size(boxW, boxH), style = Stroke(width = 2.5f))
+                    // Google Photos-style thick white L-shaped corner brackets
+                    val armLen = min(46f, min(boxW, boxH) * 0.28f).coerceAtLeast(14f)
+                    val bracketStroke = 9f
+                    val rEdge = left + boxW
+                    val bEdge = top + boxH
+                    // Top-Left L
+                    drawLine(Color.White, Offset(left, top), Offset(left + armLen, top), strokeWidth = bracketStroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(Color.White, Offset(left, top), Offset(left, top + armLen), strokeWidth = bracketStroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    // Top-Right L
+                    drawLine(Color.White, Offset(rEdge, top), Offset(rEdge - armLen, top), strokeWidth = bracketStroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(Color.White, Offset(rEdge, top), Offset(rEdge, top + armLen), strokeWidth = bracketStroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    // Bottom-Right L
+                    drawLine(Color.White, Offset(rEdge, bEdge), Offset(rEdge - armLen, bEdge), strokeWidth = bracketStroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(Color.White, Offset(rEdge, bEdge), Offset(rEdge, bEdge - armLen), strokeWidth = bracketStroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    // Bottom-Left L
+                    drawLine(Color.White, Offset(left, bEdge), Offset(left + armLen, bEdge), strokeWidth = bracketStroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(Color.White, Offset(left, bEdge), Offset(left, bEdge - armLen), strokeWidth = bracketStroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    // 4 short white edge midpoint bars
+                    val hBarHalf = min(22f, boxW * 0.14f).coerceAtLeast(8f)
+                    val vBarHalf = min(22f, boxH * 0.14f).coerceAtLeast(8f)
+                    val midX = left + boxW * 0.5f
+                    val midY = top + boxH * 0.5f
+                    val edgeStroke = 7f
+                    drawLine(Color.White, Offset(midX - hBarHalf, top), Offset(midX + hBarHalf, top), strokeWidth = edgeStroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(Color.White, Offset(midX - hBarHalf, bEdge), Offset(midX + hBarHalf, bEdge), strokeWidth = edgeStroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(Color.White, Offset(left, midY - vBarHalf), Offset(left, midY + vBarHalf), strokeWidth = edgeStroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(Color.White, Offset(rEdge, midY - vBarHalf), Offset(rEdge, midY + vBarHalf), strokeWidth = edgeStroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
                 }
             }
         }

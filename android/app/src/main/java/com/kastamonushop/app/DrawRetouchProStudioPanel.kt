@@ -635,10 +635,6 @@ internal fun DrawRetouchProStudioPanel(
                             DrawIconToolItem(Icons.Default.GridOn, "Yama", state.activeTool == ActiveTool.PATCH) {
                                 pickTool(ActiveTool.PATCH)
                             }
-                            DrawIconToolItem(Icons.Default.Waves, "Sıvılaştır") {
-                                s.showToolPopover = false
-                                onOpenLiquify()
-                            }
                             DrawIconToolItem(Icons.Default.Person, "Yüz/Portre") {
                                 s.showToolPopover = false
                                 onOpenFacePortrait()
@@ -650,10 +646,6 @@ internal fun DrawRetouchProStudioPanel(
                             DrawIconToolItem(Icons.Default.OpenWith, "İçerik Taşı") {
                                 s.showToolPopover = false
                                 onOpenContentAwareMove()
-                            }
-                            DrawIconToolItem(Icons.Default.Place, "Kukla Bük") {
-                                s.showToolPopover = false
-                                onOpenPuppetWarp()
                             }
                             DrawIconToolItem(Icons.Default.Gesture, "Dağıt", state.activeTool == ActiveTool.SMUDGE) {
                                 pickTool(ActiveTool.SMUDGE)
