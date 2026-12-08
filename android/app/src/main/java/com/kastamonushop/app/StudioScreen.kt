@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -3219,7 +3220,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             // 120 FPS GPU bitmap preview while dragging
                             val bmp = liveTextBitmap
                             if (textGestureActive && bmp != null) {
-                                androidx.compose.ui.graphics.drawscope.withTransform({
+                                withTransform({
                                     translate(left = tcx, top = tcy)
                                     rotate(degrees = s.textRotationDeg + canvasRotDeg + effRotDelta, pivot = Offset.Zero)
                                     scale(scaleX = effScaleX, scaleY = effScaleY, pivot = Offset.Zero)
