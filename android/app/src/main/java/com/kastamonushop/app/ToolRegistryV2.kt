@@ -859,18 +859,6 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.RETOUCH_MENU
         },
         StudioToolSpec(
-            id = "pattern_fill_pro",
-            title = "Desen Dolgu & Tanımla",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Temel Tasarım & Kırp",
-            icon = Icons.Default.GridView,
-            keywords = listOf("desen", "pattern", "dolgu", "doku", "tekrar", "motif", "tanımla"),
-            pipeline = EnginePipeline.COALESCED_PROXY
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.activePanel = BottomPanel.PATTERN_FILL_PRO_EDIT
-        },
-        StudioToolSpec(
             id = "history_brush",
             title = "Geçmiş Fırçası",
             workspace = StudioWorkspace.DRAW,
@@ -1352,6 +1340,18 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.GRADIENT_EDIT
         },
         StudioToolSpec(
+            id = "pattern_fill_pro",
+            title = "Desen Dolgu & Tanımla",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Temel Tasarım & Kırp",
+            icon = Icons.Default.GridView,
+            keywords = listOf("desen", "pattern", "dolgu", "doku", "tekrar", "motif", "tanımla"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.PATTERN_FILL_PRO_EDIT
+        },
+        StudioToolSpec(
             id = "frame_pro",
             title = "Çerçeve Aracı (Frame)",
             workspace = StudioWorkspace.STUDIO,
@@ -1449,7 +1449,7 @@ internal object ToolRegistryV2 {
             id = "smart_portrait_blur",
             title = "Portre Bulanıklık (AI)",
             workspace = StudioWorkspace.STUDIO,
-            group = "Filtre & Bulanıklık",
+            group = "Portre & Filtreler",
             icon = Icons.Default.BlurOn,
             keywords = listOf("portre", "bulanıklık", "bokeh", "arka plan bulanık", "portrait blur"),
             pipeline = EnginePipeline.INSTANT_OP
@@ -1917,11 +1917,52 @@ internal object ToolRegistryV2 {
         }
     )
 
-    fun toolsFor(workspace: StudioWorkspace): List<StudioToolSpec> =
-        allTools.filter { it.workspace == workspace }
+    private fun groupOrderFor(workspace: StudioWorkspace): List<String> = when (workspace) {
+        StudioWorkspace.LIGHT -> listOf(
+            "Temel",
+            "Tonlama & Bölgesel",
+            "Gelişmiş & Matbaa"
+        )
+        StudioWorkspace.DRAW -> listOf(
+            "Temel Çizim",
+            "Rötuş & Portre",
+            "Özel Fırça & Renk",
+            "Özel Fırça & Vektör",
+            "Gelişmiş & Niş"
+        )
+        StudioWorkspace.SELECT -> listOf(
+            "Tek Dokunuş & Akıllı",
+            "Manuel Seçim",
+            "Seçim İşlemleri & Maske",
+            "Gelişmiş & Niş"
+        )
+        StudioWorkspace.STUDIO -> listOf(
+            "Temel Tasarım & Kırp",
+            "Dönüştür & Bükme",
+            "Filtre & Bulanıklık",
+            "Portre & Filtreler",
+            "Vektör & Şekiller",
+            "Dönüşüm & Fotoğraf",
+            "Gelişmiş, Otomasyon & Sistem"
+        )
+    }
 
-    fun groupsFor(workspace: StudioWorkspace): List<String> =
-        listOf("Tümü", "Sabitlenenler") + toolsFor(workspace).map { it.group }.distinct()
+    fun toolsFor(workspace: StudioWorkspace): List<StudioToolSpec> {
+        val order = groupOrderFor(workspace)
+        return allTools
+            .filter { it.workspace == workspace }
+            .sortedBy { order.indexOf(it.group).let { idx -> if (idx >= 0) idx else Int.MAX_VALUE } }
+    }
+
+    fun groupsFor(workspace: StudioWorkspace): List<String> {
+        val order = groupOrderFor(workspace)
+        val distinctGroups = allTools
+            .filter { it.workspace == workspace }
+            .map { it.group }
+            .distinct()
+            .sortedBy { order.indexOf(it).let { idx -> if (idx >= 0) idx else Int.MAX_VALUE } }
+        return listOf("Tümü", "Sabitlenenler") + distinctGroups
+    }
 
     fun search(query: String): List<StudioToolSpec> {
         val q = query.trim().lowercase()
