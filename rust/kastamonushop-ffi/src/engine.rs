@@ -4157,8 +4157,8 @@ impl KastamonuEngine {
                 ds.doc()
                     .walk()
                     .into_iter()
-                    .filter(|l| l.name == bg_tag)
-                    .map(|l| l.id.0)
+                    .filter(|(_, _, l)| l.name == bg_tag)
+                    .map(|(_, _, l)| l.id.0)
                     .collect()
             })
             .unwrap_or_default();
@@ -26133,7 +26133,7 @@ LUT_3D_SIZE 2
             .doc()
             .walk()
             .into_iter()
-            .filter(|l| l.name == expected_bg_name)
+            .filter_map(|(_, _, l)| if l.name == expected_bg_name { Some(l) } else { None })
             .collect();
         assert_eq!(bg_layers.len(), 1, "must have exactly 1 background box (no duplicates)");
 
