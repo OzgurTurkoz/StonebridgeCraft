@@ -550,8 +550,9 @@ internal fun StudioBottomPanelHost(
                                 warpVDist = s.textWarpVDist,
                                 extras = extras,
                                 onSuccess = {
-                                    s.activePanel = BottomPanel.DOCK
-                                    s.activeWorkspaceV2 = null
+                                    val activeId = vm.uiState.value.layers.firstOrNull { it.isActive }?.id
+                                    if (activeId != null) s.textEditLayerId = activeId
+                                    vm.showActionHud("Metin katmana eklendi — düzenlemeye devam edebilirsin")
                                 }
                             )
                         }

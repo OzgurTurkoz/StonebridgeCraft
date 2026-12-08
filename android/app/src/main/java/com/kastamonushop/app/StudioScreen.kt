@@ -207,7 +207,7 @@ fun StonebridgeStudioScreen(
     }
     val importAbrLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            vm.importAbrFromUri(context.contentResolver, uri)
+            vm.importBrushAbrFromUri(context, uri) { s.brushPresetsRefreshTick++ }
         }
     }
     val panoMultiPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
@@ -3233,6 +3233,20 @@ val openDocLauncher = rememberLauncherForActivityResult(
                                     rotate(degrees = s.textRotationDeg + canvasRotDeg + effRotDelta, pivot = Offset.Zero)
                                     scale(scaleX = effScaleX, scaleY = effScaleY, pivot = Offset.Zero)
                                 }) {
+                                    if (s.textBgEnabled) {
+                                        val bgPadX = s.textBgPadding.coerceIn(4f, 120f) * zDraw
+                                        val bgPadY = bgPadX * 0.7f
+                                        val bgRad = s.textBgRadius.coerceIn(0f, 80f) * zDraw
+                                        val bgCol = runCatching { Color(android.graphics.Color.parseColor(s.textBgColor)) }
+                                            .getOrElse { Color.Black }
+                                            .copy(alpha = s.textBgOpacity.coerceIn(0.05f, 1f))
+                                        drawRoundRect(
+                                            color = bgCol,
+                                            topLeft = Offset(-rawHalfW - bgPadX, -rawHalfH - bgPadY),
+                                            size = Size((rawHalfW + bgPadX) * 2f, (rawHalfH + bgPadY) * 2f),
+                                            cornerRadius = CornerRadius(bgRad, bgRad)
+                                        )
+                                    }
                                     drawImage(
                                         image = bmp,
                                         dstOffset = androidx.compose.ui.unit.IntOffset(

@@ -746,7 +746,7 @@ internal fun ToolSettingsPopoverCard(
                                     isSampled = preset.hasSampledTip,
                                     selected = state.activeBrushPresetName.equals(preset.name, ignoreCase = true),
                                     onClick = {
-                                        vm.selectBrushPreset(preset.name)
+                                        vm.selectBrushPresetPro(preset.name)
                                         onDismiss()
                                     }
                                 )

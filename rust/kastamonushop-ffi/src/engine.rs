@@ -271,6 +271,50 @@ pub struct TextProExtras {
     pub variations_json: String,
 }
 
+impl Default for TextProExtras {
+    fn default() -> Self {
+        Self {
+            rotation_deg: 0.0,
+            opacity: 1.0,
+            blend_mode: "Normal".into(),
+            stroke_width: 0.0,
+            stroke_color: "#000000".into(),
+            shadow_enabled: false,
+            shadow_distance: 4.0,
+            shadow_blur: 6.0,
+            shadow_angle: 135.0,
+            shadow_color: "#000000".into(),
+            glow_size: 0.0,
+            glow_color: "#FFFFFF".into(),
+            gradient_enabled: false,
+            gradient_end_color: "#FFFFFF".into(),
+            gradient_angle: 90.0,
+            bg_enabled: false,
+            bg_color: "#000000".into(),
+            bg_opacity: 0.75,
+            bg_radius: 12.0,
+            bg_padding: 16.0,
+            baseline_shift: 0.0,
+            box_width_norm: 0.0,
+            runs_json: String::new(),
+            first_line_indent: 0.0,
+            start_indent: 0.0,
+            end_indent: 0.0,
+            space_before: 0.0,
+            space_after: 0.0,
+            direction: "ltr".into(),
+            hyphenate: false,
+            weight: 400,
+            faux_bold: false,
+            faux_italic: false,
+            baseline_mode: "normal".into(),
+            kerning_mode: "metrics".into(),
+            anti_alias: "sharp".into(),
+            variations_json: String::new(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct HistogramData {
     pub luma: Vec<f32>,
@@ -1512,6 +1556,7 @@ pub(crate) struct EngineCore {
     pub live_text_bounds_doc: Option<LayerBounds>,
     pub live_text_preview_thumb: Option<LayerThumbnail>,
     pub live_text_proxy_layer_id: Option<u64>,
+    pub live_text_bg_proxy_layer_id: Option<u64>,
     pub live_text_hidden_in_proxy: bool,
 }
 
@@ -1575,6 +1620,7 @@ impl EngineCore {
             live_text_bounds_doc: None,
             live_text_preview_thumb: None,
             live_text_proxy_layer_id: None,
+            live_text_bg_proxy_layer_id: None,
             live_text_hidden_in_proxy: false,
         }
     }
@@ -3786,6 +3832,7 @@ impl KastamonuEngine {
         guard.live_text_bounds_doc = None;
         guard.live_text_preview_thumb = None;
         guard.live_text_proxy_layer_id = None;
+        guard.live_text_bg_proxy_layer_id = None;
         guard.live_text_hidden_in_proxy = false;
 
         let dpi = guard
@@ -4079,8 +4126,15 @@ impl KastamonuEngine {
             );
         }
 
+        // Re-measure unrotated exact bounds after paragraph/runs updates so bg box wraps current text
+        let fresh_text_bounds = guard
+            .session
+            .active()
+            .and_then(|ds| ds.doc().layer(aid).and_then(|l| exact_layer_bounds_locked(ds.doc(), l)))
+            .or(text_bounds);
+
         // 3. Free Rotation
-        if extras.rotation_deg.abs() > 0.25 {
+        if extras.rotation_deg.abs() > 0.05 {
             let _ = guard.session.execute(
                 "edit.transform",
                 json!({
@@ -4094,9 +4148,29 @@ impl KastamonuEngine {
             );
         }
 
-        // 4. Optional Background Pill Box placed directly behind text layer
+        // 4. Optional Background Pill Box placed directly behind text layer (deterministic dedup)
+        let bg_tag = format!("Metin Arka Planı #{}", aid.0);
+        let existing_bg_ids: Vec<u64> = guard
+            .session
+            .active()
+            .map(|ds| {
+                ds.doc()
+                    .walk()
+                    .into_iter()
+                    .filter(|l| l.name == bg_tag)
+                    .map(|l| l.id.0)
+                    .collect()
+            })
+            .unwrap_or_default();
+        for old_bg_id in existing_bg_ids {
+            let _ = guard.session.execute("layer.delete", json!({ "layer": old_bg_id }));
+        }
+        if let Some(ds) = guard.session.active_mut() {
+            let _ = ds.set_active_layer(Some(aid));
+        }
+
         if extras.bg_enabled {
-            if let Some(b) = text_bounds {
+            if let Some(b) = fresh_text_bounds {
                 let pad = extras.bg_padding.clamp(4.0, 120.0);
                 let x0 = (b.x0 as f32 - pad).clamp(0.0, doc_w);
                 let y0 = (b.y0 as f32 - pad * 0.7).clamp(0.0, doc_h);
@@ -4121,9 +4195,23 @@ impl KastamonuEngine {
                             "layer.setProps",
                             json!({
                                 "layer": bg_id.0,
+                                "name": bg_tag,
                                 "opacity": extras.bg_opacity.clamp(0.05, 1.0) as f64
                             }),
                         );
+                        if extras.rotation_deg.abs() > 0.05 {
+                            let _ = guard.session.execute(
+                                "edit.transform",
+                                json!({
+                                    "dx": 0.0,
+                                    "dy": 0.0,
+                                    "scaleX": 100.0,
+                                    "scaleY": 100.0,
+                                    "rotate": extras.rotation_deg.clamp(-180.0, 180.0) as f64,
+                                    "interpolation": "bicubic"
+                                }),
+                            );
+                        }
                         let _ = guard.session.execute("layer.arrange.sendBackward", json!({}));
                     }
                 }
@@ -4163,97 +4251,31 @@ impl KastamonuEngine {
         warp_h_dist: f32,
         warp_v_dist: f32,
     ) -> Result<(), EngineError> {
-        let mut guard = self.core.lock();
-        guard.dismiss_compare();
-        ensure_proxy_preview_locked(&mut guard)?;
-        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
-        let Some(proxy) = guard.proxy_preview.as_mut() else {
-            return Ok(());
-        };
-        let sc = proxy.scale;
-        let mut ps = Session::new();
-        ps.add_document((*proxy.base_doc).clone(), None);
-        ps.set_active(0);
-        if active_id.is_some() {
-            ps.set_active_layer(active_id);
-        }
-
-        // If editing an existing text layer, hide its original in the proxy so we don't see double text
-        if let Some(eid) = edit_layer_id {
-            if let Some(ds) = ps.active_mut() {
-                let doc = Arc::make_mut(ds.doc_mut());
-                if let Some(l) = doc.layers.iter_mut().find(|l| l.id.0 == eid) {
-                    l.visible = false;
-                }
-            }
-        }
-
-        if !text.trim().is_empty() {
-            let dpi = ps.active().map(|ds| ds.doc().resolution_dpi.max(1.0)).unwrap_or(72.0);
-            let scaled_px = (size_px.max(4.0) * sc).max(2.0);
-            let size_pt = (scaled_px * 72.0 / dpi).clamp(0.5, 1296.0);
-            let weight: u32 = if bold { 700 } else { 400 };
-            let leading_val: Value = if (line_height - 1.2).abs() < 0.03 {
-                json!("auto")
-            } else {
-                json!((size_pt * line_height.clamp(0.7, 2.8)).clamp(1.0, 2000.0))
-            };
-            let align_str = normalize_text_align(align.as_str());
-            let caps_str = match caps.as_str() {
-                "all" | "small" => caps.as_str(),
-                _ => "normal",
-            };
-            let orient_str = if vertical { "vertical" } else { "horizontal" };
-            let mut params = json!({
-                "text": text,
-                "x": x * sc,
-                "y": y * sc,
-                "size": size_pt,
-                "weight": weight,
-                "fauxBold": bold,
-                "italic": italic,
-                "fauxItalic": italic,
-                "underline": underline,
-                "strikethrough": strikethrough,
-                "caps": caps_str,
-                "horizontalScale": h_scale.clamp(10.0, 1000.0),
-                "verticalScale": v_scale.clamp(10.0, 1000.0),
-                "color": color_hex,
-                "align": align_str,
-                "tracking": tracking.clamp(-100.0, 600.0),
-                "leading": leading_val,
-                "orientation": orient_str,
-            });
-            let chosen_font = font_family.trim();
-            if !chosen_font.is_empty() {
-                params["font"] = json!(chosen_font);
-            }
-            if let Ok(res) = ps.execute("type.create", params) {
-                let ws = warp_style.trim();
-                let valid_warp = matches!(
-                    ws,
-                    "arc" | "arch" | "flag" | "wave" | "bulge" | "fish" | "rise" | "twist" | "inflate" | "squeeze"
-                );
-                if valid_warp {
-                    if let Some(lid) = res.get("layer").and_then(Value::as_u64) {
-                        let _ = ps.execute(
-                            "type.warpText",
-                            json!({
-                                "layer": lid,
-                                "style": ws,
-                                "bend": warp_bend.clamp(-100.0, 100.0),
-                                "horizontalDistortion": warp_h_dist.clamp(-100.0, 100.0),
-                                "verticalDistortion": warp_v_dist.clamp(-100.0, 100.0),
-                                "orientation": orient_str,
-                            }),
-                        );
-                    }
-                }
-            }
-        }
-        proxy.session = ps;
-        guard.mark_full_dirty();
-        Ok(())
+        self.update_proxy_text_pro_preview(
+            edit_layer_id,
+            text,
+            x,
+            y,
+            size_px,
+            color_hex,
+            align,
+            font_family,
+            bold,
+            italic,
+            underline,
+            strikethrough,
+            caps,
+            h_scale,
+            v_scale,
+            tracking,
+            line_height,
+            vertical,
+            warp_style,
+            warp_bend,
+            warp_h_dist,
+            warp_v_dist,
+            TextProExtras::default(),
+        )
     }
 
     /// v2.2.2: Unified 100% WYSIWYG Rust Live Proxy Preview for Text Studio Pro.
@@ -4392,6 +4414,7 @@ impl KastamonuEngine {
         let mut computed_text_bounds: Option<LayerBounds> = None;
         let mut computed_text_thumb: Option<LayerThumbnail> = None;
         let mut computed_text_lid: Option<u64> = None;
+        let mut computed_bg_lid: Option<u64> = None;
         let mut ps = Session::new();
         ps.add_document((*proxy.base_doc).clone(), None);
         ps.set_active(0);
@@ -4544,11 +4567,13 @@ impl KastamonuEngine {
                         center_align_point_text_layer_if_needed(&mut ps, lid, px_x, px_y, align_str);
                     }
                     computed_text_lid = Some(lid);
+                    let mut computed_proxy_bounds: Option<photocraft_geom::Rect> = None;
                     // Measure exact unrotated bounds & render transparent unrotated bitmap BEFORE edit.transform rotation
                     if let Some(ds) = ps.active() {
                         if let Some(layer) = ds.doc().layer(LayerId(lid)) {
                             if let Some(b) = exact_layer_bounds_locked(ds.doc(), layer) {
                                 if !b.is_empty() {
+                                    computed_proxy_bounds = Some(b);
                                     let inv_sc = if sc > 0.001 { 1.0 / sc } else { 1.0 };
                                     computed_text_bounds = Some(LayerBounds {
                                         x0: (b.x0 as f32) * inv_sc,
@@ -4569,7 +4594,7 @@ impl KastamonuEngine {
                         }
                     }
 
-                    if extras.rotation_deg.abs() > 0.25 {
+                    if extras.rotation_deg.abs() > 0.05 {
                         let _ = ps.execute(
                             "edit.transform",
                             json!({
@@ -4582,34 +4607,44 @@ impl KastamonuEngine {
                     }
 
                     if extras.bg_enabled {
-                        let pw = ps.active().map(|ds| ds.doc().size.width.max(1) as f32).unwrap_or(512.0);
-                        let ph = ps.active().map(|ds| ds.doc().size.height.max(1) as f32).unwrap_or(512.0);
-                        let lines: Vec<&str> = text.split('\n').collect();
-                        let max_chars = lines.iter().map(|l| l.chars().count()).max().unwrap_or(1).max(1) as f32;
-                        let est_w = (max_chars * scaled_px * 0.62 * (h_scale / 100.0)).max(scaled_px * 1.4);
-                        let est_h = (lines.len() as f32 * scaled_px * line_height.clamp(0.8, 2.4) * (v_scale / 100.0)).max(scaled_px * 1.1);
-                        let pad = (extras.bg_padding * sc).clamp(3.0, 80.0);
-                        let bx = (px_x - est_w * 0.5 - pad).clamp(0.0, pw - 8.0);
-                        let by = (px_y - est_h * 0.5 - pad * 0.65).clamp(0.0, ph - 8.0);
-                        let bw = (est_w + pad * 2.0).clamp(12.0, pw - bx);
-                        let bh = (est_h + pad * 1.3).clamp(12.0, ph - by);
-                        let bg_params = build_shape_params(
-                            "roundedRect",
-                            bx,
-                            by,
-                            bx + bw,
-                            by + bh,
-                            &extras.bg_color,
-                            "",
-                            0.0,
-                            (extras.bg_radius * sc).clamp(0.0, 60.0),
-                            4,
-                        );
-                        let _ = ps.execute("shape.create", bg_params);
-                        if let Some(ds) = ps.active() {
-                            if let Some(bg_id) = ds.active_layer() {
-                                let _ = ps.execute("layer.setProps", json!({ "layer": bg_id.0, "opacity": extras.bg_opacity.clamp(0.05, 1.0) as f64 }));
-                                let _ = ps.execute("layer.arrange.sendBackward", json!({}));
+                        if let Some(b) = computed_proxy_bounds {
+                            let pw = ps.active().map(|ds| ds.doc().size.width.max(1) as f32).unwrap_or(512.0);
+                            let ph = ps.active().map(|ds| ds.doc().size.height.max(1) as f32).unwrap_or(512.0);
+                            let pad = (extras.bg_padding * sc).clamp(3.0, 80.0);
+                            let x0 = (b.x0 as f32 - pad).clamp(0.0, pw - 8.0);
+                            let y0 = (b.y0 as f32 - pad * 0.7).clamp(0.0, ph - 8.0);
+                            let x1 = (b.x1 as f32 + pad).clamp(x0 + 8.0, pw);
+                            let y1 = (b.y1 as f32 + pad * 0.7).clamp(y0 + 8.0, ph);
+                            let bg_params = build_shape_params(
+                                "roundedRect",
+                                x0,
+                                y0,
+                                x1,
+                                y1,
+                                &extras.bg_color,
+                                "",
+                                0.0,
+                                (extras.bg_radius * sc).clamp(0.0, 60.0),
+                                4,
+                            );
+                            let _ = ps.execute("shape.create", bg_params);
+                            if let Some(ds) = ps.active() {
+                                if let Some(bg_id) = ds.active_layer() {
+                                    computed_bg_lid = Some(bg_id.0);
+                                    let _ = ps.execute("layer.setProps", json!({ "layer": bg_id.0, "opacity": extras.bg_opacity.clamp(0.05, 1.0) as f64 }));
+                                    if extras.rotation_deg.abs() > 0.05 {
+                                        let _ = ps.execute(
+                                            "edit.transform",
+                                            json!({
+                                                "dx": 0.0, "dy": 0.0,
+                                                "scaleX": 100.0, "scaleY": 100.0,
+                                                "rotate": extras.rotation_deg.clamp(-180.0, 180.0) as f64,
+                                                "interpolation": "bicubic"
+                                            }),
+                                        );
+                                    }
+                                    let _ = ps.execute("layer.arrange.sendBackward", json!({}));
+                                }
                             }
                         }
                     }
@@ -4621,6 +4656,7 @@ impl KastamonuEngine {
         guard.live_text_bounds_doc = computed_text_bounds;
         guard.live_text_preview_thumb = computed_text_thumb;
         guard.live_text_proxy_layer_id = computed_text_lid;
+        guard.live_text_bg_proxy_layer_id = computed_bg_lid;
         guard.live_text_hidden_in_proxy = false;
         guard.mark_full_dirty();
         Ok(())
@@ -4638,12 +4674,26 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.live_text_hidden_in_proxy = hidden;
         let lid_opt = guard.live_text_proxy_layer_id;
-        if let (Some(lid), Some(proxy)) = (lid_opt, guard.proxy_preview.as_mut()) {
-            let _ = proxy.session.execute(
-                "layer.setProps",
-                json!({ "layer": lid, "visible": !hidden }),
-            );
-            guard.mark_full_dirty();
+        let bg_lid_opt = guard.live_text_bg_proxy_layer_id;
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            let mut changed = false;
+            if let Some(lid) = lid_opt {
+                let _ = proxy.session.execute(
+                    "layer.setProps",
+                    json!({ "layer": lid, "visible": !hidden }),
+                );
+                changed = true;
+            }
+            if let Some(bg_lid) = bg_lid_opt {
+                let _ = proxy.session.execute(
+                    "layer.setProps",
+                    json!({ "layer": bg_lid, "visible": !hidden }),
+                );
+                changed = true;
+            }
+            if changed {
+                guard.mark_full_dirty();
+            }
         }
         Ok(())
     }
@@ -4682,6 +4732,7 @@ impl KastamonuEngine {
         guard.live_text_bounds_doc = None;
         guard.live_text_preview_thumb = None;
         guard.live_text_proxy_layer_id = None;
+        guard.live_text_bg_proxy_layer_id = None;
         guard.live_text_hidden_in_proxy = false;
 
         let dpi = guard
@@ -7403,6 +7454,7 @@ impl KastamonuEngine {
         guard.live_text_bounds_doc = None;
         guard.live_text_preview_thumb = None;
         guard.live_text_proxy_layer_id = None;
+        guard.live_text_bg_proxy_layer_id = None;
         guard.live_text_hidden_in_proxy = false;
         if guard.proxy_preview.take().is_some() {
             guard.mark_full_dirty();
@@ -12743,20 +12795,12 @@ impl KastamonuEngine {
             .trim_end_matches(".ABR")
             .trim();
         let group_name = if group.is_empty() { "İçe Aktarılan Fırçalar" } else { group };
-        let imported = photocraft_io::abr_map::read_abr(&bytes, group_name)
-            .map_err(|e| EngineError::IoFailed { detail: e })?;
-        if imported.presets.is_empty() {
-            return Err(EngineError::IoFailed {
-                detail: "ABR dosyasında okunabilir fırça bulunamadı".into(),
-            });
-        }
+        let b64 = photocraft_paint::tile::b64_encode(&bytes);
         let mut guard = self.core.lock();
-        let lib = Arc::make_mut(&mut *guard.session.tools.presets);
-        for preset in imported.presets {
-            if !lib.iter().any(|p| p.name.eq_ignore_ascii_case(&preset.name)) {
-                lib.push(preset);
-            }
-        }
+        guard
+            .session
+            .execute("brush.presets.importAbr", json!({ "data": b64, "group": group_name }))
+            .map_err(|e| EngineError::IoFailed { detail: e.to_string() })?;
         Ok(Self::summarize_presets(&guard.session.tools.presets))
     }
 
@@ -12767,52 +12811,51 @@ impl KastamonuEngine {
 
     pub fn select_brush_preset(&self, name: String) -> Result<AbrBrushSummary, EngineError> {
         let mut guard = self.core.lock();
-        let found = guard
+        guard
+            .session
+            .execute("tools.setBrush", json!({ "preset": name }))
+            .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
+        guard.custom_brush_spacing = true;
+        let (idx, preset_name, preset_group) = guard
             .session
             .tools
             .presets
             .iter()
             .enumerate()
             .find(|(_, p)| p.name.eq_ignore_ascii_case(&name))
-            .map(|(idx, p)| (idx, p.clone()))
-            .ok_or_else(|| EngineError::InvalidParams {
-                detail: format!("Fırça bulunamadı: {name}"),
-            })?;
-        let (idx, preset) = found;
-        let prev_size = guard.session.tools.brush.size.clamp(1.0, 1000.0);
-        let prev_opacity = guard.session.tools.brush.opacity.clamp(0.01, 1.0);
-        let mut brush = preset.brush.clone();
-        let _ = guard.session.load_brush_tips(&mut brush);
-        brush.size = prev_size;
-        brush.opacity = prev_opacity;
-        let summary = AbrBrushSummary {
-            index: idx as u32,
-            name: preset.name.clone(),
-            group: preset.group.clone(),
+            .map(|(i, p)| (i as u32, p.name.clone(), p.group.clone()))
+            .unwrap_or((0, name, String::new()));
+        let brush = &guard.session.tools.brush;
+        Ok(AbrBrushSummary {
+            index: idx,
+            name: preset_name,
+            group: preset_group,
             size: brush.size.clamp(1.0, 1000.0),
             hardness: brush.hardness.clamp(0.0, 1.0),
             spacing: brush.spacing.clamp(0.05, 2.0),
             has_sampled_tip: !matches!(*brush.tip, photocraft_paint::TipShape::Round),
-        };
-        *guard.session.tools.brush = brush;
-        guard.session.tools.current_preset = Some(preset.name);
-        guard.custom_brush_spacing = true;
-        Ok(summary)
+        })
     }
 
     pub fn reset_brush_to_round(&self) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        let prev_size = guard.session.tools.brush.size;
-        let prev_hard = guard.session.tools.brush.hardness;
-        let prev_op = guard.session.tools.brush.opacity;
-        let prev_flow = guard.session.tools.brush.flow;
-        let mut b = photocraft_paint::BrushSettings::default();
-        b.size = prev_size;
-        b.hardness = prev_hard;
-        b.opacity = prev_op;
-        b.flow = prev_flow;
-        *guard.session.tools.brush = b;
-        guard.session.tools.current_preset = None;
+        let prev_size = guard.session.tools.brush.size.clamp(1.0, 1000.0);
+        let prev_hard = guard.session.tools.brush.hardness.clamp(0.0, 1.0);
+        let prev_op = guard.session.tools.brush.opacity.clamp(0.01, 1.0);
+        let prev_flow = guard.session.tools.brush.flow.clamp(0.01, 1.0);
+        guard
+            .session
+            .execute("tools.setBrush", json!({ "reset": true }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let _ = guard.session.execute(
+            "tools.setBrush",
+            json!({
+                "size": prev_size as f64,
+                "hardness": prev_hard as f64,
+                "opacity": prev_op as f64,
+                "flow": prev_flow as f64
+            }),
+        );
         guard.custom_brush_spacing = false;
         Ok(())
     }
@@ -15797,29 +15840,57 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         guard.proxy_preview = None;
         guard.transform_hidden_layer = None;
-        let rect = {
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            Self::active_layer_rect_f64(ds.doc(), ds.active_layer())
+        let is_identity_affine = dx.abs() < 1e-3
+            && dy.abs() < 1e-3
+            && (scale_x_pct - 100.0).abs() < 1e-3
+            && (scale_y_pct - 100.0).abs() < 1e-3
+            && skew_x_deg.abs() < 1e-3
+            && skew_y_deg.abs() < 1e-3
+            && persp_x.abs() < 1e-4
+            && persp_y.abs() < 1e-4;
+        let native_preset_cmd = if is_identity_affine && flip_h && !flip_v && rotate_deg.abs() < 1e-3 {
+            Some("edit.transform.flipHorizontal")
+        } else if is_identity_affine && flip_v && !flip_h && rotate_deg.abs() < 1e-3 {
+            Some("edit.transform.flipVertical")
+        } else if is_identity_affine && !flip_h && !flip_v && (rotate_deg - 90.0).abs() < 1e-3 {
+            Some("edit.transform.rotate90Cw")
+        } else if is_identity_affine && !flip_h && !flip_v && ((rotate_deg + 90.0).abs() < 1e-3 || (rotate_deg - 270.0).abs() < 1e-3) {
+            Some("edit.transform.rotate90Ccw")
+        } else if is_identity_affine && !flip_h && !flip_v && (rotate_deg.abs() - 180.0).abs() < 1e-3 {
+            Some("edit.transform.rotate180")
+        } else {
+            None
         };
-        let quad = Self::build_transform_pro_quad(
-            rect,
-            dx as f64,
-            dy as f64,
-            scale_x_pct as f64,
-            scale_y_pct as f64,
-            rotate_deg as f64,
-            skew_x_deg as f64,
-            skew_y_deg as f64,
-            persp_x as f64,
-            persp_y as f64,
-            flip_h,
-            flip_v,
-            &reference,
-        );
-        guard.session.execute(
-            "edit.transform",
-            json!({ "rect": rect, "quad": quad, "interpolation": interpolation }),
-        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Some(preset_cmd) = native_preset_cmd {
+            guard
+                .session
+                .execute(preset_cmd, json!({}))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        } else {
+            let rect = {
+                let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+                Self::active_layer_rect_f64(ds.doc(), ds.active_layer())
+            };
+            let quad = Self::build_transform_pro_quad(
+                rect,
+                dx as f64,
+                dy as f64,
+                scale_x_pct as f64,
+                scale_y_pct as f64,
+                rotate_deg as f64,
+                skew_x_deg as f64,
+                skew_y_deg as f64,
+                persp_x as f64,
+                persp_y as f64,
+                flip_h,
+                flip_v,
+                &reference,
+            );
+            guard.session.execute(
+                "edit.transform",
+                json!({ "rect": rect, "quad": quad, "interpolation": interpolation }),
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -25978,5 +26049,103 @@ LUT_3D_SIZE 2
             "Top pixel (32, 2) must be transparent after downward all-layers Puppet Warp (no red background ghost underneath), got alpha={}",
             top_alpha
         );
+    }
+
+    #[test]
+    fn test_v2996_text_bg_follows_text_without_duplicates() {
+        let eng = test_engine();
+        eng.new_document("TextBgFollow.png".into(), 512, 512).unwrap();
+        let mut extras = TextProExtras::default();
+        extras.bg_enabled = true;
+        extras.bg_color = "#111111".into();
+        extras.bg_opacity = 0.85;
+        extras.bg_padding = 14.0;
+        extras.bg_radius = 10.0;
+
+        // 1. Create text at (140, 140) with background box
+        eng.add_or_edit_text_layer(
+            None,
+            "Kastamonu".into(),
+            140.0,
+            140.0,
+            40.0,
+            "#FFFFFF".into(),
+            "center".into(),
+            "".into(),
+            true,
+            false,
+            false,
+            false,
+            "normal".into(),
+            100.0,
+            100.0,
+            0.0,
+            1.2,
+            false,
+            "none".into(),
+            0.0,
+            0.0,
+            0.0,
+        )
+        .unwrap();
+        eng.apply_text_pro_extras("#FFFFFF".into(), extras.clone()).unwrap();
+
+        let text_layer_id = eng
+            .get_layers()
+            .unwrap()
+            .into_iter()
+            .find(|l| l.is_active)
+            .expect("active text layer must exist")
+            .id;
+        let expected_bg_name = format!("Metin Arka Planı #{text_layer_id}");
+
+        // 2. Edit the SAME text layer at a new position (360, 360) and re-apply extras
+        eng.add_or_edit_text_layer(
+            Some(text_layer_id),
+            "Kastamonu".into(),
+            360.0,
+            360.0,
+            40.0,
+            "#FFFFFF".into(),
+            "center".into(),
+            "".into(),
+            true,
+            false,
+            false,
+            false,
+            "normal".into(),
+            100.0,
+            100.0,
+            0.0,
+            1.2,
+            false,
+            "none".into(),
+            0.0,
+            0.0,
+            0.0,
+        )
+        .unwrap();
+        eng.apply_text_pro_extras("#FFFFFF".into(), extras).unwrap();
+
+        let g = eng.core.lock();
+        let ds = g.session.active().expect("active doc");
+        let bg_layers: Vec<_> = ds
+            .doc()
+            .walk()
+            .into_iter()
+            .filter(|l| l.name == expected_bg_name)
+            .collect();
+        assert_eq!(bg_layers.len(), 1, "must have exactly 1 background box (no duplicates)");
+
+        let text_layer = ds.doc().layer(LayerId(text_layer_id)).expect("text layer");
+        let tb = exact_layer_bounds_locked(ds.doc(), text_layer).expect("text bounds");
+        let bg_b = exact_layer_bounds_locked(ds.doc(), bg_layers[0]).expect("bg bounds");
+        let bg_cx = (bg_b.x0 + bg_b.x1) as f32 * 0.5;
+        let bg_cy = (bg_b.y0 + bg_b.y1) as f32 * 0.5;
+        let text_cx = (tb.x0 + tb.x1) as f32 * 0.5;
+        let text_cy = (tb.y0 + tb.y1) as f32 * 0.5;
+        assert!((bg_cx - text_cx).abs() <= 6.0, "bg_cx={bg_cx} must wrap moved text_cx={text_cx}");
+        assert!((bg_cy - text_cy).abs() <= 6.0, "bg_cy={bg_cy} must wrap moved text_cy={text_cy}");
+        assert!(bg_cx > 280.0 && bg_cy > 280.0, "bg must have moved to new position (~360, 360), got ({bg_cx}, {bg_cy})");
     }
 }

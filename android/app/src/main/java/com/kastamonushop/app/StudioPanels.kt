@@ -1715,7 +1715,7 @@ internal fun DrawMenuPanel(
                                 val isSel = state.activeBrushPresetName.equals(preset.name, ignoreCase = true)
                                 ProPill(
                                     selected = isSel,
-                                    onClick = { vm.selectBrushPreset(preset.name) },
+                                    onClick = { vm.selectBrushPresetPro(preset.name) },
                                     label = {
                                         Text(
                                             text = if (preset.hasSampledTip) "✦ ${preset.name.take(18)}" else preset.name.take(18),
