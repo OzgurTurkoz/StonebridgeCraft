@@ -2957,7 +2957,7 @@ fn extract_proxy_target_rgba(
         .active()
         .map(|ds| photocraft_compose::flatten(ds.doc()))
         .unwrap_or_else(|| photocraft_compose::flatten(&proxy.base_doc));
-    let mut base_px = flat.px;
+    let mut base_px = flat.px.clone();
     base_px.resize(w * h, [0.0f32; 4]);
     (w, h, base_px)
 }
