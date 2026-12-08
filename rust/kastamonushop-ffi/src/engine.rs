@@ -1510,6 +1510,9 @@ pub(crate) struct EngineCore {
     radial_symmetry: Option<RadialSymmetryConfig>,
     pub effect_target_all_layers: bool,
     pub live_text_bounds_doc: Option<LayerBounds>,
+    pub live_text_preview_thumb: Option<LayerThumbnail>,
+    pub live_text_proxy_layer_id: Option<u64>,
+    pub live_text_hidden_in_proxy: bool,
 }
 
 impl EngineCore {
@@ -1570,6 +1573,9 @@ impl EngineCore {
             radial_symmetry: None,
             effect_target_all_layers: false,
             live_text_bounds_doc: None,
+            live_text_preview_thumb: None,
+            live_text_proxy_layer_id: None,
+            live_text_hidden_in_proxy: false,
         }
     }
 
@@ -2812,11 +2818,17 @@ fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_proxy: u32) -> 
     Ok(())
 }
 
-fn center_align_point_text_layer_if_needed(session: &mut Session, lid: u64, target_cx: f32, align_str: &str) {
+fn center_align_point_text_layer_if_needed(
+    session: &mut Session,
+    lid: u64,
+    target_cx: f32,
+    target_cy: f32,
+    align_str: &str,
+) {
     if align_str != "center" {
         return;
     }
-    let dx_opt = session.active().and_then(|ds| {
+    let delta_opt = session.active().and_then(|ds| {
         let layer = ds.doc().layer(LayerId(lid))?;
         let is_point = matches!(
             &layer.content,
@@ -2830,16 +2842,18 @@ fn center_align_point_text_layer_if_needed(session: &mut Session, lid: u64, targ
             return None;
         }
         let real_cx = ((b.x0 + b.x1) as f32) * 0.5;
+        let real_cy = ((b.y0 + b.y1) as f32) * 0.5;
         let dx = target_cx - real_cx;
-        if dx.abs() > 1.0 { Some(dx) } else { None }
+        let dy = target_cy - real_cy;
+        if dx.abs() > 1.0 || dy.abs() > 1.0 { Some((dx, dy)) } else { None }
     });
-    if let Some(dx) = dx_opt {
+    if let Some((dx, dy)) = delta_opt {
         session.set_active_layer(Some(LayerId(lid)));
         let _ = session.execute(
             "edit.transform",
             json!({
                 "dx": dx as f64,
-                "dy": 0.0,
+                "dy": dy as f64,
                 "scaleX": 100.0,
                 "scaleY": 100.0,
                 "rotate": 0.0,
@@ -3673,8 +3687,8 @@ impl KastamonuEngine {
                 _ => "normal".to_string(),
             })
             .unwrap_or_else(|| "normal".to_string());
-        let h_scale = st.map(|s| if s.horizontal_scale <= 5.0 { s.horizontal_scale * 100.0 } else { s.horizontal_scale }).unwrap_or(100.0).clamp(25.0, 400.0);
-        let v_scale = st.map(|s| if s.vertical_scale <= 5.0 { s.vertical_scale * 100.0 } else { s.vertical_scale }).unwrap_or(100.0).clamp(25.0, 400.0);
+        let h_scale = st.map(|s| if s.horizontal_scale <= 5.0 { s.horizontal_scale * 100.0 } else { s.horizontal_scale }).unwrap_or(100.0).clamp(10.0, 1000.0);
+        let v_scale = st.map(|s| if s.vertical_scale <= 5.0 { s.vertical_scale * 100.0 } else { s.vertical_scale }).unwrap_or(100.0).clamp(10.0, 1000.0);
         let tracking = st.map(|s| s.tracking).unwrap_or(0.0);
         let line_height = st
             .and_then(|s| s.leading_pt)
@@ -3769,6 +3783,10 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         guard.live_stroke = None;
         guard.proxy_preview = None;
+        guard.live_text_bounds_doc = None;
+        guard.live_text_preview_thumb = None;
+        guard.live_text_proxy_layer_id = None;
+        guard.live_text_hidden_in_proxy = false;
 
         let dpi = guard
             .session
@@ -3788,8 +3806,8 @@ impl KastamonuEngine {
             "all" | "small" => caps.as_str(),
             _ => "normal",
         };
-        let hs = h_scale.clamp(25.0, 400.0);
-        let vs = v_scale.clamp(25.0, 400.0);
+        let hs = h_scale.clamp(10.0, 1000.0);
+        let vs = v_scale.clamp(10.0, 1000.0);
         let orient_str = if vertical { "vertical" } else { "horizontal" };
         let chosen_font = font_family.trim().to_string();
 
@@ -3892,7 +3910,7 @@ impl KastamonuEngine {
             } else if can_edit_existing.is_some() {
                 let _ = guard.session.execute("type.warpText", json!({ "layer": lid, "style": "none" }));
             }
-            center_align_point_text_layer_if_needed(&mut guard.session, lid, x, align_str);
+            center_align_point_text_layer_if_needed(&mut guard.session, lid, x, y, align_str);
         }
 
         collapse_history_since(
@@ -4198,8 +4216,8 @@ impl KastamonuEngine {
                 "underline": underline,
                 "strikethrough": strikethrough,
                 "caps": caps_str,
-                "horizontalScale": h_scale.clamp(25.0, 400.0),
-                "verticalScale": v_scale.clamp(25.0, 400.0),
+                "horizontalScale": h_scale.clamp(10.0, 1000.0),
+                "verticalScale": v_scale.clamp(10.0, 1000.0),
                 "color": color_hex,
                 "align": align_str,
                 "tracking": tracking.clamp(-100.0, 600.0),
@@ -4372,6 +4390,8 @@ impl KastamonuEngine {
         };
         let sc = proxy.scale;
         let mut computed_text_bounds: Option<LayerBounds> = None;
+        let mut computed_text_thumb: Option<LayerThumbnail> = None;
+        let mut computed_text_lid: Option<u64> = None;
         let mut ps = Session::new();
         ps.add_document((*proxy.base_doc).clone(), None);
         ps.set_active(0);
@@ -4418,8 +4438,8 @@ impl KastamonuEngine {
                 "underline": underline,
                 "strikethrough": strikethrough,
                 "caps": caps_str,
-                "horizontalScale": h_scale.clamp(25.0, 400.0),
-                "verticalScale": v_scale.clamp(25.0, 400.0),
+                "horizontalScale": h_scale.clamp(10.0, 1000.0),
+                "verticalScale": v_scale.clamp(10.0, 1000.0),
                 "color": color_hex,
                 "align": align_str,
                 "tracking": tracking.clamp(-100.0, 600.0),
@@ -4521,23 +4541,33 @@ impl KastamonuEngine {
                     }
 
                     if extras.box_width_norm < 0.05 {
-                        center_align_point_text_layer_if_needed(&mut ps, lid, px_x, align_str);
+                        center_align_point_text_layer_if_needed(&mut ps, lid, px_x, px_y, align_str);
                     }
-                    // Measure exact unrotated bounds BEFORE edit.transform rotation so OBB fits at any angle
-                    computed_text_bounds = ps.active().and_then(|ds| {
-                        let layer = ds.doc().layer(LayerId(lid))?;
-                        let b = exact_layer_bounds_locked(ds.doc(), layer)?;
-                        if b.is_empty() {
-                            return None;
+                    computed_text_lid = Some(lid);
+                    // Measure exact unrotated bounds & render transparent unrotated bitmap BEFORE edit.transform rotation
+                    if let Some(ds) = ps.active() {
+                        if let Some(layer) = ds.doc().layer(LayerId(lid)) {
+                            if let Some(b) = exact_layer_bounds_locked(ds.doc(), layer) {
+                                if !b.is_empty() {
+                                    let inv_sc = if sc > 0.001 { 1.0 / sc } else { 1.0 };
+                                    computed_text_bounds = Some(LayerBounds {
+                                        x0: (b.x0 as f32) * inv_sc,
+                                        y0: (b.y0 as f32) * inv_sc,
+                                        x1: (b.x1 as f32) * inv_sc,
+                                        y1: (b.y1 as f32) * inv_sc,
+                                    });
+                                    let bw = b.width().max(1) as u32;
+                                    let bh = b.height().max(1) as u32;
+                                    let max_dim = 768u32;
+                                    let t_scale = (max_dim as f32 / bw.max(bh) as f32).min(1.0);
+                                    let tw = ((bw as f32 * t_scale).round() as u32).clamp(1, max_dim);
+                                    let th = ((bh as f32 * t_scale).round() as u32).clamp(1, max_dim);
+                                    let rgba = render_layer_thumbnail_from_region(ds.doc(), layer, b, tw, th, false);
+                                    computed_text_thumb = Some(LayerThumbnail { width: tw, height: th, rgba });
+                                }
+                            }
                         }
-                        let inv_sc = if sc > 0.001 { 1.0 / sc } else { 1.0 };
-                        Some(LayerBounds {
-                            x0: (b.x0 as f32) * inv_sc,
-                            y0: (b.y0 as f32) * inv_sc,
-                            x1: (b.x1 as f32) * inv_sc,
-                            y1: (b.y1 as f32) * inv_sc,
-                        })
-                    });
+                    }
 
                     if extras.rotation_deg.abs() > 0.25 {
                         let _ = ps.execute(
@@ -4589,12 +4619,33 @@ impl KastamonuEngine {
         proxy.selection_only = false;
         proxy.session = ps;
         guard.live_text_bounds_doc = computed_text_bounds;
+        guard.live_text_preview_thumb = computed_text_thumb;
+        guard.live_text_proxy_layer_id = computed_text_lid;
+        guard.live_text_hidden_in_proxy = false;
         guard.mark_full_dirty();
         Ok(())
     }
 
     pub fn get_live_text_bounds_doc(&self) -> Option<LayerBounds> {
         self.core.lock().live_text_bounds_doc.clone()
+    }
+
+    pub fn get_live_text_preview_thumb(&self) -> Option<LayerThumbnail> {
+        self.core.lock().live_text_preview_thumb.clone()
+    }
+
+    pub fn set_live_text_hidden_in_proxy(&self, hidden: bool) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_text_hidden_in_proxy = hidden;
+        let lid_opt = guard.live_text_proxy_layer_id;
+        if let (Some(lid), Some(proxy)) = (lid_opt, guard.proxy_preview.as_mut()) {
+            let _ = proxy.session.execute(
+                "layer.setProps",
+                json!({ "layer": lid, "visible": !hidden }),
+            );
+            guard.mark_full_dirty();
+        }
+        Ok(())
     }
 
     /// Creates an anti-aliased glyph-shaped selection mask (`type.createSelection`) without leaving a text layer behind.
@@ -4628,6 +4679,10 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         guard.live_stroke = None;
         guard.proxy_preview = None;
+        guard.live_text_bounds_doc = None;
+        guard.live_text_preview_thumb = None;
+        guard.live_text_proxy_layer_id = None;
+        guard.live_text_hidden_in_proxy = false;
 
         let dpi = guard
             .session
@@ -4657,8 +4712,8 @@ impl KastamonuEngine {
             "italic": italic,
             "fauxItalic": italic,
             "caps": caps_str,
-            "horizontalScale": h_scale.clamp(25.0, 400.0),
-            "verticalScale": v_scale.clamp(25.0, 400.0),
+            "horizontalScale": h_scale.clamp(10.0, 1000.0),
+            "verticalScale": v_scale.clamp(10.0, 1000.0),
             "align": align_str,
             "tracking": tracking.clamp(-100.0, 600.0),
             "leading": leading_val,
@@ -7346,6 +7401,9 @@ impl KastamonuEngine {
     pub fn end_proxy_preview(&self) {
         let mut guard = self.core.lock();
         guard.live_text_bounds_doc = None;
+        guard.live_text_preview_thumb = None;
+        guard.live_text_proxy_layer_id = None;
+        guard.live_text_hidden_in_proxy = false;
         if guard.proxy_preview.take().is_some() {
             guard.mark_full_dirty();
         }

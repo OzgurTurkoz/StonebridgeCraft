@@ -560,6 +560,18 @@ class EditorViewModel : ViewModel() {
     private val _activeLayerPreview = MutableStateFlow<Pair<SelectionBounds, ImageBitmap?>?>(null)
     val activeLayerPreview: StateFlow<Pair<SelectionBounds, ImageBitmap?>?> = _activeLayerPreview.asStateFlow()
 
+    private val _liveTextPreviewBitmap = MutableStateFlow<ImageBitmap?>(null)
+    val liveTextPreviewBitmap: StateFlow<ImageBitmap?> = _liveTextPreviewBitmap.asStateFlow()
+
+    fun setLiveTextHiddenInProxy(hidden: Boolean) {
+        paintExecutor.execute {
+            runCatching {
+                engine.setLiveTextHiddenInProxy(hidden)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
+        }
+    }
+
     @Volatile
     private var currentSavedPhotoId: String? = null
     @Volatile
@@ -766,6 +778,7 @@ class EditorViewModel : ViewModel() {
                     tracking, lineHeight, vertical, warpStyle, warpBend, warpHDist, warpVDist
                 )
                 val info = engine.applyTextProExtras(colorHex, extras)
+                _liveTextPreviewBitmap.value = null
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
@@ -1431,6 +1444,7 @@ class EditorViewModel : ViewModel() {
                     vertical, warpStyle, warpBend, warpHDist, warpVDist
                 )
                 engine.applyTextProExtras(colorHex, extras)
+                _liveTextPreviewBitmap.value = null
                 val info = engine.rasterizeActiveTextLayer()
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
@@ -2191,6 +2205,27 @@ class EditorViewModel : ViewModel() {
                         )
                         if (stamped.gen == proxyGeneration.get()) {
                             val bounds = engine.getLiveTextBoundsDoc()
+                            val thumb = engine.getLiveTextPreviewThumb()
+                            val bmp = thumb?.let { t ->
+                                runCatching {
+                                    val w = t.width.toInt().coerceAtLeast(1)
+                                    val h = t.height.toInt().coerceAtLeast(1)
+                                    val pixels = IntArray(w * h)
+                                    val bytes = t.rgba
+                                    if (bytes.size >= w * h * 4) {
+                                        for (i in 0 until w * h) {
+                                            val o = i * 4
+                                            val r = bytes[o].toInt() and 0xFF
+                                            val g = bytes[o + 1].toInt() and 0xFF
+                                            val b = bytes[o + 2].toInt() and 0xFF
+                                            val a = bytes[o + 3].toInt() and 0xFF
+                                            pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                                        }
+                                        Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+                                    } else null
+                                }.getOrNull()
+                            }
+                            _liveTextPreviewBitmap.value = bmp
                             _uiState.update { it.copy(liveTextBoundsDoc = bounds) }
                         }
                     }
@@ -2763,6 +2798,7 @@ class EditorViewModel : ViewModel() {
     fun endProxyPreview() {
         invalidateProxyQueue()
         histogramRefreshPending.set(false)
+        _liveTextPreviewBitmap.value = null
         _uiState.update { it.copy(liveTextBoundsDoc = null) }
         paintExecutor.execute {
             runCatching {
