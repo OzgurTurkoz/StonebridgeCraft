@@ -228,6 +228,7 @@ pub struct TextLayerStyle {
     pub warp_v_dist: f32,
     pub norm_x: f32,
     pub norm_y: f32,
+    pub extras: TextProExtras,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -3701,7 +3702,7 @@ impl KastamonuEngine {
         let ds = guard.session.active()?;
         let active_id = ds.active_layer()?;
         let doc = ds.doc();
-        let layer = doc.layers.iter().find(|l| l.id == active_id)?;
+        let layer = doc.layer(active_id)?;
         let LayerContent::Text(t) = &layer.content else {
             return None;
         };
@@ -3767,6 +3768,128 @@ impl KastamonuEngine {
         let norm_x = (t.transform.m[4] as f32 / doc_w).clamp(0.05, 0.95);
         let norm_y = (t.transform.m[5] as f32 / doc_h).clamp(0.05, 0.95);
 
+        let color_to_hex = |c: &photocraft_doc::Color| -> String {
+            let r = (c.c[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+            let g = (c.c[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+            let b = (c.c[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+            format!("#{r:02X}{g:02X}{b:02X}")
+        };
+
+        let mut extras = TextProExtras::default();
+        extras.opacity = layer.opacity.clamp(0.05, 1.0);
+        extras.blend_mode = format!("{:?}", layer.blend);
+        let raw_rot = (t.transform.m[1].atan2(t.transform.m[0])).to_degrees() as f32;
+        extras.rotation_deg = if raw_rot.abs() < 0.05 { 0.0 } else { raw_rot.clamp(-180.0, 180.0) };
+
+        if layer.effects.enabled {
+            for eff in &layer.effects.items {
+                match eff {
+                    photocraft_doc::effects::Effect::Stroke(st_fx) if st_fx.common.enabled => {
+                        extras.stroke_width = st_fx.size;
+                        if let photocraft_doc::effects::FxPaint::Color(c) = &st_fx.paint {
+                            extras.stroke_color = color_to_hex(c);
+                        }
+                    }
+                    photocraft_doc::effects::Effect::DropShadow(sh) if sh.common.enabled => {
+                        extras.shadow_enabled = true;
+                        extras.shadow_distance = sh.distance;
+                        extras.shadow_blur = sh.size;
+                        extras.shadow_angle = sh.angle;
+                        extras.shadow_color = color_to_hex(&sh.color);
+                    }
+                    photocraft_doc::effects::Effect::OuterGlow(gl) if gl.common.enabled => {
+                        extras.glow_size = gl.size;
+                        if let photocraft_doc::effects::FxPaint::Color(c) = &gl.paint {
+                            extras.glow_color = color_to_hex(c);
+                        }
+                    }
+                    photocraft_doc::effects::Effect::GradientOverlay { common, gradient, .. } if common.enabled => {
+                        extras.gradient_enabled = true;
+                        extras.gradient_angle = gradient.angle;
+                        if let Some((_, last_col)) = gradient.stops.last() {
+                            extras.gradient_end_color = color_to_hex(last_col);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let bg_tag = format!("Metin Arka Planı #{}", active_id.0);
+        if let Some((_, _, bg_layer)) = doc.walk().into_iter().find(|(_, _, l)| l.name == bg_tag) {
+            if let LayerContent::Shape(shape) = &bg_layer.content {
+                extras.bg_enabled = true;
+                extras.bg_opacity = bg_layer.opacity.clamp(0.05, 1.0);
+                if let Some(photocraft_doc::Fill::Solid(c)) = &shape.fill {
+                    extras.bg_color = color_to_hex(c);
+                }
+                let text_bounds = exact_layer_bounds_locked(doc, layer);
+                let tw = text_bounds.as_ref().map(|b| (b.x1 - b.x0) as f32).unwrap_or(0.0);
+                if let Some(photocraft_doc::vector::LiveShape::Rect { rect, radii }) = &shape.live {
+                    extras.bg_radius = (radii[0] as f32).clamp(0.0, 80.0);
+                    if tw > 1.0 {
+                        extras.bg_padding = ((rect[2] as f32 - tw) * 0.5).clamp(4.0, 120.0);
+                    }
+                } else {
+                    // Rotated shape loses LiveShape::Rect; recover padding from AABB delta & radius by un-rotating knots
+                    if let (Some(tb), Some(bb)) = (text_bounds.as_ref(), exact_layer_bounds_locked(doc, bg_layer)) {
+                        let rad = (extras.rotation_deg as f64).to_radians();
+                        let denom = (2.0 * rad.cos().abs() + 1.4 * rad.sin().abs()).max(1.0);
+                        let bg_w = (bb.x1 - bb.x0) as f64;
+                        let txt_w = (tb.x1 - tb.x0) as f64;
+                        if bg_w > txt_w {
+                            extras.bg_padding = (((bg_w - txt_w) / denom) as f32).clamp(4.0, 120.0);
+                        }
+                    }
+                    if let Some(sp) = shape.path.subpaths.first() {
+                        if !sp.knots.is_empty() {
+                            let rad = -(extras.rotation_deg as f64).to_radians();
+                            let (cs, sn) = (rad.cos(), rad.sin());
+                            let pts: Vec<(f64, f64)> = sp
+                                .knots
+                                .iter()
+                                .map(|k| {
+                                    let x = k.anchor.x;
+                                    let y = k.anchor.y;
+                                    (x * cs - y * sn, x * sn + y * cs)
+                                })
+                                .collect();
+                            let min_x = pts.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
+                            let min_y = pts.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+                            let top_min_x = pts
+                                .iter()
+                                .filter(|p| (p.1 - min_y).abs() < 1.5)
+                                .map(|p| p.0)
+                                .fold(f64::INFINITY, f64::min);
+                            if top_min_x.is_finite() && min_x.is_finite() {
+                                extras.bg_radius = ((top_min_x - min_x).max(0.0) as f32).clamp(0.0, 80.0);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(s) = st {
+            extras.weight = s.weight as u32;
+            extras.faux_bold = s.faux_bold;
+            extras.faux_italic = s.faux_italic;
+            extras.baseline_shift = s.baseline_shift_pt;
+        }
+        if let Some(p) = para_runs.first() {
+            extras.first_line_indent = p.style.first_line_indent_pt;
+            extras.start_indent = p.style.start_indent_pt;
+            extras.end_indent = p.style.end_indent_pt;
+            extras.space_before = p.style.space_before_pt;
+            extras.space_after = p.style.space_after_pt;
+            extras.hyphenate = p.style.hyphenate;
+        }
+        if let photocraft_doc::text::TextShape::Box { width, .. } = t.shape {
+            if width > 1.0 {
+                extras.box_width_norm = (width / doc_w).clamp(0.0, 1.0);
+            }
+        }
+
         Some(TextLayerStyle {
             layer_id: active_id.0,
             text: t.text.clone(),
@@ -3790,6 +3913,7 @@ impl KastamonuEngine {
             warp_v_dist,
             norm_x,
             norm_y,
+            extras,
         })
     }
 
@@ -3861,7 +3985,7 @@ impl KastamonuEngine {
         let before_past = history_past_len(&guard.session);
         let can_edit_existing = edit_layer_id.and_then(|lid| {
             let ds = guard.session.active()?;
-            let l = ds.doc().layers.iter().find(|l| l.id.0 == lid)?;
+            let l = ds.doc().layer(LayerId(lid))?;
             if matches!(l.content, LayerContent::Text(_)) { Some(lid) } else { None }
         });
 
@@ -4133,8 +4257,24 @@ impl KastamonuEngine {
             .and_then(|ds| ds.doc().layer(aid).and_then(|l| exact_layer_bounds_locked(ds.doc(), l)))
             .or(text_bounds);
 
-        // 3. Free Rotation
-        if extras.rotation_deg.abs() > 0.05 {
+        // 3. Free Rotation (delta-based so re-applying on an already-rotated text layer never double-rotates)
+        let current_rot_deg = guard
+            .session
+            .active()
+            .and_then(|ds| ds.doc().layer(aid))
+            .and_then(|l| match &l.content {
+                LayerContent::Text(t) => Some((t.transform.m[1].atan2(t.transform.m[0])).to_degrees() as f32),
+                _ => None,
+            })
+            .unwrap_or(0.0);
+        let mut delta_rot = extras.rotation_deg.clamp(-180.0, 180.0) - current_rot_deg;
+        while delta_rot > 180.0 {
+            delta_rot -= 360.0;
+        }
+        while delta_rot < -180.0 {
+            delta_rot += 360.0;
+        }
+        if delta_rot.abs() > 0.05 {
             let _ = guard.session.execute(
                 "edit.transform",
                 json!({
@@ -4142,7 +4282,7 @@ impl KastamonuEngine {
                     "dy": 0.0,
                     "scaleX": 100.0,
                     "scaleY": 100.0,
-                    "rotate": extras.rotation_deg.clamp(-180.0, 180.0) as f64,
+                    "rotate": delta_rot as f64,
                     "interpolation": "bicubic"
                 }),
             );
@@ -26247,6 +26387,97 @@ LUT_3D_SIZE 2
         assert!(
             old_bg_layers.iter().all(|l| !l.visible),
             "old bg layer '{old_bg_name}' must be hidden (visible == false) while editing in proxy"
+        );
+    }
+
+    #[test]
+    fn test_v2998_inspect_text_preserves_effects_bg_and_rotation() {
+        let eng = KastamonuEngine::new();
+        eng.new_document(600, 600, "white".into()).unwrap();
+        eng.add_or_edit_text_layer(
+            None,
+            "Stonebridge".into(),
+            300.0,
+            300.0,
+            48.0,
+            "#FFFFFF".into(),
+            "center".into(),
+            "".into(),
+            true,
+            false,
+            false,
+            false,
+            "normal".into(),
+            100.0,
+            100.0,
+            0.0,
+            1.2,
+            false,
+            "none".into(),
+            0.0,
+            0.0,
+            0.0,
+        )
+        .unwrap();
+
+        let mut extras = TextProExtras::default();
+        extras.stroke_width = 4.0;
+        extras.stroke_color = "#FF0000".into();
+        extras.shadow_enabled = true;
+        extras.shadow_distance = 12.0;
+        extras.shadow_blur = 10.0;
+        extras.shadow_angle = 135.0;
+        extras.shadow_color = "#112233".into();
+        extras.glow_size = 8.0;
+        extras.glow_color = "#00FFAA".into();
+        extras.gradient_enabled = true;
+        extras.gradient_angle = 45.0;
+        extras.gradient_end_color = "#F59E0B".into();
+        extras.bg_enabled = true;
+        extras.bg_color = "#223344".into();
+        extras.bg_opacity = 0.85;
+        extras.bg_radius = 20.0;
+        extras.bg_padding = 24.0;
+        extras.rotation_deg = 15.0;
+        extras.opacity = 0.9;
+        extras.blend_mode = "Multiply".into();
+
+        eng.apply_text_pro_extras(extras).unwrap();
+
+        let style = eng
+            .get_active_text_layer_style()
+            .expect("active text layer style must be returned");
+        let ex = &style.extras;
+        assert!((ex.stroke_width - 4.0).abs() < 0.5, "stroke_width={}", ex.stroke_width);
+        assert_eq!(ex.stroke_color.to_uppercase(), "#FF0000");
+        assert!(ex.shadow_enabled, "shadow_enabled must be true");
+        assert!((ex.shadow_distance - 12.0).abs() < 0.5, "shadow_distance={}", ex.shadow_distance);
+        assert!((ex.shadow_blur - 10.0).abs() < 0.5, "shadow_blur={}", ex.shadow_blur);
+        assert!((ex.shadow_angle - 135.0).abs() < 0.5, "shadow_angle={}", ex.shadow_angle);
+        assert_eq!(ex.shadow_color.to_uppercase(), "#112233");
+        assert!((ex.glow_size - 8.0).abs() < 0.5, "glow_size={}", ex.glow_size);
+        assert_eq!(ex.glow_color.to_uppercase(), "#00FFAA");
+        assert!(ex.gradient_enabled, "gradient_enabled must be true");
+        assert!((ex.gradient_angle - 45.0).abs() < 0.5, "gradient_angle={}", ex.gradient_angle);
+        assert_eq!(ex.gradient_end_color.to_uppercase(), "#F59E0B");
+        assert!(ex.bg_enabled, "bg_enabled must be true");
+        assert_eq!(ex.bg_color.to_uppercase(), "#223344");
+        assert!((ex.bg_opacity - 0.85).abs() < 0.02, "bg_opacity={}", ex.bg_opacity);
+        assert!((ex.bg_radius - 20.0).abs() < 2.0, "bg_radius={}", ex.bg_radius);
+        assert!((ex.bg_padding - 24.0).abs() < 4.0, "bg_padding={}", ex.bg_padding);
+        assert!((ex.rotation_deg - 15.0).abs() < 0.5, "rotation_deg={}", ex.rotation_deg);
+        assert!((ex.opacity - 0.9).abs() < 0.02, "opacity={}", ex.opacity);
+        assert_eq!(ex.blend_mode, "Multiply");
+
+        // Re-apply same extras: rotation must stay ~15.0, NEVER double to ~30.0
+        eng.apply_text_pro_extras(style.extras.clone()).unwrap();
+        let style2 = eng
+            .get_active_text_layer_style()
+            .expect("active text layer style must still be returned after re-apply");
+        assert!(
+            (style2.extras.rotation_deg - 15.0).abs() < 0.5,
+            "re-applying extras must not double-rotate: got {}",
+            style2.extras.rotation_deg
         );
     }
 }

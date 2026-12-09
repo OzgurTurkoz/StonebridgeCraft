@@ -552,6 +552,7 @@ internal fun StudioBottomPanelHost(
                                 onSuccess = {
                                     val activeId = vm.uiState.value.layers.firstOrNull { it.isActive }?.id
                                     if (activeId != null) s.textEditLayerId = activeId
+                                    s.markTextStateCommitted()
                                     s.textProxyRefreshTick++
                                     vm.showActionHud("Metin katmana eklendi — düzenlemeye devam edebilirsin")
                                 }

@@ -539,6 +539,88 @@ internal class StudioSessionState {
     )
     var textSnapX by mutableStateOf(false)
     var textSnapY by mutableStateOf(false)
+    var textSavedFingerprint by mutableIntStateOf(0)
+
+    fun computeTextStateFingerprint(): Int {
+        val extras = toTextProExtras()
+        return listOf(
+            textDraft, textFontFamily, textSizePx, textColorHex, textAlign,
+            textBold, textItalic, textUnderline, textStrike, textCaps,
+            textHScale, textVScale, textTracking, textLineHeight, textVertical,
+            textWarpStyle, textWarpBend, textWarpHDist, textWarpVDist,
+            textNormX, textNormY, extras
+        ).hashCode()
+    }
+
+    fun markTextStateCommitted() {
+        textSavedFingerprint = computeTextStateFingerprint()
+        panelHasUnsavedEdits = false
+    }
+
+    fun applyInspectedTextStyle(existing: uniffi.kastamonushop_ffi.TextLayerStyle, docW: Float) {
+        resetTextProDefaults(docW)
+        textEditLayerId = existing.layerId
+        textDraft = existing.text
+        textFontFamily = existing.fontFamily.ifBlank { "Montserrat" }
+        textSizePx = existing.sizePx.coerceIn(6f, 600f)
+        textColorHex = existing.colorHex
+        textAlign = existing.align
+        textBold = existing.bold
+        textItalic = existing.italic
+        textUnderline = existing.underline
+        textStrike = existing.strikethrough
+        textCaps = existing.caps
+        textHScale = existing.hScale
+        textVScale = existing.vScale
+        textTracking = existing.tracking
+        textLineHeight = existing.lineHeight
+        textVertical = existing.vertical
+        textWarpStyle = existing.warpStyle
+        textWarpBend = existing.warpBend
+        textWarpHDist = existing.warpHDist
+        textWarpVDist = existing.warpVDist
+        textNormX = existing.normX
+        textNormY = existing.normY
+
+        val ex = existing.extras
+        textRotationDeg = ex.rotationDeg
+        textOpacity = ex.opacity.coerceIn(0.05f, 1f)
+        textBlendMode = ex.blendMode.ifBlank { "Normal" }
+        textStrokeWidth = ex.strokeWidth.coerceAtLeast(0f)
+        textStrokeColor = ex.strokeColor.ifBlank { "#111318" }
+        textShadowEnabled = ex.shadowEnabled
+        textShadowDist = ex.shadowDistance
+        textShadowBlur = ex.shadowBlur
+        textShadowAngle = ex.shadowAngle
+        textShadowColor = ex.shadowColor.ifBlank { "#000000" }
+        textGlowSize = ex.glowSize.coerceAtLeast(0f)
+        textGlowColor = ex.glowColor.ifBlank { "#38BDF8" }
+        textGradientEnabled = ex.gradientEnabled
+        textGradientEndColor = ex.gradientEndColor.ifBlank { "#F59E0B" }
+        textGradientAngle = ex.gradientAngle
+        textBgEnabled = ex.bgEnabled
+        textBgColor = ex.bgColor.ifBlank { "#111318" }
+        textBgOpacity = ex.bgOpacity.coerceIn(0.05f, 1f)
+        textBgRadius = ex.bgRadius.coerceIn(0f, 80f)
+        textBgPadding = ex.bgPadding.coerceIn(4f, 120f)
+        textBaselineShift = ex.baselineShift
+        textBoxWidthNorm = ex.boxWidthNorm.coerceIn(0f, 1f)
+        textFirstLineIndent = ex.firstLineIndent
+        textStartIndent = ex.startIndent
+        textEndIndent = ex.endIndent
+        textSpaceBefore = ex.spaceBefore
+        textSpaceAfter = ex.spaceAfter
+        textDirection = ex.direction.ifBlank { "auto" }
+        textHyphenate = ex.hyphenate
+        textWeight = ex.weight.toInt().coerceIn(0, 900)
+        textFauxBold = ex.fauxBold
+        textFauxItalic = ex.fauxItalic
+        textBaselineMode = ex.baselineMode.ifBlank { "normal" }
+        textKerningMode = ex.kerningMode.ifBlank { "metrics" }
+        textAntiAlias = ex.antiAlias.ifBlank { "smooth" }
+
+        markTextStateCommitted()
+    }
 
     // v2.3.0 Parça 2: Arbitrary-point Curves Pro (2..16 points per channel) + Eyedropper
     var curveRgbNodes by mutableStateOf(listOf(0f to 0f, 0.25f to 0.25f, 0.50f to 0.50f, 0.75f to 0.75f, 1f to 1f))

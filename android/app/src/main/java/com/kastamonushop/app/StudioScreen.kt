@@ -522,7 +522,7 @@ fun StonebridgeStudioScreen(
             BottomPanel.CROP_RATIO_EDIT -> s.cropNormL > 0.005f || s.cropNormT > 0.005f || s.cropNormR < 0.995f || s.cropNormB < 0.995f || kotlin.math.abs(s.cropAngleDeg) > 0.1f || s.panelHasUnsavedEdits
             BottomPanel.PERSPECTIVE_CROP_EDIT -> s.pTl != Offset(0.12f, 0.12f) || s.pTr != Offset(0.88f, 0.12f) || s.pBr != Offset(0.88f, 0.88f) || s.pBl != Offset(0.12f, 0.88f) || s.panelHasUnsavedEdits
             BottomPanel.MIRROR_EDIT -> kotlin.math.abs(s.mirrorAxisRatio - 0.5f) > 0.005f || s.selectedMirrorMode != MIRROR_MODES.first() || s.panelHasUnsavedEdits
-            BottomPanel.TEXT_EDIT -> s.textDraft.isNotBlank() || s.panelHasUnsavedEdits
+            BottomPanel.TEXT_EDIT -> s.computeTextStateFingerprint() != s.textSavedFingerprint
             BottomPanel.LAYER_TRANSFORM -> kotlin.math.abs(s.layerDx) > 0.5f || kotlin.math.abs(s.layerDy) > 0.5f || kotlin.math.abs(s.layerScaleXPct - 100f) > 0.5f || kotlin.math.abs(s.layerScaleYPct - 100f) > 0.5f || kotlin.math.abs(s.layerRotDeg) > 0.2f || kotlin.math.abs(s.layerSkewX) > 0.2f || kotlin.math.abs(s.layerSkewY) > 0.2f || kotlin.math.abs(s.layerPerspX) > 0.2f || kotlin.math.abs(s.layerPerspY) > 0.2f || s.layerFlipH || s.layerFlipV || s.panelHasUnsavedEdits
             BottomPanel.SHAPE_EDIT -> s.shapeX0Norm != 0.25f || s.shapeY0Norm != 0.25f || s.shapeX1Norm != 0.75f || s.shapeY1Norm != 0.75f || s.shapeStrokeWidth != 6f || s.shapeCornerRadius != 0f || s.panelHasUnsavedEdits
             BottomPanel.GRADIENT_EDIT -> s.gradStartHex != "#4F9CFF" || s.gradEndHex != "#FF4D4F" || s.panelHasUnsavedEdits
@@ -1272,12 +1272,16 @@ val openDocLauncher = rememberLauncherForActivityResult(
                         vm.hitTestAndSelectLayer(dx, dy) { entry ->
                             if (entry != null && entry.layerKind == "text") {
                                 directSelectedLayerId = null
+                                val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
+                                vm.ensureStudioFontsLoaded(context)
+                                vm.beginProxyPreview()
                                 vm.inspectActiveTextLayer { style ->
                                     if (style != null) {
-                                        s.textDraft = style.text
-                                        s.textSizePx = style.sizePx
-                                        s.textColorHex = style.colorHex
+                                        s.applyInspectedTextStyle(style, docW)
+                                    } else {
+                                        s.resetTextProDefaults(docW)
                                         s.textEditLayerId = entry.layerId
+                                        s.markTextStateCommitted()
                                     }
                                     s.activePanel = BottomPanel.TEXT_EDIT
                                 }
@@ -1388,12 +1392,16 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     commitPendingDirectTransform {
                         directSelectedLayerId = null
                         if (b.layerKind == "text") {
+                            val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
+                            vm.ensureStudioFontsLoaded(context)
+                            vm.beginProxyPreview()
                             vm.inspectActiveTextLayer { style ->
                                 if (style != null) {
-                                    s.textDraft = style.text
-                                    s.textSizePx = style.sizePx
-                                    s.textColorHex = style.colorHex
+                                    s.applyInspectedTextStyle(style, docW)
+                                } else {
+                                    s.resetTextProDefaults(docW)
                                     s.textEditLayerId = b.layerId
+                                    s.markTextStateCommitted()
                                 }
                                 s.activePanel = BottomPanel.TEXT_EDIT
                             }

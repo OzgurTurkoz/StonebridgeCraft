@@ -1246,30 +1246,10 @@ internal object ToolRegistryV2 {
             vm.beginProxyPreview()
             val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
             s.resetTextProDefaults(docW)
+            s.markTextStateCommitted()
             vm.inspectActiveTextLayer { existing ->
                 if (existing != null) {
-                    s.textEditLayerId = existing.layerId
-                    s.textDraft = existing.text
-                    s.textFontFamily = existing.fontFamily.ifBlank { "Montserrat" }
-                    s.textSizePx = existing.sizePx.coerceIn(6f, 600f)
-                    s.textColorHex = existing.colorHex
-                    s.textAlign = existing.align
-                    s.textBold = existing.bold
-                    s.textItalic = existing.italic
-                    s.textUnderline = existing.underline
-                    s.textStrike = existing.strikethrough
-                    s.textCaps = existing.caps
-                    s.textHScale = existing.hScale
-                    s.textVScale = existing.vScale
-                    s.textTracking = existing.tracking
-                    s.textLineHeight = existing.lineHeight
-                    s.textVertical = existing.vertical
-                    s.textWarpStyle = existing.warpStyle
-                    s.textWarpBend = existing.warpBend
-                    s.textWarpHDist = existing.warpHDist
-                    s.textWarpVDist = existing.warpVDist
-                    s.textNormX = existing.normX
-                    s.textNormY = existing.normY
+                    s.applyInspectedTextStyle(existing, docW)
                 }
             }
             s.activePanel = BottomPanel.TEXT_EDIT
