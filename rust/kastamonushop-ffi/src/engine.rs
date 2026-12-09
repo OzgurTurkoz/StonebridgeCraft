@@ -26392,8 +26392,8 @@ LUT_3D_SIZE 2
 
     #[test]
     fn test_v2998_inspect_text_preserves_effects_bg_and_rotation() {
-        let eng = KastamonuEngine::new();
-        eng.new_document(600, 600, "white".into()).unwrap();
+        let eng = test_engine();
+        eng.new_document("InspectTextPro.png".into(), 600, 600).unwrap();
         eng.add_or_edit_text_layer(
             None,
             "Stonebridge".into(),
