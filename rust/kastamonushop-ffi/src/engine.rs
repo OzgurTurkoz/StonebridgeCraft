@@ -12315,9 +12315,7 @@ impl KastamonuEngine {
         let ds = guard.session.active_mut().ok_or(EngineError::NoActiveDocument)?;
         let doc = Arc::make_mut(ds.doc_mut());
         let layer = doc
-            .layers
-            .iter_mut()
-            .find(|l| l.id.0 == layer_id)
+            .layer_mut(LayerId(layer_id))
             .ok_or_else(|| EngineError::CommandFailed { detail: "Katman bulunamadı".into() })?;
         layer.visible = visible;
         guard.mark_full_dirty();
