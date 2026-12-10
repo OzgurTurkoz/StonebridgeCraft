@@ -172,7 +172,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
     // 60 FPS GPU Blur preview (13-tap 2-ring disk blur)
     let blur_r = u.filter_p.x;
-    if (blur_r > 0.25) {
+    if (in_window && blur_r > 0.25) {
         let r1 = texel * (blur_r * 0.45);
         let r2 = texel * blur_r;
         let d2 = r2 * 0.70710678;
@@ -194,7 +194,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
     // 60 FPS GPU Sharpen preview (5-tap Unsharp Mask)
     let sharp_amt = u.filter_p.y;
-    if (sharp_amt > 0.5) {
+    if (in_window && sharp_amt > 0.5) {
         let step = texel * 1.5;
         let n1 = textureSampleLevel(doc_tex, doc_sampler, clamp(tex_uv + vec2<f32>( step.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
         let n2 = textureSampleLevel(doc_tex, doc_sampler, clamp(tex_uv + vec2<f32>(-step.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;

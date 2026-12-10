@@ -427,6 +427,7 @@ struct ProxyPreviewSession {
 
 struct ActiveLiquifySession {
     target_layer_id: LayerId,
+    all_layers: bool,
     bounds: Rect,
     cell: f64,
     field: LiquifyField,
@@ -2464,20 +2465,75 @@ fn ellipse_mask(px: f32, py: f32, cx: f32, cy: f32, rx: f32, ry: f32, feather: f
     }
 }
 
-fn find_primary_photo_raster_layer(doc: &Document, active: Option<LayerId>) -> Option<(LayerId, bool)> {
-    let active_is_photo = active
-        .and_then(|aid| doc.layers.iter().find(|l| l.id == aid))
-        .is_some_and(|l| matches!(l.content, LayerContent::Raster(_)) && !l.name.eq_ignore_ascii_case("Çizim Katmanı"));
+fn collect_visible_content_layers_rec(layers: &[Layer], out: &mut Vec<LayerId>) {
+    for l in layers {
+        if !l.visible || l.locks.all {
+            continue;
+        }
+        match &l.content {
+            LayerContent::Group(g) => {
+                collect_visible_content_layers_rec(&g.children, out);
+            }
+            LayerContent::Raster(_)
+            | LayerContent::Smart(_)
+            | LayerContent::Text(_)
+            | LayerContent::Shape(_) => {
+                if !l.locks.pixels {
+                    out.push(l.id);
+                }
+            }
+            _ => {}
+        }
+    }
+}
 
-    let chosen = if active_is_photo {
-        active.and_then(|aid| doc.layers.iter().find(|l| l.id == aid))
+fn collect_visible_content_layers(doc: &Document) -> Vec<LayerId> {
+    let mut out = Vec::new();
+    collect_visible_content_layers_rec(&doc.layers, &mut out);
+    out
+}
+
+fn resolve_explicit_target_layer(doc: &Document, active: Option<LayerId>) -> Result<LayerId, EngineError> {
+    if let Some(aid) = active {
+        let l = doc.layer(aid).ok_or_else(|| EngineError::CommandFailed {
+            detail: "Seçili katman bulunamadı".into(),
+        })?;
+        if !l.visible || l.locks.all || l.locks.pixels {
+            return Err(EngineError::CommandFailed {
+                detail: "Seçili katman gizli veya kilitli".into(),
+            });
+        }
+        if matches!(l.content, LayerContent::Group(_) | LayerContent::Adjustment(_)) {
+            return Err(EngineError::CommandFailed {
+                detail: "Seçili katman içerik katmanı değil".into(),
+            });
+        }
+        Ok(aid)
     } else {
-        doc.layers
-            .iter()
-            .find(|l| matches!(l.content, LayerContent::Raster(_)))
-    };
+        collect_visible_content_layers(doc)
+            .last()
+            .copied()
+            .ok_or_else(|| EngineError::CommandFailed {
+                detail: "İşlem uygulanacak görünür katman bulunamadı".into(),
+            })
+    }
+}
 
-    chosen.map(|l| (l.id, l.locks.pixels))
+fn find_primary_photo_raster_layer(doc: &Document, active: Option<LayerId>) -> Option<(LayerId, bool)> {
+    if let Some(aid) = active {
+        let l = doc.layer(aid)?;
+        if !l.visible || l.locks.all {
+            return None;
+        }
+        if matches!(l.content, LayerContent::Raster(_)) {
+            return Some((l.id, l.locks.pixels));
+        }
+        return None;
+    }
+    doc.layers
+        .iter()
+        .find(|l| l.visible && !l.locks.all && matches!(l.content, LayerContent::Raster(_)))
+        .map(|l| (l.id, l.locks.pixels))
 }
 
 fn build_shape_params(
@@ -2717,28 +2773,6 @@ fn center_align_point_text_layer_if_needed(
     }
 }
 
-fn stamp_visible_and_hide_below(session: &mut Session) -> Result<(), EngineError> {
-    session
-        .execute("layer.stampVisible", json!({}))
-        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-    let stamp_id = session.active().and_then(|ds| ds.active_layer());
-    let to_hide: Vec<LayerId> = session
-        .active()
-        .map(|ds| {
-            ds.doc()
-                .layers
-                .iter()
-                .filter(|l| l.visible && Some(l.id) != stamp_id)
-                .map(|l| l.id)
-                .collect()
-        })
-        .unwrap_or_default();
-    for lid in to_hide {
-        let _ = session.execute("layer.setProps", json!({ "layer": lid.0, "visible": false }));
-    }
-    Ok(())
-}
-
 fn prepare_proxy_session_for_target(
     proxy: &ProxyPreviewSession,
     active_id: Option<LayerId>,
@@ -2749,12 +2783,8 @@ fn prepare_proxy_session_for_target(
     ps.add_document((*proxy.base_doc).clone(), None);
     ps.set_active(0);
     if all_layers {
-        if for_adjustment_layer {
-            if let Some(top_id) = ps.active().and_then(|ds| ds.doc().layers.last().map(|l| l.id)) {
-                ps.set_active_layer(Some(top_id));
-            }
-        } else {
-            let _ = stamp_visible_and_hide_below(&mut ps);
+        if let Some(top_id) = ps.active().and_then(|ds| ds.doc().layers.last().map(|l| l.id)) {
+            ps.set_active_layer(Some(top_id));
         }
     } else {
         if let Some(aid) = active_id {
@@ -2808,38 +2838,47 @@ fn prepare_commit_target_for_adjustment(session: &mut Session, all_layers: bool)
     }
 }
 
-fn prepare_commit_target_for_filter(
+fn prepare_commit_targets_for_filter(
     session: &mut Session,
     all_layers: bool,
     require_raster: bool,
-) -> Result<LayerId, EngineError> {
-    if all_layers {
-        stamp_visible_and_hide_below(session)?;
-    } else if require_raster {
-        let needs_rasterize = session
-            .active()
-            .and_then(|ds| {
-                let lid = ds.active_layer()?;
-                ds.doc().layer(lid).map(|l| {
-                    matches!(
-                        l.content,
-                        LayerContent::Smart(_) | LayerContent::Text(_) | LayerContent::Shape(_)
-                    )
+) -> Result<Vec<LayerId>, EngineError> {
+    let targets = if all_layers {
+        let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+        let list = collect_visible_content_layers(ds.doc());
+        if list.is_empty() {
+            return Err(EngineError::CommandFailed {
+                detail: "İşlem uygulanacak görünür katman bulunamadı".into(),
+            });
+        }
+        list
+    } else {
+        let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+        vec![resolve_explicit_target_layer(ds.doc(), ds.active_layer())?]
+    };
+    if require_raster {
+        for &lid in &targets {
+            session.set_active_layer(Some(lid));
+            auto_unlock_background_if_active(session);
+            let needs_rasterize = session
+                .active()
+                .and_then(|ds| {
+                    ds.doc().layer(lid).map(|l| {
+                        matches!(
+                            l.content,
+                            LayerContent::Smart(_) | LayerContent::Text(_) | LayerContent::Shape(_)
+                        )
+                    })
                 })
-            })
-            .unwrap_or(false);
-        if needs_rasterize {
-            session
-                .execute("layer.rasterize.layer", json!({}))
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                .unwrap_or(false);
+            if needs_rasterize {
+                session
+                    .execute("layer.rasterize.layer", json!({}))
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            }
         }
     }
-    let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
-    ds.active_layer()
-        .or_else(|| find_primary_photo_raster_layer(ds.doc(), None).map(|(id, _)| id))
-        .ok_or_else(|| EngineError::CommandFailed {
-            detail: "İşlem uygulanacak katman bulunamadı".into(),
-        })
+    Ok(targets)
 }
 
 fn extract_proxy_target_rgba(
@@ -2889,7 +2928,6 @@ fn write_proxy_target_surface(
         let tid = ds.active_layer();
         let doc = Arc::make_mut(ds.doc_mut());
         if all_layers {
-            doc.layers.clear();
             doc.layers.push(Layer::new(label, LayerContent::Raster(surf)));
         } else if let Some(id) = tid {
             if let Some(layer) = doc.layer_mut(id) {
@@ -2898,6 +2936,135 @@ fn write_proxy_target_surface(
         }
     }
     proxy.session = ps;
+}
+
+fn run_puppet_warp_all_layers_on_session(
+    session: &mut Session,
+    warp: &photocraft_algo::puppet::PuppetWarp,
+    iterations: usize,
+    interp: photocraft_algo::transform::Interp,
+    history_label: Option<&str>,
+) -> Result<(), EngineError> {
+    let prev_active = session.active().and_then(|ds| ds.active_layer());
+    let (targets, flat, union_bounds) = {
+        let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        let targets = collect_visible_content_layers(doc);
+        if targets.is_empty() {
+            return Err(EngineError::CommandFailed {
+                detail: "Kukla bükme uygulanacak görünür katman bulunamadı".into(),
+            });
+        }
+        let flat = photocraft_compose::flatten(doc);
+        let ub = flat.content_bounds();
+        (targets, flat, ub)
+    };
+    if union_bounds.is_empty() {
+        return Ok(());
+    }
+    let (solver, deformed, order) = photocraft_algo::puppet::deform(&flat, union_bounds, warp, iterations);
+    let before_past = history_past_len(session);
+    for lid in targets {
+        let needs_rasterize = session
+            .active()
+            .and_then(|ds| {
+                ds.doc().layer(lid).map(|l| {
+                    matches!(
+                        l.content,
+                        LayerContent::Text(_) | LayerContent::Shape(_) | LayerContent::Smart(_)
+                    )
+                })
+            })
+            .unwrap_or(false);
+        if needs_rasterize {
+            session.set_active_layer(Some(lid));
+            auto_unlock_background_if_active(session);
+            if let Err(e) = session.execute("layer.rasterize.layer", json!({})) {
+                session.set_active_layer(prev_active);
+                rollback_history_to(session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
+        }
+        if let Err(e) = session.edit("Kukla Bükme", |doc, _| {
+            if let Some(layer) = doc.layer_mut(lid) {
+                if let LayerContent::Raster(ref surf) = layer.content {
+                    let warped = photocraft_algo::puppet::render(
+                        surf,
+                        union_bounds,
+                        &solver.mesh,
+                        &deformed,
+                        &order,
+                        interp,
+                    );
+                    layer.content = LayerContent::Raster(warped);
+                }
+                if let Some(ref mut mask) = layer.mask {
+                    if mask.linked {
+                        mask.surface = photocraft_algo::puppet::render_mask(
+                            &mask.surface,
+                            &solver.mesh,
+                            &deformed,
+                            &order,
+                            interp,
+                        );
+                    }
+                }
+            }
+            Ok(())
+        }) {
+            session.set_active_layer(prev_active);
+            rollback_history_to(session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+    }
+    session.set_active_layer(prev_active);
+    collapse_history_since(session, before_past, history_label);
+    Ok(())
+}
+
+fn execute_single_layer_filter_with_fallback(
+    session: &mut Session,
+    lid: LayerId,
+    cmd: &str,
+    params: Value,
+) -> Result<(), EngineError> {
+    session.set_active_layer(Some(lid));
+    auto_unlock_background_if_active(session);
+    if session.execute(cmd, params.clone()).is_ok() {
+        return Ok(());
+    }
+    let (is_text_or_shape, is_smart) = session
+        .active()
+        .and_then(|ds| {
+            ds.doc().layer(lid).map(|l| (
+                matches!(l.content, LayerContent::Text(_) | LayerContent::Shape(_)),
+                matches!(l.content, LayerContent::Smart(_)),
+            ))
+        })
+        .unwrap_or((false, false));
+
+    if is_text_or_shape {
+        if session
+            .execute("layer.smartObjects.convertToSmartObject", json!({}))
+            .is_ok()
+        {
+            if session.execute(cmd, params.clone()).is_ok() {
+                return Ok(());
+            }
+        }
+    }
+    if is_text_or_shape || is_smart {
+        if session.execute("layer.rasterize.layer", json!({})).is_ok() {
+            return session
+                .execute(cmd, params)
+                .map(|_| ())
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() });
+        }
+    }
+    session
+        .execute(cmd, params)
+        .map(|_| ())
+        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })
 }
 
 fn execute_filter_cmd_with_target(
@@ -2909,39 +3076,51 @@ fn execute_filter_cmd_with_target(
 ) -> Result<(), EngineError> {
     let before_past = history_past_len(session);
     if all_layers {
-        stamp_visible_and_hide_below(session)?;
-        if let Err(e) = session.execute(cmd, params) {
-            rollback_history_to(session, before_past);
-            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        let prev_active = session.active().and_then(|ds| ds.active_layer());
+        let targets = {
+            let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+            collect_visible_content_layers(ds.doc())
+        };
+        if targets.is_empty() {
+            return Err(EngineError::CommandFailed {
+                detail: "İşlem uygulanacak görünür katman bulunamadı".into(),
+            });
         }
-        collapse_history_since(session, before_past, history_label);
-        return Ok(());
-    }
-    match session.execute(cmd, params.clone()) {
-        Ok(_) => Ok(()),
-        Err(first_err) => {
-            let can_rasterize = session
-                .active()
-                .and_then(|ds| {
-                    let lid = ds.active_layer()?;
-                    ds.doc().layer(lid).map(|l| {
-                        matches!(
-                            l.content,
-                            LayerContent::Smart(_) | LayerContent::Text(_) | LayerContent::Shape(_)
-                        )
-                    })
-                })
-                .unwrap_or(false);
-            if can_rasterize && session.execute("layer.rasterize.layer", json!({})).is_ok() {
-                if let Err(e2) = session.execute(cmd, params) {
-                    rollback_history_to(session, before_past);
-                    return Err(EngineError::CommandFailed { detail: e2.to_string() });
-                }
-                collapse_history_since(session, before_past, history_label);
-                Ok(())
-            } else {
-                Err(EngineError::CommandFailed { detail: first_err.to_string() })
+        let mut any_ok = false;
+        let mut last_err = String::new();
+        for lid in targets {
+            match execute_single_layer_filter_with_fallback(session, lid, cmd, params.clone()) {
+                Ok(()) => any_ok = true,
+                Err(e) => last_err = e.to_string(),
             }
+        }
+        session.set_active_layer(prev_active);
+        if any_ok {
+            collapse_history_since(session, before_past, history_label);
+            return Ok(());
+        } else {
+            rollback_history_to(session, before_past);
+            return Err(EngineError::CommandFailed {
+                detail: if last_err.is_empty() {
+                    "Filtre uygulanamadı".into()
+                } else {
+                    last_err
+                },
+            });
+        }
+    }
+    let aid = {
+        let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+        resolve_explicit_target_layer(ds.doc(), ds.active_layer())?
+    };
+    match execute_single_layer_filter_with_fallback(session, aid, cmd, params) {
+        Ok(()) => {
+            collapse_history_since(session, before_past, history_label);
+            Ok(())
+        }
+        Err(e) => {
+            rollback_history_to(session, before_past);
+            Err(e)
         }
     }
 }
@@ -4057,14 +4236,8 @@ impl KastamonuEngine {
             );
         }
 
-        // Re-measure unrotated exact bounds after paragraph/runs updates so bg box wraps current text
-        let fresh_text_bounds = guard
-            .session
-            .active()
-            .and_then(|ds| ds.doc().layer(aid).and_then(|l| exact_layer_bounds_locked(ds.doc(), l)))
-            .or(text_bounds);
-
-        // 3. Free Rotation (delta-based so re-applying on an already-rotated text layer never double-rotates)
+        // 3. Measure current rotation; if already rotated, temporarily unrotate to 0 deg before measuring
+        // exact_layer_bounds_locked so re-applying never inflates the rotated AABB background box.
         let current_rot_deg = guard
             .session
             .active()
@@ -4074,14 +4247,8 @@ impl KastamonuEngine {
                 _ => None,
             })
             .unwrap_or(0.0);
-        let mut delta_rot = extras.rotation_deg.clamp(-180.0, 180.0) - current_rot_deg;
-        while delta_rot > 180.0 {
-            delta_rot -= 360.0;
-        }
-        while delta_rot < -180.0 {
-            delta_rot += 360.0;
-        }
-        if delta_rot.abs() > 0.05 {
+        let target_rot_deg = extras.rotation_deg.clamp(-180.0, 180.0);
+        let unrotated_for_measure = if current_rot_deg.abs() > 0.05 && (extras.bg_enabled || (target_rot_deg - current_rot_deg).abs() > 0.05) {
             let _ = guard.session.execute(
                 "edit.transform",
                 json!({
@@ -4089,7 +4256,41 @@ impl KastamonuEngine {
                     "dy": 0.0,
                     "scaleX": 100.0,
                     "scaleY": 100.0,
-                    "rotate": delta_rot as f64,
+                    "rotate": (-current_rot_deg) as f64,
+                    "interpolation": "bicubic"
+                }),
+            );
+            true
+        } else {
+            false
+        };
+
+        let fresh_text_bounds = guard
+            .session
+            .active()
+            .and_then(|ds| ds.doc().layer(aid).and_then(|l| exact_layer_bounds_locked(ds.doc(), l)))
+            .or(text_bounds);
+
+        let mut apply_rot = if unrotated_for_measure {
+            target_rot_deg
+        } else {
+            target_rot_deg - current_rot_deg
+        };
+        while apply_rot > 180.0 {
+            apply_rot -= 360.0;
+        }
+        while apply_rot < -180.0 {
+            apply_rot += 360.0;
+        }
+        if apply_rot.abs() > 0.05 {
+            let _ = guard.session.execute(
+                "edit.transform",
+                json!({
+                    "dx": 0.0,
+                    "dy": 0.0,
+                    "scaleX": 100.0,
+                    "scaleY": 100.0,
+                    "rotate": apply_rot as f64,
                     "interpolation": "bicubic"
                 }),
             );
@@ -4768,7 +4969,7 @@ impl KastamonuEngine {
     }
 
     /// 60 FPS live proxy preview for PhotoCraft Puppet Warp (`edit.puppetWarp`).
-    /// Scales pin coordinates into the 512px proxy space and warps the primary raster layer smoothly.
+    /// Scales pin coordinates into the 512px proxy space and warps target layer(s) smoothly.
     pub fn update_proxy_puppet_warp(
         &self,
         pins: Vec<PuppetPinPoint>,
@@ -4791,42 +4992,68 @@ impl KastamonuEngine {
         });
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         if !pins.is_empty() && any_changed {
-            let mode_str = match mode.as_str() {
-                "rigid" | "distort" | "normal" => mode.as_str(),
-                _ => "normal",
-            };
-            let dens_str = match density.as_str() {
-                "fewer" | "more" | "normal" => density.as_str(),
-                _ => "normal",
-            };
-            let pin_json: Vec<Value> = pins
-                .iter()
-                .map(|p| {
-                    let mut obj = serde_json::Map::new();
-                    obj.insert("src".into(), json!([(p.src_x as f64) * scale, (p.src_y as f64) * scale]));
-                    obj.insert("dst".into(), json!([(p.dst_x as f64) * scale, (p.dst_y as f64) * scale]));
-                    if let Some(rot) = p.rotate_deg {
-                        if rot.abs() > 0.05 {
-                            obj.insert("rotate".into(), json!(rot as f64));
-                        }
-                    }
-                    if p.depth != 0 {
-                        obj.insert("depth".into(), json!(p.depth));
-                    }
-                    Value::Object(obj)
-                })
-                .collect();
-            if let Some(tid) = ps.active().and_then(|ds| ds.active_layer()) {
-                ps.set_active_layer(Some(tid));
-                let _ = ps.execute(
-                    "edit.puppetWarp",
-                    json!({
-                        "pins": pin_json,
-                        "mode": mode_str,
-                        "density": dens_str,
-                        "expansion": ((expansion as f64) * scale).clamp(-20.0, 60.0),
-                    }),
+            if all_layers {
+                let warp = photocraft_algo::puppet::PuppetWarp {
+                    pins: pins
+                        .iter()
+                        .map(|p| photocraft_algo::puppet::PuppetPin {
+                            src: [(p.src_x as f64) * scale, (p.src_y as f64) * scale],
+                            dst: [(p.dst_x as f64) * scale, (p.dst_y as f64) * scale],
+                            rotate: p.rotate_deg.filter(|r| r.abs() > 0.05).map(|r| r as f64),
+                            depth: p.depth,
+                        })
+                        .collect(),
+                    mode: photocraft_algo::puppet::PuppetMode::parse(&mode)
+                        .unwrap_or(photocraft_algo::puppet::PuppetMode::Normal),
+                    density: photocraft_algo::puppet::PuppetDensity::parse(&density)
+                        .unwrap_or(photocraft_algo::puppet::PuppetDensity::Normal),
+                    expansion: ((expansion as f64) * scale).clamp(-20.0, 60.0),
+                };
+                let _ = run_puppet_warp_all_layers_on_session(
+                    &mut ps,
+                    &warp,
+                    6,
+                    photocraft_algo::transform::Interp::Bilinear,
+                    None,
                 );
+            } else {
+                let mode_str = match mode.as_str() {
+                    "rigid" | "distort" | "normal" => mode.as_str(),
+                    _ => "normal",
+                };
+                let dens_str = match density.as_str() {
+                    "fewer" | "more" | "normal" => density.as_str(),
+                    _ => "normal",
+                };
+                let pin_json: Vec<Value> = pins
+                    .iter()
+                    .map(|p| {
+                        let mut obj = serde_json::Map::new();
+                        obj.insert("src".into(), json!([(p.src_x as f64) * scale, (p.src_y as f64) * scale]));
+                        obj.insert("dst".into(), json!([(p.dst_x as f64) * scale, (p.dst_y as f64) * scale]));
+                        if let Some(rot) = p.rotate_deg {
+                            if rot.abs() > 0.05 {
+                                obj.insert("rotate".into(), json!(rot as f64));
+                            }
+                        }
+                        if p.depth != 0 {
+                            obj.insert("depth".into(), json!(p.depth));
+                        }
+                        Value::Object(obj)
+                    })
+                    .collect();
+                if let Some(tid) = ps.active().and_then(|ds| ds.active_layer()) {
+                    ps.set_active_layer(Some(tid));
+                    let _ = ps.execute(
+                        "edit.puppetWarp",
+                        json!({
+                            "pins": pin_json,
+                            "mode": mode_str,
+                            "density": dens_str,
+                            "expansion": ((expansion as f64) * scale).clamp(-20.0, 60.0),
+                        }),
+                    );
+                }
             }
         }
         proxy.session = ps;
@@ -4855,16 +5082,26 @@ impl KastamonuEngine {
             return Ok(Vec::new());
         };
         let doc = ds.doc();
-        let Some(tid) = ds.active_layer() else {
-            return Ok(Vec::new());
+        let flat_holder;
+        let (surf, bounds): (&Surface, Rect) = if all_layers {
+            flat_holder = photocraft_compose::flatten(doc);
+            let ub = flat_holder.content_bounds();
+            if ub.is_empty() {
+                return Ok(Vec::new());
+            }
+            (&flat_holder, ub)
+        } else {
+            let Some(tid) = ds.active_layer() else {
+                return Ok(Vec::new());
+            };
+            let Some(layer) = doc.layer(tid) else {
+                return Ok(Vec::new());
+            };
+            let LayerContent::Raster(ref s) = layer.content else {
+                return Ok(Vec::new());
+            };
+            (s, doc.bounds())
         };
-        let Some(layer) = doc.layer(tid) else {
-            return Ok(Vec::new());
-        };
-        let LayerContent::Raster(ref surf) = layer.content else {
-            return Ok(Vec::new());
-        };
-        let bounds = doc.bounds();
         let warp = photocraft_algo::puppet::PuppetWarp {
             pins: pins
                 .iter()
@@ -4949,18 +5186,44 @@ impl KastamonuEngine {
             })
             .collect();
         let all_layers = guard.effect_target_all_layers;
-        execute_filter_cmd_with_target(
-            &mut guard.session,
-            all_layers,
-            "edit.puppetWarp",
-            json!({
-                "pins": pin_json,
-                "mode": mode_str,
-                "density": dens_str,
-                "expansion": (expansion as f64).clamp(-20.0, 60.0),
-            }),
-            Some("Kukla Bükme"),
-        )?;
+        if all_layers {
+            let warp = photocraft_algo::puppet::PuppetWarp {
+                pins: pins
+                    .iter()
+                    .map(|p| photocraft_algo::puppet::PuppetPin {
+                        src: [p.src_x as f64, p.src_y as f64],
+                        dst: [p.dst_x as f64, p.dst_y as f64],
+                        rotate: p.rotate_deg.filter(|r| r.abs() > 0.05).map(|r| r as f64),
+                        depth: p.depth,
+                    })
+                    .collect(),
+                mode: photocraft_algo::puppet::PuppetMode::parse(mode_str)
+                    .unwrap_or(photocraft_algo::puppet::PuppetMode::Normal),
+                density: photocraft_algo::puppet::PuppetDensity::parse(dens_str)
+                    .unwrap_or(photocraft_algo::puppet::PuppetDensity::Normal),
+                expansion: (expansion as f64).clamp(-20.0, 60.0),
+            };
+            run_puppet_warp_all_layers_on_session(
+                &mut guard.session,
+                &warp,
+                8,
+                photocraft_algo::transform::Interp::Bicubic,
+                Some("Kukla Bükme"),
+            )?;
+        } else {
+            execute_filter_cmd_with_target(
+                &mut guard.session,
+                false,
+                "edit.puppetWarp",
+                json!({
+                    "pins": pin_json,
+                    "mode": mode_str,
+                    "density": dens_str,
+                    "expansion": (expansion as f64).clamp(-20.0, 60.0),
+                }),
+                Some("Kukla Bükme"),
+            )?;
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -6479,27 +6742,82 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         guard.dismiss_compare();
 
+        let all_layers = guard.effect_target_all_layers;
         let (target_id, bounds, real_size, surf, full_doc_clone) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let doc = ds.doc();
-            let (tid, _) = find_primary_photo_raster_layer(doc, ds.active_layer()).ok_or_else(|| {
-                EngineError::CommandFailed {
-                    detail: "Sıvılaştırma uygulanacak fotoğraf katmanı bulunamadı".into(),
-                }
-            })?;
-            let layer = doc.layers.iter().find(|l| l.id == tid).ok_or(EngineError::NoActiveDocument)?;
-            let LayerContent::Raster(s) = &layer.content else {
-                return Err(EngineError::CommandFailed {
-                    detail: "Aktif katman piksel katmanı değil".into(),
-                });
-            };
-            (
-                tid,
-                doc.bounds(),
-                (doc.size.width.max(1), doc.size.height.max(1)),
-                s.clone(),
-                (**doc).clone(),
-            )
+            if all_layers {
+                let targets = collect_visible_content_layers(doc);
+                let first_id = targets.first().copied().ok_or_else(|| EngineError::CommandFailed {
+                    detail: "Sıvılaştırma uygulanacak görünür katman bulunamadı".into(),
+                })?;
+                let flat = photocraft_compose::flatten(doc);
+                (
+                    first_id,
+                    doc.bounds(),
+                    (doc.size.width.max(1), doc.size.height.max(1)),
+                    flat,
+                    (**doc).clone(),
+                )
+            } else {
+                let tid = match ds.active_layer() {
+                    Some(aid) => {
+                        let l = doc.layer(aid).ok_or_else(|| EngineError::CommandFailed {
+                            detail: "Seçili katman bulunamadı".into(),
+                        })?;
+                        if !l.visible || l.locks.all || l.locks.pixels {
+                            return Err(EngineError::CommandFailed {
+                                detail: "Seçili katman gizli veya kilitli — Sıvılaştırma uygulanamaz".into(),
+                            });
+                        }
+                        if matches!(l.content, LayerContent::Group(_) | LayerContent::Adjustment(_)) {
+                            return Err(EngineError::CommandFailed {
+                                detail: "Seçili katman sıvılaştırılamaz".into(),
+                            });
+                        }
+                        aid
+                    }
+                    None => collect_visible_content_layers(doc).last().copied().ok_or_else(|| {
+                        EngineError::CommandFailed {
+                            detail: "Sıvılaştırma uygulanacak katman bulunamadı".into(),
+                        }
+                    })?,
+                };
+                let layer = doc.layer(tid).ok_or(EngineError::NoActiveDocument)?;
+                let target_surf = match &layer.content {
+                    LayerContent::Raster(s) => s.clone(),
+                    LayerContent::Text(_) | LayerContent::Shape(_) | LayerContent::Smart(_) => {
+                        let mut tmp_doc = (**doc).clone();
+                        for l in &mut tmp_doc.layers {
+                            l.visible = l.id == tid;
+                        }
+                        let mut tmp_s = Session::new();
+                        let _ = tmp_s.open_document(tmp_doc, None);
+                        tmp_s.set_active_layer(Some(tid));
+                        let _ = tmp_s.execute("layer.rasterize.layer", json!({}));
+                        tmp_s
+                            .active()
+                            .and_then(|d| d.doc().layer(tid))
+                            .and_then(|l| match &l.content {
+                                LayerContent::Raster(rs) => Some(rs.clone()),
+                                _ => None,
+                            })
+                            .unwrap_or_else(|| photocraft_compose::flatten(doc))
+                    }
+                    _ => {
+                        return Err(EngineError::CommandFailed {
+                            detail: "Seçili katman piksel katmanı değil".into(),
+                        });
+                    }
+                };
+                (
+                    tid,
+                    doc.bounds(),
+                    (doc.size.width.max(1), doc.size.height.max(1)),
+                    target_surf,
+                    (**doc).clone(),
+                )
+            }
         };
 
         let cell = auto_cell(bounds);
@@ -6519,40 +6837,54 @@ impl KastamonuEngine {
             Rect::new(0, 0, pw as i32, ph as i32),
             &flat,
         );
-        // Preserve ALL layers (background, overlays, adjustments) at proxy resolution so other layers stay visible!
-        let mut ps_liq = Session::new();
-        let _ = ps_liq.open_document(full_doc_clone, None);
-        if pw as u32 != real_size.0 || ph as u32 != real_size.1 {
-            let _ = ps_liq.execute(
-                "image.imageSize",
-                json!({ "width": pw as u32, "height": ph as u32, "resample": "bilinear" }),
+        let mut preview_doc = if all_layers {
+            let mut d = Document::new(
+                "Liquify Preview".to_string(),
+                Size::new(pw as u32, ph as u32),
+                ColorMode::Rgb,
+                SampleType::U8,
             );
-        }
-        let mut preview_doc = ps_liq
-            .active()
-            .map(|ds| (**ds.doc()).clone())
-            .unwrap_or_else(|| {
-                let mut d = Document::new(
-                    "Liquify Preview".to_string(),
-                    Size::new(pw as u32, ph as u32),
-                    ColorMode::Rgb,
-                    SampleType::U8,
+            let mut l = Layer::new("Liquify", LayerContent::Raster(preview_surf.clone()));
+            l.id = target_id;
+            d.layers.push(l);
+            d
+        } else {
+            let mut ps_liq = Session::new();
+            let _ = ps_liq.open_document(full_doc_clone, None);
+            if pw as u32 != real_size.0 || ph as u32 != real_size.1 {
+                let _ = ps_liq.execute(
+                    "image.imageSize",
+                    json!({ "width": pw as u32, "height": ph as u32, "resample": "bilinear" }),
                 );
-                let mut l = Layer::new("Liquify", LayerContent::Raster(preview_surf.clone()));
+            }
+            let mut d = ps_liq
+                .active()
+                .map(|ds| (**ds.doc()).clone())
+                .unwrap_or_else(|| {
+                    let mut d = Document::new(
+                        "Liquify Preview".to_string(),
+                        Size::new(pw as u32, ph as u32),
+                        ColorMode::Rgb,
+                        SampleType::U8,
+                    );
+                    let mut l = Layer::new("Liquify", LayerContent::Raster(preview_surf.clone()));
+                    l.id = target_id;
+                    d.layers.push(l);
+                    d
+                });
+            if let Some(target_layer) = d.layer_mut(target_id) {
+                target_layer.content = LayerContent::Raster(preview_surf);
+            } else {
+                let mut l = Layer::new("Liquify", LayerContent::Raster(preview_surf));
                 l.id = target_id;
                 d.layers.push(l);
-                d
-            });
-        if let Some(target_layer) = preview_doc.layers.iter_mut().find(|l| l.id == target_id) {
-            target_layer.content = LayerContent::Raster(preview_surf);
-        } else {
-            let mut l = Layer::new("Liquify", LayerContent::Raster(preview_surf));
-            l.id = target_id;
-            preview_doc.layers.push(l);
-        }
+            }
+            d
+        };
 
         guard.live_liquify = Some(ActiveLiquifySession {
             target_layer_id: target_id,
+            all_layers,
             bounds,
             cell,
             field,
@@ -6784,19 +7116,57 @@ impl KastamonuEngine {
         };
         guard.dismiss_compare();
         if !liq.field.is_identity() {
-            let tid = liq.target_layer_id;
             let field = liq.field;
-            guard
-                .session
-                .edit("Sıvılaştırma", |doc, _| {
-                    if let Some(layer) = doc.layers.iter_mut().find(|l| l.id == tid) {
+            let prev_active = guard.session.active().and_then(|ds| ds.active_layer());
+            let before_past = history_past_len(&guard.session);
+            let targets = if liq.all_layers {
+                let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+                collect_visible_content_layers(ds.doc())
+            } else {
+                vec![liq.target_layer_id]
+            };
+            for lid in targets {
+                let needs_rasterize = guard
+                    .session
+                    .active()
+                    .and_then(|ds| {
+                        ds.doc().layer(lid).map(|l| {
+                            matches!(
+                                l.content,
+                                LayerContent::Text(_) | LayerContent::Shape(_) | LayerContent::Smart(_)
+                            )
+                        })
+                    })
+                    .unwrap_or(false);
+                if needs_rasterize {
+                    guard.session.set_active_layer(Some(lid));
+                    auto_unlock_background_if_active(&mut guard.session);
+                    if let Err(e) = guard.session.execute("layer.rasterize.layer", json!({})) {
+                        guard.session.set_active_layer(prev_active);
+                        rollback_history_to(&mut guard.session, before_past);
+                        return Err(EngineError::CommandFailed { detail: e.to_string() });
+                    }
+                }
+                if let Err(e) = guard.session.edit("Sıvılaştırma", |doc, _| {
+                    if let Some(layer) = doc.layer_mut(lid) {
                         if let LayerContent::Raster(surf) = &mut layer.content {
                             *surf = apply_liquify(surf, &field);
                         }
+                        if let Some(ref mut mask) = layer.mask {
+                            if mask.linked {
+                                mask.surface = apply_liquify(&mask.surface, &field);
+                            }
+                        }
                     }
                     Ok(())
-                })
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                }) {
+                    guard.session.set_active_layer(prev_active);
+                    rollback_history_to(&mut guard.session, before_past);
+                    return Err(EngineError::CommandFailed { detail: e.to_string() });
+                }
+            }
+            guard.session.set_active_layer(prev_active);
+            collapse_history_since(&mut guard.session, before_past, Some("Sıvılaştırma"));
         }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
@@ -7342,15 +7712,20 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
+        let prev_active = guard.session.active().and_then(|ds| ds.active_layer());
         let before_past = history_past_len(&guard.session);
-        let target_id = prepare_commit_target_for_filter(&mut guard.session, all_layers, true)?;
+        let targets = prepare_commit_targets_for_filter(&mut guard.session, all_layers, true)?;
         if let Err(e) = guard.session.edit("HSL Renk Mikseri", |doc, _| {
-            run_hsl_mixer_on_doc(doc, target_id, &hsl_hue, &hsl_sat, &hsl_lum);
+            for target_id in &targets {
+                run_hsl_mixer_on_doc(doc, *target_id, &hsl_hue, &hsl_sat, &hsl_lum);
+            }
             Ok(())
         }) {
+            guard.session.set_active_layer(prev_active);
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
+        guard.session.set_active_layer(prev_active);
         collapse_history_since(&mut guard.session, before_past, Some("HSL Renk Mikseri"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
@@ -8062,8 +8437,7 @@ impl KastamonuEngine {
         let all_layers = guard.effect_target_all_layers;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             let mut fresh = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-            auto_unlock_background_if_active(&mut fresh);
-            let _ = fresh.execute("edit.transform.warp", params);
+            let _ = execute_filter_cmd_with_target(&mut fresh, all_layers, "edit.transform.warp", params, None);
             proxy.session = fresh;
         }
         guard.mark_full_dirty();
@@ -8076,11 +8450,22 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
-        auto_unlock_background_if_active(&mut guard.session);
-        guard
-            .session
-            .execute("edit.transform.warp", params)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let all_layers = guard.effect_target_all_layers;
+        if all_layers {
+            execute_filter_cmd_with_target(
+                &mut guard.session,
+                true,
+                "edit.transform.warp",
+                params,
+                Some("Kafes Bükme"),
+            )?;
+        } else {
+            auto_unlock_background_if_active(&mut guard.session);
+            guard
+                .session
+                .execute("edit.transform.warp", params)
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -8116,8 +8501,7 @@ impl KastamonuEngine {
         let all_layers = guard.effect_target_all_layers;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             let mut fresh = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-            auto_unlock_background_if_active(&mut fresh);
-            let _ = fresh.execute("edit.transform", params);
+            let _ = execute_filter_cmd_with_target(&mut fresh, all_layers, "edit.transform", params, None);
             proxy.session = fresh;
         }
         guard.mark_full_dirty();
@@ -8130,11 +8514,22 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
-        auto_unlock_background_if_active(&mut guard.session);
-        guard
-            .session
-            .execute("edit.transform", params)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let all_layers = guard.effect_target_all_layers;
+        if all_layers {
+            execute_filter_cmd_with_target(
+                &mut guard.session,
+                true,
+                "edit.transform",
+                params,
+                Some("4 Köşe Bükme"),
+            )?;
+        } else {
+            auto_unlock_background_if_active(&mut guard.session);
+            guard
+                .session
+                .execute("edit.transform", params)
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -26838,6 +27233,204 @@ LUT_3D_SIZE 2
         let res = eng.apply_sharpen_fast(0.75);
         assert!(res.is_ok(), "apply_sharpen_fast(0.75) must succeed without BadParams error: {res:?}");
         let ver = crate::engine_version_info();
-        assert!(ver.contains("3.0.1"), "engine_version_info must contain 3.0.1, got: {ver}");
+        assert!(
+            ver.contains(env!("CARGO_PKG_VERSION")),
+            "engine_version_info must contain CARGO_PKG_VERSION, got: {ver}"
+        );
+    }
+
+    #[test]
+    fn test_v302_all_layers_puppet_warp_preserves_separate_layers() {
+        let eng = test_engine();
+        eng.new_document("v302_puppet_layers".into(), 64, 64).unwrap();
+        {
+            let mut g = eng.core.lock();
+            let bg_id = g.session.active().unwrap().doc().layers[0].id;
+            g.session.edit("fill bg", |doc, _| {
+                if let Some(l) = doc.layer_mut(bg_id) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for y in 10..30 {
+                        for x in 10..30 {
+                            let o = (y * 64 + x) * 4;
+                            px[o] = 255; px[o + 1] = 0; px[o + 2] = 0; px[o + 3] = 255;
+                        }
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+                }
+                Ok(())
+            }).unwrap();
+        }
+        eng.add_shape_pro("rect".into(), 20.0, 20.0, 44.0, 44.0, "#00FF00".into(), "".into(), 0.0, 0.0, 4).unwrap();
+        eng.add_or_edit_text_layer(None, "AB".into(), 32.0, 32.0, 18.0, "#0000FF".into(), "sans".into(), "left".into()).unwrap();
+
+        assert_eq!(eng.get_layers().unwrap().len(), 3);
+        let before_hashes: Vec<Vec<u8>> = {
+            let g = eng.core.lock();
+            let doc = g.session.active().unwrap().doc();
+            doc.layers.iter().map(|l| {
+                let mut tmp = Document::new("tmp".into(), doc.size, doc.color_mode, doc.depth);
+                tmp.layers.push(l.clone());
+                let fl = photocraft_compose::flatten(&tmp);
+                fl.px.iter().flat_map(|p| [(p[0]*255.0) as u8, (p[1]*255.0) as u8, (p[2]*255.0) as u8, (p[3]*255.0) as u8]).collect()
+            }).collect()
+        };
+
+        eng.set_effect_target_all_layers(true).unwrap();
+        let pins = vec![
+            PuppetPinPoint { src_x: 16.0, src_y: 16.0, dst_x: 16.0, dst_y: 16.0, rotate_deg: None, depth: 0 },
+            PuppetPinPoint { src_x: 32.0, src_y: 32.0, dst_x: 42.0, dst_y: 36.0, rotate_deg: None, depth: 0 },
+        ];
+        let info = eng.apply_puppet_warp(pins, "normal".into(), "normal".into(), 2.0).unwrap();
+        assert!(info.can_undo);
+
+        let layers_after = eng.get_layers().unwrap();
+        assert_eq!(layers_after.len(), 3, "must preserve 3 separate layers (no Layer 1 stamp)");
+        assert!(layers_after.iter().all(|l| l.visible), "all 3 layers must remain visible");
+
+        let after_hashes: Vec<Vec<u8>> = {
+            let g = eng.core.lock();
+            let doc = g.session.active().unwrap().doc();
+            doc.layers.iter().map(|l| {
+                let mut tmp = Document::new("tmp".into(), doc.size, doc.color_mode, doc.depth);
+                tmp.layers.push(l.clone());
+                let fl = photocraft_compose::flatten(&tmp);
+                fl.px.iter().flat_map(|p| [(p[0]*255.0) as u8, (p[1]*255.0) as u8, (p[2]*255.0) as u8, (p[3]*255.0) as u8]).collect()
+            }).collect()
+        };
+        for i in 0..3 {
+            assert_ne!(before_hashes[i], after_hashes[i], "layer {i} must be warped");
+        }
+
+        eng.undo().unwrap();
+        let layers_undone = eng.get_layers().unwrap();
+        assert_eq!(layers_undone.len(), 3);
+        let undone_hashes: Vec<Vec<u8>> = {
+            let g = eng.core.lock();
+            let doc = g.session.active().unwrap().doc();
+            doc.layers.iter().map(|l| {
+                let mut tmp = Document::new("tmp".into(), doc.size, doc.color_mode, doc.depth);
+                tmp.layers.push(l.clone());
+                let fl = photocraft_compose::flatten(&tmp);
+                fl.px.iter().flat_map(|p| [(p[0]*255.0) as u8, (p[1]*255.0) as u8, (p[2]*255.0) as u8, (p[3]*255.0) as u8]).collect()
+            }).collect()
+        };
+        assert_eq!(before_hashes, undone_hashes, "single undo must restore all 3 layers");
+    }
+
+    #[test]
+    fn test_v302_liquify_respects_hidden_layer_and_all_layers() {
+        let eng = test_engine();
+        eng.new_document("v302_liquify".into(), 64, 64).unwrap();
+        {
+            let mut g = eng.core.lock();
+            let bg_id = g.session.active().unwrap().doc().layers[0].id;
+            g.session.edit("fill bg", |doc, _| {
+                if let Some(l) = doc.layer_mut(bg_id) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for y in 16..48 {
+                        for x in 16..48 {
+                            let o = (y * 64 + x) * 4;
+                            px[o] = 255; px[o + 1] = 0; px[o + 2] = 0; px[o + 3] = 255;
+                        }
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+                }
+                Ok(())
+            }).unwrap();
+        }
+        eng.add_or_edit_text_layer(None, "Hi".into(), 32.0, 32.0, 20.0, "#00FF00".into(), "sans".into(), "left".into()).unwrap();
+        let text_id = eng.get_layers().unwrap().last().unwrap().id;
+        eng.set_layer_visible(text_id, false).unwrap();
+        eng.select_layer(text_id).unwrap();
+
+        eng.set_effect_target_all_layers(false).unwrap();
+        let hidden_res = eng.begin_liquify_session();
+        assert!(hidden_res.is_err(), "begin_liquify_session on hidden layer must fail instead of hijacking Background");
+
+        // Now test all_layers == true with 2 visible raster layers
+        eng.delete_layer(text_id).unwrap();
+        eng.add_layer("TopGreen".into()).unwrap();
+        {
+            let mut g = eng.core.lock();
+            let top_id = g.session.active().unwrap().active_layer().unwrap();
+            g.session.edit("fill top", |doc, _| {
+                if let Some(l) = doc.layer_mut(top_id) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for y in 20..44 {
+                        for x in 20..44 {
+                            let o = (y * 64 + x) * 4;
+                            px[o] = 0; px[o + 1] = 255; px[o + 2] = 0; px[o + 3] = 255;
+                        }
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+                }
+                Ok(())
+            }).unwrap();
+        }
+        let before_layers: Vec<Vec<f32>> = {
+            let g = eng.core.lock();
+            g.session.active().unwrap().doc().layers.iter().map(|l| {
+                l.surface().unwrap().read_region(Rect::new(0, 0, 64, 64))
+            }).collect()
+        };
+
+        eng.set_effect_target_all_layers(true).unwrap();
+        eng.begin_liquify_session().unwrap();
+        eng.liquify_stroke_begin("forwardWarp".into(), 24.0, 90.0, 90.0, 24.0, 32.0).unwrap();
+        eng.liquify_stroke_move(44.0, 32.0).unwrap();
+        eng.liquify_stroke_end();
+        eng.commit_liquify_session().unwrap();
+
+        let layers_after = eng.get_layers().unwrap();
+        assert_eq!(layers_after.len(), 2, "must remain 2 layers");
+        assert!(layers_after.iter().all(|l| l.visible), "all layers must stay visible");
+        let after_layers: Vec<Vec<f32>> = {
+            let g = eng.core.lock();
+            g.session.active().unwrap().doc().layers.iter().map(|l| {
+                l.surface().unwrap().read_region(Rect::new(0, 0, 64, 64))
+            }).collect()
+        };
+        assert_ne!(before_layers[0], after_layers[0], "bottom layer must be liquified");
+        assert_ne!(before_layers[1], after_layers[1], "top layer must be liquified");
+    }
+
+    #[test]
+    fn test_v302_rotated_text_bg_does_not_grow_on_reapply() {
+        let eng = test_engine();
+        eng.new_document("v302_rot_bg".into(), 512, 512).unwrap();
+        eng.add_or_edit_text_layer(None, "Kastamonu".into(), 256.0, 256.0, 36.0, "#FFFFFF".into(), "sans".into(), "center".into()).unwrap();
+
+        let mut extras = TextProExtras::default();
+        extras.bg_enabled = true;
+        extras.bg_color = "#111111".into();
+        extras.bg_opacity = 0.85;
+        extras.bg_padding = 14.0;
+        extras.bg_radius = 10.0;
+        extras.rotation_deg = 15.0;
+
+        eng.apply_text_pro_extras("#FFFFFF".into(), extras.clone()).unwrap();
+        let bg_width_1 = {
+            let g = eng.core.lock();
+            let doc = g.session.active().unwrap().doc();
+            let bg = doc.layers.iter().find(|l| l.name.starts_with("Metin Arka Planı #")).unwrap();
+            let b = exact_layer_bounds_locked(doc, bg).unwrap();
+            (b.x1 - b.x0) as f32
+        };
+
+        eng.apply_text_pro_extras("#FFFFFF".into(), extras).unwrap();
+        let bg_width_2 = {
+            let g = eng.core.lock();
+            let doc = g.session.active().unwrap().doc();
+            let bg = doc.layers.iter().find(|l| l.name.starts_with("Metin Arka Planı #")).unwrap();
+            let b = exact_layer_bounds_locked(doc, bg).unwrap();
+            (b.x1 - b.x0) as f32
+        };
+        assert!(
+            (bg_width_2 - bg_width_1).abs() <= 2.0,
+            "rotated text bg box must not grow on reapply: w1={bg_width_1}, w2={bg_width_2}"
+        );
     }
 }
