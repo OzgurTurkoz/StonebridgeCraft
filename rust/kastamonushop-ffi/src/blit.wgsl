@@ -161,7 +161,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         }
     }
 
-    var sampled = textureSample(doc_tex, doc_sampler, doc_uv);
+    var sampled = textureSampleLevel(doc_tex, doc_sampler, doc_uv, 0.0);
     let texel = vec2<f32>(1.0, 1.0) / max(doc_size, vec2<f32>(1.0, 1.0));
 
     // 60 FPS GPU Blur preview (13-tap 2-ring disk blur)
@@ -171,18 +171,18 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let r2 = texel * blur_r;
         let d2 = r2 * 0.70710678;
         var acc = sampled * 2.0;
-        acc += textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>( r1.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0))) * 1.5;
-        acc += textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(-r1.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0))) * 1.5;
-        acc += textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(0.0,  r1.y), vec2<f32>(0.0), vec2<f32>(1.0))) * 1.5;
-        acc += textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(0.0, -r1.y), vec2<f32>(0.0), vec2<f32>(1.0))) * 1.5;
-        acc += textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>( r2.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)));
-        acc += textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(-r2.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)));
-        acc += textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(0.0,  r2.y), vec2<f32>(0.0), vec2<f32>(1.0)));
-        acc += textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(0.0, -r2.y), vec2<f32>(0.0), vec2<f32>(1.0)));
-        acc += textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>( d2.x,  d2.y), vec2<f32>(0.0), vec2<f32>(1.0)));
-        acc += textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(-d2.x,  d2.y), vec2<f32>(0.0), vec2<f32>(1.0)));
-        acc += textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>( d2.x, -d2.y), vec2<f32>(0.0), vec2<f32>(1.0)));
-        acc += textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(-d2.x, -d2.y), vec2<f32>(0.0), vec2<f32>(1.0)));
+        acc += textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>( r1.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0) * 1.5;
+        acc += textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(-r1.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0) * 1.5;
+        acc += textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(0.0,  r1.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0) * 1.5;
+        acc += textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(0.0, -r1.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0) * 1.5;
+        acc += textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>( r2.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
+        acc += textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(-r2.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
+        acc += textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(0.0,  r2.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
+        acc += textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(0.0, -r2.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
+        acc += textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>( d2.x,  d2.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
+        acc += textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(-d2.x,  d2.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
+        acc += textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>( d2.x, -d2.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
+        acc += textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(-d2.x, -d2.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
         sampled = acc / 16.0;
     }
 
@@ -190,10 +190,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let sharp_amt = u.filter_p.y;
     if (sharp_amt > 0.5) {
         let step = texel * 1.5;
-        let n1 = textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>( step.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0))).rgb;
-        let n2 = textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(-step.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0))).rgb;
-        let n3 = textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(0.0,  step.y), vec2<f32>(0.0), vec2<f32>(1.0))).rgb;
-        let n4 = textureSample(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(0.0, -step.y), vec2<f32>(0.0), vec2<f32>(1.0))).rgb;
+        let n1 = textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>( step.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        let n2 = textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(-step.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        let n3 = textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(0.0,  step.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        let n4 = textureSampleLevel(doc_tex, doc_sampler, clamp(doc_uv + vec2<f32>(0.0, -step.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
         let blur4 = (n1 + n2 + n3 + n4) * 0.25;
         let k = (sharp_amt / 100.0) * 1.1;
         sampled = vec4<f32>(clamp(sampled.rgb + (sampled.rgb - blur4) * k, vec3<f32>(0.0), vec3<f32>(1.0)), sampled.a);
@@ -283,7 +283,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
     // 60 FPS GPU-native pixel-exact Selection Mask Overlay + Quick Mask Rubylith Overlay
     if (u.sel_info.x > 0.5) {
-        let sel_m = textureSample(sel_tex, doc_sampler, doc_uv).r;
+        let sel_m = textureSampleLevel(sel_tex, doc_sampler, doc_uv, 0.0).r;
         if (u.sel_info.w > 0.5) {
             // Quick Mask Mode: Photoshop-style rubylith red overlay over masked areas
             let mask_cov = clamp(1.0 - sel_m, 0.0, 1.0);
@@ -292,10 +292,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             }
         } else {
             let sel_step = vec2<f32>(1.0, 1.0) / max(u.sel_info.yz, vec2<f32>(1.0, 1.0));
-            let m_l = textureSample(sel_tex, doc_sampler, clamp(doc_uv - vec2<f32>(sel_step.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0))).r;
-            let m_r = textureSample(sel_tex, doc_sampler, clamp(doc_uv + vec2<f32>(sel_step.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0))).r;
-            let m_u = textureSample(sel_tex, doc_sampler, clamp(doc_uv - vec2<f32>(0.0, sel_step.y), vec2<f32>(0.0), vec2<f32>(1.0))).r;
-            let m_d = textureSample(sel_tex, doc_sampler, clamp(doc_uv + vec2<f32>(0.0, sel_step.y), vec2<f32>(0.0), vec2<f32>(1.0))).r;
+            let m_l = textureSampleLevel(sel_tex, doc_sampler, clamp(doc_uv - vec2<f32>(sel_step.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r;
+            let m_r = textureSampleLevel(sel_tex, doc_sampler, clamp(doc_uv + vec2<f32>(sel_step.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r;
+            let m_u = textureSampleLevel(sel_tex, doc_sampler, clamp(doc_uv - vec2<f32>(0.0, sel_step.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r;
+            let m_d = textureSampleLevel(sel_tex, doc_sampler, clamp(doc_uv + vec2<f32>(0.0, sel_step.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r;
             let is_in = sel_m > 0.35;
             let is_edge = is_in && (m_l <= 0.35 || m_r <= 0.35 || m_u <= 0.35 || m_d <= 0.35);
             if (is_edge) {

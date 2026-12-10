@@ -279,7 +279,7 @@ impl VulkanRenderer {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("doc_nearest_sampler"),
             mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
 
@@ -491,10 +491,9 @@ impl VulkanRenderer {
         self.display_doc_size = (display_size.0.max(1), display_size.1.max(1));
         let mut need_full = force_full || self.doc_texture.is_none();
 
-        if self.doc_tex_size != (doc_w, doc_h) || self.doc_texture.is_none() {
-            let max_dim = self.device.limits().max_texture_dimension_2d.min(4096);
-            let tex_w = doc_w.min(max_dim);
-            let tex_h = doc_h.min(max_dim);
+        let max_dim = self.device.limits().max_texture_dimension_2d.min(4096);
+        let (tex_w, tex_h) = compute_target_doc_tex_size(doc_w, doc_h, max_dim);
+        if self.doc_tex_size != (tex_w, tex_h) || self.doc_texture.is_none() {
             let tex = self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("stonebridgecraft_doc_composite"),
                 size: wgpu::Extent3d {
@@ -518,8 +517,26 @@ impl VulkanRenderer {
 
         if self.last_rendered_gen != generation || need_full {
             if let Some(target_tex) = &self.doc_texture {
-                let bounds = doc.bounds();
-                let region = if need_full {
+                let is_downsampled = tex_w < doc_w || tex_h < doc_h;
+                let scaled_doc_holder = if is_downsampled {
+                    let mut ps = photocraft_engine::Session::new();
+                    ps.add_document(doc.clone(), None);
+                    ps.set_active(0);
+                    let _ = ps.execute(
+                        "image.imageSize",
+                        serde_json::json!({
+                            "width": tex_w,
+                            "height": tex_h,
+                            "resample": "bilinear"
+                        }),
+                    );
+                    ps.active().map(|ds| std::sync::Arc::clone(ds.doc()))
+                } else {
+                    None
+                };
+                let render_doc: &Document = scaled_doc_holder.as_deref().unwrap_or(doc);
+                let bounds = render_doc.bounds();
+                let region = if need_full || is_downsampled {
                     bounds
                 } else {
                     match dirty_rect {
@@ -529,10 +546,10 @@ impl VulkanRenderer {
                 };
                 if !region.is_empty() {
                     let (tex_w, tex_h) = self.doc_tex_size;
-                    let _ = self.compositor.render(
+                    match self.compositor.render(
                         &self.device,
                         &self.queue,
-                        doc,
+                        render_doc,
                         region,
                         |encoder, chunk| {
                             let dst_x = chunk.rect.x0.max(0) as u32;
@@ -568,9 +585,17 @@ impl VulkanRenderer {
                                 },
                             );
                         },
-                    );
+                    ) {
+                        Ok(()) => {
+                            self.last_rendered_gen = generation;
+                        }
+                        Err(e) => {
+                            return Err(format!("compositor render hatası: {e}"));
+                        }
+                    }
+                } else {
+                    self.last_rendered_gen = generation;
                 }
-                self.last_rendered_gen = generation;
             }
         }
         if self.last_sel_gen != sel_generation {
@@ -634,7 +659,7 @@ impl VulkanRenderer {
         self.is_quick_mask = is_qm;
         let doc_w = doc.size.width.max(1);
         let doc_h = doc.size.height.max(1);
-        let max_dim = 384u32;
+        let max_dim = self.device.limits().max_texture_dimension_2d.min(2048);
         let scale = (max_dim as f32 / doc_w.max(doc_h) as f32).min(1.0);
         let sw = ((doc_w as f32 * scale).round() as u32).clamp(1, max_dim);
         let sh = ((doc_h as f32 * scale).round() as u32).clamp(1, max_dim);
@@ -693,5 +718,45 @@ impl VulkanRenderer {
             wgpu::Extent3d { width: sw, height: sh, depth_or_array_layers: 1 },
         );
         self.has_selection = true;
+    }
+}
+
+
+pub(crate) fn compute_target_doc_tex_size(doc_w: u32, doc_h: u32, max_dim: u32) -> (u32, u32) {
+    let doc_w = doc_w.max(1);
+    let doc_h = doc_h.max(1);
+    let max_dim = max_dim.max(1);
+    if doc_w > max_dim || doc_h > max_dim {
+        let sc = max_dim as f32 / doc_w.max(doc_h) as f32;
+        (
+            ((doc_w as f32 * sc).round() as u32).clamp(1, max_dim),
+            ((doc_h as f32 * sc).round() as u32).clamp(1, max_dim),
+        )
+    } else {
+        (doc_w, doc_h)
+    }
+}
+
+#[cfg(test)]
+mod v2999_renderer_tests {
+    use super::compute_target_doc_tex_size;
+
+    #[test]
+    fn test_v2999_doc_tex_size_caps_at_4096_and_avoids_realloc_loop() {
+        let target = compute_target_doc_tex_size(5000, 3000, 4096);
+        assert_eq!(target, (4096, 2458));
+
+        // Simulate two consecutive frames: first allocates (4096, 2458), second matches without realloc
+        let mut doc_tex_size = (0u32, 0u32);
+        let mut realloc_count = 0u32;
+        for _ in 0..3 {
+            let (tex_w, tex_h) = compute_target_doc_tex_size(5000, 3000, 4096);
+            if doc_tex_size != (tex_w, tex_h) {
+                doc_tex_size = (tex_w, tex_h);
+                realloc_count += 1;
+            }
+        }
+        assert_eq!(doc_tex_size, (4096, 2458));
+        assert_eq!(realloc_count, 1, "must allocate once and never loop on 4096px+ documents");
     }
 }

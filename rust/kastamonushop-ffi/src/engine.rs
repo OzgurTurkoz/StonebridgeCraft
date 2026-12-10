@@ -1430,7 +1430,13 @@ fn apply_cast_shadow_on_session(
         u8_rgba[i * 4 + 3] = (p[3].clamp(0.0, 1.0) * 255.0).round() as u8;
     }
     let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
-    let surf = Surface::from_interleaved(fmt, rect, &u8_rgba);
+    let rgba8_surf = Surface::from_interleaved(PixelFormat::RGBA8, rect, &u8_rgba);
+    let target_fmt = PixelFormat::new(fmt.mode, fmt.sample, true);
+    let surf = if target_fmt == PixelFormat::RGBA8 {
+        rgba8_surf
+    } else {
+        rgba8_surf.convert(target_fmt)
+    };
 
     session
         .edit(label, |doc, active| {
@@ -2561,54 +2567,6 @@ fn box_blur_passes_inplace(data: &mut [f32], w: usize, h: usize, ch: usize, pass
             px[3] = a;
         }
     }
-}
-
-fn run_blur_on_doc(doc: &mut Document, target_id: LayerId, radius_px: f32) {
-    if radius_px < 0.5 {
-        return;
-    }
-    let bounds = doc.bounds();
-    let w = doc.size.width as usize;
-    let h = doc.size.height as usize;
-    if w < 2 || h < 2 {
-        return;
-    }
-    let sel_mask: Option<Vec<f32>> = doc.selection.as_ref().and_then(|sel| {
-        if sel.content_bounds().is_empty() {
-            None
-        } else {
-            Some(sel.read_region(bounds))
-        }
-    });
-    let Some(layer) = doc.layers.iter_mut().find(|l| l.id == target_id) else {
-        return;
-    };
-    let LayerContent::Raster(surf) = &mut layer.content else {
-        return;
-    };
-    let ch = surf.format().channels();
-    let orig = surf.read_region(bounds);
-    if orig.len() < w * h * ch {
-        return;
-    }
-    let mut blurred = orig.clone();
-    let pass_r = (radius_px * 0.58).round().max(1.0) as usize;
-    box_blur_passes_inplace(&mut blurred, w, h, ch, pass_r, 3);
-
-    if let Some(mask) = sel_mask {
-        let m_ch = (mask.len() / (w * h)).max(1);
-        for i in 0..(w * h) {
-            let m = mask[i * m_ch].clamp(0.0, 1.0);
-            if m < 0.999 {
-                let base = i * ch;
-                let inv_m = 1.0 - m;
-                for c in 0..ch {
-                    blurred[base + c] = orig[base + c] * inv_m + blurred[base + c] * m;
-                }
-            }
-        }
-    }
-    surf.write_region_par(bounds, &blurred);
 }
 
 fn run_sharpen_on_doc(doc: &mut Document, target_id: LayerId, amount: f32) {
@@ -5563,6 +5521,36 @@ impl KastamonuEngine {
         if guard.session.active().is_none() {
             return Err(EngineError::NoActiveDocument);
         }
+        let has_editable_raster = guard
+            .session
+            .active()
+            .map(|ds| {
+                fn any_unlocked_visible_raster(layers: &[Layer]) -> bool {
+                    for l in layers {
+                        if !l.visible || l.locks.all || l.locks.pixels {
+                            continue;
+                        }
+                        match &l.content {
+                            LayerContent::Raster(_) => return true,
+                            LayerContent::Group(g) => {
+                                if any_unlocked_visible_raster(&g.children) {
+                                    return true;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    false
+                }
+                any_unlocked_visible_raster(&ds.doc().layers)
+            })
+            .unwrap_or(false);
+        if !has_editable_raster {
+            return Err(EngineError::CommandFailed {
+                detail: "Aynalanacak kilitsiz piksel katmanı bulunamadı".into(),
+            });
+        }
+
         let ratio = axis_ratio.clamp(0.05, 0.95);
         guard
             .session
@@ -5576,16 +5564,6 @@ impl KastamonuEngine {
 
                 let ax = ((w as f32) * ratio).round().clamp(1.0, (w - 1) as f32) as isize;
                 let ay = ((h as f32) * ratio).round().clamp(1.0, (h - 1) as f32) as isize;
-
-                let ping_pong = |v: isize, len: isize| -> usize {
-                    if len <= 1 {
-                        return 0;
-                    }
-                    let period = 2 * len;
-                    let m = v.rem_euclid(period);
-                    let idx = if m < len { m } else { period - 1 - m };
-                    idx.clamp(0, len - 1) as usize
-                };
 
                 let mirror_x_right = match mode.as_str() {
                     "enine_auto" | "left_to_right" => ratio >= 0.5,
@@ -5608,63 +5586,187 @@ impl KastamonuEngine {
                     _ => false,
                 };
 
-                // Mirror EVERY visible raster layer (Background + Çizim Katmanı + any photo layers)
-                // so the baked result matches the 60 FPS GPU composite preview 100% WYSIWYG.
-                for layer in &mut doc.layers {
-                    if !layer.visible {
-                        continue;
+                let sel_mask: Option<Vec<f32>> = doc.selection.as_ref().and_then(|s| {
+                    if s.content_bounds().is_empty() {
+                        None
+                    } else {
+                        Some(s.read_region(bounds))
                     }
-                    let LayerContent::Raster(surf) = &mut layer.content else {
-                        continue;
-                    };
+                });
+
+                fn ping_pong_idx(v: isize, len: isize) -> usize {
+                    if len <= 1 {
+                        return 0;
+                    }
+                    let period = 2 * len;
+                    let m = v.rem_euclid(period);
+                    let idx = if m < len { m } else { period - 1 - m };
+                    idx.clamp(0, len - 1) as usize
+                }
+
+                #[allow(clippy::too_many_arguments)]
+                fn mirror_surface(
+                    surf: &mut Surface,
+                    bounds: Rect,
+                    w: usize,
+                    h: usize,
+                    ax: isize,
+                    ay: isize,
+                    mirror_x_right: bool,
+                    mirror_x_left: bool,
+                    mirror_y_bottom: bool,
+                    mirror_y_top: bool,
+                    sel_mask: Option<&[f32]>,
+                ) {
                     let ch = surf.format().channels();
                     let mut data = surf.read_region(bounds);
                     let row_stride = w * ch;
                     if data.len() < row_stride * h {
-                        continue;
+                        return;
                     }
                     let src_snap = data.clone();
+                    let m_ch = sel_mask
+                        .map(|m| (m.len() / (w * h)).max(1))
+                        .unwrap_or(1);
+
+                    let write_pixel = |data: &mut [f32], x: usize, y: usize, sx: usize, sy: usize| {
+                        let dst = y * row_stride + x * ch;
+                        let src = sy * row_stride + sx * ch;
+                        if let Some(mask) = sel_mask {
+                            let m = mask[(y * w + x) * m_ch].clamp(0.0, 1.0);
+                            if m <= 0.0001 {
+                                return;
+                            }
+                            if m >= 0.9999 {
+                                data[dst..(dst + ch)].copy_from_slice(&src_snap[src..(src + ch)]);
+                            } else {
+                                let inv_m = 1.0 - m;
+                                for c in 0..ch {
+                                    data[dst + c] = src_snap[dst + c] * inv_m + src_snap[src + c] * m;
+                                }
+                            }
+                        } else {
+                            data[dst..(dst + ch)].copy_from_slice(&src_snap[src..(src + ch)]);
+                        }
+                    };
 
                     if mirror_x_right {
                         for y in 0..h {
-                            let base = y * row_stride;
                             for x in (ax as usize)..w {
-                                let sx = ping_pong(2 * ax - 1 - x as isize, w as isize);
-                                let dst = base + x * ch;
-                                let src = base + sx * ch;
-                                data[dst..(dst + ch)].copy_from_slice(&src_snap[src..(src + ch)]);
+                                let sx = ping_pong_idx(2 * ax - 1 - x as isize, w as isize);
+                                write_pixel(&mut data, x, y, sx, y);
                             }
                         }
                     } else if mirror_x_left {
                         for y in 0..h {
-                            let base = y * row_stride;
                             for x in 0..(ax as usize) {
-                                let sx = ping_pong(2 * ax - 1 - x as isize, w as isize);
-                                let dst = base + x * ch;
-                                let src = base + sx * ch;
-                                data[dst..(dst + ch)].copy_from_slice(&src_snap[src..(src + ch)]);
+                                let sx = ping_pong_idx(2 * ax - 1 - x as isize, w as isize);
+                                write_pixel(&mut data, x, y, sx, y);
                             }
                         }
                     } else if mirror_y_bottom {
                         for y in (ay as usize)..h {
-                            let sy = ping_pong(2 * ay - 1 - y as isize, h as isize);
-                            let src_start = sy * row_stride;
-                            let dst_start = y * row_stride;
-                            data[dst_start..(dst_start + row_stride)]
-                                .copy_from_slice(&src_snap[src_start..(src_start + row_stride)]);
+                            let sy = ping_pong_idx(2 * ay - 1 - y as isize, h as isize);
+                            for x in 0..w {
+                                write_pixel(&mut data, x, y, x, sy);
+                            }
                         }
                     } else if mirror_y_top {
                         for y in 0..(ay as usize) {
-                            let sy = ping_pong(2 * ay - 1 - y as isize, h as isize);
-                            let src_start = sy * row_stride;
-                            let dst_start = y * row_stride;
-                            data[dst_start..(dst_start + row_stride)]
-                                .copy_from_slice(&src_snap[src_start..(src_start + row_stride)]);
+                            let sy = ping_pong_idx(2 * ay - 1 - y as isize, h as isize);
+                            for x in 0..w {
+                                write_pixel(&mut data, x, y, x, sy);
+                            }
                         }
                     }
 
                     surf.write_region_par(bounds, &data);
                 }
+
+                #[allow(clippy::too_many_arguments)]
+                fn mirror_layers_recursive(
+                    layers: &mut [Layer],
+                    bounds: Rect,
+                    w: usize,
+                    h: usize,
+                    ax: isize,
+                    ay: isize,
+                    mirror_x_right: bool,
+                    mirror_x_left: bool,
+                    mirror_y_bottom: bool,
+                    mirror_y_top: bool,
+                    sel_mask: Option<&[f32]>,
+                ) {
+                    for layer in layers.iter_mut() {
+                        if !layer.visible || layer.locks.all || layer.locks.pixels {
+                            continue;
+                        }
+                        match &mut layer.content {
+                            LayerContent::Group(g) => {
+                                mirror_layers_recursive(
+                                    &mut g.children,
+                                    bounds,
+                                    w,
+                                    h,
+                                    ax,
+                                    ay,
+                                    mirror_x_right,
+                                    mirror_x_left,
+                                    mirror_y_bottom,
+                                    mirror_y_top,
+                                    sel_mask,
+                                );
+                            }
+                            LayerContent::Raster(surf) => {
+                                mirror_surface(
+                                    surf,
+                                    bounds,
+                                    w,
+                                    h,
+                                    ax,
+                                    ay,
+                                    mirror_x_right,
+                                    mirror_x_left,
+                                    mirror_y_bottom,
+                                    mirror_y_top,
+                                    sel_mask,
+                                );
+                                if sel_mask.is_none() {
+                                    if let Some(mask) = layer.mask.as_mut().filter(|m| m.linked && m.enabled) {
+                                        mirror_surface(
+                                            &mut mask.surface,
+                                            bounds,
+                                            w,
+                                            h,
+                                            ax,
+                                            ay,
+                                            mirror_x_right,
+                                            mirror_x_left,
+                                            mirror_y_bottom,
+                                            mirror_y_top,
+                                            None,
+                                        );
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+
+                mirror_layers_recursive(
+                    &mut doc.layers,
+                    bounds,
+                    w,
+                    h,
+                    ax,
+                    ay,
+                    mirror_x_right,
+                    mirror_x_left,
+                    mirror_y_bottom,
+                    mirror_y_top,
+                    sel_mask.as_deref(),
+                );
                 Ok(())
             })
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
@@ -5673,7 +5775,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    /// Low-memory O(1)-per-pixel 3-pass separable Box/Gaussian Blur with transparency & selection-mask parity.
+    /// Tiled upstream Gaussian Blur (`filter.blur.gaussian`) with transparency, lock & selection-mask parity.
     pub fn apply_blur_fast(&self, radius: f32) -> Result<DocumentInfo, EngineError> {
         let r = radius.clamp(0.0, 80.0);
         let mut guard = self.core.lock();
@@ -5681,16 +5783,15 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
-        let before_past = history_past_len(&guard.session);
-        let target_id = prepare_commit_target_for_filter(&mut guard.session, all_layers, true)?;
-        if let Err(e) = guard.session.edit("Bulanıklaştırma", |doc, _| {
-            run_blur_on_doc(doc, target_id, r);
-            Ok(())
-        }) {
-            rollback_history_to(&mut guard.session, before_past);
-            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        if r >= 0.1 {
+            execute_filter_cmd_with_target(
+                &mut guard.session,
+                all_layers,
+                "filter.blur.gaussian",
+                json!({ "radius": r as f64 }),
+                Some("Bulanıklaştırma"),
+            )?;
         }
-        collapse_history_since(&mut guard.session, before_past, Some("Bulanıklaştırma"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -5832,12 +5933,7 @@ impl KastamonuEngine {
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let scaled_r = (radius.clamp(0.0, 80.0) * proxy.scale).clamp(0.0, 60.0);
         if scaled_r >= 0.5 {
-            if let Some(tid) = ps.active().and_then(|ds| ds.active_layer()) {
-                let _ = ps.edit("Proxy Blur", |doc, _| {
-                    run_blur_on_doc(doc, tid, scaled_r);
-                    Ok(())
-                });
-            }
+            let _ = ps.execute("filter.blur.gaussian", json!({ "radius": scaled_r as f64 }));
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -7205,10 +7301,7 @@ impl KastamonuEngine {
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
         let _ = guard.session.execute("select.modify.feather", json!({ "radius": 3.0 }));
-        if let Err(e) = guard.session.edit("Portre Arka Plan Bulanıklığı", |doc, _| {
-            run_blur_on_doc(doc, target_id, r);
-            Ok(())
-        }) {
+        if let Err(e) = guard.session.execute("filter.blur.gaussian", json!({ "radius": r as f64 })) {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
@@ -17975,9 +18068,10 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
-        let (doc_bounds, active_idx, roi, mut px) = {
+        let (doc_bounds, doc_fmt, active_idx, roi, mut px) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let doc = ds.doc();
+            let doc_fmt = doc.pixel_format();
             let bounds = doc.bounds();
             let fx = face_rect[0];
             let fy = face_rect[1];
@@ -17995,7 +18089,7 @@ impl KastamonuEngine {
                 .and_then(|aid| doc.layers.iter().position(|l| l.id == aid))
                 .unwrap_or_else(|| doc.layers.len().saturating_sub(1));
             let rendered = photocraft_compose::render(doc, roi).into_px();
-            (bounds, a_idx, roi, rendered)
+            (bounds, doc_fmt, a_idx, roi, rendered)
         };
         let _ = doc_bounds;
 
@@ -18136,7 +18230,13 @@ impl KastamonuEngine {
             }
         }
 
-        let retouch_surf = Surface::from_interleaved(PixelFormat::RGBA8, roi, &out_u8);
+        let rgba8_surf = Surface::from_interleaved(PixelFormat::RGBA8, roi, &out_u8);
+        let target_fmt = PixelFormat::new(doc_fmt.mode, doc_fmt.sample, true);
+        let retouch_surf = if target_fmt == PixelFormat::RGBA8 {
+            rgba8_surf
+        } else {
+            rgba8_surf.convert(target_fmt)
+        };
         guard
             .session
             .edit("Yüz Portre Rötuşu", |doc, active| {
@@ -26478,6 +26578,196 @@ LUT_3D_SIZE 2
             (style2.extras.rotation_deg - 15.0).abs() < 0.5,
             "re-applying extras must not double-rotate: got {}",
             style2.extras.rotation_deg
+        );
+    }
+
+    #[test]
+    fn test_v2999_cast_shadow_and_portrait_support_u16_and_gray8() {
+        for (mode_cmd, expected_mode, expected_sample) in [
+            ("image.mode.bits16", photocraft_color::ColorMode::Rgb, photocraft_color::SampleType::U16),
+            ("image.mode.grayscale", photocraft_color::ColorMode::Gray, photocraft_color::SampleType::U8),
+        ] {
+            let eng = test_engine();
+            eng.new_document("FmtTest.png".into(), 96, 96).unwrap();
+            {
+                let mut g = eng.core.lock();
+                // Paint an opaque center subject so cast shadow + portrait have content
+                g.session
+                    .edit("Paint Subject", |doc, _| {
+                        let Some(LayerContent::Raster(surf)) = doc.layers.last_mut().map(|l| &mut l.content) else {
+                            return Ok(());
+                        };
+                        let rect = Rect::new(20, 20, 76, 76);
+                        let pixels = vec![180u8; (rect.width() * rect.height() * 4) as usize];
+                        let patch = Surface::from_interleaved(PixelFormat::RGBA8, rect, &pixels);
+                        *surf = patch;
+                        Ok(())
+                    })
+                    .unwrap();
+                g.session.execute(mode_cmd, json!({})).unwrap();
+                apply_cast_shadow_on_session(&mut g.session, 35.0, 60.0, 4.0, 0.65, 2.0, "Zemin Gölgesi").unwrap();
+                let doc = g.session.active().unwrap().doc();
+                let sh_layer = doc
+                    .layers
+                    .iter()
+                    .find(|l| l.name == "Zemin Gölgesi")
+                    .expect("cast shadow layer must be created");
+                let sh_fmt = sh_layer.surface().expect("shadow must be raster").format();
+                assert_eq!(sh_fmt.mode, expected_mode, "cast shadow mode mismatch for {mode_cmd}");
+                assert_eq!(sh_fmt.sample, expected_sample, "cast shadow sample mismatch for {mode_cmd}");
+            }
+
+            eng.apply_face_portrait_pro(
+                vec![24.0, 24.0, 48.0, 48.0],
+                vec![36.0, 40.0, 60.0, 40.0, 48.0, 50.0, 40.0, 60.0, 56.0, 60.0],
+                50.0,
+                30.0,
+                25.0,
+                40.0,
+            )
+            .unwrap();
+
+            let g = eng.core.lock();
+            let doc = g.session.active().unwrap().doc();
+            let retouch = doc
+                .layers
+                .iter()
+                .find(|l| l.name == "Yüz Portre Rötuşu")
+                .expect("portrait retouch layer must be created");
+            let r_fmt = retouch.surface().expect("retouch must be raster").format();
+            assert_eq!(r_fmt.mode, expected_mode, "portrait mode mismatch for {mode_cmd}");
+            assert_eq!(r_fmt.sample, expected_sample, "portrait sample mismatch for {mode_cmd}");
+        }
+    }
+
+    #[test]
+    fn test_v2999_blur_uses_tiled_upstream_and_respects_selection() {
+        let eng = test_engine();
+        eng.new_document("BlurSel.png".into(), 64, 64).unwrap();
+        {
+            let mut g = eng.core.lock();
+            // High-contrast vertical stripe pattern across full canvas
+            g.session
+                .edit("Paint Stripes", |doc, _| {
+                    let Some(LayerContent::Raster(surf)) = doc.layers.last_mut().map(|l| &mut l.content) else {
+                        return Ok(());
+                    };
+                    let mut buf = vec![0u8; 64 * 64 * 4];
+                    for y in 0..64 {
+                        for x in 0..64 {
+                            let v = if x % 2 == 0 { 255u8 } else { 0u8 };
+                            let i = (y * 64 + x) * 4;
+                            buf[i] = v;
+                            buf[i + 1] = v;
+                            buf[i + 2] = v;
+                            buf[i + 3] = 255;
+                        }
+                    }
+                    *surf = Surface::from_interleaved(PixelFormat::RGBA8, Rect::new(0, 0, 64, 64), &buf);
+                    Ok(())
+                })
+                .unwrap();
+            // Select left half [0..32, 0..64]
+            g.session
+                .execute("select.rect", json!({ "x": 0, "y": 0, "width": 32, "height": 64 }))
+                .unwrap();
+        }
+
+        eng.apply_blur_fast(6.0).unwrap();
+
+        let g = eng.core.lock();
+        let doc = g.session.active().unwrap().doc();
+        let surf = doc.layers.last().unwrap().surface().unwrap();
+        // Inside selection (x=16, y=32): stripes must be blurred to ~0.5
+        let inside_even = surf.sample_channel(16, 32, 0);
+        let inside_odd = surf.sample_channel(17, 32, 0);
+        assert!(
+            (inside_even - inside_odd).abs() < 0.25,
+            "inside selection must be blurred: even={inside_even}, odd={inside_odd}"
+        );
+        // Outside selection (x=48, y=32 and x=49, y=32): must remain untouched 1.0 and 0.0
+        let outside_even = surf.sample_channel(48, 32, 0);
+        let outside_odd = surf.sample_channel(49, 32, 0);
+        assert!(
+            (outside_even - 1.0).abs() < 0.01 && outside_odd.abs() < 0.01,
+            "outside selection must stay untouched: even={outside_even}, odd={outside_odd}"
+        );
+    }
+
+    #[test]
+    fn test_v2999_photo_mirror_respects_locks_and_selection() {
+        let eng = test_engine();
+        eng.new_document("MirrorLockSel.png".into(), 64, 64).unwrap();
+        let (locked_id, unlocked_id) = {
+            let mut g = eng.core.lock();
+            // Helper to fill a 64x64 surface with left half = RED (255,0,0,255), right half = BLUE (0,0,255,255)
+            let make_split_surface = || {
+                let mut buf = vec![0u8; 64 * 64 * 4];
+                for y in 0..64 {
+                    for x in 0..64 {
+                        let i = (y * 64 + x) * 4;
+                        if x < 32 {
+                            buf[i] = 255;
+                            buf[i + 3] = 255;
+                        } else {
+                            buf[i + 2] = 255;
+                            buf[i + 3] = 255;
+                        }
+                    }
+                }
+                Surface::from_interleaved(PixelFormat::RGBA8, Rect::new(0, 0, 64, 64), &buf)
+            };
+
+            let mut lid_locked = LayerId(0);
+            let mut lid_unlocked = LayerId(0);
+            g.session
+                .edit("Setup Locked and Unlocked Layers", |doc, active| {
+                    doc.layers.clear();
+                    let mut l1 = Layer::new("Kilitli Katman", LayerContent::Raster(make_split_surface()));
+                    l1.locks.pixels = true;
+                    lid_locked = l1.id;
+                    let l2 = Layer::new("Açık Katman", LayerContent::Raster(make_split_surface()));
+                    lid_unlocked = l2.id;
+                    doc.layers.push(l1);
+                    doc.layers.push(l2);
+                    *active = Some(lid_unlocked);
+                    Ok(())
+                })
+                .unwrap();
+
+            // Select only top half [0..64, 0..32]
+            g.session
+                .execute("select.rect", json!({ "x": 0, "y": 0, "width": 64, "height": 32 }))
+                .unwrap();
+            (lid_locked, lid_unlocked)
+        };
+
+        // enine_auto at ratio 0.5 mirrors left half (RED) onto right half
+        eng.apply_photo_mirror("enine_auto".into(), 0.5).unwrap();
+
+        let g = eng.core.lock();
+        let doc = g.session.active().unwrap().doc();
+
+        // 1. Locked layer must be 100% untouched everywhere (right half top & bottom remain BLUE)
+        let locked_surf = doc.layer(locked_id).unwrap().surface().unwrap();
+        assert!(
+            locked_surf.sample_channel(48, 16, 0) < 0.01 && locked_surf.sample_channel(48, 16, 2) > 0.99,
+            "locked layer right-top must stay BLUE"
+        );
+        assert!(
+            locked_surf.sample_channel(48, 48, 0) < 0.01 && locked_surf.sample_channel(48, 48, 2) > 0.99,
+            "locked layer right-bottom must stay BLUE"
+        );
+
+        // 2. Unlocked layer: right-top (inside selection) must now be RED; right-bottom (outside selection) must remain BLUE
+        let unlocked_surf = doc.layer(unlocked_id).unwrap().surface().unwrap();
+        assert!(
+            unlocked_surf.sample_channel(48, 16, 0) > 0.99 && unlocked_surf.sample_channel(48, 16, 2) < 0.01,
+            "unlocked layer right-top inside selection must be mirrored to RED"
+        );
+        assert!(
+            unlocked_surf.sample_channel(48, 48, 0) < 0.01 && unlocked_surf.sample_channel(48, 48, 2) > 0.99,
+            "unlocked layer right-bottom outside selection must remain BLUE"
         );
     }
 }
