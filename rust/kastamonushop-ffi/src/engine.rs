@@ -27940,7 +27940,7 @@ LUT_3D_SIZE 2
             }).unwrap();
             bid
         };
-        eng.add_empty_layer("Top".into()).unwrap();
+        eng.add_layer("Top".into()).unwrap();
         let top_id = {
             let mut g = eng.core.lock();
             let tid = g.session.active().unwrap().active_layer().unwrap();
@@ -28059,7 +28059,7 @@ LUT_3D_SIZE 2
                 Ok(())
             }).unwrap();
         }
-        eng.add_empty_layer("Konu".into()).unwrap();
+        eng.add_layer("Konu".into()).unwrap();
         let subj_id = {
             let mut g = eng.core.lock();
             let sid = g.session.active().unwrap().active_layer().unwrap();
