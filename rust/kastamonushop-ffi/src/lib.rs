@@ -79,7 +79,7 @@ pub fn create_kastamonu_engine() -> Arc<KastamonuEngine> {
 #[uniffi::export]
 pub fn engine_version_info() -> String {
     format!(
-        "StonebridgeCraft 1.8.3.1 (PhotoCraft Core {} + wgpu 30 Vulkan/GLES)",
+        "StonebridgeCraft {} (PhotoCraft Vulkan GPU)",
         env!("CARGO_PKG_VERSION")
     )
 }

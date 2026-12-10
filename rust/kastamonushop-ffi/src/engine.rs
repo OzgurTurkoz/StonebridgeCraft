@@ -2480,157 +2480,6 @@ fn find_primary_photo_raster_layer(doc: &Document, active: Option<LayerId>) -> O
     chosen.map(|l| (l.id, l.locks.pixels))
 }
 
-/// Shared premultiplied-alpha 3-pass separable sliding-window box blur (O(1) per pixel, tiny scratch RAM).
-/// Premultiplying RGB by alpha prevents dark/white fringe halos on transparent PNG cutouts.
-fn box_blur_passes_inplace(data: &mut [f32], w: usize, h: usize, ch: usize, pass_r: usize, passes: usize) {
-    if pass_r == 0 || w < 2 || h < 2 || ch == 0 {
-        return;
-    }
-    let active_ch = ch.min(8);
-    let has_alpha = ch >= 4;
-    if has_alpha {
-        for px in data.chunks_exact_mut(ch) {
-            let a = px[3].clamp(0.0, 1.0);
-            px[0] *= a;
-            px[1] *= a;
-            px[2] *= a;
-        }
-    }
-    let mut line_buf = vec![0.0f32; w.max(h) * ch];
-    let mut acc = [0.0f32; 8];
-    let win = (2 * pass_r + 1) as f32;
-    let inv_win = 1.0 / win;
-
-    for _ in 0..passes {
-        for y in 0..h {
-            let row = y * w * ch;
-            for c in 0..active_ch {
-                let first = data[row + c];
-                acc[c] = first * (pass_r + 1) as f32;
-                for k in 1..=pass_r {
-                    acc[c] += data[row + k.min(w - 1) * ch + c];
-                }
-            }
-            for x in 0..w {
-                for c in 0..active_ch {
-                    line_buf[x * ch + c] = acc[c] * inv_win;
-                }
-                let add_x = (x + pass_r + 1).min(w - 1);
-                let sub_x = x.saturating_sub(pass_r);
-                for c in 0..active_ch {
-                    acc[c] += data[row + add_x * ch + c] - data[row + sub_x * ch + c];
-                }
-            }
-            data[row..(row + w * ch)].copy_from_slice(&line_buf[..(w * ch)]);
-        }
-
-        for x in 0..w {
-            for c in 0..active_ch {
-                let first = data[x * ch + c];
-                acc[c] = first * (pass_r + 1) as f32;
-                for k in 1..=pass_r {
-                    acc[c] += data[(k.min(h - 1) * w + x) * ch + c];
-                }
-            }
-            for y in 0..h {
-                for c in 0..active_ch {
-                    line_buf[y * ch + c] = acc[c] * inv_win;
-                }
-                let add_y = (y + pass_r + 1).min(h - 1);
-                let sub_y = y.saturating_sub(pass_r);
-                for c in 0..active_ch {
-                    acc[c] += data[(add_y * w + x) * ch + c] - data[(sub_y * w + x) * ch + c];
-                }
-            }
-            for y in 0..h {
-                let idx = (y * w + x) * ch;
-                for c in 0..active_ch {
-                    data[idx + c] = line_buf[y * ch + c];
-                }
-            }
-        }
-    }
-
-    if has_alpha {
-        for px in data.chunks_exact_mut(ch) {
-            let a = px[3].clamp(0.0, 1.0);
-            if a > 1e-4 {
-                let inv_a = 1.0 / a;
-                px[0] = (px[0] * inv_a).clamp(0.0, 1.0);
-                px[1] = (px[1] * inv_a).clamp(0.0, 1.0);
-                px[2] = (px[2] * inv_a).clamp(0.0, 1.0);
-            } else {
-                px[0] = 0.0;
-                px[1] = 0.0;
-                px[2] = 0.0;
-            }
-            px[3] = a;
-        }
-    }
-}
-
-fn run_sharpen_on_doc(doc: &mut Document, target_id: LayerId, amount: f32) {
-    let strength = (amount.clamp(0.0, 250.0) / 100.0) * 1.35;
-    if strength < 0.01 {
-        return;
-    }
-    let bounds = doc.bounds();
-    let w = doc.size.width as usize;
-    let h = doc.size.height as usize;
-    if w < 3 || h < 3 {
-        return;
-    }
-    let sel_mask: Option<Vec<f32>> = doc.selection.as_ref().and_then(|sel| {
-        if sel.content_bounds().is_empty() {
-            None
-        } else {
-            Some(sel.read_region(bounds))
-        }
-    });
-    let Some(layer) = doc.layers.iter_mut().find(|l| l.id == target_id) else {
-        return;
-    };
-    let LayerContent::Raster(surf) = &mut layer.content else {
-        return;
-    };
-    let ch = surf.format().channels();
-    let rgb_ch = ch.min(3);
-    let orig = surf.read_region(bounds);
-    if orig.len() < w * h * ch {
-        return;
-    }
-    // Resolution-invariant Unsharp Mask radius so 512px proxy and full-res match 100% identically
-    let usm_radius = ((w.max(h) as f32) * 0.0028).clamp(1.0, 8.0);
-    let pass_r = (usm_radius * 0.58).round().max(1.0) as usize;
-    let mut blurred = orig.clone();
-    box_blur_passes_inplace(&mut blurred, w, h, ch, pass_r, 2);
-
-    let mut out = orig.clone();
-    if let Some(mask) = sel_mask {
-        let m_ch = (mask.len() / (w * h)).max(1);
-        for i in 0..(w * h) {
-            let m = mask[i * m_ch].clamp(0.0, 1.0);
-            if m > 0.001 {
-                let base = i * ch;
-                let eff = strength * m;
-                for c in 0..rgb_ch {
-                    out[base + c] = (orig[base + c] + (orig[base + c] - blurred[base + c]) * eff).clamp(0.0, 1.0);
-                }
-            }
-        }
-    } else {
-        for i in 0..(w * h) {
-            let base = i * ch;
-            for c in 0..rgb_ch {
-                out[base + c] = (orig[base + c] + (orig[base + c] - blurred[base + c]) * strength).clamp(0.0, 1.0);
-            }
-        }
-    }
-    surf.write_region_par(bounds, &out);
-}
-
-
-
 fn build_shape_params(
     kind: &str,
     x0: f32,
@@ -5586,11 +5435,12 @@ impl KastamonuEngine {
                     _ => false,
                 };
 
-                let sel_mask: Option<Vec<f32>> = doc.selection.as_ref().and_then(|s| {
+                let _ = bounds;
+                let sel_surf: Option<Surface> = doc.selection.as_ref().and_then(|s| {
                     if s.content_bounds().is_empty() {
                         None
                     } else {
-                        Some(s.read_region(bounds))
+                        Some(s.clone())
                     }
                 });
 
@@ -5605,9 +5455,8 @@ impl KastamonuEngine {
                 }
 
                 #[allow(clippy::too_many_arguments)]
-                fn mirror_surface(
+                fn mirror_surface_strips(
                     surf: &mut Surface,
-                    bounds: Rect,
                     w: usize,
                     h: usize,
                     ax: isize,
@@ -5616,77 +5465,152 @@ impl KastamonuEngine {
                     mirror_x_left: bool,
                     mirror_y_bottom: bool,
                     mirror_y_top: bool,
-                    sel_mask: Option<&[f32]>,
+                    sel_surf: Option<&Surface>,
+                    lock_alpha: bool,
                 ) {
-                    let ch = surf.format().channels();
-                    let mut data = surf.read_region(bounds);
-                    let row_stride = w * ch;
-                    if data.len() < row_stride * h {
+                    const STRIP_H: usize = 128;
+                    let fmt = surf.format();
+                    let ch = fmt.channels();
+                    if ch == 0 {
                         return;
                     }
-                    let src_snap = data.clone();
-                    let m_ch = sel_mask
-                        .map(|m| (m.len() / (w * h)).max(1))
-                        .unwrap_or(1);
+                    let row_stride = w * ch;
+                    let color_ch = if lock_alpha && fmt.alpha && ch > 1 { ch - 1 } else { ch };
 
-                    let write_pixel = |data: &mut [f32], x: usize, y: usize, sx: usize, sy: usize| {
-                        let dst = y * row_stride + x * ch;
-                        let src = sy * row_stride + sx * ch;
-                        if let Some(mask) = sel_mask {
-                            let m = mask[(y * w + x) * m_ch].clamp(0.0, 1.0);
-                            if m <= 0.0001 {
+                    let blend_pixel = |dst_buf: &mut [f32],
+                                       dst: usize,
+                                       src_buf: &[f32],
+                                       src: usize,
+                                       m: f32| {
+                        if m <= 0.0001 {
+                            return;
+                        }
+                        if lock_alpha && fmt.alpha {
+                            let orig_alpha = dst_buf[dst + ch - 1];
+                            if orig_alpha <= 0.0 {
                                 return;
                             }
                             if m >= 0.9999 {
-                                data[dst..(dst + ch)].copy_from_slice(&src_snap[src..(src + ch)]);
+                                dst_buf[dst..(dst + color_ch)]
+                                    .copy_from_slice(&src_buf[src..(src + color_ch)]);
                             } else {
                                 let inv_m = 1.0 - m;
-                                for c in 0..ch {
-                                    data[dst + c] = src_snap[dst + c] * inv_m + src_snap[src + c] * m;
+                                for c in 0..color_ch {
+                                    dst_buf[dst + c] =
+                                        dst_buf[dst + c] * inv_m + src_buf[src + c] * m;
                                 }
                             }
+                            dst_buf[dst + ch - 1] = orig_alpha;
+                        } else if m >= 0.9999 {
+                            dst_buf[dst..(dst + ch)].copy_from_slice(&src_buf[src..(src + ch)]);
                         } else {
-                            data[dst..(dst + ch)].copy_from_slice(&src_snap[src..(src + ch)]);
+                            let inv_m = 1.0 - m;
+                            for c in 0..ch {
+                                dst_buf[dst + c] =
+                                    dst_buf[dst + c] * inv_m + src_buf[src + c] * m;
+                            }
                         }
                     };
 
-                    if mirror_x_right {
-                        for y in 0..h {
-                            for x in (ax as usize)..w {
-                                let sx = ping_pong_idx(2 * ax - 1 - x as isize, w as isize);
-                                write_pixel(&mut data, x, y, sx, y);
+                    if mirror_x_right || mirror_x_left {
+                        let x_range = if mirror_x_right {
+                            (ax as usize)..w
+                        } else {
+                            0..(ax as usize)
+                        };
+                        let mut y0 = 0usize;
+                        while y0 < h {
+                            let y1 = (y0 + STRIP_H).min(h);
+                            let sh = y1 - y0;
+                            let strip_rect = Rect::new(0, y0 as i32, w as i32, y1 as i32);
+                            let mut strip = surf.read_region(strip_rect);
+                            if strip.len() < row_stride * sh {
+                                y0 = y1;
+                                continue;
                             }
+                            let src_snap = strip.clone();
+                            let sel_strip = sel_surf.map(|s| s.read_region(strip_rect));
+                            let m_ch = sel_strip
+                                .as_ref()
+                                .map(|m| (m.len() / (w * sh).max(1)).max(1))
+                                .unwrap_or(1);
+
+                            for ly in 0..sh {
+                                let base = ly * row_stride;
+                                for x in x_range.clone() {
+                                    let sx = ping_pong_idx(2 * ax - 1 - x as isize, w as isize);
+                                    let dst = base + x * ch;
+                                    let src = base + sx * ch;
+                                    let m = sel_strip
+                                        .as_ref()
+                                        .map(|mask| mask[(ly * w + x) * m_ch].clamp(0.0, 1.0))
+                                        .unwrap_or(1.0);
+                                    blend_pixel(&mut strip, dst, &src_snap, src, m);
+                                }
+                            }
+                            surf.write_region_par(strip_rect, &strip);
+                            y0 = y1;
                         }
-                    } else if mirror_x_left {
-                        for y in 0..h {
-                            for x in 0..(ax as usize) {
-                                let sx = ping_pong_idx(2 * ax - 1 - x as isize, w as isize);
-                                write_pixel(&mut data, x, y, sx, y);
+                    } else if mirror_y_bottom || mirror_y_top {
+                        // O(1) CoW Arc<Tile> snapshot so destination writes never clobber source rows
+                        let src_surf = surf.clone();
+                        let (mut y0, y_end) = if mirror_y_bottom {
+                            (ay as usize, h)
+                        } else {
+                            (0usize, ay as usize)
+                        };
+                        while y0 < y_end {
+                            let y1 = (y0 + STRIP_H).min(y_end);
+                            let sh = y1 - y0;
+                            let dst_rect = Rect::new(0, y0 as i32, w as i32, y1 as i32);
+                            let mut dst_strip = surf.read_region(dst_rect);
+                            if dst_strip.len() < row_stride * sh {
+                                y0 = y1;
+                                continue;
                             }
-                        }
-                    } else if mirror_y_bottom {
-                        for y in (ay as usize)..h {
-                            let sy = ping_pong_idx(2 * ay - 1 - y as isize, h as isize);
-                            for x in 0..w {
-                                write_pixel(&mut data, x, y, x, sy);
+                            let src_ys: Vec<usize> = (y0..y1)
+                                .map(|y| ping_pong_idx(2 * ay - 1 - y as isize, h as isize))
+                                .collect();
+                            let src_min_y = src_ys.iter().copied().min().unwrap_or(0);
+                            let src_max_y = src_ys.iter().copied().max().unwrap_or(0) + 1;
+                            let src_rect = Rect::new(0, src_min_y as i32, w as i32, src_max_y as i32);
+                            let src_strip = src_surf.read_region(src_rect);
+                            if src_strip.len() < row_stride * (src_max_y - src_min_y) {
+                                y0 = y1;
+                                continue;
                             }
-                        }
-                    } else if mirror_y_top {
-                        for y in 0..(ay as usize) {
-                            let sy = ping_pong_idx(2 * ay - 1 - y as isize, h as isize);
-                            for x in 0..w {
-                                write_pixel(&mut data, x, y, x, sy);
+                            let sel_strip = sel_surf.map(|s| s.read_region(dst_rect));
+                            let m_ch = sel_strip
+                                .as_ref()
+                                .map(|m| (m.len() / (w * sh).max(1)).max(1))
+                                .unwrap_or(1);
+
+                            for (ly, &sy) in src_ys.iter().enumerate() {
+                                let dst_base = ly * row_stride;
+                                let src_base = (sy - src_min_y) * row_stride;
+                                for x in 0..w {
+                                    let m = sel_strip
+                                        .as_ref()
+                                        .map(|mask| mask[(ly * w + x) * m_ch].clamp(0.0, 1.0))
+                                        .unwrap_or(1.0);
+                                    blend_pixel(
+                                        &mut dst_strip,
+                                        dst_base + x * ch,
+                                        &src_strip,
+                                        src_base + x * ch,
+                                        m,
+                                    );
+                                }
                             }
+                            surf.write_region_par(dst_rect, &dst_strip);
+                            y0 = y1;
                         }
                     }
-
-                    surf.write_region_par(bounds, &data);
                 }
 
                 #[allow(clippy::too_many_arguments)]
                 fn mirror_layers_recursive(
                     layers: &mut [Layer],
-                    bounds: Rect,
                     w: usize,
                     h: usize,
                     ax: isize,
@@ -5695,17 +5619,17 @@ impl KastamonuEngine {
                     mirror_x_left: bool,
                     mirror_y_bottom: bool,
                     mirror_y_top: bool,
-                    sel_mask: Option<&[f32]>,
+                    sel_surf: Option<&Surface>,
                 ) {
                     for layer in layers.iter_mut() {
                         if !layer.visible || layer.locks.all || layer.locks.pixels {
                             continue;
                         }
+                        let lock_transparency = layer.locks.transparency;
                         match &mut layer.content {
                             LayerContent::Group(g) => {
                                 mirror_layers_recursive(
                                     &mut g.children,
-                                    bounds,
                                     w,
                                     h,
                                     ax,
@@ -5714,13 +5638,13 @@ impl KastamonuEngine {
                                     mirror_x_left,
                                     mirror_y_bottom,
                                     mirror_y_top,
-                                    sel_mask,
+                                    sel_surf,
                                 );
                             }
                             LayerContent::Raster(surf) => {
-                                mirror_surface(
+                                let lock_alpha = lock_transparency && surf.format().alpha;
+                                mirror_surface_strips(
                                     surf,
-                                    bounds,
                                     w,
                                     h,
                                     ax,
@@ -5729,13 +5653,13 @@ impl KastamonuEngine {
                                     mirror_x_left,
                                     mirror_y_bottom,
                                     mirror_y_top,
-                                    sel_mask,
+                                    sel_surf,
+                                    lock_alpha,
                                 );
-                                if sel_mask.is_none() {
+                                if sel_surf.is_none() {
                                     if let Some(mask) = layer.mask.as_mut().filter(|m| m.linked && m.enabled) {
-                                        mirror_surface(
+                                        mirror_surface_strips(
                                             &mut mask.surface,
-                                            bounds,
                                             w,
                                             h,
                                             ax,
@@ -5745,6 +5669,7 @@ impl KastamonuEngine {
                                             mirror_y_bottom,
                                             mirror_y_top,
                                             None,
+                                            false,
                                         );
                                     }
                                 }
@@ -5756,7 +5681,6 @@ impl KastamonuEngine {
 
                 mirror_layers_recursive(
                     &mut doc.layers,
-                    bounds,
                     w,
                     h,
                     ax,
@@ -5765,7 +5689,7 @@ impl KastamonuEngine {
                     mirror_x_left,
                     mirror_y_bottom,
                     mirror_y_top,
-                    sel_mask.as_deref(),
+                    sel_surf.as_ref(),
                 );
                 Ok(())
             })
@@ -5796,7 +5720,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    /// Low-memory resolution-invariant Unsharp Mask sharpen with transparency & selection-mask parity.
+    /// Tiled upstream Unsharp Mask sharpen (`filter.sharpen.unsharpMask`) with transparency, lock & selection parity.
     pub fn apply_sharpen_fast(&self, amount: f32) -> Result<DocumentInfo, EngineError> {
         let amt = amount.clamp(0.0, 250.0);
         let mut guard = self.core.lock();
@@ -5804,16 +5728,15 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
-        let before_past = history_past_len(&guard.session);
-        let target_id = prepare_commit_target_for_filter(&mut guard.session, all_layers, true)?;
-        if let Err(e) = guard.session.edit("Keskinleştirme", |doc, _| {
-            run_sharpen_on_doc(doc, target_id, amt);
-            Ok(())
-        }) {
-            rollback_history_to(&mut guard.session, before_past);
-            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        if amt >= 0.5 {
+            execute_filter_cmd_with_target(
+                &mut guard.session,
+                all_layers,
+                "filter.sharpen.unsharpMask",
+                json!({ "amount": amt as f64, "radius": 1.5, "threshold": 0 }),
+                Some("Keskinleştirme"),
+            )?;
         }
-        collapse_history_since(&mut guard.session, before_past, Some("Keskinleştirme"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -5950,13 +5873,16 @@ impl KastamonuEngine {
             return Ok(());
         };
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-        if amount > 0.5 {
-            if let Some(tid) = ps.active().and_then(|ds| ds.active_layer()) {
-                let _ = ps.edit("Proxy Sharpen", |doc, _| {
-                    run_sharpen_on_doc(doc, tid, amount);
-                    Ok(())
-                });
-            }
+        let amt = amount.clamp(0.0, 250.0);
+        if amt >= 0.5 {
+            let _ = ps.execute(
+                "filter.sharpen.unsharpMask",
+                json!({
+                    "amount": amt as f64,
+                    "radius": (1.5 * proxy.scale as f64).clamp(0.4, 3.0),
+                    "threshold": 0
+                }),
+            );
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -26769,5 +26695,136 @@ LUT_3D_SIZE 2
             unlocked_surf.sample_channel(48, 48, 0) < 0.01 && unlocked_surf.sample_channel(48, 48, 2) > 0.99,
             "unlocked layer right-bottom outside selection must remain BLUE"
         );
+    }
+
+    #[test]
+    fn test_v300_sharpen_uses_upstream_and_respects_selection() {
+        let eng = test_engine();
+        eng.new_document("SharpenSel.png".into(), 64, 64).unwrap();
+        {
+            let mut g = eng.core.lock();
+            // Soft horizontal step edge across all rows (left 0.3, right 0.7) at x=16 and x=48
+            g.session
+                .edit("Paint Edges", |doc, _| {
+                    let Some(LayerContent::Raster(surf)) = doc.layers.last_mut().map(|l| &mut l.content) else {
+                        return Ok(());
+                    };
+                    let mut buf = vec![0u8; 64 * 64 * 4];
+                    for y in 0..64 {
+                        for x in 0..64 {
+                            let v: u8 = if (x >= 16 && x < 24) || (x >= 48 && x < 56) { 180 } else { 80 };
+                            let i = (y * 64 + x) * 4;
+                            buf[i] = v;
+                            buf[i + 1] = v;
+                            buf[i + 2] = v;
+                            buf[i + 3] = 255;
+                        }
+                    }
+                    *surf = Surface::from_interleaved(PixelFormat::RGBA8, Rect::new(0, 0, 64, 64), &buf);
+                    Ok(())
+                })
+                .unwrap();
+            // Select only left half [0..32, 0..64]
+            g.session
+                .execute("select.rect", json!({ "x": 0, "y": 0, "width": 32, "height": 64 }))
+                .unwrap();
+        }
+
+        eng.apply_sharpen_fast(120.0).unwrap();
+
+        let g = eng.core.lock();
+        let doc = g.session.active().unwrap().doc();
+        let surf = doc.layers.last().unwrap().surface().unwrap();
+        // Inside selection at bright side of step edge (x=16, y=32): sharpened above original 180/255 (~0.706)
+        let inside_edge = surf.sample_channel(16, 32, 0);
+        assert!(
+            inside_edge > (180.0 / 255.0) + 0.03,
+            "inside selection edge must be sharpened: got {inside_edge}"
+        );
+        // Outside selection at identical step edge (x=48, y=32): must remain exactly 180/255
+        let outside_edge = surf.sample_channel(48, 32, 0);
+        assert!(
+            (outside_edge - (180.0 / 255.0)).abs() < 0.01,
+            "outside selection must remain untouched: got {outside_edge}"
+        );
+    }
+
+    #[test]
+    fn test_v300_mirror_respects_transparency_lock() {
+        let eng = test_engine();
+        eng.new_document("MirrorTransLock.png".into(), 64, 64).unwrap();
+        let lid = {
+            let mut g = eng.core.lock();
+            let mut target_id = LayerId(0);
+            g.session
+                .edit("Setup Transparent Locked Layer", |doc, active| {
+                    doc.layers.clear();
+                    let mut buf = vec![0u8; 64 * 64 * 4];
+                    for y in 0..64 {
+                        for x in 0..64 {
+                            let i = (y * 64 + x) * 4;
+                            if x < 32 {
+                                // Left half: opaque RED (alpha=255)
+                                buf[i] = 255;
+                                buf[i + 3] = 255;
+                            } else if y < 32 {
+                                // Right-top: semi-transparent BLUE (alpha=128)
+                                buf[i + 2] = 255;
+                                buf[i + 3] = 128;
+                            } else {
+                                // Right-bottom: fully transparent (alpha=0)
+                                buf[i] = 0;
+                                buf[i + 1] = 0;
+                                buf[i + 2] = 0;
+                                buf[i + 3] = 0;
+                            }
+                        }
+                    }
+                    let mut layer = Layer::new(
+                        "Şeffaflık Kilitli",
+                        LayerContent::Raster(Surface::from_interleaved(
+                            PixelFormat::RGBA8,
+                            Rect::new(0, 0, 64, 64),
+                            &buf,
+                        )),
+                    );
+                    layer.locks.transparency = true;
+                    target_id = layer.id;
+                    doc.layers.push(layer);
+                    *active = Some(target_id);
+                    Ok(())
+                })
+                .unwrap();
+            target_id
+        };
+
+        eng.apply_photo_mirror("enine_auto".into(), 0.5).unwrap();
+
+        let g = eng.core.lock();
+        let doc = g.session.active().unwrap().doc();
+        let surf = doc.layer(lid).unwrap().surface().unwrap();
+
+        // Right-top (x=48, y=16): color mirrored to RED, but original alpha (~128/255) preserved!
+        assert!(
+            surf.sample_channel(48, 16, 0) > 0.95,
+            "semi-transparent pixel RGB should be mirrored to RED"
+        );
+        assert!(
+            (surf.sample_channel(48, 16, 3) - (128.0 / 255.0)).abs() < 0.02,
+            "original alpha 128/255 must be preserved, got {}",
+            surf.sample_channel(48, 16, 3)
+        );
+        // Right-bottom (x=48, y=48): fully transparent pixel must remain alpha=0.0 and RGB=0.0
+        assert!(
+            surf.sample_channel(48, 48, 3) <= 0.001 && surf.sample_channel(48, 48, 0) <= 0.001,
+            "fully transparent pixel must remain untouched under transparency lock"
+        );
+    }
+
+    #[test]
+    fn test_v300_engine_version_matches_cargo() {
+        let ver = crate::engine_version_info();
+        assert!(ver.contains("3.0.0"), "engine_version_info must contain 3.0.0, got: {ver}");
+        assert!(!ver.contains("1.8.3.1"), "engine_version_info must not contain legacy 1.8.3.1, got: {ver}");
     }
 }

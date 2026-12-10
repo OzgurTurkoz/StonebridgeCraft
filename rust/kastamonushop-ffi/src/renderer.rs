@@ -97,6 +97,7 @@ struct ViewportUniforms {
     sel_info: [f32; 4],
     curve_pts: [f32; 4],
     curve_ends: [f32; 4],
+    doc_tex_window: [f32; 4],
 }
 
 pub struct VulkanRenderer {
@@ -117,6 +118,8 @@ pub struct VulkanRenderer {
     is_quick_mask: bool,
     cached_blit_bg: Option<wgpu::BindGroup>,
     doc_tex_size: (u32, u32),
+    doc_tex_window_rect: Rect,
+    doc_tex_window_uv: [f32; 4],
     display_doc_size: (u32, u32),
     last_rendered_gen: u64,
     last_sel_gen: u64,
@@ -154,9 +157,12 @@ impl VulkanRenderer {
             adapter.get_info().backend
         );
 
+        let acc_format = Compositor::preferred_acc_format(&adapter);
+        let sampling = resolve_doc_sampling_config(acc_format, adapter.features());
+
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("stonebridgecraft_gpu"),
-            required_features: wgpu::Features::empty(),
+            required_features: sampling.required_features,
             required_limits: adapter.limits(),
             ..Default::default()
         }))
@@ -190,7 +196,6 @@ impl VulkanRenderer {
         config.desired_maximum_frame_latency = 2;
         surface.configure(&device, &config);
 
-        let acc_format = Compositor::preferred_acc_format(&adapter);
         let mut compositor = Compositor::try_new_with_format(&device, acc_format)
             .map_err(|e| format!("Compositor init failed ({acc_format:?}): {e:?}"))?;
         // Mobile-safe GPU cache budget (128 MB instead of desktop 1+ GB) to prevent Android LMK crashes
@@ -219,7 +224,7 @@ impl VulkanRenderer {
                         binding: 1,
                         visibility: wgpu::ShaderStages::FRAGMENT,
                         ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            sample_type: wgpu::TextureSampleType::Float { filterable: sampling.can_filter_doc },
                             view_dimension: wgpu::TextureViewDimension::D2,
                             multisampled: false,
                         },
@@ -228,14 +233,14 @@ impl VulkanRenderer {
                     wgpu::BindGroupLayoutEntry {
                         binding: 2,
                         visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                        ty: wgpu::BindingType::Sampler(sampling.sampler_binding_type),
                         count: None,
                     },
                     wgpu::BindGroupLayoutEntry {
                         binding: 3,
                         visibility: wgpu::ShaderStages::FRAGMENT,
                         ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            sample_type: wgpu::TextureSampleType::Float { filterable: sampling.can_filter_doc },
                             view_dimension: wgpu::TextureViewDimension::D2,
                             multisampled: false,
                         },
@@ -279,7 +284,7 @@ impl VulkanRenderer {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("doc_nearest_sampler"),
             mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Linear,
+            min_filter: sampling.min_filter,
             ..Default::default()
         });
 
@@ -295,6 +300,7 @@ impl VulkanRenderer {
             sel_info: [0.0, 1.0, 1.0, 0.0],
             curve_pts: [0.25, 0.50, 0.75, 0.0],
             curve_ends: [0.0, 1.0, 0.0, 0.0],
+            doc_tex_window: [0.0, 0.0, 1.0, 1.0],
         };
         let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("viewport_uniforms"),
@@ -344,6 +350,8 @@ impl VulkanRenderer {
             is_quick_mask: false,
             cached_blit_bg: None,
             doc_tex_size: (0, 0),
+            doc_tex_window_rect: Rect::EMPTY,
+            doc_tex_window_uv: [0.0, 0.0, 1.0, 1.0],
             display_doc_size: (1, 1),
             last_rendered_gen: 0,
             last_sel_gen: u64::MAX,
@@ -430,6 +438,7 @@ impl VulkanRenderer {
                 if preview.curve_enabled { 1.0 } else { 0.0 },
             ],
             curve_ends: [preview.curve_black, preview.curve_white, preview.color_blindness_mode as f32, 0.0],
+            doc_tex_window: self.doc_tex_window_uv,
         };
         self.queue
             .write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&uniforms));
@@ -491,8 +500,31 @@ impl VulkanRenderer {
         self.display_doc_size = (display_size.0.max(1), display_size.1.max(1));
         let mut need_full = force_full || self.doc_texture.is_none();
 
-        let max_dim = self.device.limits().max_texture_dimension_2d.min(4096);
-        let (tex_w, tex_h) = compute_target_doc_tex_size(doc_w, doc_h, max_dim);
+        let max_dim = self.device.limits().max_texture_dimension_2d.max(2048);
+        let tex_w = doc_w.min(max_dim);
+        let tex_h = doc_h.min(max_dim);
+        let viewport_rect = if doc_w > max_dim || doc_h > max_dim {
+            let cw = self.config.width.max(1) as f32;
+            let ch = self.config.height.max(1) as f32;
+            let zoom = camera.zoom.max(0.01);
+            let c = (-camera.rotation_rad).cos();
+            let s = (-camera.rotation_rad).sin();
+            let p_x = -camera.pan_x;
+            let p_y = -camera.pan_y;
+            let center_doc_x = (p_x * c - p_y * s) / zoom + doc_w as f32 * 0.5;
+            let center_doc_y = (p_x * s + p_y * c) / zoom + doc_h as f32 * 0.5;
+            let _ = (cw, ch);
+            let ox = (center_doc_x - tex_w as f32 * 0.5)
+                .round()
+                .clamp(0.0, (doc_w - tex_w) as f32) as i32;
+            let oy = (center_doc_y - tex_h as f32 * 0.5)
+                .round()
+                .clamp(0.0, (doc_h - tex_h) as f32) as i32;
+            Rect::new(ox, oy, ox + tex_w as i32, oy + tex_h as i32)
+        } else {
+            Rect::new(0, 0, doc_w as i32, doc_h as i32)
+        };
+
         if self.doc_tex_size != (tex_w, tex_h) || self.doc_texture.is_none() {
             let tex = self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("stonebridgecraft_doc_composite"),
@@ -510,50 +542,35 @@ impl VulkanRenderer {
             });
             self.doc_texture = Some(tex);
             self.doc_tex_size = (tex_w, tex_h);
+            self.doc_tex_window_rect = Rect::EMPTY;
             self.rebuild_blit_bind_group();
             self.last_rendered_gen = 0;
             need_full = true;
         }
 
-        if self.last_rendered_gen != generation || need_full {
+        let window_changed = self.doc_tex_window_rect != viewport_rect;
+        if self.last_rendered_gen != generation || need_full || window_changed {
             if let Some(target_tex) = &self.doc_texture {
-                let is_downsampled = tex_w < doc_w || tex_h < doc_h;
-                let scaled_doc_holder = if is_downsampled {
-                    let mut ps = photocraft_engine::Session::new();
-                    ps.add_document(doc.clone(), None);
-                    ps.set_active(0);
-                    let _ = ps.execute(
-                        "image.imageSize",
-                        serde_json::json!({
-                            "width": tex_w,
-                            "height": tex_h,
-                            "resample": "bilinear"
-                        }),
-                    );
-                    ps.active().map(|ds| std::sync::Arc::clone(ds.doc()))
-                } else {
-                    None
-                };
-                let render_doc: &Document = scaled_doc_holder.as_deref().unwrap_or(doc);
-                let bounds = render_doc.bounds();
-                let region = if need_full || is_downsampled {
-                    bounds
+                let region = if need_full || window_changed {
+                    viewport_rect
                 } else {
                     match dirty_rect {
-                        Some(r) if !r.is_empty() => r.intersect(&bounds),
-                        _ => bounds,
+                        Some(r) if !r.is_empty() => r.intersect(&viewport_rect),
+                        _ => viewport_rect,
                     }
                 };
                 if !region.is_empty() {
                     let (tex_w, tex_h) = self.doc_tex_size;
+                    let win_x0 = viewport_rect.x0;
+                    let win_y0 = viewport_rect.y0;
                     match self.compositor.render(
                         &self.device,
                         &self.queue,
-                        render_doc,
+                        doc,
                         region,
                         |encoder, chunk| {
-                            let dst_x = chunk.rect.x0.max(0) as u32;
-                            let dst_y = chunk.rect.y0.max(0) as u32;
+                            let dst_x = (chunk.rect.x0 - win_x0).max(0) as u32;
+                            let dst_y = (chunk.rect.y0 - win_y0).max(0) as u32;
                             let copy_w = (chunk.rect.width() as u32)
                                 .min(tex_w.saturating_sub(dst_x));
                             let copy_h = (chunk.rect.height() as u32)
@@ -588,6 +605,13 @@ impl VulkanRenderer {
                     ) {
                         Ok(_) => {
                             self.last_rendered_gen = generation;
+                            self.doc_tex_window_rect = viewport_rect;
+                            self.doc_tex_window_uv = [
+                                viewport_rect.x0 as f32 / doc_w as f32,
+                                viewport_rect.y0 as f32 / doc_h as f32,
+                                (viewport_rect.width().max(1) as f32 / doc_w as f32).max(1e-6),
+                                (viewport_rect.height().max(1) as f32 / doc_h as f32).max(1e-6),
+                            ];
                         }
                         Err(e) => {
                             return Err(format!("compositor render hatası: {e}"));
@@ -595,6 +619,13 @@ impl VulkanRenderer {
                     }
                 } else {
                     self.last_rendered_gen = generation;
+                    self.doc_tex_window_rect = viewport_rect;
+                    self.doc_tex_window_uv = [
+                        viewport_rect.x0 as f32 / doc_w as f32,
+                        viewport_rect.y0 as f32 / doc_h as f32,
+                        (viewport_rect.width().max(1) as f32 / doc_w as f32).max(1e-6),
+                        (viewport_rect.height().max(1) as f32 / doc_h as f32).max(1e-6),
+                    ];
                 }
             }
         }
@@ -737,9 +768,80 @@ pub(crate) fn compute_target_doc_tex_size(doc_w: u32, doc_h: u32, max_dim: u32) 
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DocSamplingConfig {
+    pub can_filter_doc: bool,
+    pub required_features: wgpu::Features,
+    pub sampler_binding_type: wgpu::SamplerBindingType,
+    pub min_filter: wgpu::FilterMode,
+}
+
+pub(crate) fn resolve_doc_sampling_config(
+    acc_format: wgpu::TextureFormat,
+    adapter_features: wgpu::Features,
+) -> DocSamplingConfig {
+    let supports_f32_filter = adapter_features.contains(wgpu::Features::FLOAT32_FILTERABLE);
+    let can_filter_doc = acc_format != wgpu::TextureFormat::Rgba32Float || supports_f32_filter;
+    let required_features =
+        if acc_format == wgpu::TextureFormat::Rgba32Float && supports_f32_filter {
+            wgpu::Features::FLOAT32_FILTERABLE
+        } else {
+            wgpu::Features::empty()
+        };
+    let sampler_binding_type = if can_filter_doc {
+        wgpu::SamplerBindingType::Filtering
+    } else {
+        wgpu::SamplerBindingType::NonFiltering
+    };
+    let min_filter = if can_filter_doc {
+        wgpu::FilterMode::Linear
+    } else {
+        wgpu::FilterMode::Nearest
+    };
+    DocSamplingConfig {
+        can_filter_doc,
+        required_features,
+        sampler_binding_type,
+        min_filter,
+    }
+}
+
 #[cfg(test)]
 mod v2999_renderer_tests {
-    use super::compute_target_doc_tex_size;
+    use super::{compute_target_doc_tex_size, resolve_doc_sampling_config};
+
+    #[test]
+    fn test_v300_doc_sampling_config_matches_filterable_rules() {
+        // Rgba32Float WITHOUT FLOAT32_FILTERABLE -> NonFiltering + Nearest, empty required_features
+        let cfg_no_f32 = resolve_doc_sampling_config(
+            wgpu::TextureFormat::Rgba32Float,
+            wgpu::Features::empty(),
+        );
+        assert!(!cfg_no_f32.can_filter_doc);
+        assert_eq!(cfg_no_f32.required_features, wgpu::Features::empty());
+        assert_eq!(cfg_no_f32.sampler_binding_type, wgpu::SamplerBindingType::NonFiltering);
+        assert_eq!(cfg_no_f32.min_filter, wgpu::FilterMode::Nearest);
+
+        // Rgba32Float WITH FLOAT32_FILTERABLE -> Filtering + Linear, requests FLOAT32_FILTERABLE
+        let cfg_f32 = resolve_doc_sampling_config(
+            wgpu::TextureFormat::Rgba32Float,
+            wgpu::Features::FLOAT32_FILTERABLE,
+        );
+        assert!(cfg_f32.can_filter_doc);
+        assert_eq!(cfg_f32.required_features, wgpu::Features::FLOAT32_FILTERABLE);
+        assert_eq!(cfg_f32.sampler_binding_type, wgpu::SamplerBindingType::Filtering);
+        assert_eq!(cfg_f32.min_filter, wgpu::FilterMode::Linear);
+
+        // Rgba16Float without FLOAT32_FILTERABLE -> Filtering + Linear, empty required_features
+        let cfg_f16 = resolve_doc_sampling_config(
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::Features::empty(),
+        );
+        assert!(cfg_f16.can_filter_doc);
+        assert_eq!(cfg_f16.required_features, wgpu::Features::empty());
+        assert_eq!(cfg_f16.sampler_binding_type, wgpu::SamplerBindingType::Filtering);
+        assert_eq!(cfg_f16.min_filter, wgpu::FilterMode::Linear);
+    }
 
     #[test]
     fn test_v2999_doc_tex_size_caps_at_4096_and_avoids_realloc_loop() {
