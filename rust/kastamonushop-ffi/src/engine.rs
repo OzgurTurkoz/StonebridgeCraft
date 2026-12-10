@@ -6852,7 +6852,7 @@ impl KastamonuEngine {
             Rect::new(0, 0, pw as i32, ph as i32),
             &flat,
         );
-        let mut preview_doc = if all_layers {
+        let preview_doc = if all_layers {
             let mut d = Document::new(
                 "Liquify Preview".to_string(),
                 Size::new(pw as u32, ph as u32),
@@ -27287,7 +27287,7 @@ LUT_3D_SIZE 2
             let g = eng.core.lock();
             let doc = g.session.active().unwrap().doc();
             doc.layers.iter().map(|l| {
-                let mut tmp = Document::new("tmp".into(), doc.size, ColorMode::Rgb, SampleType::U8);
+                let mut tmp = Document::new("tmp", doc.size, ColorMode::Rgb, SampleType::U8);
                 tmp.layers.push(l.clone());
                 let fl = photocraft_compose::flatten(&tmp);
                 fl.px.iter().flat_map(|p| [(p[0]*255.0) as u8, (p[1]*255.0) as u8, (p[2]*255.0) as u8, (p[3]*255.0) as u8]).collect()
@@ -27310,7 +27310,7 @@ LUT_3D_SIZE 2
             let g = eng.core.lock();
             let doc = g.session.active().unwrap().doc();
             doc.layers.iter().map(|l| {
-                let mut tmp = Document::new("tmp".into(), doc.size, ColorMode::Rgb, SampleType::U8);
+                let mut tmp = Document::new("tmp", doc.size, ColorMode::Rgb, SampleType::U8);
                 tmp.layers.push(l.clone());
                 let fl = photocraft_compose::flatten(&tmp);
                 fl.px.iter().flat_map(|p| [(p[0]*255.0) as u8, (p[1]*255.0) as u8, (p[2]*255.0) as u8, (p[3]*255.0) as u8]).collect()
@@ -27327,7 +27327,7 @@ LUT_3D_SIZE 2
             let g = eng.core.lock();
             let doc = g.session.active().unwrap().doc();
             doc.layers.iter().map(|l| {
-                let mut tmp = Document::new("tmp".into(), doc.size, ColorMode::Rgb, SampleType::U8);
+                let mut tmp = Document::new("tmp", doc.size, ColorMode::Rgb, SampleType::U8);
                 tmp.layers.push(l.clone());
                 let fl = photocraft_compose::flatten(&tmp);
                 fl.px.iter().flat_map(|p| [(p[0]*255.0) as u8, (p[1]*255.0) as u8, (p[2]*255.0) as u8, (p[3]*255.0) as u8]).collect()
