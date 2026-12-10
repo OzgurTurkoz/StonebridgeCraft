@@ -2938,6 +2938,21 @@ fn write_proxy_target_surface(
     proxy.session = ps;
 }
 
+fn flatten_to_surface(doc: &Document) -> Surface {
+    let flat = photocraft_compose::flatten(doc);
+    let w = doc.size.width.max(1) as i32;
+    let h = doc.size.height.max(1) as i32;
+    let mut bytes = Vec::with_capacity(flat.px.len() * 4);
+    for p in &flat.px {
+        bytes.push((p[0].clamp(0.0, 1.0) * 255.0).round() as u8);
+        bytes.push((p[1].clamp(0.0, 1.0) * 255.0).round() as u8);
+        bytes.push((p[2].clamp(0.0, 1.0) * 255.0).round() as u8);
+        bytes.push((p[3].clamp(0.0, 1.0) * 255.0).round() as u8);
+    }
+    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+    Surface::from_interleaved(fmt, Rect::new(0, 0, w, h), &bytes)
+}
+
 fn run_puppet_warp_all_layers_on_session(
     session: &mut Session,
     warp: &photocraft_algo::puppet::PuppetWarp,
@@ -2955,7 +2970,7 @@ fn run_puppet_warp_all_layers_on_session(
                 detail: "Kukla bükme uygulanacak görünür katman bulunamadı".into(),
             });
         }
-        let flat = photocraft_compose::flatten(doc);
+        let flat = flatten_to_surface(doc);
         let ub = flat.content_bounds();
         (targets, flat, ub)
     };
@@ -5084,7 +5099,7 @@ impl KastamonuEngine {
         let doc = ds.doc();
         let flat_holder;
         let (surf, bounds): (&Surface, Rect) = if all_layers {
-            flat_holder = photocraft_compose::flatten(doc);
+            flat_holder = flatten_to_surface(doc);
             let ub = flat_holder.content_bounds();
             if ub.is_empty() {
                 return Ok(Vec::new());
@@ -6751,7 +6766,7 @@ impl KastamonuEngine {
                 let first_id = targets.first().copied().ok_or_else(|| EngineError::CommandFailed {
                     detail: "Sıvılaştırma uygulanacak görünür katman bulunamadı".into(),
                 })?;
-                let flat = photocraft_compose::flatten(doc);
+                let flat = flatten_to_surface(doc);
                 (
                     first_id,
                     doc.bounds(),
@@ -6802,7 +6817,7 @@ impl KastamonuEngine {
                                 LayerContent::Raster(rs) => Some(rs.clone()),
                                 _ => None,
                             })
-                            .unwrap_or_else(|| photocraft_compose::flatten(doc))
+                            .unwrap_or_else(|| flatten_to_surface(doc))
                     }
                     _ => {
                         return Err(EngineError::CommandFailed {
@@ -27261,15 +27276,18 @@ LUT_3D_SIZE 2
                 Ok(())
             }).unwrap();
         }
-        eng.add_shape_pro("rect".into(), 20.0, 20.0, 44.0, 44.0, "#00FF00".into(), "".into(), 0.0, 0.0, 4).unwrap();
-        eng.add_or_edit_text_layer(None, "AB".into(), 32.0, 32.0, 18.0, "#0000FF".into(), "sans".into(), "left".into()).unwrap();
+        eng.create_shape_layer("rect".into(), 20.0, 20.0, 44.0, 44.0, "#00FF00".into(), "".into(), 0.0, 0.0, 4).unwrap();
+        eng.add_or_edit_text_layer(
+            None, "AB".into(), 32.0, 32.0, 18.0, "#0000FF".into(), "left".into(), "".into(),
+            false, false, false, false, "normal".into(), 100.0, 100.0, 0.0, 1.2, false, "none".into(), 0.0, 0.0, 0.0
+        ).unwrap();
 
         assert_eq!(eng.get_layers().unwrap().len(), 3);
         let before_hashes: Vec<Vec<u8>> = {
             let g = eng.core.lock();
             let doc = g.session.active().unwrap().doc();
             doc.layers.iter().map(|l| {
-                let mut tmp = Document::new("tmp".into(), doc.size, doc.color_mode, doc.depth);
+                let mut tmp = Document::new("tmp".into(), doc.size, ColorMode::Rgb, SampleType::U8);
                 tmp.layers.push(l.clone());
                 let fl = photocraft_compose::flatten(&tmp);
                 fl.px.iter().flat_map(|p| [(p[0]*255.0) as u8, (p[1]*255.0) as u8, (p[2]*255.0) as u8, (p[3]*255.0) as u8]).collect()
@@ -27292,7 +27310,7 @@ LUT_3D_SIZE 2
             let g = eng.core.lock();
             let doc = g.session.active().unwrap().doc();
             doc.layers.iter().map(|l| {
-                let mut tmp = Document::new("tmp".into(), doc.size, doc.color_mode, doc.depth);
+                let mut tmp = Document::new("tmp".into(), doc.size, ColorMode::Rgb, SampleType::U8);
                 tmp.layers.push(l.clone());
                 let fl = photocraft_compose::flatten(&tmp);
                 fl.px.iter().flat_map(|p| [(p[0]*255.0) as u8, (p[1]*255.0) as u8, (p[2]*255.0) as u8, (p[3]*255.0) as u8]).collect()
@@ -27309,7 +27327,7 @@ LUT_3D_SIZE 2
             let g = eng.core.lock();
             let doc = g.session.active().unwrap().doc();
             doc.layers.iter().map(|l| {
-                let mut tmp = Document::new("tmp".into(), doc.size, doc.color_mode, doc.depth);
+                let mut tmp = Document::new("tmp".into(), doc.size, ColorMode::Rgb, SampleType::U8);
                 tmp.layers.push(l.clone());
                 let fl = photocraft_compose::flatten(&tmp);
                 fl.px.iter().flat_map(|p| [(p[0]*255.0) as u8, (p[1]*255.0) as u8, (p[2]*255.0) as u8, (p[3]*255.0) as u8]).collect()
@@ -27340,9 +27358,12 @@ LUT_3D_SIZE 2
                 Ok(())
             }).unwrap();
         }
-        eng.add_or_edit_text_layer(None, "Hi".into(), 32.0, 32.0, 20.0, "#00FF00".into(), "sans".into(), "left".into()).unwrap();
+        eng.add_or_edit_text_layer(
+            None, "Hi".into(), 32.0, 32.0, 20.0, "#00FF00".into(), "left".into(), "".into(),
+            false, false, false, false, "normal".into(), 100.0, 100.0, 0.0, 1.2, false, "none".into(), 0.0, 0.0, 0.0
+        ).unwrap();
         let text_id = eng.get_layers().unwrap().last().unwrap().id;
-        eng.set_layer_visible(text_id, false).unwrap();
+        eng.set_layer_visibility(text_id, false).unwrap();
         eng.select_layer(text_id).unwrap();
 
         eng.set_effect_target_all_layers(false).unwrap();
@@ -27350,7 +27371,7 @@ LUT_3D_SIZE 2
         assert!(hidden_res.is_err(), "begin_liquify_session on hidden layer must fail instead of hijacking Background");
 
         // Now test all_layers == true with 2 visible raster layers
-        eng.delete_layer(text_id).unwrap();
+        eng.delete_layer_by_id(text_id).unwrap();
         eng.add_layer("TopGreen".into()).unwrap();
         {
             let mut g = eng.core.lock();
@@ -27401,7 +27422,10 @@ LUT_3D_SIZE 2
     fn test_v302_rotated_text_bg_does_not_grow_on_reapply() {
         let eng = test_engine();
         eng.new_document("v302_rot_bg".into(), 512, 512).unwrap();
-        eng.add_or_edit_text_layer(None, "Kastamonu".into(), 256.0, 256.0, 36.0, "#FFFFFF".into(), "sans".into(), "center".into()).unwrap();
+        eng.add_or_edit_text_layer(
+            None, "Kastamonu".into(), 256.0, 256.0, 36.0, "#FFFFFF".into(), "center".into(), "".into(),
+            false, false, false, false, "normal".into(), 100.0, 100.0, 0.0, 1.2, false, "none".into(), 0.0, 0.0, 0.0
+        ).unwrap();
 
         let mut extras = TextProExtras::default();
         extras.bg_enabled = true;
