@@ -26442,7 +26442,7 @@ LUT_3D_SIZE 2
         extras.opacity = 0.9;
         extras.blend_mode = "Multiply".into();
 
-        eng.apply_text_pro_extras(extras).unwrap();
+        eng.apply_text_pro_extras("#FFFFFF".into(), extras).unwrap();
 
         let style = eng
             .get_active_text_layer_style()
@@ -26470,7 +26470,7 @@ LUT_3D_SIZE 2
         assert_eq!(ex.blend_mode, "Multiply");
 
         // Re-apply same extras: rotation must stay ~15.0, NEVER double to ~30.0
-        eng.apply_text_pro_extras(style.extras.clone()).unwrap();
+        eng.apply_text_pro_extras("#FFFFFF".into(), style.extras.clone()).unwrap();
         let style2 = eng
             .get_active_text_layer_style()
             .expect("active text layer style must still be returned after re-apply");
