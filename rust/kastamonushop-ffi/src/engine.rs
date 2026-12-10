@@ -26585,7 +26585,7 @@ LUT_3D_SIZE 2
     fn test_v2999_cast_shadow_and_portrait_support_u16_and_gray8() {
         for (mode_cmd, expected_mode, expected_sample) in [
             ("image.mode.bits16", photocraft_color::ColorMode::Rgb, photocraft_color::SampleType::U16),
-            ("image.mode.grayscale", photocraft_color::ColorMode::Gray, photocraft_color::SampleType::U8),
+            ("image.mode.grayscale", photocraft_color::ColorMode::Grayscale, photocraft_color::SampleType::U8),
         ] {
             let eng = test_engine();
             eng.new_document("FmtTest.png".into(), 96, 96).unwrap();

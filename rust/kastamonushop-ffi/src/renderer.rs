@@ -586,7 +586,7 @@ impl VulkanRenderer {
                             );
                         },
                     ) {
-                        Ok(()) => {
+                        Ok(_) => {
                             self.last_rendered_gen = generation;
                         }
                         Err(e) => {
