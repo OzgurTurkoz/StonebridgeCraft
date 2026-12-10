@@ -453,13 +453,7 @@ impl ActiveLiquifySession {
         if x0 >= x1 || y0 >= y1 {
             return;
         }
-        let target_idx = self
-            .preview_doc
-            .layers
-            .iter()
-            .position(|l| l.id == self.target_layer_id)
-            .unwrap_or(0);
-        let Some(layer) = self.preview_doc.layers.get_mut(target_idx) else {
+        let Some(layer) = self.preview_doc.layer_mut(self.target_layer_id) else {
             return;
         };
         let LayerContent::Raster(surf) = &mut layer.content else {
@@ -1757,7 +1751,7 @@ impl EngineCore {
         }
         if let Some(hid) = self.transform_hidden_layer {
             let mut cloned = (*doc).clone();
-            if let Some(l) = cloned.layers.iter_mut().find(|l| l.id == hid) {
+            if let Some(l) = cloned.layer_mut(hid) {
                 l.visible = false;
             }
             return Some((Arc::new(cloned), sz));
@@ -2685,6 +2679,139 @@ fn build_cinema_look_params(preset: &str, intensity: f32, vignette: f32, grain: 
 /// Ensures a 512px alpha- & layer-preserving ProxyPreviewSession exists on `guard`.
 /// If `undo()`, `redo()`, or another action cleared `proxy_preview`, this rebuilds it
 /// seamlessly on the fly so active slider panels NEVER freeze or stop responding.
+fn sync_layer_props_to_active_previews_locked(guard: &mut EngineCore, layer_id: LayerId) {
+    let (visible, opacity, fill_opacity, blend, locks, active_id) = {
+        let Some(ds) = guard.session.active() else {
+            return;
+        };
+        let Some(l) = ds.doc().layer(layer_id) else {
+            return;
+        };
+        (
+            l.visible,
+            l.opacity,
+            l.fill_opacity,
+            l.blend,
+            l.locks.clone(),
+            ds.active_layer(),
+        )
+    };
+
+    if let Some(proxy) = guard.proxy_preview.as_mut() {
+        if let Some(bl) = Arc::make_mut(&mut proxy.base_doc).layer_mut(layer_id) {
+            bl.visible = visible;
+            bl.opacity = opacity;
+            bl.fill_opacity = fill_opacity;
+            bl.blend = blend;
+            bl.locks = locks.clone();
+        }
+        proxy.tilt_base_rgba = None;
+        proxy.tilt_blur_cache = None;
+        proxy.clarity_blur_cache = None;
+        proxy.fs_blur_cache = None;
+
+        let updated_in_place = proxy
+            .session
+            .active_mut()
+            .and_then(|ds| {
+                let doc = Arc::make_mut(ds.doc_mut());
+                doc.layer_mut(layer_id).map(|pl| {
+                    pl.visible = visible;
+                    pl.opacity = opacity;
+                    pl.fill_opacity = fill_opacity;
+                    pl.blend = blend;
+                    pl.locks = locks.clone();
+                })
+            })
+            .is_some();
+
+        if !updated_in_place {
+            let cur_active = proxy
+                .session
+                .active()
+                .and_then(|ds| ds.active_layer())
+                .or(active_id);
+            let mut ps = Session::new();
+            ps.add_document((*proxy.base_doc).clone(), None);
+            ps.set_active(0);
+            if let Some(aid) = cur_active {
+                ps.set_active_layer(Some(aid));
+            }
+            proxy.session = ps;
+        }
+    }
+
+    if guard.live_liquify.is_some() {
+        let is_all = guard
+            .live_liquify
+            .as_ref()
+            .map(|l| l.all_layers)
+            .unwrap_or(false);
+        if !is_all {
+            if let Some(liq) = guard.live_liquify.as_mut() {
+                if let Some(ll) = liq.preview_doc.layer_mut(layer_id) {
+                    ll.visible = visible;
+                    ll.opacity = opacity;
+                    ll.fill_opacity = fill_opacity;
+                    ll.blend = blend;
+                    ll.locks = locks;
+                }
+            }
+        } else {
+            let rebuild_info = guard.live_liquify.as_ref().map(|liq| {
+                (
+                    liq.proxy.w,
+                    liq.proxy.h,
+                    liq.real_size,
+                    liq.bounds,
+                    liq.proxy.scale,
+                )
+            });
+            if let Some((pw, ph, real_size, bounds, scale)) = rebuild_info {
+                let small_surf_opt = guard.session.active().and_then(|ds| {
+                    let doc = ds.doc();
+                    if pw as u32 == real_size.0 && ph as u32 == real_size.1 {
+                        Some(flatten_to_surface(doc))
+                    } else {
+                        let mut tmp_s = Session::new();
+                        let _ = tmp_s.open_document((**doc).clone(), None);
+                        if tmp_s
+                            .execute(
+                                "image.imageSize",
+                                json!({ "width": pw as u32, "height": ph as u32, "resample": "bilinear" }),
+                            )
+                            .is_err()
+                        {
+                            return None;
+                        }
+                        let resized_dims = tmp_s
+                            .active()
+                            .map(|d| (d.doc().size.width, d.doc().size.height));
+                        if resized_dims != Some((pw as u32, ph as u32)) {
+                            return None;
+                        }
+                        tmp_s.active().map(|d| flatten_to_surface(d.doc()))
+                    }
+                });
+                if let Some(small_surf) = small_surf_opt {
+                    if let Some(liq) = guard.live_liquify.as_mut() {
+                        let mut lp = LiquifyProxyImage::new(
+                            &small_surf,
+                            Rect::new(0, 0, pw as i32, ph as i32),
+                            pw.max(ph),
+                        );
+                        lp.bounds = bounds;
+                        lp.scale = scale;
+                        liq.proxy = lp;
+                        liq.proxy.render(&liq.field, [0, 0, pw, ph], &mut liq.proxy_rgba);
+                        liq.sync_proxy_rect_to_preview_doc([0, 0, pw, ph]);
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn ensure_proxy_preview_locked(guard: &mut EngineCore) -> Result<(), EngineError> {
     ensure_proxy_preview_sized_locked(guard, 1024)
 }
@@ -7130,6 +7257,16 @@ impl KastamonuEngine {
         let Some(liq) = guard.live_liquify.as_mut() else {
             return Ok(());
         };
+        if !liq.all_layers {
+            let blocked = liq
+                .preview_doc
+                .layer(liq.target_layer_id)
+                .map(|l| !l.visible || l.locks.all || l.locks.pixels)
+                .unwrap_or(true);
+            if blocked {
+                return Ok(());
+            }
+        }
         let mut st = LiquifyStroke::new(parse_liquify_tool(&tool), size.clamp(12.0, 600.0) as f64);
         st.pressure = pressure.clamp(5.0, 100.0) as f64;
         st.density = density.clamp(10.0, 100.0) as f64;
@@ -7158,6 +7295,16 @@ impl KastamonuEngine {
         let Some(liq) = guard.live_liquify.as_mut() else {
             return Ok(());
         };
+        if !liq.all_layers {
+            let blocked = liq
+                .preview_doc
+                .layer(liq.target_layer_id)
+                .map(|l| !l.visible || l.locks.all || l.locks.pixels)
+                .unwrap_or(true);
+            if blocked {
+                return Ok(());
+            }
+        }
         let pt = [x as f64, y as f64, 1.0];
         let prev = liq.last_point.unwrap_or(pt);
         let dirty = liq.field.stroke_segment(&liq.current_stroke, prev, pt);
@@ -7194,6 +7341,16 @@ impl KastamonuEngine {
         let Some(liq) = guard.live_liquify.as_mut() else {
             return Ok(());
         };
+        if !liq.all_layers {
+            let blocked = liq
+                .preview_doc
+                .layer(liq.target_layer_id)
+                .map(|l| !l.visible || l.locks.all || l.locks.pixels)
+                .unwrap_or(true);
+            if blocked {
+                return Ok(());
+            }
+        }
         let mut st = LiquifyStroke::new(parse_liquify_tool(&tool), size.clamp(12.0, 600.0) as f64);
         st.pressure = pressure.clamp(5.0, 100.0) as f64;
         st.density = density.clamp(10.0, 100.0) as f64;
@@ -8873,7 +9030,7 @@ impl KastamonuEngine {
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let mut fresh = prepare_proxy_session_for_target(proxy, active_id, false, false);
+            let mut fresh = prepare_proxy_session_for_target(proxy, active_id, false, true);
             let _ = apply_cast_shadow_on_session(&mut fresh, angle_deg, length_pct, blur_px * scale, opacity, offset_y_px * scale, "Zemin Gölgesi");
             proxy.session = fresh;
         }
@@ -8904,7 +9061,7 @@ impl KastamonuEngine {
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let mut fresh = prepare_proxy_session_for_target(proxy, active_id, false, false);
+            let mut fresh = prepare_proxy_session_for_target(proxy, active_id, false, true);
             let _ = apply_light_wrap_on_session(&mut fresh, (radius_px * scale).max(1.0), strength, "Işık Sarma");
             proxy.session = fresh;
         }
@@ -12371,12 +12528,15 @@ impl KastamonuEngine {
 
     pub fn set_layer_visibility(&self, layer_id: u64, visible: bool) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        let ds = guard.session.active_mut().ok_or(EngineError::NoActiveDocument)?;
-        let doc = Arc::make_mut(ds.doc_mut());
-        let layer = doc
-            .layer_mut(LayerId(layer_id))
-            .ok_or_else(|| EngineError::CommandFailed { detail: "Katman bulunamadı".into() })?;
-        layer.visible = visible;
+        {
+            let ds = guard.session.active_mut().ok_or(EngineError::NoActiveDocument)?;
+            let doc = Arc::make_mut(ds.doc_mut());
+            let layer = doc
+                .layer_mut(LayerId(layer_id))
+                .ok_or_else(|| EngineError::CommandFailed { detail: "Katman bulunamadı".into() })?;
+            layer.visible = visible;
+        }
+        sync_layer_props_to_active_previews_locked(&mut guard, LayerId(layer_id));
         guard.mark_full_dirty();
         Ok(())
     }
@@ -12387,6 +12547,7 @@ impl KastamonuEngine {
             .session
             .execute("layer.setProps", json!({ "layer": layer_id, "opacity": opacity.clamp(0.0, 1.0) }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        sync_layer_props_to_active_previews_locked(&mut guard, LayerId(layer_id));
         guard.mark_full_dirty();
         Ok(())
     }
@@ -12397,24 +12558,27 @@ impl KastamonuEngine {
             .session
             .execute("layer.setProps", json!({ "layer": layer_id, "blend": blend_mode }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        sync_layer_props_to_active_previews_locked(&mut guard, LayerId(layer_id));
         guard.mark_full_dirty();
         Ok(())
     }
 
     pub fn set_layer_locked(&self, layer_id: u64, locked: bool) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        let ds = guard.session.active_mut().ok_or(EngineError::NoActiveDocument)?;
-        let doc = Arc::make_mut(ds.doc_mut());
-        let layer = doc
-            .layers
-            .iter_mut()
-            .find(|l| l.id.0 == layer_id)
-            .ok_or_else(|| EngineError::CommandFailed { detail: "Katman bulunamadı".into() })?;
-        layer.locks.pixels = locked;
-        layer.locks.position = locked;
-        if !locked {
-            layer.locks.all = false;
+        {
+            let ds = guard.session.active_mut().ok_or(EngineError::NoActiveDocument)?;
+            let doc = Arc::make_mut(ds.doc_mut());
+            let layer = doc
+                .layer_mut(LayerId(layer_id))
+                .ok_or_else(|| EngineError::CommandFailed { detail: "Katman bulunamadı".into() })?;
+            layer.locks.pixels = locked;
+            layer.locks.position = locked;
+            if !locked {
+                layer.locks.all = false;
+            }
         }
+        sync_layer_props_to_active_previews_locked(&mut guard, LayerId(layer_id));
+        guard.mark_full_dirty();
         Ok(())
     }
 
@@ -14165,12 +14329,17 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let target_id = guard
+            .session
+            .active()
+            .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
+            .or(active_id);
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = prepare_proxy_session_for_target(proxy, active_id, false, false);
+        let mut ps = prepare_proxy_session_for_target(proxy, target_id, false, false);
         let _ = output;
         let params = json!({
             "sampling": if sampling == "rectangular" { "rectangular" } else { "auto" },
@@ -14434,12 +14603,21 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
+        let target_id = if all_layers {
+            active_id
+        } else {
+            guard
+                .session
+                .active()
+                .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
+                .or(active_id)
+        };
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        let mut ps = prepare_proxy_session_for_target(proxy, target_id, all_layers, false);
         let params = json!({
             "scaleX": scale_x.clamp(40.0, 200.0) as f64,
             "scaleY": scale_y.clamp(40.0, 200.0) as f64,
@@ -14912,13 +15090,18 @@ impl KastamonuEngine {
                 detail: "Katman kilitli — boyamak için kilidi açın veya üstüne yeni çizim katmanı ekleyin".into(),
             });
         }
+        let target_id = guard
+            .session
+            .active()
+            .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
+            .or(active_id);
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
         let p_scale = proxy.scale;
-        let mut ps = prepare_proxy_session_for_target(proxy, active_id, false, false);
+        let mut ps = prepare_proxy_session_for_target(proxy, target_id, false, false);
         let valid_mode = if mode == "extend" { "extend" } else { "move" };
         let eff_dx = (dx * p_scale) as f64;
         let eff_dy = (dy * p_scale) as f64;
@@ -14944,6 +15127,7 @@ impl KastamonuEngine {
                 .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         proxy.session = ps;
+        guard.mark_full_dirty();
         Ok(())
     }
 
@@ -16077,13 +16261,18 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let target_id = guard
+            .session
+            .active()
+            .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
+            .or(active_id);
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
         let sc = proxy.scale;
-        let mut ps = prepare_proxy_session_for_target(proxy, active_id, false, false);
+        let mut ps = prepare_proxy_session_for_target(proxy, target_id, false, false);
         let has_add = sampling_strokes.iter().any(|st| st.add && !st.points.is_empty());
         let eff_sampling = if sampling == "custom" && has_add {
             "custom"
@@ -16199,13 +16388,22 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
+        let target_id = if all_layers {
+            active_id
+        } else {
+            guard
+                .session
+                .active()
+                .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
+                .or(active_id)
+        };
         guard.dismiss_compare();
         ensure_proxy_preview_sized_locked(&mut guard, 480)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
         let sc = proxy.scale;
-        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        let mut ps = prepare_proxy_session_for_target(proxy, target_id, all_layers, false);
         let has_protect = paint_cas_protect_channel(&mut ps, &protect_strokes, sc);
         let mut params = json!({
             "scaleX": scale_x.clamp(40.0, 200.0) as f64,
@@ -16406,6 +16604,7 @@ impl KastamonuEngine {
             "layer.setProps",
             json!({ "layer": layer_id, "fill": fill_opacity.clamp(0.0, 1.0) as f64 }),
         ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        sync_layer_props_to_active_previews_locked(&mut guard, LayerId(layer_id));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -16423,6 +16622,7 @@ impl KastamonuEngine {
             "layer.setProps",
             json!({ "layer": layer_id, "locks": Value::Object(locks_obj) }),
         ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        sync_layer_props_to_active_previews_locked(&mut guard, LayerId(layer_id));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -28104,5 +28304,212 @@ LUT_3D_SIZE 2
             let edge_px = doc.layer(subj_id).unwrap().surface().unwrap().rgba(20, 16);
             assert!(edge_px[0] > (40.0 / 255.0) + 0.05, "grouped subject edge must receive light wrap from below, got {:?}", edge_px);
         }
+    }
+
+    #[test]
+    fn test_v305_layer_visibility_syncs_live_inside_proxy_preview() {
+        let eng = test_engine();
+        eng.new_document("v305_proxy_vis".into(), 64, 64).unwrap();
+        eng.add_layer("Top".into()).unwrap();
+        let top_id = {
+            let g = eng.core.lock();
+            g.session.active().unwrap().active_layer().unwrap()
+        };
+
+        eng.begin_proxy_preview().unwrap();
+        eng.update_proxy_blur(4.0).unwrap();
+        eng.set_layer_visibility(top_id.0, false).unwrap();
+
+        {
+            let g = eng.core.lock();
+            let (disp_doc, _) = g.active_document_and_display_size().unwrap();
+            assert!(!disp_doc.layer(top_id).unwrap().visible, "active_document_and_display_size must reflect top_id.visible == false");
+            let pbase = &g.proxy_preview.as_ref().unwrap().base_doc;
+            assert!(!pbase.layer(top_id).unwrap().visible, "proxy.base_doc must reflect top_id.visible == false");
+        }
+
+        // Subsequent slider move must NOT resurrect hidden layer
+        eng.update_proxy_blur(8.0).unwrap();
+        {
+            let g = eng.core.lock();
+            let (disp_doc, _) = g.active_document_and_display_size().unwrap();
+            assert!(!disp_doc.layer(top_id).unwrap().visible, "top_id must stay hidden after subsequent update_proxy_blur");
+        }
+    }
+
+    #[test]
+    fn test_v305_layer_visibility_syncs_live_inside_liquify_single_and_all_layers() {
+        let eng = test_engine();
+        eng.new_document("v305_liq_vis".into(), 64, 64).unwrap();
+        {
+            let mut g = eng.core.lock();
+            let bid = g.session.active().unwrap().doc().layers[0].id;
+            g.session.edit("fill blue bg", |doc, _| {
+                if let Some(l) = doc.layer_mut(bid) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for c in px.chunks_exact_mut(4) {
+                        c[0] = 0; c[1] = 0; c[2] = 255; c[3] = 255;
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+                }
+                Ok(())
+            }).unwrap();
+        }
+        eng.add_layer("TopRed".into()).unwrap();
+        let top_id = {
+            let mut g = eng.core.lock();
+            let tid = g.session.active().unwrap().active_layer().unwrap();
+            g.session.edit("fill red top", |doc, _| {
+                if let Some(l) = doc.layer_mut(tid) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for c in px.chunks_exact_mut(4) {
+                        c[0] = 255; c[1] = 0; c[2] = 0; c[3] = 255;
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+                }
+                Ok(())
+            }).unwrap();
+            tid
+        };
+
+        // a) Single-layer mode (all_layers = false)
+        eng.set_effect_target_all_layers(false).unwrap();
+        eng.begin_liquify_session().unwrap();
+        eng.liquify_stroke_begin("forward_warp".into(), 24.0, 80.0, 50.0, 20.0, 20.0).unwrap();
+        eng.liquify_stroke_move(36.0, 20.0).unwrap();
+        eng.liquify_stroke_end();
+
+        eng.set_layer_visibility(top_id.0, false).unwrap();
+        let undo_len_before = {
+            let g = eng.core.lock();
+            let (disp_doc, _) = g.active_document_and_display_size().unwrap();
+            assert!(!disp_doc.layer(top_id).unwrap().visible, "single-layer liquify preview must reflect top_id.visible == false");
+            g.live_liquify.as_ref().unwrap().undo_stack.len()
+        };
+        // Stroke while hidden must be a no-op (must not push undo or deform hidden layer)
+        eng.liquify_stroke_begin("forward_warp".into(), 24.0, 80.0, 50.0, 30.0, 30.0).unwrap();
+        eng.liquify_stroke_move(45.0, 30.0).unwrap();
+        eng.liquify_stroke_end();
+        {
+            let g = eng.core.lock();
+            assert_eq!(g.live_liquify.as_ref().unwrap().undo_stack.len(), undo_len_before, "liquify stroke on hidden layer must be ignored");
+        }
+        eng.cancel_liquify_session();
+
+        // Restore visibility for part b
+        eng.set_layer_visibility(top_id.0, true).unwrap();
+
+        // b) All-layers mode (all_layers = true)
+        eng.set_effect_target_all_layers(true).unwrap();
+        eng.begin_liquify_session().unwrap();
+        eng.liquify_stroke_begin("forward_warp".into(), 24.0, 80.0, 50.0, 20.0, 20.0).unwrap();
+        eng.liquify_stroke_move(36.0, 20.0).unwrap();
+        eng.liquify_stroke_end();
+
+        eng.set_layer_visibility(top_id.0, false).unwrap();
+        {
+            let g = eng.core.lock();
+            let liq = g.live_liquify.as_ref().unwrap();
+            assert!(!liq.field.is_identity(), "all_layers liquify field displacement must be preserved after layer visibility change");
+            let (disp_doc, _) = g.active_document_and_display_size().unwrap();
+            let flat = flatten_to_surface(&disp_doc);
+            let px = flat.rgba(10, 10);
+            assert!(px[2] > 0.9 && px[0] < 0.1, "all_layers liquify preview must show blue bg after hiding red top, got {:?}", px);
+        }
+        eng.cancel_liquify_session();
+    }
+
+    #[test]
+    fn test_v305_content_aware_proxy_targets_primary_raster_when_adjustment_active() {
+        let eng = test_engine();
+        eng.new_document("v305_cas_adj".into(), 64, 64).unwrap();
+        let bg_id = {
+            let mut g = eng.core.lock();
+            let bid = g.session.active().unwrap().doc().layers[0].id;
+            g.session.edit("fill pattern bg", |doc, _| {
+                if let Some(l) = doc.layer_mut(bid) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for y in 0..64 {
+                        for x in 0..64 {
+                            let o = (y * 64 + x) * 4;
+                            if x < 32 {
+                                px[o] = 220; px[o + 1] = 40; px[o + 2] = 40; px[o + 3] = 255;
+                            } else {
+                                px[o] = 40; px[o + 1] = 180; px[o + 2] = 220; px[o + 3] = 255;
+                            }
+                        }
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+                }
+                Ok(())
+            }).unwrap();
+            bid
+        };
+
+        // Add an Adjustment layer on top so it becomes active
+        eng.execute_command(
+            "layer.newAdjustmentLayer.brightnessContrast".into(),
+            r#"{"brightness":20,"contrast":0}"#.into(),
+        ).unwrap();
+        eng.set_effect_target_all_layers(false).unwrap();
+
+        let read_rgba = |doc: &Document, lid: LayerId| -> Vec<[f32; 4]> {
+            let mut buf = vec![[0.0f32; 4]; 64 * 64];
+            doc.layer(lid).unwrap().surface().unwrap().read_rgba_into(Rect::new(0, 0, 64, 64), &mut buf);
+            buf
+        };
+        let orig_bg = {
+            let g = eng.core.lock();
+            read_rgba(g.session.active().unwrap().doc(), bg_id)
+        };
+
+        eng.update_proxy_content_aware_scale(70.0, 100.0, 100.0, false).unwrap();
+        let proxy_bg = {
+            let g = eng.core.lock();
+            let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+            read_rgba(pdoc, bg_id)
+        };
+        assert_ne!(proxy_bg, orig_bg, "CAS proxy must target primary raster layer when an adjustment layer is active");
+
+        eng.apply_content_aware_scale(70.0, 100.0, 100.0, false).unwrap();
+        let commit_bg = {
+            let g = eng.core.lock();
+            read_rgba(g.session.active().unwrap().doc(), bg_id)
+        };
+        assert_ne!(commit_bg, orig_bg, "CAS commit must target the same primary raster layer");
+    }
+
+    #[test]
+    fn test_v305_cast_shadow_and_light_wrap_text_layer_proxy_commit_parity() {
+        let eng = test_engine();
+        eng.new_document("v305_text_cs_lw".into(), 128, 128).unwrap();
+        eng.add_or_edit_text_layer(
+            None, "Test".into(), 64.0, 64.0, 24.0, "#FFFFFF".into(), "center".into(), "".into(),
+            false, false, false, false, "normal".into(), 100.0, 100.0, 0.0, 1.2, false, "none".into(), 0.0, 0.0, 0.0
+        ).unwrap();
+        let text_id = {
+            let g = eng.core.lock();
+            g.session.active().unwrap().active_layer().unwrap()
+        };
+
+        eng.update_proxy_cast_shadow_pro(20.0, 60.0, 2.0, 0.7, 0.0).unwrap();
+        {
+            let g = eng.core.lock();
+            let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+            assert_eq!(pdoc.layers.iter().filter(|l| l.name == "Zemin Gölgesi").count(), 0, "cast_shadow proxy must not create shadow layer for non-raster Text layer");
+            assert!(matches!(pdoc.layer(text_id).unwrap().content, LayerContent::Text(_)), "cast_shadow proxy must not silently rasterize Text layer");
+        }
+        assert!(eng.apply_cast_shadow_pro(20.0, 60.0, 2.0, 0.7, 0.0).is_err(), "apply_cast_shadow_pro on Text layer must return Err");
+
+        eng.update_proxy_light_wrap_pro(4.0, 0.8).unwrap();
+        {
+            let g = eng.core.lock();
+            let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+            assert!(matches!(pdoc.layer(text_id).unwrap().content, LayerContent::Text(_)), "light_wrap proxy must not silently rasterize Text layer");
+        }
+        assert!(eng.apply_light_wrap_pro(4.0, 0.8).is_err(), "apply_light_wrap_pro on Text layer must return Err");
     }
 }
