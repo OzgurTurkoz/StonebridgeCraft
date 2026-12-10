@@ -14329,35 +14329,36 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
-        let target_id = guard
+        let primary_target = guard
             .session
             .active()
-            .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
-            .or(active_id);
+            .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id));
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = prepare_proxy_session_for_target(proxy, target_id, false, false);
+        let mut ps = prepare_proxy_session_for_target(proxy, primary_target.or(active_id), false, true);
         let _ = output;
-        let params = json!({
-            "sampling": if sampling == "rectangular" { "rectangular" } else { "auto" },
-            "colorAdaptation": match color_adaptation.as_str() {
-                "none" | "default" | "high" | "veryHigh" => color_adaptation.as_str(),
-                _ => "default",
-            },
-            "rotationAdaptation": match rotation_adaptation.as_str() {
-                "none" | "low" | "medium" | "high" | "full" => rotation_adaptation.as_str(),
-                _ => "none",
-            },
-            "scale": scale,
-            "mirror": mirror,
-            "sampleAllLayers": sample_all_layers,
-            "output": "current",
-        });
-        auto_unlock_background_if_active(&mut ps);
-        let _ = ps.execute("edit.contentAwareFill", params);
+        if primary_target.is_some() {
+            let params = json!({
+                "sampling": if sampling == "rectangular" { "rectangular" } else { "auto" },
+                "colorAdaptation": match color_adaptation.as_str() {
+                    "none" | "default" | "high" | "veryHigh" => color_adaptation.as_str(),
+                    _ => "default",
+                },
+                "rotationAdaptation": match rotation_adaptation.as_str() {
+                    "none" | "low" | "medium" | "high" | "full" => rotation_adaptation.as_str(),
+                    _ => "none",
+                },
+                "scale": scale,
+                "mirror": mirror,
+                "sampleAllLayers": sample_all_layers,
+                "output": "current",
+            });
+            auto_unlock_background_if_active(&mut ps);
+            let _ = ps.execute("edit.contentAwareFill", params);
+        }
         proxy.session = ps;
         guard.mark_full_dirty();
         Ok(())
@@ -14603,21 +14604,20 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
-        let target_id = if all_layers {
-            active_id
+        let primary_target = if all_layers {
+            None
         } else {
             guard
                 .session
                 .active()
                 .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
-                .or(active_id)
         };
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let mut ps = prepare_proxy_session_for_target(proxy, target_id, all_layers, false);
+        let mut ps = prepare_proxy_session_for_target(proxy, primary_target.or(active_id), all_layers, !all_layers);
         let params = json!({
             "scaleX": scale_x.clamp(40.0, 200.0) as f64,
             "scaleY": scale_y.clamp(40.0, 200.0) as f64,
@@ -14629,7 +14629,7 @@ impl KastamonuEngine {
             for lid in targets {
                 let _ = execute_single_layer_filter_with_fallback(&mut ps, lid, "edit.contentAwareScale", params.clone());
             }
-        } else {
+        } else if primary_target.is_some() {
             auto_unlock_background_if_active(&mut ps);
             let _ = ps.execute("edit.contentAwareScale", params);
         }
@@ -15090,25 +15090,24 @@ impl KastamonuEngine {
                 detail: "Katman kilitli — boyamak için kilidi açın veya üstüne yeni çizim katmanı ekleyin".into(),
             });
         }
-        let target_id = guard
+        let primary_target = guard
             .session
             .active()
-            .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
-            .or(active_id);
+            .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id));
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
         let p_scale = proxy.scale;
-        let mut ps = prepare_proxy_session_for_target(proxy, target_id, false, false);
+        let mut ps = prepare_proxy_session_for_target(proxy, primary_target.or(active_id), false, true);
         let valid_mode = if mode == "extend" { "extend" } else { "move" };
         let eff_dx = (dx * p_scale) as f64;
         let eff_dy = (dy * p_scale) as f64;
         let sx = scale_x.clamp(25.0, 250.0) as f64;
         let sy = scale_y.clamp(25.0, 250.0) as f64;
         let rot = rotate_deg.clamp(-180.0, 180.0) as f64;
-        if eff_dx.abs() >= 0.5 || eff_dy.abs() >= 0.5 || (sx - 100.0).abs() >= 0.5 || (sy - 100.0).abs() >= 0.5 || rot.abs() >= 0.5 {
+        if primary_target.is_some() && (eff_dx.abs() >= 0.5 || eff_dy.abs() >= 0.5 || (sx - 100.0).abs() >= 0.5 || (sy - 100.0).abs() >= 0.5 || rot.abs() >= 0.5) {
             let params = json!({
                 "offset": [eff_dx, eff_dy],
                 "mode": valid_mode,
@@ -16261,46 +16260,47 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
-        let target_id = guard
+        let primary_target = guard
             .session
             .active()
-            .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
-            .or(active_id);
+            .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id));
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
         let sc = proxy.scale;
-        let mut ps = prepare_proxy_session_for_target(proxy, target_id, false, false);
-        let has_add = sampling_strokes.iter().any(|st| st.add && !st.points.is_empty());
-        let eff_sampling = if sampling == "custom" && has_add {
-            "custom"
-        } else if sampling == "rectangular" {
-            "rectangular"
-        } else {
-            "auto"
-        };
-        let mut params = json!({
-            "sampling": eff_sampling,
-            "colorAdaptation": match color_adaptation.as_str() { "none" | "default" | "high" | "veryHigh" => color_adaptation.as_str(), _ => "default" },
-            "rotationAdaptation": match rotation_adaptation.as_str() { "none" | "low" | "medium" | "high" | "full" => rotation_adaptation.as_str(), _ => "none" },
-            "scale": scale,
-            "mirror": mirror,
-            "sampleAllLayers": sample_all_layers,
-            "output": "current",
-        });
-        if !sampling_strokes.is_empty() {
-            let strokes_json: Vec<Value> = sampling_strokes.iter().filter(|st| !st.points.is_empty()).map(|st| {
-                let pts: Vec<Value> = st.points.iter().map(|p| json!([(p.x * sc) as f64, (p.y * sc) as f64])).collect();
-                json!({ "add": st.add, "size": (st.size * sc).clamp(4.0, 300.0) as f64, "points": pts })
-            }).collect();
-            if !strokes_json.is_empty() {
-                params["samplingStrokes"] = Value::Array(strokes_json);
+        let mut ps = prepare_proxy_session_for_target(proxy, primary_target.or(active_id), false, true);
+        if primary_target.is_some() {
+            let has_add = sampling_strokes.iter().any(|st| st.add && !st.points.is_empty());
+            let eff_sampling = if sampling == "custom" && has_add {
+                "custom"
+            } else if sampling == "rectangular" {
+                "rectangular"
+            } else {
+                "auto"
+            };
+            let mut params = json!({
+                "sampling": eff_sampling,
+                "colorAdaptation": match color_adaptation.as_str() { "none" | "default" | "high" | "veryHigh" => color_adaptation.as_str(), _ => "default" },
+                "rotationAdaptation": match rotation_adaptation.as_str() { "none" | "low" | "medium" | "high" | "full" => rotation_adaptation.as_str(), _ => "none" },
+                "scale": scale,
+                "mirror": mirror,
+                "sampleAllLayers": sample_all_layers,
+                "output": "current",
+            });
+            if !sampling_strokes.is_empty() {
+                let strokes_json: Vec<Value> = sampling_strokes.iter().filter(|st| !st.points.is_empty()).map(|st| {
+                    let pts: Vec<Value> = st.points.iter().map(|p| json!([(p.x * sc) as f64, (p.y * sc) as f64])).collect();
+                    json!({ "add": st.add, "size": (st.size * sc).clamp(4.0, 300.0) as f64, "points": pts })
+                }).collect();
+                if !strokes_json.is_empty() {
+                    params["samplingStrokes"] = Value::Array(strokes_json);
+                }
             }
+            auto_unlock_background_if_active(&mut ps);
+            let _ = ps.execute("edit.contentAwareFill", params);
         }
-        auto_unlock_background_if_active(&mut ps);
-        let _ = ps.execute("edit.contentAwareFill", params);
         proxy.session = ps;
         guard.mark_full_dirty();
         Ok(())
@@ -16388,14 +16388,13 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
-        let target_id = if all_layers {
-            active_id
+        let primary_target = if all_layers {
+            None
         } else {
             guard
                 .session
                 .active()
                 .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
-                .or(active_id)
         };
         guard.dismiss_compare();
         ensure_proxy_preview_sized_locked(&mut guard, 480)?;
@@ -16403,25 +16402,27 @@ impl KastamonuEngine {
             return Ok(());
         };
         let sc = proxy.scale;
-        let mut ps = prepare_proxy_session_for_target(proxy, target_id, all_layers, false);
-        let has_protect = paint_cas_protect_channel(&mut ps, &protect_strokes, sc);
-        let mut params = json!({
-            "scaleX": scale_x.clamp(40.0, 200.0) as f64,
-            "scaleY": scale_y.clamp(40.0, 200.0) as f64,
-            "amount": amount.clamp(0.0, 100.0) as f64,
-            "protectSkinTones": protect_skin_tones
-        });
-        if has_protect {
-            params["protect"] = json!("__cas_protect");
-        }
-        if all_layers {
-            let targets = ps.active().map(|ds| collect_visible_content_layers(ds.doc())).unwrap_or_default();
-            for lid in targets {
-                let _ = execute_single_layer_filter_with_fallback(&mut ps, lid, "edit.contentAwareScale", params.clone());
+        let mut ps = prepare_proxy_session_for_target(proxy, primary_target.or(active_id), all_layers, !all_layers);
+        if all_layers || primary_target.is_some() {
+            let has_protect = paint_cas_protect_channel(&mut ps, &protect_strokes, sc);
+            let mut params = json!({
+                "scaleX": scale_x.clamp(40.0, 200.0) as f64,
+                "scaleY": scale_y.clamp(40.0, 200.0) as f64,
+                "amount": amount.clamp(0.0, 100.0) as f64,
+                "protectSkinTones": protect_skin_tones
+            });
+            if has_protect {
+                params["protect"] = json!("__cas_protect");
             }
-        } else {
-            auto_unlock_background_if_active(&mut ps);
-            let _ = ps.execute("edit.contentAwareScale", params);
+            if all_layers {
+                let targets = ps.active().map(|ds| collect_visible_content_layers(ds.doc())).unwrap_or_default();
+                for lid in targets {
+                    let _ = execute_single_layer_filter_with_fallback(&mut ps, lid, "edit.contentAwareScale", params.clone());
+                }
+            } else {
+                auto_unlock_background_if_active(&mut ps);
+                let _ = ps.execute("edit.contentAwareScale", params);
+            }
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -28466,13 +28467,31 @@ LUT_3D_SIZE 2
             read_rgba(g.session.active().unwrap().doc(), bg_id)
         };
 
+        // 1) With an Adjustment layer active, neither proxy nor commit may hijack bg_id
+        eng.update_proxy_content_aware_scale(70.0, 100.0, 100.0, false).unwrap();
+        let proxy_bg_adj = {
+            let g = eng.core.lock();
+            let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+            read_rgba(pdoc, bg_id)
+        };
+        assert_eq!(proxy_bg_adj, orig_bg, "CAS proxy must not hijack bg_id when an adjustment layer is active");
+        assert!(
+            eng.apply_content_aware_scale(70.0, 100.0, 100.0, false).is_err(),
+            "CAS commit must reject non-raster adjustment layer instead of hijacking bg_id"
+        );
+
+        // 2) With active_layer == None, find_primary_photo_raster_layer resolves bg_id in BOTH proxy and commit
+        {
+            let mut g = eng.core.lock();
+            g.session.set_active_layer(None);
+        }
         eng.update_proxy_content_aware_scale(70.0, 100.0, 100.0, false).unwrap();
         let proxy_bg = {
             let g = eng.core.lock();
             let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
             read_rgba(pdoc, bg_id)
         };
-        assert_ne!(proxy_bg, orig_bg, "CAS proxy must target primary raster layer when an adjustment layer is active");
+        assert_ne!(proxy_bg, orig_bg, "CAS proxy must target primary raster layer when no active layer is set");
 
         eng.apply_content_aware_scale(70.0, 100.0, 100.0, false).unwrap();
         let commit_bg = {
@@ -28495,21 +28514,70 @@ LUT_3D_SIZE 2
             g.session.active().unwrap().active_layer().unwrap()
         };
 
+        // 1) Text layer: proxy must NOT silently auto-rasterize Text layer, and layer counts must match commit 1:1
+        eng.update_proxy_cast_shadow_pro(20.0, 60.0, 2.0, 0.7, 0.0).unwrap();
+        let proxy_shadow_count = {
+            let g = eng.core.lock();
+            let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+            assert!(matches!(pdoc.layer(text_id).unwrap().content, LayerContent::Text(_)), "cast_shadow proxy must not silently rasterize Text layer");
+            pdoc.layers.iter().filter(|l| l.name == "Zemin Gölgesi").count()
+        };
+        let commit_cs_res = eng.apply_cast_shadow_pro(20.0, 60.0, 2.0, 0.7, 0.0);
+        let commit_shadow_count = {
+            let g = eng.core.lock();
+            let doc = g.session.active().unwrap().doc();
+            assert!(matches!(doc.layer(text_id).unwrap().content, LayerContent::Text(_)), "cast_shadow commit must keep Text layer intact");
+            doc.layers.iter().filter(|l| l.name == "Zemin Gölgesi").count()
+        };
+        assert_eq!(proxy_shadow_count, commit_shadow_count, "cast_shadow proxy and commit must have 1:1 parity on Text layer (commit={commit_cs_res:?})");
+
+        {
+            let mut g = eng.core.lock();
+            g.session.set_active_layer(Some(text_id));
+        }
+        eng.update_proxy_light_wrap_pro(4.0, 0.8).unwrap();
+        let proxy_lw_count = {
+            let g = eng.core.lock();
+            let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+            assert!(matches!(pdoc.layer(text_id).unwrap().content, LayerContent::Text(_)), "light_wrap proxy must not silently rasterize Text layer");
+            pdoc.layers.iter().filter(|l| l.name == "Işık Sarma").count()
+        };
+        let commit_lw_res = eng.apply_light_wrap_pro(4.0, 0.8);
+        let commit_lw_count = {
+            let g = eng.core.lock();
+            let doc = g.session.active().unwrap().doc();
+            assert!(matches!(doc.layer(text_id).unwrap().content, LayerContent::Text(_)), "light_wrap commit must keep Text layer intact");
+            doc.layers.iter().filter(|l| l.name == "Işık Sarma").count()
+        };
+        assert_eq!(proxy_lw_count, commit_lw_count, "light_wrap proxy and commit must have 1:1 parity on Text layer (commit={commit_lw_res:?})");
+
+        // 2) Adjustment layer (no surface): both proxy and commit must produce 0 new layers / Err
+        eng.execute_command(
+            "layer.newAdjustmentLayer.brightnessContrast".into(),
+            r#"{"brightness":10,"contrast":0}"#.into(),
+        ).unwrap();
+        let before_cs = {
+            let g = eng.core.lock();
+            g.session.active().unwrap().doc().layers.iter().filter(|l| l.name == "Zemin Gölgesi").count()
+        };
         eng.update_proxy_cast_shadow_pro(20.0, 60.0, 2.0, 0.7, 0.0).unwrap();
         {
             let g = eng.core.lock();
             let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
-            assert_eq!(pdoc.layers.iter().filter(|l| l.name == "Zemin Gölgesi").count(), 0, "cast_shadow proxy must not create shadow layer for non-raster Text layer");
-            assert!(matches!(pdoc.layer(text_id).unwrap().content, LayerContent::Text(_)), "cast_shadow proxy must not silently rasterize Text layer");
+            assert_eq!(pdoc.layers.iter().filter(|l| l.name == "Zemin Gölgesi").count(), before_cs, "cast_shadow proxy must not add layer for Adjustment layer");
         }
-        assert!(eng.apply_cast_shadow_pro(20.0, 60.0, 2.0, 0.7, 0.0).is_err(), "apply_cast_shadow_pro on Text layer must return Err");
+        assert!(eng.apply_cast_shadow_pro(20.0, 60.0, 2.0, 0.7, 0.0).is_err(), "apply_cast_shadow_pro on Adjustment layer must return Err");
 
+        let before_lw = {
+            let g = eng.core.lock();
+            g.session.active().unwrap().doc().layers.iter().filter(|l| l.name == "Işık Sarma").count()
+        };
         eng.update_proxy_light_wrap_pro(4.0, 0.8).unwrap();
         {
             let g = eng.core.lock();
             let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
-            assert!(matches!(pdoc.layer(text_id).unwrap().content, LayerContent::Text(_)), "light_wrap proxy must not silently rasterize Text layer");
+            assert_eq!(pdoc.layers.iter().filter(|l| l.name == "Işık Sarma").count(), before_lw, "light_wrap proxy must not add layer for Adjustment layer");
         }
-        assert!(eng.apply_light_wrap_pro(4.0, 0.8).is_err(), "apply_light_wrap_pro on Text layer must return Err");
+        assert!(eng.apply_light_wrap_pro(4.0, 0.8).is_err(), "apply_light_wrap_pro on Adjustment layer must return Err");
     }
 }
