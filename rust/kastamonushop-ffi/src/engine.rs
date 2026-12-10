@@ -5787,7 +5787,7 @@ impl KastamonuEngine {
             execute_filter_cmd_with_target(
                 &mut guard.session,
                 all_layers,
-                "filter.blur.gaussian",
+                "filter.blur.gaussianBlur",
                 json!({ "radius": r as f64 }),
                 Some("Bulanıklaştırma"),
             )?;
@@ -5933,7 +5933,7 @@ impl KastamonuEngine {
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let scaled_r = (radius.clamp(0.0, 80.0) * proxy.scale).clamp(0.0, 60.0);
         if scaled_r >= 0.5 {
-            let _ = ps.execute("filter.blur.gaussian", json!({ "radius": scaled_r as f64 }));
+            let _ = ps.execute("filter.blur.gaussianBlur", json!({ "radius": scaled_r as f64 }));
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -7301,7 +7301,7 @@ impl KastamonuEngine {
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
         let _ = guard.session.execute("select.modify.feather", json!({ "radius": 3.0 }));
-        if let Err(e) = guard.session.execute("filter.blur.gaussian", json!({ "radius": r as f64 })) {
+        if let Err(e) = guard.session.execute("filter.blur.gaussianBlur", json!({ "radius": r as f64 })) {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
