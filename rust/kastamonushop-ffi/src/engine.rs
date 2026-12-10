@@ -5728,7 +5728,7 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
-        if amt >= 0.5 {
+        if amt >= 1.0 {
             execute_filter_cmd_with_target(
                 &mut guard.session,
                 all_layers,
@@ -5874,7 +5874,7 @@ impl KastamonuEngine {
         };
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let amt = amount.clamp(0.0, 250.0);
-        if amt >= 0.5 {
+        if amt >= 1.0 {
             let _ = ps.execute(
                 "filter.sharpen.unsharpMask",
                 json!({
@@ -26824,7 +26824,20 @@ LUT_3D_SIZE 2
     #[test]
     fn test_v300_engine_version_matches_cargo() {
         let ver = crate::engine_version_info();
-        assert!(ver.contains("3.0.0"), "engine_version_info must contain 3.0.0, got: {ver}");
+        assert!(
+            ver.contains(env!("CARGO_PKG_VERSION")),
+            "engine_version_info must contain CARGO_PKG_VERSION, got: {ver}"
+        );
         assert!(!ver.contains("1.8.3.1"), "engine_version_info must not contain legacy 1.8.3.1, got: {ver}");
+    }
+
+    #[test]
+    fn test_v301_sharpen_below_one_does_not_fail() {
+        let eng = test_engine();
+        eng.new_document("SharpenSubOne.png".into(), 64, 64).unwrap();
+        let res = eng.apply_sharpen_fast(0.75);
+        assert!(res.is_ok(), "apply_sharpen_fast(0.75) must succeed without BadParams error: {res:?}");
+        let ver = crate::engine_version_info();
+        assert!(ver.contains("3.0.1"), "engine_version_info must contain 3.0.1, got: {ver}");
     }
 }

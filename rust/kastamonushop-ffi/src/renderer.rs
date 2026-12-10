@@ -500,12 +500,15 @@ impl VulkanRenderer {
         self.display_doc_size = (display_size.0.max(1), display_size.1.max(1));
         let mut need_full = force_full || self.doc_texture.is_none();
 
-        let max_dim = self.device.limits().max_texture_dimension_2d.max(2048);
-        let tex_w = doc_w.min(max_dim);
-        let tex_h = doc_h.min(max_dim);
-        let viewport_rect = if doc_w > max_dim || doc_h > max_dim {
-            let cw = self.config.width.max(1) as f32;
-            let ch = self.config.height.max(1) as f32;
+        let max_dim = self.device.limits().max_texture_dimension_2d;
+        let (tex_w, tex_h) = compute_vram_safe_doc_tex_size(
+            doc_w,
+            doc_h,
+            max_dim,
+            self.compositor.acc_format(),
+            128 << 20,
+        );
+        let viewport_rect = if tex_w < doc_w || tex_h < doc_h {
             let zoom = camera.zoom.max(0.01);
             let c = (-camera.rotation_rad).cos();
             let s = (-camera.rotation_rad).sin();
@@ -513,14 +516,36 @@ impl VulkanRenderer {
             let p_y = -camera.pan_y;
             let center_doc_x = (p_x * c - p_y * s) / zoom + doc_w as f32 * 0.5;
             let center_doc_y = (p_x * s + p_y * c) / zoom + doc_h as f32 * 0.5;
-            let _ = (cw, ch);
-            let ox = (center_doc_x - tex_w as f32 * 0.5)
-                .round()
-                .clamp(0.0, (doc_w - tex_w) as f32) as i32;
-            let oy = (center_doc_y - tex_h as f32 * 0.5)
-                .round()
-                .clamp(0.0, (doc_h - tex_h) as f32) as i32;
-            Rect::new(ox, oy, ox + tex_w as i32, oy + tex_h as i32)
+            let cur = self.doc_tex_window_rect;
+            let cur_valid = !cur.is_empty()
+                && cur.width() as u32 == tex_w
+                && cur.height() as u32 == tex_h
+                && cur.x0 >= 0
+                && cur.y0 >= 0
+                && cur.x1 <= doc_w as i32
+                && cur.y1 <= doc_h as i32;
+            let keep_cur = if cur_valid {
+                let mx = 256.0f32.min(tex_w as f32 * 0.25);
+                let my = 256.0f32.min(tex_h as f32 * 0.25);
+                let x_ok = (cur.x0 == 0 || center_doc_x >= cur.x0 as f32 + mx)
+                    && (cur.x1 == doc_w as i32 || center_doc_x <= cur.x1 as f32 - mx);
+                let y_ok = (cur.y0 == 0 || center_doc_y >= cur.y0 as f32 + my)
+                    && (cur.y1 == doc_h as i32 || center_doc_y <= cur.y1 as f32 - my);
+                x_ok && y_ok
+            } else {
+                false
+            };
+            if keep_cur {
+                cur
+            } else {
+                let max_ox = doc_w.saturating_sub(tex_w) as f32;
+                let max_oy = doc_h.saturating_sub(tex_h) as f32;
+                let raw_ox = (center_doc_x - tex_w as f32 * 0.5).clamp(0.0, max_ox);
+                let raw_oy = (center_doc_y - tex_h as f32 * 0.5).clamp(0.0, max_oy);
+                let ox = ((raw_ox / 256.0).round() * 256.0).clamp(0.0, max_ox) as i32;
+                let oy = ((raw_oy / 256.0).round() * 256.0).clamp(0.0, max_oy) as i32;
+                Rect::new(ox, oy, ox + tex_w as i32, oy + tex_h as i32)
+            }
         } else {
             Rect::new(0, 0, doc_w as i32, doc_h as i32)
         };
@@ -753,19 +778,28 @@ impl VulkanRenderer {
 }
 
 
-pub(crate) fn compute_target_doc_tex_size(doc_w: u32, doc_h: u32, max_dim: u32) -> (u32, u32) {
-    let doc_w = doc_w.max(1);
-    let doc_h = doc_h.max(1);
-    let max_dim = max_dim.max(1);
-    if doc_w > max_dim || doc_h > max_dim {
-        let sc = max_dim as f32 / doc_w.max(doc_h) as f32;
-        (
-            ((doc_w as f32 * sc).round() as u32).clamp(1, max_dim),
-            ((doc_h as f32 * sc).round() as u32).clamp(1, max_dim),
-        )
-    } else {
-        (doc_w, doc_h)
+pub(crate) fn compute_vram_safe_doc_tex_size(
+    doc_w: u32,
+    doc_h: u32,
+    hw_max_dim: u32,
+    acc_format: wgpu::TextureFormat,
+    max_bytes: u64,
+) -> (u32, u32) {
+    let bpp = match acc_format {
+        wgpu::TextureFormat::Rgba32Float => 16u64,
+        wgpu::TextureFormat::Rgba16Float => 8u64,
+        _ => 4u64,
+    };
+    let max_dim = hw_max_dim.max(1);
+    let mut tw = doc_w.max(1).min(max_dim);
+    let mut th = doc_h.max(1).min(max_dim);
+    let budget = max_bytes.max(bpp);
+    if (tw as u64).saturating_mul(th as u64).saturating_mul(bpp) > budget {
+        let scale = ((budget as f64) / ((tw as f64) * (th as f64) * (bpp as f64))).sqrt();
+        tw = ((tw as f64 * scale).floor() as u32).clamp(1, max_dim);
+        th = ((th as f64 * scale).floor() as u32).clamp(1, max_dim);
     }
+    (tw, th)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -808,7 +842,7 @@ pub(crate) fn resolve_doc_sampling_config(
 
 #[cfg(test)]
 mod v2999_renderer_tests {
-    use super::{compute_target_doc_tex_size, resolve_doc_sampling_config};
+    use super::{compute_vram_safe_doc_tex_size, resolve_doc_sampling_config};
 
     #[test]
     fn test_v300_doc_sampling_config_matches_filterable_rules() {
@@ -844,21 +878,40 @@ mod v2999_renderer_tests {
     }
 
     #[test]
-    fn test_v2999_doc_tex_size_caps_at_4096_and_avoids_realloc_loop() {
-        let target = compute_target_doc_tex_size(5000, 3000, 4096);
-        assert_eq!(target, (4096, 2458));
+    fn test_v301_vram_safe_doc_tex_size_respects_budget_and_hw_limit() {
+        // 1) 8000x6000, hw_max_dim=16384, Rgba32Float (16 bpp), 128 MB budget
+        let budget = 128u64 * 1024 * 1024;
+        let (tw1, th1) = compute_vram_safe_doc_tex_size(
+            8000,
+            6000,
+            16384,
+            wgpu::TextureFormat::Rgba32Float,
+            budget,
+        );
+        assert!(tw1 <= 16384 && th1 <= 16384);
+        assert!(
+            (tw1 as u64) * (th1 as u64) * 16 <= budget,
+            "8000x6000 Rgba32Float must fit within 128 MB budget, got {tw1}x{th1}"
+        );
 
-        // Simulate two consecutive frames: first allocates (4096, 2458), second matches without realloc
-        let mut doc_tex_size = (0u32, 0u32);
-        let mut realloc_count = 0u32;
-        for _ in 0..3 {
-            let (tex_w, tex_h) = compute_target_doc_tex_size(5000, 3000, 4096);
-            if doc_tex_size != (tex_w, tex_h) {
-                doc_tex_size = (tex_w, tex_h);
-                realloc_count += 1;
-            }
-        }
-        assert_eq!(doc_tex_size, (4096, 2458));
-        assert_eq!(realloc_count, 1, "must allocate once and never loop on 4096px+ documents");
+        // 2) 1024x1024, hw_max_dim=4096, Rgba16Float (8 bpp), 128 MB -> exact 1024x1024
+        let (tw2, th2) = compute_vram_safe_doc_tex_size(
+            1024,
+            1024,
+            4096,
+            wgpu::TextureFormat::Rgba16Float,
+            budget,
+        );
+        assert_eq!((tw2, th2), (1024, 1024));
+
+        // 3) Low-end device hw_max_dim=1024 with 2048x2048 doc -> must stay <= 1024
+        let (tw3, th3) = compute_vram_safe_doc_tex_size(
+            2048,
+            2048,
+            1024,
+            wgpu::TextureFormat::Rgba16Float,
+            budget,
+        );
+        assert!(tw3 <= 1024 && th3 <= 1024, "must respect hw_max_dim=1024, got {tw3}x{th3}");
     }
 }

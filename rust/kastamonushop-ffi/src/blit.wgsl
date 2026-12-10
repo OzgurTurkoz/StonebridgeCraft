@@ -164,8 +164,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
 
     let win_span = max(u.doc_tex_window.zw, vec2<f32>(1e-6, 1e-6));
-    let tex_uv = clamp((doc_uv - u.doc_tex_window.xy) / win_span, vec2<f32>(0.0), vec2<f32>(1.0));
-    var sampled = textureSampleLevel(doc_tex, doc_sampler, tex_uv, 0.0);
+    let raw_uv = (doc_uv - u.doc_tex_window.xy) / win_span;
+    let in_window = raw_uv.x >= 0.0 && raw_uv.y >= 0.0 && raw_uv.x <= 1.0 && raw_uv.y <= 1.0;
+    let tex_uv = clamp(raw_uv, vec2<f32>(0.0), vec2<f32>(1.0));
+    var sampled = select(vec4<f32>(0.0, 0.0, 0.0, 0.0), textureSampleLevel(doc_tex, doc_sampler, tex_uv, 0.0), in_window);
     let texel = vec2<f32>(1.0, 1.0) / max(doc_size * win_span, vec2<f32>(1.0, 1.0));
 
     // 60 FPS GPU Blur preview (13-tap 2-ring disk blur)
