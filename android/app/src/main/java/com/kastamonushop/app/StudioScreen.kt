@@ -96,6 +96,7 @@ import com.kastamonushop.app.viewmodel.EditorUiState
 import com.kastamonushop.app.viewmodel.EditorViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import uniffi.kastamonushop_ffi.LayerSummary
 import uniffi.kastamonushop_ffi.PuppetPinPoint
 import kotlin.math.abs
 import kotlin.math.hypot
