@@ -1287,7 +1287,9 @@ fn shadows_highlights_lifts_dark_pixels_and_proxy_matches_commit() {
         let g = eng.core.lock();
         let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc().clone();
         let flat = photocraft_compose::flatten(&pdoc);
-        flat.px[(flat.h / 2) * flat.w + 2][0]
+        let fw = flat.rect.width() as usize;
+        let fh = flat.rect.height() as usize;
+        flat.px[(fh / 2) * fw + 2][0]
     };
     assert!(proxy_dark_r > 0.16, "proxy shadows/highlights must lift dark pixels, got {proxy_dark_r}");
 
