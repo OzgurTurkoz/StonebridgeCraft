@@ -1659,7 +1659,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
             onDismissLivePanelIfActive = { dismissLivePanelIfActive() },
             onFitToSafeArea = { turns, panel -> fitToSafeArea(turns, panel) },
             onExportDoc = { filename -> exportDocLauncher.launch(filename) },
-            onPickGalleryImage = { imageChooserLauncher.launch(buildDirectGalleryPickIntent(context)) }
+            onPickGalleryImage = { imageChooserLauncher.launch(buildDirectGalleryPickIntent(context)) },
+            onOpenDocument = { openDocLauncher.launch(arrayOf("*/*")) }
         )
 
         StudioLayerDrawer(

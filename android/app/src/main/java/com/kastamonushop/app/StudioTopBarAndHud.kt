@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kastamonushop.app.viewmodel.ActiveTool
+import com.kastamonushop.app.viewmodel.EditorUiState
 import com.kastamonushop.app.viewmodel.EditorViewModel
 import com.kastamonushop.app.viewmodel.addLayer
 import com.kastamonushop.app.viewmodel.applySymmetryPro
@@ -76,7 +77,8 @@ internal fun BoxScope.StudioTopBarAndHud(
     onDismissLivePanelIfActive: () -> Unit,
     onFitToSafeArea: (Int, BottomPanel) -> Unit,
     onExportDoc: (String) -> Unit,
-    onPickGalleryImage: () -> Unit
+    onPickGalleryImage: () -> Unit,
+    onOpenDocument: () -> Unit
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -597,7 +599,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                                     onClick = {
                                         s.showOpenMenu = false
                                         s.openAsLayer = false
-                                        openDocLauncher.launch(arrayOf("*/*"))
+                                        onOpenDocument()
                                     }
                                 )
                             }
