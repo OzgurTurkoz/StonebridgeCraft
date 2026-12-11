@@ -9954,7 +9954,8 @@ impl KastamonuEngine {
             "divide" => {
                 let r = rows.clamp(1, 12);
                 let c = cols.clamp(1, 12);
-                guard.session.execute("layer.newLayerBasedSlice", json!({})).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                // Best-effort: if the layer already has a slice, proceed directly to slice.divide.
+                let _ = guard.session.execute("layer.newLayerBasedSlice", json!({}));
                 guard.session.execute(
                     "slice.divide",
                     json!({ "number": 1, "horizontal": r, "vertical": c })
