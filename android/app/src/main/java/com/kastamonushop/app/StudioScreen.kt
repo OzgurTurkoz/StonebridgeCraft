@@ -3657,6 +3657,9 @@ val openDocLauncher = rememberLauncherForActivityResult(
 
                                         val initBoundsEntry = uniffi.kastamonushop_ffi.LayerBoundsEntry(
                                             layerId = ULong.MAX_VALUE,
+                                            name = "",
+                                            layerKind = "shape",
+                                            locked = false,
                                             x0 = (initCx - initW * 0.5f).roundToInt(),
                                             y0 = (initCy - initH * 0.5f).roundToInt(),
                                             x1 = (initCx + initW * 0.5f).roundToInt(),
