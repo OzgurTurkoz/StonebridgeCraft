@@ -1,3 +1,5 @@
+@file:OptIn(InternalEditorVmApi::class)
+
 package com.kastamonushop.app.viewmodel
 
 import androidx.lifecycle.viewModelScope
@@ -5,7 +7,6 @@ import com.kastamonushop.app.bridge.NativeSurfaceBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import uniffi.kastamonushop_ffi.LayerBoundsEntry
 import uniffi.kastamonushop_ffi.StrokeSample
 import com.kastamonushop.app.viewmodel.EditorViewModel.ProxyJob
 
@@ -298,29 +299,6 @@ fun EditorViewModel.runCropAndStraightenPro(onSuccess: () -> Unit = {}) {
     }
 }
 
-fun EditorViewModel.hitTestAndSelectLayer(docX: Float, docY: Float, onResult: (LayerBoundsEntry?) -> Unit) {
-    paintExecutor.execute {
-        val hitId = runCatching { engine.hitTestLayerAt(docX, docY) }.getOrNull()
-        if (hitId != null) {
-            runCatching { engine.selectLayer(hitId) }
-            val layers = runCatching { engine.getLayers() }.getOrNull()
-            val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
-            _uiState.update {
-                it.copy(
-                    layers = layers ?: it.layers,
-                    allLayerBounds = bounds
-                )
-            }
-            val entry = bounds.firstOrNull { it.layerId == hitId }
-            viewModelScope.launch(Dispatchers.Main) { onResult(entry) }
-        } else {
-            val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
-            _uiState.update { it.copy(allLayerBounds = bounds) }
-            viewModelScope.launch(Dispatchers.Main) { onResult(null) }
-        }
-    }
-}
-
 // One-shot CPU bake after 60 FPS GPU Rotate/Flip preview
 fun EditorViewModel.applyTransformBatch(quarterTurnsCw: Int, flipH: Boolean, flipV: Boolean, onSuccess: () -> Unit = {}) {
     val turns = ((quarterTurnsCw % 4) + 4) % 4
@@ -393,25 +371,6 @@ fun EditorViewModel.featherSelection(radius: Float = 6f) {
             showStatus("Seçim kenarı yumuşatıldı (${radius.toInt()}px)", 1600L)
         }.onFailure { err ->
             showStatus("Yumuşatma hatası: ${translateEngineErrorTr(err)}", 2600L)
-        }
-    }
-}
-
-fun EditorViewModel.selectLayer(layerId: ULong) {
-    lastEnqueuedProxyJob = null
-    paintExecutor.execute {
-        runCatching {
-            engine.selectLayer(layerId)
-            val info = engine.getDocumentInfo()
-            val layers = engine.getLayers()
-            NativeSurfaceBridge.nativeRenderFrame()
-            _uiState.update {
-                it.copy(
-                    docInfo = info,
-                    layers = layers,
-                    effectTargetChangeTick = it.effectTargetChangeTick + 1
-                )
-            }
         }
     }
 }

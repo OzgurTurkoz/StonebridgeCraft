@@ -79,7 +79,6 @@ import com.kastamonushop.app.bridge.NativeSurfaceBridge
 import com.kastamonushop.app.data.SavedPhotoItem
 import com.kastamonushop.app.ui.canvas.RulerLinePreview
 import com.kastamonushop.app.ui.canvas.VulkanCanvasView
-import com.kastamonushop.app.viewmodel.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.kastamonushop_ffi.PuppetPinPoint

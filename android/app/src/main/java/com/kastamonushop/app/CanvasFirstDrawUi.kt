@@ -20,7 +20,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kastamonushop.app.viewmodel.*
+import com.kastamonushop.app.viewmodel.ActiveTool
+import com.kastamonushop.app.viewmodel.EditorUiState
+import com.kastamonushop.app.viewmodel.EditorViewModel
+import com.kastamonushop.app.viewmodel.updateBrush
+import com.kastamonushop.app.viewmodel.updateColorReplaceParams
+import com.kastamonushop.app.viewmodel.updateMixerParams
+import com.kastamonushop.app.viewmodel.updateRedEyeParams
+import com.kastamonushop.app.viewmodel.updateRetouchStrength
+import com.kastamonushop.app.viewmodel.updateWandTolerance
 import kotlin.math.ln
 import kotlin.math.roundToInt
 

@@ -22,7 +22,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kastamonushop.app.viewmodel.*
+import com.kastamonushop.app.viewmodel.EditorUiState
+import com.kastamonushop.app.viewmodel.EditorViewModel
+import com.kastamonushop.app.viewmodel.applyFilterPro
+import com.kastamonushop.app.viewmodel.clearSmartFilters
+import com.kastamonushop.app.viewmodel.deleteSmartFilter
+import com.kastamonushop.app.viewmodel.moveSmartFilter
+import com.kastamonushop.app.viewmodel.newSmartObjectViaCopy
+import com.kastamonushop.app.viewmodel.refreshActiveSmartFilters
+import com.kastamonushop.app.viewmodel.resetProxyPreview
+import com.kastamonushop.app.viewmodel.setSmartFilterVisible
+import com.kastamonushop.app.viewmodel.updateProxyFilterPro
+import com.kastamonushop.app.viewmodel.getArtFilterGalleryCatalog
 import java.util.Locale
 import kotlin.math.roundToInt
 

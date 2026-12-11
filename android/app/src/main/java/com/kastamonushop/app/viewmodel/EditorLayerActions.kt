@@ -1,26 +1,29 @@
+@file:OptIn(InternalEditorVmApi::class)
+
 package com.kastamonushop.app.viewmodel
 
-import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Matrix
-import android.media.ExifInterface
 import android.net.Uri
-import android.provider.OpenableColumns
 import java.nio.ByteBuffer
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
 import com.kastamonushop.app.bridge.NativeSurfaceBridge
-import com.kastamonushop.app.data.QualityProfile
-import com.kastamonushop.app.data.QualitySettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import uniffi.kastamonushop_ffi.StrokeSample
+import androidx.compose.ui.graphics.ImageBitmap
+import com.kastamonushop.app.data.QualitySettingsStore
+import android.content.ContentResolver
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.provider.OpenableColumns
+import com.kastamonushop.app.data.QualityProfile
 import uniffi.kastamonushop_ffi.getLastGpuError
 import java.io.File
+import uniffi.kastamonushop_ffi.LayerBoundsEntry
 import com.kastamonushop.app.viewmodel.EditorViewModel.ProxyJob
 
 fun EditorViewModel.refreshState() {
@@ -2119,5 +2122,60 @@ fun EditorViewModel.toggleIsolateActiveLayerPro() {
         }.onFailure { err ->
             showStatus("Katman izole edilemedi: ${translateEngineErrorTr(err)}", 3000L)
         }
+    }
+}
+
+fun EditorViewModel.hitTestAndSelectLayer(docX: Float, docY: Float, onResult: (LayerBoundsEntry?) -> Unit) {
+    paintExecutor.execute {
+        val hitId = runCatching { engine.hitTestLayerAt(docX, docY) }.getOrNull()
+        if (hitId != null) {
+            runCatching { engine.selectLayer(hitId) }
+            val layers = runCatching { engine.getLayers() }.getOrNull()
+            val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
+            _uiState.update {
+                it.copy(
+                    layers = layers ?: it.layers,
+                    allLayerBounds = bounds
+                )
+            }
+            val entry = bounds.firstOrNull { it.layerId == hitId }
+            viewModelScope.launch(Dispatchers.Main) { onResult(entry) }
+        } else {
+            val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
+            _uiState.update { it.copy(allLayerBounds = bounds) }
+            viewModelScope.launch(Dispatchers.Main) { onResult(null) }
+        }
+    }
+}
+
+fun EditorViewModel.selectLayer(layerId: ULong) {
+    lastEnqueuedProxyJob = null
+    paintExecutor.execute {
+        runCatching {
+            engine.selectLayer(layerId)
+            val info = engine.getDocumentInfo()
+            val layers = engine.getLayers()
+            NativeSurfaceBridge.nativeRenderFrame()
+            _uiState.update {
+                it.copy(
+                    docInfo = info,
+                    layers = layers,
+                    effectTargetChangeTick = it.effectTargetChangeTick + 1
+                )
+            }
+        }
+    }
+}
+
+fun EditorViewModel.invertActiveLayerMask() {
+    paintExecutor.execute {
+        runCatching {
+            val info = engine.invertActiveLayerMask()
+            val layers = engine.getLayers()
+            _uiState.update { it.copy(docInfo = info, layers = layers) }
+            NativeSurfaceBridge.nativeRenderFrame()
+            refreshLayerThumbnails()
+            showStatus("Maske ters çevrildi", 1500L)
+        }.onFailure { err -> showStatus("Ters çevrilemedi: ${translateEngineErrorTr(err)}", 2400L) }
     }
 }

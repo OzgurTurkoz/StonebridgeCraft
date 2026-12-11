@@ -21,7 +21,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kastamonushop.app.viewmodel.*
+import com.kastamonushop.app.viewmodel.ChannelItem
+import com.kastamonushop.app.viewmodel.EditorUiState
+import com.kastamonushop.app.viewmodel.EditorViewModel
+import com.kastamonushop.app.viewmodel.NoteItem
+import com.kastamonushop.app.viewmodel.VariableDefItem
+import com.kastamonushop.app.viewmodel.addNotePro
+import com.kastamonushop.app.viewmodel.applyTrapPro
+import com.kastamonushop.app.viewmodel.applyVariableDatasetPro
+import com.kastamonushop.app.viewmodel.convertMultichannelPro
+import com.kastamonushop.app.viewmodel.defineVariablePro
+import com.kastamonushop.app.viewmodel.deleteChannelPro
+import com.kastamonushop.app.viewmodel.deleteNotePro
+import com.kastamonushop.app.viewmodel.loadChannelAsSelectionPro
+import com.kastamonushop.app.viewmodel.newAlphaChannelPro
+import com.kastamonushop.app.viewmodel.newSpotChannelPro
+import com.kastamonushop.app.viewmodel.saveSelectionAsChannelPro
+import com.kastamonushop.app.viewmodel.saveVariableDatasetPro
+import com.kastamonushop.app.viewmodel.splitChannelsPro
+import com.kastamonushop.app.viewmodel.toggleChannelVisiblePro
+import com.kastamonushop.app.viewmodel.updateNotePro
+import com.kastamonushop.app.viewmodel.listChannelsAsync
+import com.kastamonushop.app.viewmodel.listNotesAsync
+import com.kastamonushop.app.viewmodel.listVariablesAsync
 import kotlin.math.roundToInt
 
 /**

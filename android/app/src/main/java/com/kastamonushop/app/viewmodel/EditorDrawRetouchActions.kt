@@ -1,3 +1,5 @@
+@file:OptIn(InternalEditorVmApi::class)
+
 package com.kastamonushop.app.viewmodel
 
 import android.content.Context
@@ -272,33 +274,6 @@ fun EditorViewModel.cancelLiquify() {
         runCatching {
             engine.cancelLiquifySession()
             NativeSurfaceBridge.nativeRenderFrame()
-        }
-    }
-}
-
-fun EditorViewModel.updateProxyHslMixer(h: List<Float>, s: List<Float>, l: List<Float>) {
-    enqueueProxyJob(ProxyJob.HslMixer(h, s, l))
-}
-
-fun EditorViewModel.applyHslMixer(h: List<Float>, s: List<Float>, l: List<Float>) {
-    invalidateProxyQueue()
-    dismissCompareOriginal()
-    _uiState.update { it.copy(isBusy = true) }
-    paintExecutor.execute {
-        try {
-        runCatching {
-            val info = engine.applyHslMixer(h, s, l)
-            val layers = engine.getLayers()
-            _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
-            NativeSurfaceBridge.nativeRenderFrame()
-            refreshLayerThumbnails()
-            showStatus("HSL Renk Mikseri uygulandı", 1800L)
-        }.onFailure { err ->
-            _uiState.update { it.copy(isBusy = false) }
-            showStatus("HSL hatası: ${translateEngineErrorTr(err)}", 2600L)
-        }
-        } finally {
-            _uiState.update { it.copy(isBusy = false) }
         }
     }
 }
@@ -1897,6 +1872,46 @@ fun EditorViewModel.updateBrushProEngineDynamics(
             )
         }.onFailure { err ->
             showStatus("Fırça motoru güncellenemedi: ${translateEngineErrorTr(err)}", 2800L)
+        }
+    }
+}
+
+fun EditorViewModel.setBrushTexturePatternPro(patternId: String, scale: Float, enabled: Boolean, silent: Boolean = false) {
+    paintExecutor.execute {
+        runCatching {
+            engine.setBrushTexturePatternPro(patternId, scale, enabled)
+            if (!silent) showStatus(if (enabled) "Fırça doku deseni aktif (%${scale.toInt()})" else "Fırça doku deseni kapatıldı", 2000L)
+        }.onFailure { err ->
+            showStatus("Fırça dokusu ayarlanamadı: ${translateEngineErrorTr(err)}", 4200L)
+        }
+    }
+}
+
+fun EditorViewModel.swapDualColorsPro() {
+    paintExecutor.execute {
+        runCatching {
+            engine.setDualColorsPro(_uiState.value.colorHex, _uiState.value.bgColorHex)
+            val root = org.json.JSONObject(engine.swapDualColorsPro())
+            val fg = root.optString("foreground", _uiState.value.colorHex)
+            val bg = root.optString("background", _uiState.value.bgColorHex)
+            _uiState.update { it.copy(colorHex = fg, bgColorHex = bg) }
+            showStatus("Ön / Arka renk değiştirildi ($fg / $bg)", 1800L)
+        }.onFailure { err ->
+            showStatus("Renk değiştirilemedi: ${translateEngineErrorTr(err)}", 4200L)
+        }
+    }
+}
+
+fun EditorViewModel.defaultDualColorsPro() {
+    paintExecutor.execute {
+        runCatching {
+            val root = org.json.JSONObject(engine.defaultDualColorsPro())
+            val fg = root.optString("foreground", "#000000")
+            val bg = root.optString("background", "#FFFFFF")
+            _uiState.update { it.copy(colorHex = fg, bgColorHex = bg) }
+            showStatus("Varsayılan renkler: Siyah / Beyaz", 1800L)
+        }.onFailure { err ->
+            showStatus("Varsayılan renk hatası: ${translateEngineErrorTr(err)}", 4200L)
         }
     }
 }

@@ -2,78 +2,86 @@ package com.kastamonushop.app.viewmodel
 
 import android.graphics.Bitmap
 import java.nio.ByteBuffer
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.text.font.FontFamily
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kastamonushop.app.bridge.NativeSurfaceBridge
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import uniffi.kastamonushop_ffi.CafSamplingStrokeInput
+import uniffi.kastamonushop_ffi.StrokeSample
+import uniffi.kastamonushop_ffi.PuppetPinPoint
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.text.font.FontFamily
+import uniffi.kastamonushop_ffi.SelectionBounds
+import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import uniffi.kastamonushop_ffi.CafSamplingStrokeInput
 import uniffi.kastamonushop_ffi.KastamonuEngine
-import uniffi.kastamonushop_ffi.SelectionBounds
-import uniffi.kastamonushop_ffi.StrokeSample
-import uniffi.kastamonushop_ffi.PuppetPinPoint
 import uniffi.kastamonushop_ffi.createKastamonuEngine
 import uniffi.kastamonushop_ffi.engineVersionInfo
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
+@RequiresOptIn(
+    level = RequiresOptIn.Level.ERROR,
+    message = "EditorViewModel dahili durumu/kuyrugu UI katmanindan dogrudan cagrilamaz; yalnizca viewmodel/ aksiyon dosyalarina ozeldir."
+)
+@Retention(AnnotationRetention.BINARY)
+internal annotation class InternalEditorVmApi
+
+@OptIn(InternalEditorVmApi::class)
 class EditorViewModel : ViewModel() {
 
-    internal val engine: KastamonuEngine = createKastamonuEngine()
+    @InternalEditorVmApi internal val engine: KastamonuEngine = createKastamonuEngine()
 
-    internal var statusAutoHideJob: Job? = null
+    private var statusAutoHideJob: Job? = null
 
-    internal val paintExecutor = Executors.newSingleThreadExecutor()
+    @InternalEditorVmApi internal val paintExecutor = Executors.newSingleThreadExecutor()
 
-    internal var lastLiveRenderMs = 0L
+    @InternalEditorVmApi internal var lastLiveRenderMs = 0L
 
-    internal val pendingLock = Any()
+    @InternalEditorVmApi internal val pendingLock = Any()
 
-    internal val pendingSamples = ArrayList<StrokeSample>(64)
+    @InternalEditorVmApi internal val pendingSamples = ArrayList<StrokeSample>(64)
 
-    @Volatile
+    @InternalEditorVmApi @Volatile
     internal var lastDispatchedSample: StrokeSample? = null
 
-    internal val drainScheduled = AtomicBoolean(false)
+    @InternalEditorVmApi internal val drainScheduled = AtomicBoolean(false)
 
     // Coalesced live adjustment preview state
-    @Volatile
+    @InternalEditorVmApi @Volatile
     internal var liveAdjustmentLayerId: ULong? = null
 
-    internal val pendingAdjParams = AtomicReference<String?>(null)
+    @InternalEditorVmApi internal val pendingAdjParams = AtomicReference<String?>(null)
 
-    internal val adjDrainScheduled = AtomicBoolean(false)
+    @InternalEditorVmApi internal val adjDrainScheduled = AtomicBoolean(false)
 
     // Coalesced live pixel filter preview state
-    internal val pendingFilterUpdate = AtomicReference<Pair<String, String>?>(null)
+    @InternalEditorVmApi internal val pendingFilterUpdate = AtomicReference<Pair<String, String>?>(null)
 
-    internal val filterDrainScheduled = AtomicBoolean(false)
+    @InternalEditorVmApi internal val filterDrainScheduled = AtomicBoolean(false)
 
     // Coalesced layer opacity slider state
-    internal val pendingOpacityUpdate = AtomicReference<Pair<ULong, Float>?>(null)
+    @InternalEditorVmApi internal val pendingOpacityUpdate = AtomicReference<Pair<ULong, Float>?>(null)
 
-    internal val opacityDrainScheduled = AtomicBoolean(false)
+    @InternalEditorVmApi internal val opacityDrainScheduled = AtomicBoolean(false)
 
     // Coalesced eyedropper sample state
-    internal val pendingSamplePt = AtomicReference<Pair<Float, Float>?>(null)
+    @InternalEditorVmApi internal val pendingSamplePt = AtomicReference<Pair<Float, Float>?>(null)
 
-    internal val sampleDrainScheduled = AtomicBoolean(false)
+    @InternalEditorVmApi internal val sampleDrainScheduled = AtomicBoolean(false)
 
     // Prevents rapid Spot Healing swipes from piling up on paintExecutor
-    internal val spotHealInFlight = AtomicBoolean(false)
+    @InternalEditorVmApi internal val spotHealInFlight = AtomicBoolean(false)
 
     // Coalesced 60 FPS Exact Proxy Preview queue (100% WYSIWYG parity for all adjustments & filters)
-    internal sealed class ProxyJob {
+    @InternalEditorVmApi internal sealed class ProxyJob {
         data class Adjust(val kind: String, val paramsJson: String) : ProxyJob()
         data class Blur(val radius: Float) : ProxyJob()
         data class Sharpen(val amount: Float) : ProxyJob()
@@ -293,57 +301,57 @@ class EditorViewModel : ViewModel() {
         data class VectorMaskPro(val shape: String, val cxNorm: Float, val cyNorm: Float, val wNorm: Float, val hNorm: Float, val invert: Boolean) : ProxyJob()
     }
 
-    internal data class StampedProxyJob(val gen: Long, val job: ProxyJob)
+    @InternalEditorVmApi internal data class StampedProxyJob(val gen: Long, val job: ProxyJob)
 
-    internal val proxyGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    @InternalEditorVmApi internal val proxyGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
-    internal val pendingProxyJob = AtomicReference<StampedProxyJob?>(null)
+    private val pendingProxyJob = AtomicReference<StampedProxyJob?>(null)
 
-    @Volatile
+    @InternalEditorVmApi @Volatile
     internal var lastEnqueuedProxyJob: ProxyJob? = null
 
     @Volatile internal var lastReplayProxyJob: ProxyJob? = null
     @Volatile internal var lastLambdaProxyBlock: (() -> Unit)? = null
-    internal val proxyDrainScheduled = AtomicBoolean(false)
+    private val proxyDrainScheduled = AtomicBoolean(false)
 
-    @Volatile
+    @InternalEditorVmApi @Volatile
     internal var lastWandTapDoc: Pair<Float, Float>? = null
 
-    internal val pendingWandTol = AtomicReference<Float?>(null)
+    @InternalEditorVmApi internal val pendingWandTol = AtomicReference<Float?>(null)
 
-    internal val wandTolDrainScheduled = AtomicBoolean(false)
+    @InternalEditorVmApi internal val wandTolDrainScheduled = AtomicBoolean(false)
 
-    internal val _activeLayerPreview = MutableStateFlow<Pair<SelectionBounds, ImageBitmap?>?>(null)
+    @InternalEditorVmApi internal val _activeLayerPreview = MutableStateFlow<Pair<SelectionBounds, ImageBitmap?>?>(null)
 
     val activeLayerPreview: StateFlow<Pair<SelectionBounds, ImageBitmap?>?> = _activeLayerPreview.asStateFlow()
 
-    internal val _liveTextPreviewBitmap = MutableStateFlow<ImageBitmap?>(null)
+    @InternalEditorVmApi internal val _liveTextPreviewBitmap = MutableStateFlow<ImageBitmap?>(null)
 
     val liveTextPreviewBitmap: StateFlow<ImageBitmap?> = _liveTextPreviewBitmap.asStateFlow()
 
-    @Volatile
+    @InternalEditorVmApi @Volatile
     internal var currentSavedPhotoId: String? = null
 
-    @Volatile
+    @InternalEditorVmApi @Volatile
     internal var currentSavedDisplayName: String? = null
 
-    internal val _layerThumbnails = MutableStateFlow<Map<ULong, ImageBitmap>>(emptyMap())
+    private val _layerThumbnails = MutableStateFlow<Map<ULong, ImageBitmap>>(emptyMap())
 
     val layerThumbnails: StateFlow<Map<ULong, ImageBitmap>> = _layerThumbnails.asStateFlow()
 
-    internal val _loupeBitmap = MutableStateFlow<ImageBitmap?>(null)
+    @InternalEditorVmApi internal val _loupeBitmap = MutableStateFlow<ImageBitmap?>(null)
 
     val loupeBitmap: StateFlow<ImageBitmap?> = _loupeBitmap.asStateFlow()
 
-    internal val _cinemaThumbs = MutableStateFlow<List<ImageBitmap>>(emptyList())
+    @InternalEditorVmApi internal val _cinemaThumbs = MutableStateFlow<List<ImageBitmap>>(emptyList())
 
     val cinemaThumbs: StateFlow<List<ImageBitmap>> = _cinemaThumbs.asStateFlow()
 
-    internal val _galleryThumbs = MutableStateFlow<List<ImageBitmap>>(emptyList())
+    @InternalEditorVmApi internal val _galleryThumbs = MutableStateFlow<List<ImageBitmap>>(emptyList())
 
     val galleryThumbs: StateFlow<List<ImageBitmap>> = _galleryThumbs.asStateFlow()
 
-    internal val _lightDistortThumbs = MutableStateFlow<List<ImageBitmap>>(emptyList())
+    @InternalEditorVmApi internal val _lightDistortThumbs = MutableStateFlow<List<ImageBitmap>>(emptyList())
 
     val lightDistortThumbs: StateFlow<List<ImageBitmap>> = _lightDistortThumbs.asStateFlow()
 
@@ -354,18 +362,18 @@ class EditorViewModel : ViewModel() {
         val composeFont: FontFamily
     )
 
-    internal val _studioFonts = MutableStateFlow<List<StudioFontOption>>(emptyList())
+    @InternalEditorVmApi internal val _studioFonts = MutableStateFlow<List<StudioFontOption>>(emptyList())
 
     val studioFonts: StateFlow<List<StudioFontOption>> = _studioFonts.asStateFlow()
 
-    @Volatile
+    @InternalEditorVmApi @Volatile
     internal var fontsInitialized = false
 
-    internal val pendingLoupeReq = AtomicReference<Triple<Float, Float, Float>?>(null)
+    @InternalEditorVmApi internal val pendingLoupeReq = AtomicReference<Triple<Float, Float, Float>?>(null)
 
-    internal val loupeDrainScheduled = AtomicBoolean(false)
+    @InternalEditorVmApi internal val loupeDrainScheduled = AtomicBoolean(false)
 
-    internal val _uiState = MutableStateFlow(
+    @InternalEditorVmApi internal val _uiState = MutableStateFlow(
         EditorUiState(engineVersion = engineVersionInfo())
     )
 
@@ -376,41 +384,41 @@ class EditorViewModel : ViewModel() {
         syncBrushToEngine()
     }
 
-    internal val thumbRefreshScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val thumbRefreshScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
 
     @Volatile
-    internal var layersDrawerOpen: Boolean = false
+    private var layersDrawerOpen: Boolean = false
 
     // Coalesced 60 FPS Liquify live drag state
-    internal val pendingLiquifyPt = AtomicReference<Pair<Float, Float>?>(null)
+    @InternalEditorVmApi internal val pendingLiquifyPt = AtomicReference<Pair<Float, Float>?>(null)
 
-    internal val liquifyDrainScheduled = AtomicBoolean(false)
+    @InternalEditorVmApi internal val liquifyDrainScheduled = AtomicBoolean(false)
 
-    internal val histogramRefreshPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    @InternalEditorVmApi internal val histogramRefreshPending = java.util.concurrent.atomic.AtomicBoolean(false)
 
     // --- Independent Active Layer Move / Scale / Rotate ---
-    internal var latestProxyJob: kotlinx.coroutines.Job? = null
+    private var latestProxyJob: kotlinx.coroutines.Job? = null
 
-    internal val filterThumbCache = object : LinkedHashMap<String, ImageBitmap>(48, 0.75f, true) {
+    @InternalEditorVmApi internal val filterThumbCache = object : LinkedHashMap<String, ImageBitmap>(48, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean = size > 48
     }
 
-    internal val pendingLambdaProxy = AtomicReference<Pair<Long, () -> Unit>?>(null)
+    private val pendingLambdaProxy = AtomicReference<Pair<Long, () -> Unit>?>(null)
 
-    internal val lambdaProxyDrainScheduled = AtomicBoolean(false)
+    private val lambdaProxyDrainScheduled = AtomicBoolean(false)
 
-    internal var actionHudJob: kotlinx.coroutines.Job? = null
+    private var actionHudJob: kotlinx.coroutines.Job? = null
 
-    internal data class Tuple4<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+    @InternalEditorVmApi internal data class Tuple4<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
-    internal data class Quadruple(val a: Boolean, val b: Float, val c: Int, val d: Int)
+    @InternalEditorVmApi internal data class Quadruple(val a: Boolean, val b: Float, val c: Int, val d: Int)
 
-    @Volatile
+    @InternalEditorVmApi @Volatile
     internal var cachedArtGalleryCatalog: Map<String, com.kastamonushop.app.ArtGalleryFilterMeta>? = null
 
-    internal var stampBrushSeq = 0
+    @InternalEditorVmApi internal var stampBrushSeq = 0
 
-    internal fun invalidateProxyQueue(): Long {
+    @InternalEditorVmApi internal fun invalidateProxyQueue(): Long {
         val g = proxyGeneration.incrementAndGet()
         latestProxyJob?.cancel()
         latestProxyJob = null
@@ -422,7 +430,7 @@ class EditorViewModel : ViewModel() {
         return g
     }
 
-    internal fun enqueueProxyJob(job: ProxyJob) {
+    @InternalEditorVmApi internal fun enqueueProxyJob(job: ProxyJob) {
         if (job == lastEnqueuedProxyJob) return
         lastEnqueuedProxyJob = job
         lastReplayProxyJob = job
@@ -493,7 +501,7 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    internal fun drainPendingWandTolerance() {
+    @InternalEditorVmApi internal fun drainPendingWandTolerance() {
         while (true) {
             val nextTol = pendingWandTol.getAndSet(null)
             if (nextTol == null) {
@@ -525,7 +533,7 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    internal fun drainPendingProxyJobs() {
+    private fun drainPendingProxyJobs() {
         if (_uiState.value.compareOriginal) {
             _uiState.update { it.copy(compareOriginal = false) }
         }
@@ -726,7 +734,7 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    internal fun drainPendingLambdaProxy() {
+    private fun drainPendingLambdaProxy() {
         try {
             while (true) {
                 val item = pendingLambdaProxy.getAndSet(null) ?: break
@@ -751,7 +759,7 @@ class EditorViewModel : ViewModel() {
      * intermediate drag events into a single pending slot while busy — eliminating
      * trailing-debounce starvation during continuous finger drags.
      */
-    internal fun launchLatestProxy(@Suppress("UNUSED_PARAMETER") conflateMs: Long = 0L, block: () -> Unit) {
+    @InternalEditorVmApi internal fun launchLatestProxy(@Suppress("UNUSED_PARAMETER") conflateMs: Long = 0L, block: () -> Unit) {
         lastLambdaProxyBlock = block
         lastReplayProxyJob = null
         val gen = proxyGeneration.get()
@@ -770,7 +778,7 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    internal fun <T> runOnEngineBlocking(block: () -> T): T {
+    @InternalEditorVmApi internal fun <T> runOnEngineBlocking(block: () -> T): T {
         val future = java.util.concurrent.CompletableFuture<T>()
         paintExecutor.execute {
             try {
@@ -786,7 +794,7 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    internal fun translateEngineErrorTr(err: Throwable?): String {
+    @InternalEditorVmApi internal fun translateEngineErrorTr(err: Throwable?): String {
         val raw = err?.message?.trim().orEmpty()
         if (raw.isEmpty()) return "İşlem tamamlanamadı. Çözüm: Katmanlar panelinden geçerli bir katman seçip tekrar deneyin."
         val lo = raw.lowercase()
@@ -864,35 +872,6 @@ class EditorViewModel : ViewModel() {
     fun clearStatus() {
         statusAutoHideJob?.cancel()
         _uiState.update { it.copy(statusMessage = null) }
-    }
-
-    fun swapDualColorsPro() {
-        paintExecutor.execute {
-            runCatching {
-                engine.setDualColorsPro(_uiState.value.colorHex, _uiState.value.bgColorHex)
-                val root = org.json.JSONObject(engine.swapDualColorsPro())
-                val fg = root.optString("foreground", _uiState.value.colorHex)
-                val bg = root.optString("background", _uiState.value.bgColorHex)
-                _uiState.update { it.copy(colorHex = fg, bgColorHex = bg) }
-                showStatus("Ön / Arka renk değiştirildi ($fg / $bg)", 1800L)
-            }.onFailure { err ->
-                showStatus("Renk değiştirilemedi: ${translateEngineErrorTr(err)}", 4200L)
-            }
-        }
-    }
-
-    fun defaultDualColorsPro() {
-        paintExecutor.execute {
-            runCatching {
-                val root = org.json.JSONObject(engine.defaultDualColorsPro())
-                val fg = root.optString("foreground", "#000000")
-                val bg = root.optString("background", "#FFFFFF")
-                _uiState.update { it.copy(colorHex = fg, bgColorHex = bg) }
-                showStatus("Varsayılan renkler: Siyah / Beyaz", 1800L)
-            }.onFailure { err ->
-                showStatus("Varsayılan renk hatası: ${translateEngineErrorTr(err)}", 4200L)
-            }
-        }
     }
 
     fun cancelActiveJobsPro() {

@@ -29,7 +29,24 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kastamonushop.app.viewmodel.*
+import com.kastamonushop.app.viewmodel.EditorViewModel
+import com.kastamonushop.app.viewmodel.applyTextKernPairPro
+import com.kastamonushop.app.viewmodel.applyTextStylePro
+import com.kastamonushop.app.viewmodel.attachTextToCirclePathPro
+import com.kastamonushop.app.viewmodel.convertTextShapePro
+import com.kastamonushop.app.viewmodel.createTextStylePro
+import com.kastamonushop.app.viewmodel.deleteTextStylePro
+import com.kastamonushop.app.viewmodel.fillTextInPathPro
+import com.kastamonushop.app.viewmodel.listTextStylesPro
+import com.kastamonushop.app.viewmodel.replaceAllMissingFontsPro
+import com.kastamonushop.app.viewmodel.saveOrLoadDefaultTypeStylesPro
+import com.kastamonushop.app.viewmodel.setTextNumeralsPro
+import com.kastamonushop.app.viewmodel.setTextPathPlacementPro
+import com.kastamonushop.app.viewmodel.toggleFavoriteFontPro
+import com.kastamonushop.app.viewmodel.typeOpenTypeTogglePro
+import com.kastamonushop.app.viewmodel.typePathOrConvertPro
+import com.kastamonushop.app.viewmodel.listFavoriteFontsAsync
+import com.kastamonushop.app.viewmodel.pasteLoremIpsumPro
 import kotlin.math.roundToInt
 
 private val TEXT_PRO_SWATCHES = listOf(

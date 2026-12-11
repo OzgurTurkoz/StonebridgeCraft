@@ -1,23 +1,22 @@
+@file:OptIn(InternalEditorVmApi::class)
+
 package com.kastamonushop.app.viewmodel
 
-import android.content.ContentResolver
 import android.content.Context
-import android.graphics.Typeface
 import android.net.Uri
-import androidx.compose.ui.text.font.FontFamily
 import androidx.lifecycle.viewModelScope
 import com.kastamonushop.app.bridge.NativeSurfaceBridge
-import com.kastamonushop.app.data.SavedPhotoItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import uniffi.kastamonushop_ffi.StrokeSample
-import uniffi.kastamonushop_ffi.TextLayerStyle
 import java.io.File
+import android.graphics.Typeface
+import androidx.compose.ui.text.font.FontFamily
+import uniffi.kastamonushop_ffi.TextLayerStyle
 import com.kastamonushop.app.viewmodel.EditorViewModel.ProxyJob
 import com.kastamonushop.app.viewmodel.EditorViewModel.StudioFontOption
-import com.kastamonushop.app.viewmodel.EditorViewModel.Tuple4
 
 fun EditorViewModel.setLiveTextHiddenInProxy(hidden: Boolean) {
     paintExecutor.execute {
@@ -935,47 +934,6 @@ fun EditorViewModel.createShapeLayer(
     }
 }
 
-fun EditorViewModel.openPcraftFile(file: File) {
-    currentSavedPhotoId = null
-    currentSavedDisplayName = file.nameWithoutExtension
-    viewModelScope.launch(Dispatchers.IO) {
-        _uiState.update { it.copy(isBusy = true) }
-        try {
-            runCatching {
-                val bytes = file.readBytes()
-                val (info, layers, bounds, proof) = runOnEngineBlocking {
-                    val i = engine.openDocumentBytes(file.name, bytes)
-                    val l = engine.getLayers()
-                    val b = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
-                    val p = engine.getColorBlindnessProofPro()
-                    NativeSurfaceBridge.nativeRenderFrame()
-                    Tuple4(i, l, b, p)
-                }
-                _uiState.update {
-                    it.copy(
-                        docInfo = info,
-                        layers = layers,
-                        allLayerBounds = bounds,
-                        isBusy = false,
-                        bwLayerId = null,
-                        invertLayerId = null,
-                        symmetryMode = "off",
-                        colorBlindnessMode = proof,
-                        isolatedLayerIds = emptySet(),
-                        rulerEnabled = false,
-                        activeTool = ActiveTool.NONE,
-                        fitCameraSignal = it.fitCameraSignal + 1
-                    )
-                }
-            }.onFailure { err ->
-                showStatus("Proje açılamadı: ${translateEngineErrorTr(err)}", 3200L)
-            }
-        } finally {
-            _uiState.update { it.copy(isBusy = false) }
-        }
-    }
-}
-
 fun EditorViewModel.artboardNewPro(name: String, width: Int, height: Int, bgMode: String) {
     paintExecutor.execute {
         runCatching {
@@ -1014,27 +972,6 @@ fun EditorViewModel.artboardFromLayersPro(name: String) {
             showStatus("Katmanlardan Artboard oluşturuldu", 1800L)
         }.onFailure { err ->
             showStatus("Artboard hatası: ${translateEngineErrorTr(err)}", 2800L)
-        }
-    }
-}
-
-fun EditorViewModel.exportArtboardsPdfToUri(context: Context, uri: Uri, includeBg: Boolean, includeName: Boolean) {
-    _uiState.update { it.copy(isBusy = true) }
-    paintExecutor.execute {
-        try {
-        runCatching {
-            val bytes = engine.exportArtboardsPdfBytes(includeBg, includeName)
-            context.contentResolver.openOutputStream(uri)?.use { os ->
-                os.write(bytes); os.flush()
-            } ?: throw IllegalStateException("PDF yazma akışı açılamadı")
-            _uiState.update { it.copy(isBusy = false) }
-            showStatus("Çoklu sayfa PDF kaydedildi (${bytes.size / 1024} KB)", 2600L)
-        }.onFailure { err ->
-            _uiState.update { it.copy(isBusy = false) }
-            showStatus("PDF dışa aktarma hatası: ${translateEngineErrorTr(err)}", 3000L)
-        }
-        } finally {
-            _uiState.update { it.copy(isBusy = false) }
         }
     }
 }
@@ -1231,27 +1168,6 @@ fun EditorViewModel.applyOffsetPathPro(offsetPx: Float, onSuccess: () -> Unit = 
         }.onFailure { err ->
             _uiState.update { it.copy(isBusy = false) }
             showStatus("Ofset yol hatası: ${translateEngineErrorTr(err)}", 4200L)
-        }
-        } finally {
-            _uiState.update { it.copy(isBusy = false) }
-        }
-    }
-}
-
-fun EditorViewModel.exportDocumentSvgToUri(context: Context, uri: Uri) {
-    _uiState.update { it.copy(isBusy = true) }
-    paintExecutor.execute {
-        try {
-        runCatching {
-            val bytes = engine.exportDocumentSvgBytes()
-            context.contentResolver.openOutputStream(uri)?.use { os ->
-                os.write(bytes); os.flush()
-            } ?: throw IllegalStateException("SVG yazma akışı açılamadı")
-            _uiState.update { it.copy(isBusy = false) }
-            showStatus("Vektör SVG kaydedildi (${bytes.size / 1024} KB)", 2600L)
-        }.onFailure { err ->
-            _uiState.update { it.copy(isBusy = false) }
-            showStatus("SVG dışa aktarma hatası: ${translateEngineErrorTr(err)}", 3000L)
         }
         } finally {
             _uiState.update { it.copy(isBusy = false) }
@@ -1538,135 +1454,6 @@ internal fun EditorViewModel.drainPendingOpacityUpdates() {
     }
 }
 
-fun EditorViewModel.openSavedPhoto(item: SavedPhotoItem) {
-    currentSavedPhotoId = item.id
-    currentSavedDisplayName = item.displayName
-    viewModelScope.launch(Dispatchers.IO) {
-        _uiState.update { it.copy(isBusy = true) }
-        try {
-            runCatching {
-                val f = File(item.filePath)
-                val bytes = f.readBytes()
-                val (info, layers, proof) = runOnEngineBlocking {
-                    val i = engine.openDocumentBytes(f.name, bytes)
-                    val l = engine.getLayers()
-                    val p = engine.getColorBlindnessProofPro()
-                    NativeSurfaceBridge.nativeRenderFrame()
-                    Triple(i, l, p)
-                }
-                _uiState.update {
-                    it.copy(
-                        docInfo = info,
-                        layers = layers,
-                        isBusy = false,
-                        bwLayerId = null,
-                        invertLayerId = null,
-                        symmetryMode = "off",
-                        colorBlindnessMode = proof,
-                        isolatedLayerIds = emptySet(),
-                        rulerEnabled = false,
-                        activeTool = ActiveTool.NONE,
-                        fitCameraSignal = it.fitCameraSignal + 1
-                    )
-                }
-                showStatus("Açıldı: ${item.displayName}", 2000L)
-            }.onFailure { err ->
-                showStatus("Açma hatası: ${translateEngineErrorTr(err)}", 4500L)
-            }
-        } finally {
-            _uiState.update { it.copy(isBusy = false) }
-        }
-    }
-}
-
-fun EditorViewModel.openDocumentFromUri(resolver: ContentResolver, uri: Uri, asLayer: Boolean = false) {
-    if (!asLayer) {
-        currentSavedPhotoId = null
-        currentSavedDisplayName = null
-    }
-    viewModelScope.launch(Dispatchers.IO) {
-        try {
-        _uiState.update { it.copy(isBusy = true) }
-        runCatching {
-            val fileName = resolveDisplayName(resolver, uri) ?: "image.png"
-            val lower = fileName.lowercase()
-            val isComplexFormat = lower.endsWith(".psd") || lower.endsWith(".psb") ||
-                lower.endsWith(".pcraft") || lower.endsWith(".svg") ||
-                lower.endsWith(".pdf") || lower.endsWith(".exr") ||
-                lower.endsWith(".tif") || lower.endsWith(".tiff") ||
-                lower.endsWith(".dng") || lower.endsWith(".cr2") ||
-                lower.endsWith(".nef") || lower.endsWith(".arw") ||
-                lower.endsWith(".raf") || lower.endsWith(".orf") ||
-                lower.endsWith(".rw2") || lower.endsWith(".pef") ||
-                lower.endsWith(".srw") || lower.endsWith(".kra") ||
-                lower.endsWith(".xcf") || lower.endsWith(".ora") ||
-                lower.endsWith(".afphoto") || lower.endsWith(".afdesign")
-
-            var downscaledNote = false
-            val (info, layers, proofMode) = if (!asLayer && !isComplexFormat) {
-                val userMaxEdge = _uiState.value.qualityProfile.maxCanvasEdge
-                val effectiveMaxEdge = userMaxEdge.coerceIn(1024, 4096)
-                val fastDecoded = decodeHardwareSafeRgba(resolver, uri, maxLongEdge = effectiveMaxEdge)
-                if (fastDecoded != null) {
-                    val (w, h, payload) = fastDecoded
-                    downscaledNote = payload.second
-                    runOnEngineBlocking {
-                        val i = engine.openRgbaBytes(fileName, w.toUInt(), h.toUInt(), payload.first)
-                        val l = engine.getLayers()
-                        val p = engine.getColorBlindnessProofPro()
-                        NativeSurfaceBridge.nativeRenderFrame()
-                        Triple(i, l, p)
-                    }
-                } else {
-                    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: error("Dosya okunamadı")
-                    runOnEngineBlocking {
-                        val i = engine.openDocumentBytes(fileName, bytes)
-                        val l = engine.getLayers()
-                        val p = engine.getColorBlindnessProofPro()
-                        NativeSurfaceBridge.nativeRenderFrame()
-                        Triple(i, l, p)
-                    }
-                }
-            } else {
-                val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: error("Dosya okunamadı")
-                runOnEngineBlocking {
-                    val i = if (asLayer) engine.placeImageBytes(fileName, bytes) else engine.openDocumentBytes(fileName, bytes)
-                    val l = engine.getLayers()
-                    val p = engine.getColorBlindnessProofPro()
-                    NativeSurfaceBridge.nativeRenderFrame()
-                    Triple(i, l, p)
-                }
-            }
-
-            _uiState.update {
-                it.copy(
-                    docInfo = info,
-                    layers = layers,
-                    isBusy = false,
-                    bwLayerId = if (asLayer) it.bwLayerId else null,
-                    invertLayerId = if (asLayer) it.invertLayerId else null,
-                    symmetryMode = if (asLayer) it.symmetryMode else "off",
-                    colorBlindnessMode = if (asLayer) it.colorBlindnessMode else proofMode,
-                    isolatedLayerIds = if (asLayer) it.isolatedLayerIds else emptySet(),
-                    rulerEnabled = if (asLayer) it.rulerEnabled else false,
-                    activeTool = if (asLayer) it.activeTool else ActiveTool.NONE,
-                    fitCameraSignal = if (asLayer) it.fitCameraSignal else it.fitCameraSignal + 1
-                )
-            }
-            val suffix = if (downscaledNote) " · bellek koruması" else ""
-            showStatus("Açıldı: ${info.name} (${info.width}×${info.height}$suffix)", 2400L)
-        }.onFailure { err ->
-            _uiState.update { it.copy(isBusy = false) }
-            showStatus("Açma hatası: ${translateEngineErrorTr(err)}", 5000L)
-        }
-        } finally {
-            _uiState.update { it.copy(isBusy = false) }
-        }
-    }
-}
-
 fun EditorViewModel.applyPencilStroke(samples: List<StrokeSample>) {
     if (samples.isEmpty()) return
     val s = _uiState.value
@@ -1871,17 +1658,6 @@ fun EditorViewModel.importGradientGrdFromUri(context: Context, uri: Uri, onDone:
         }
         } finally {
             _uiState.update { it.copy(isBusy = false) }
-        }
-    }
-}
-
-fun EditorViewModel.setBrushTexturePatternPro(patternId: String, scale: Float, enabled: Boolean, silent: Boolean = false) {
-    paintExecutor.execute {
-        runCatching {
-            engine.setBrushTexturePatternPro(patternId, scale, enabled)
-            if (!silent) showStatus(if (enabled) "Fırça doku deseni aktif (%${scale.toInt()})" else "Fırça doku deseni kapatıldı", 2000L)
-        }.onFailure { err ->
-            showStatus("Fırça dokusu ayarlanamadı: ${translateEngineErrorTr(err)}", 4200L)
         }
     }
 }
@@ -2092,13 +1868,6 @@ internal fun EditorViewModel.parseOpenDocumentsLocked(): List<OpenDocumentTab> {
             }
         }
     }.getOrDefault(emptyList())
-}
-
-fun EditorViewModel.refreshOpenDocuments() {
-    paintExecutor.execute {
-        val docs = parseOpenDocumentsLocked()
-        _uiState.update { it.copy(openDocuments = docs) }
-    }
 }
 
 fun EditorViewModel.listFavoriteFontsAsync(onResult: (Set<String>) -> Unit) {

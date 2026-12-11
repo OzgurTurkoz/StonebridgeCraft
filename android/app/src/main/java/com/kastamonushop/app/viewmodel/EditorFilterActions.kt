@@ -1,8 +1,9 @@
+@file:OptIn(InternalEditorVmApi::class)
+
 package com.kastamonushop.app.viewmodel
 
 import android.graphics.Bitmap
 import java.nio.ByteBuffer
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
 import com.kastamonushop.app.bridge.NativeSurfaceBridge
@@ -10,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.ImageBitmap
 import uniffi.kastamonushop_ffi.AutoLevelsResult
 import com.kastamonushop.app.viewmodel.EditorViewModel.ProxyJob
 
@@ -974,19 +976,6 @@ fun EditorViewModel.toggleInvert() {
     }
 }
 
-fun EditorViewModel.invertActiveLayerMask() {
-    paintExecutor.execute {
-        runCatching {
-            val info = engine.invertActiveLayerMask()
-            val layers = engine.getLayers()
-            _uiState.update { it.copy(docInfo = info, layers = layers) }
-            NativeSurfaceBridge.nativeRenderFrame()
-            refreshLayerThumbnails()
-            showStatus("Maske ters çevrildi", 1500L)
-        }.onFailure { err -> showStatus("Ters çevrilemedi: ${translateEngineErrorTr(err)}", 2400L) }
-    }
-}
-
 fun EditorViewModel.updateProxyCameraRawJson(paramsJson: String) {
     enqueueProxyJob(ProxyJob.CameraRawJson(paramsJson))
 }
@@ -1540,6 +1529,33 @@ fun EditorViewModel.applyTrapPro(widthPx: Int) {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Trap uygulanamadı (CMYK modu gerekli): ${translateEngineErrorTr(err)}", 4200L)
             }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.updateProxyHslMixer(h: List<Float>, s: List<Float>, l: List<Float>) {
+    enqueueProxyJob(ProxyJob.HslMixer(h, s, l))
+}
+
+fun EditorViewModel.applyHslMixer(h: List<Float>, s: List<Float>, l: List<Float>) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+        runCatching {
+            val info = engine.applyHslMixer(h, s, l)
+            val layers = engine.getLayers()
+            _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+            NativeSurfaceBridge.nativeRenderFrame()
+            refreshLayerThumbnails()
+            showStatus("HSL Renk Mikseri uygulandı", 1800L)
+        }.onFailure { err ->
+            _uiState.update { it.copy(isBusy = false) }
+            showStatus("HSL hatası: ${translateEngineErrorTr(err)}", 2600L)
+        }
         } finally {
             _uiState.update { it.copy(isBusy = false) }
         }
