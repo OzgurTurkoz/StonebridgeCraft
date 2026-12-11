@@ -271,21 +271,15 @@ fun StonebridgeStudioScreen(
         s.pendingFlipH = false
         s.pendingFlipV = false
         NativeSurfaceBridge.nativeSetPreview(0, 0.5f, false, false)
-        NativeSurfaceBridge.nativeSetAdjustPreview(0f, 0f, 0f, 0f, 0f, 0f)
-        NativeSurfaceBridge.nativeSetTonePreview(0f, 1f, 1f, 0f, 0f, 0f)
         s.curveOverlayExpanded = false
-        NativeSurfaceBridge.nativeSetCurvePreview(0.0f, 0.25f, 0.50f, 0.75f, 1.0f, false)
         vm.endProxyPreview()
         fitToSafeArea(0, BottomPanel.DOCK)
     }
 
     fun clearAdjustGpuPreviewOnly() {
-        NativeSurfaceBridge.nativeSetAdjustPreview(0f, 0f, 0f, 0f, 0f, 0f)
-        NativeSurfaceBridge.nativeSetTonePreview(0f, 1f, 1f, 0f, 0f, 0f)
         s.curveOverlayExpanded = false
         s.curveEyedropperMode = 0
         s.hslTatActive = false
-        NativeSurfaceBridge.nativeSetCurvePreview(0.0f, 0.25f, 0.50f, 0.75f, 1.0f, false)
         vm.clearHistogram()
         vm.endProxyPreview()
     }
@@ -1560,19 +1554,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 }
             )
         }
-        // v2.9.14 60 FPS GPU Mesh Warp Preview + Interactive Grid Overlay
+        // v3.0.6 Real Rust Engine Proxy Mesh Warp + Interactive Grid Overlay
         if (s.activePanel == BottomPanel.MESH_WARP_PRO_EDIT) {
-            val mwBmp = vm.activeLayerPreview.collectAsState().value?.second
-            if (mwBmp != null && isActiveLayerVisible) {
-                GpuMeshWarpPreviewOverlay(
-                    canvasView = s.canvasViewRef,
-                    cameraTick = s.cameraTick,
-                    layerBitmap = mwBmp,
-                    cols = s.meshWarpCols,
-                    rows = s.meshWarpRows,
-                    points = s.meshWarpPoints
-                )
-            }
             MeshWarpGridOverlay(
                 canvasView = s.canvasViewRef,
                 cameraTick = s.cameraTick,
@@ -1589,18 +1572,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
             )
         }
 
-        // v2.9.14 60 FPS GPU Free Distort Preview + Interactive 4-Corner Quad Overlay
+        // v3.0.6 Real Rust Engine Proxy Free Distort + Interactive 4-Corner Quad Overlay
         if (s.activePanel == BottomPanel.FREE_DISTORT_PRO_EDIT) {
-            val fdBmp = vm.activeLayerPreview.collectAsState().value?.second
-            if (fdBmp != null && isActiveLayerVisible) {
-                GpuFreeDistortPreviewOverlay(
-                    canvasView = s.canvasViewRef,
-                    cameraTick = s.cameraTick,
-                    layerBitmap = fdBmp,
-                    srcRect = s.freeDistortRect,
-                    quad = s.freeDistortQuad
-                )
-            }
             QuadPerspectiveOverlay(
                 canvasView = s.canvasViewRef,
                 cameraTick = s.cameraTick,

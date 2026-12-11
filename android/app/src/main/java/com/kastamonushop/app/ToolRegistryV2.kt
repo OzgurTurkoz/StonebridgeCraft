@@ -1698,6 +1698,7 @@ internal object ToolRegistryV2 {
             pipeline = EnginePipeline.COALESCED_PROXY
         ) {
             vm.setTool(ActiveTool.NONE)
+            vm.beginProxyPreview()
             val w = (state.docInfo?.width ?: 2048u).toFloat()
             val h = (state.docInfo?.height ?: 2048u).toFloat()
             vm.loadActiveLayerBoundsAsync { bounds -> s.resetMeshWarpGrid(w, h, 4, 4, bounds) }
@@ -1713,6 +1714,7 @@ internal object ToolRegistryV2 {
             pipeline = EnginePipeline.COALESCED_PROXY
         ) {
             vm.setTool(ActiveTool.NONE)
+            vm.beginProxyPreview()
             val w = (state.docInfo?.width ?: 2048u).toFloat()
             val h = (state.docInfo?.height ?: 2048u).toFloat()
             vm.loadActiveLayerBoundsAsync { bounds -> s.resetFreeDistortQuad(w, h, bounds) }

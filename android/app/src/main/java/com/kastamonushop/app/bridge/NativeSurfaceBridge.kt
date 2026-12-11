@@ -12,29 +12,5 @@ object NativeSurfaceBridge {
     external fun nativeDetachSurface()
     external fun nativeSetCamera(panX: Float, panY: Float, zoom: Float, rotationRad: Float)
     external fun nativeSetPreview(mirrorMode: Int, mirrorAxis: Float, flipX: Boolean, flipY: Boolean)
-    external fun nativeSetAdjustPreview(
-        brightness: Float,
-        contrast: Float,
-        saturation: Float,
-        hue: Float,
-        blurRadius: Float,
-        sharpenAmount: Float
-    )
-    external fun nativeSetTonePreview(
-        levelsBlack: Float,
-        levelsGamma: Float,
-        levelsWhite: Float,
-        cbCyanRed: Float,
-        cbMagentaGreen: Float,
-        cbYellowBlue: Float
-    )
-    external fun nativeSetCurvePreview(
-        blackY: Float,
-        shadowY: Float,
-        midY: Float,
-        highY: Float,
-        whiteY: Float,
-        enabled: Boolean
-    )
     external fun nativeRenderFrame(): Boolean
 }

@@ -2591,6 +2591,203 @@ fn is_layer_effectively_editable(layers: &[Layer], target: LayerId) -> Option<bo
     walk(layers, target, false)
 }
 
+fn insert_layer_above_active_group_safe(layers: &mut Vec<Layer>, active_id: Option<LayerId>, new_layer: Layer) {
+    fn walk(layers: &mut Vec<Layer>, target_id: LayerId, new_layer: Layer) -> Result<(), Layer> {
+        if let Some(pos) = layers.iter().position(|l| l.id == target_id) {
+            layers.insert(pos + 1, new_layer);
+            return Ok(());
+        }
+        let mut pending = new_layer;
+        for l in layers.iter_mut() {
+            if let LayerContent::Group(grp) = &mut l.content {
+                match walk(&mut grp.children, target_id, pending) {
+                    Ok(()) => return Ok(()),
+                    Err(returned) => pending = returned,
+                }
+            }
+        }
+        Err(pending)
+    }
+    if let Some(aid) = active_id {
+        if let Err(returned) = walk(layers, aid, new_layer) {
+            layers.push(returned);
+        }
+    } else {
+        layers.push(new_layer);
+    }
+}
+
+fn compute_face_portrait_surface_parallel(
+    doc: &Document,
+    face_rect: &[f32],
+    landmarks: &[f32],
+    s_skin: f32,
+    s_eye: f32,
+    s_teeth: f32,
+    s_light: f32,
+) -> Result<(Rect, Surface), EngineError> {
+    use rayon::prelude::*;
+
+    let doc_fmt = doc.pixel_format();
+    let bounds = doc.bounds();
+    let fx = face_rect[0];
+    let fy = face_rect[1];
+    let fw = face_rect[2].max(8.0);
+    let fh = face_rect[3].max(8.0);
+    let pad_x = (fw * 0.16).max(8.0);
+    let pad_y = (fh * 0.16).max(8.0);
+    let x0 = ((fx - pad_x).floor() as i32).clamp(bounds.x0, bounds.x1.saturating_sub(1));
+    let y0 = ((fy - pad_y).floor() as i32).clamp(bounds.y0, bounds.y1.saturating_sub(1));
+    let x1 = ((fx + fw + pad_x).ceil() as i32).clamp(x0 + 1, bounds.x1);
+    let y1 = ((fy + fh + pad_y).ceil() as i32).clamp(y0 + 1, bounds.y1);
+    let roi = Rect::new(x0, y0, x1, y1);
+
+    let orig = photocraft_compose::render(doc, roi).into_px();
+    let rw = roi.width() as usize;
+    let rh = roi.height() as usize;
+    if rw == 0 || rh == 0 || orig.len() != rw * rh {
+        return Err(EngineError::CommandFailed { detail: "Yüz bölgesi hesaplanamadı".into() });
+    }
+
+    let face_cx = fx + fw * 0.5;
+    let face_cy = fy + fh * 0.5;
+    let face_rx = fw * 0.54;
+    let face_ry = fh * 0.58;
+
+    let (re_x, re_y) = (landmarks[0], landmarks[1]);
+    let (le_x, le_y) = (landmarks[2], landmarks[3]);
+    let (mr_x, mr_y) = (landmarks[6], landmarks[7]);
+    let (ml_x, ml_y) = (landmarks[8], landmarks[9]);
+    let eye_dist = ((le_x - re_x).powi(2) + (le_y - re_y).powi(2)).sqrt().max(fw * 0.28);
+    let eye_rx = (eye_dist * 0.26).max(4.0);
+    let eye_ry = (eye_dist * 0.16).max(3.0);
+    let mouth_cx = (mr_x + ml_x) * 0.5;
+    let mouth_cy = (mr_y + ml_y) * 0.5;
+    let mouth_w = ((ml_x - mr_x).powi(2) + (ml_y - mr_y).powi(2)).sqrt().max(fw * 0.25);
+    let mouth_rx = (mouth_w * 0.56).max(5.0);
+    let mouth_ry = (mouth_w * 0.28).max(3.5);
+
+    let radius: i32 = if s_skin > 0.005 { ((fw * 0.018).round() as i32).clamp(2, 6) } else { 0 };
+    let sigma_c = 0.085f32;
+    let inv_2sc2 = 1.0 / (2.0 * sigma_c * sigma_c);
+
+    let mut out_u8 = vec![0u8; rw * rh * 4];
+    out_u8
+        .par_chunks_mut(rw * 4)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let doc_y = roi.y0 as f32 + y as f32 + 0.5;
+            for x in 0..rw {
+                let doc_x = roi.x0 as f32 + x as f32 + 0.5;
+                let idx = y * rw + x;
+                let c0 = orig[idx];
+                let face_m = ellipse_mask(doc_x, doc_y, face_cx, face_cy, face_rx, face_ry, 0.32);
+                if face_m <= 0.002 || c0[3] <= 0.002 {
+                    continue;
+                }
+
+                let re_m = ellipse_mask(doc_x, doc_y, re_x, re_y, eye_rx, eye_ry, 0.45);
+                let le_m = ellipse_mask(doc_x, doc_y, le_x, le_y, eye_rx, eye_ry, 0.45);
+                let eyes_m = re_m.max(le_m);
+                let mouth_m = ellipse_mask(doc_x, doc_y, mouth_cx, mouth_cy, mouth_rx, mouth_ry, 0.45);
+
+                let mut r = c0[0];
+                let mut g = c0[1];
+                let mut b = c0[2];
+
+                // 1) Skin Smooth: edge-preserving bilateral blur inside face oval, excluding eyes & mouth
+                if s_skin > 0.005 && radius > 0 {
+                    let skin_m = (face_m * (1.0 - eyes_m) * (1.0 - mouth_m)).clamp(0.0, 1.0);
+                    if skin_m > 0.01 {
+                        let mut wr = 0.0f32;
+                        let mut wg = 0.0f32;
+                        let mut wb = 0.0f32;
+                        let mut wsum = 0.0f32;
+                        let step = if radius >= 5 { 2 } else { 1 };
+                        let mut dy = -radius;
+                        while dy <= radius {
+                            let ny = (y as i32 + dy).clamp(0, rh as i32 - 1) as usize;
+                            let mut dx = -radius;
+                            while dx <= radius {
+                                let nx = (x as i32 + dx).clamp(0, rw as i32 - 1) as usize;
+                                let nc = orig[ny * rw + nx];
+                                let dr = nc[0] - c0[0];
+                                let dg = nc[1] - c0[1];
+                                let db = nc[2] - c0[2];
+                                let dist2 = dr * dr + dg * dg + db * db;
+                                let w = (-dist2 * inv_2sc2).exp();
+                                wr += nc[0] * w;
+                                wg += nc[1] * w;
+                                wb += nc[2] * w;
+                                wsum += w;
+                                dx += step;
+                            }
+                            dy += step;
+                        }
+                        if wsum > 1e-5 {
+                            let blend = (s_skin * 0.78 * skin_m).clamp(0.0, 0.85);
+                            r = r * (1.0 - blend) + (wr / wsum) * blend;
+                            g = g * (1.0 - blend) + (wg / wsum) * blend;
+                            b = b * (1.0 - blend) + (wb / wsum) * blend;
+                        }
+                    }
+                }
+
+                // 2) Eye Bright & Clarity
+                if s_eye > 0.005 && eyes_m > 0.01 {
+                    let amt = s_eye * eyes_m;
+                    let lift = 1.0 + amt * 0.24;
+                    let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+                    let contrast = 1.0 + amt * 0.14;
+                    r = ((r - luma) * contrast + luma * lift).clamp(0.0, 1.0);
+                    g = ((g - luma) * contrast + luma * lift).clamp(0.0, 1.0);
+                    b = ((b - luma) * contrast + luma * (lift + amt * 0.04)).clamp(0.0, 1.0);
+                }
+
+                // 3) Teeth Whiten (targets bright warm/yellowish pixels inside mouth, avoids red lips)
+                if s_teeth > 0.005 && mouth_m > 0.01 {
+                    let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+                    let max_c = r.max(g).max(b);
+                    let min_c = r.min(g).min(b);
+                    let sat = if max_c > 1e-4 { (max_c - min_c) / max_c } else { 0.0 };
+                    let redness = (r - g).max(0.0);
+                    if luma > 0.34 && sat < 0.48 && redness < 0.16 {
+                        let tooth_w = mouth_m * s_teeth * ((luma - 0.34) / 0.45).clamp(0.0, 1.0);
+                        let target_l = (luma + tooth_w * 0.16).clamp(0.0, 1.0);
+                        let desat = (tooth_w * 0.65).clamp(0.0, 0.72);
+                        r = (r * (1.0 - desat) + target_l * desat).clamp(0.0, 1.0);
+                        g = (g * (1.0 - desat) + target_l * desat).clamp(0.0, 1.0);
+                        b = (b * (1.0 - desat) + (target_l + tooth_w * 0.04).min(1.0) * desat).clamp(0.0, 1.0);
+                    }
+                }
+
+                // 4) Face Light (soft screen/dodge lift centered on face oval)
+                if s_light > 0.005 {
+                    let lm = s_light * face_m * 0.38;
+                    r = (r + (1.0 - r) * r * lm * 1.45).clamp(0.0, 1.0);
+                    g = (g + (1.0 - g) * g * lm * 1.45).clamp(0.0, 1.0);
+                    b = (b + (1.0 - b) * b * lm * 1.45).clamp(0.0, 1.0);
+                }
+
+                let a = (c0[3] * face_m).clamp(0.0, 1.0);
+                let o = x * 4;
+                row[o] = (r * 255.0).round() as u8;
+                row[o + 1] = (g * 255.0).round() as u8;
+                row[o + 2] = (b * 255.0).round() as u8;
+                row[o + 3] = (a * 255.0).round() as u8;
+            }
+        });
+
+    let rgba8_surf = Surface::from_interleaved(PixelFormat::RGBA8, roi, &out_u8);
+    let target_fmt = PixelFormat::new(doc_fmt.mode, doc_fmt.sample, true);
+    let retouch_surf = if target_fmt == PixelFormat::RGBA8 {
+        rgba8_surf
+    } else {
+        rgba8_surf.convert(target_fmt)
+    };
+    Ok((roi, retouch_surf))
+}
+
 fn find_primary_photo_raster_layer(doc: &Document, active: Option<LayerId>) -> Option<(LayerId, bool)> {
     let bg_id = doc.background().map(|b| b.id);
     if let Some(aid) = active {
@@ -18908,6 +19105,64 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
+    pub fn update_proxy_face_portrait_pro(
+        &self,
+        face_rect: Vec<f32>,
+        landmarks: Vec<f32>,
+        skin_smooth: f32,
+        eye_bright: f32,
+        teeth_whiten: f32,
+        face_light: f32,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        if skin_smooth < 0.5 && eye_bright < 0.5 && teeth_whiten < 0.5 && face_light < 0.5 {
+            if let Some(proxy) = guard.proxy_preview.as_mut() {
+                proxy.session = prepare_proxy_session_for_target(proxy, active_id, false, true);
+            }
+            guard.mark_full_dirty();
+            return Ok(());
+        }
+        if face_rect.len() < 4 || landmarks.len() < 10 {
+            return Err(EngineError::InvalidParams {
+                detail: "Geçerli yüz kutusu ve 5 anatomik nokta gerekli".into(),
+            });
+        }
+        let s_skin = (skin_smooth / 100.0).clamp(0.0, 1.0);
+        let s_eye = (eye_bright / 100.0).clamp(0.0, 1.0);
+        let s_teeth = (teeth_whiten / 100.0).clamp(0.0, 1.0);
+        let s_light = (face_light / 100.0).clamp(0.0, 1.0);
+
+        ensure_proxy_preview_locked(&mut guard)?;
+        let Some(proxy) = guard.proxy_preview.as_mut() else {
+            return Ok(());
+        };
+        let sc = proxy.scale;
+        let scaled_rect: Vec<f32> = face_rect.iter().map(|v| *v * sc).collect();
+        let scaled_lm: Vec<f32> = landmarks.iter().map(|v| *v * sc).collect();
+        let (_roi, retouch_surf) = compute_face_portrait_surface_parallel(
+            &proxy.base_doc,
+            &scaled_rect,
+            &scaled_lm,
+            s_skin,
+            s_eye,
+            s_teeth,
+            s_light,
+        )?;
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, false, true);
+        let _ = ps.edit("Yüz Portre Önizleme", |doc, active| {
+            let layer = Layer::new("Yüz Portre Rötuşu", LayerContent::Raster(retouch_surf.clone()));
+            let new_id = layer.id;
+            insert_layer_above_active_group_safe(&mut doc.layers, active_id, layer);
+            *active = Some(new_id);
+            Ok(())
+        });
+        proxy.session = ps;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
     pub fn apply_face_portrait_pro(
         &self,
         face_rect: Vec<f32>,
@@ -18935,182 +19190,26 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
-        let (doc_bounds, doc_fmt, active_idx, roi, mut px) = {
+        let (active_id, (_roi, retouch_surf)) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            let doc = ds.doc();
-            let doc_fmt = doc.pixel_format();
-            let bounds = doc.bounds();
-            let fx = face_rect[0];
-            let fy = face_rect[1];
-            let fw = face_rect[2].max(8.0);
-            let fh = face_rect[3].max(8.0);
-            let pad_x = (fw * 0.16).max(8.0);
-            let pad_y = (fh * 0.16).max(8.0);
-            let x0 = ((fx - pad_x).floor() as i32).clamp(bounds.x0, bounds.x1.saturating_sub(1));
-            let y0 = ((fy - pad_y).floor() as i32).clamp(bounds.y0, bounds.y1.saturating_sub(1));
-            let x1 = ((fx + fw + pad_x).ceil() as i32).clamp(x0 + 1, bounds.x1);
-            let y1 = ((fy + fh + pad_y).ceil() as i32).clamp(y0 + 1, bounds.y1);
-            let roi = Rect::new(x0, y0, x1, y1);
-            let a_idx = ds
-                .active_layer()
-                .and_then(|aid| doc.layers.iter().position(|l| l.id == aid))
-                .unwrap_or_else(|| doc.layers.len().saturating_sub(1));
-            let rendered = photocraft_compose::render(doc, roi).into_px();
-            (bounds, doc_fmt, a_idx, roi, rendered)
-        };
-        let _ = doc_bounds;
-
-        let rw = roi.width() as usize;
-        let rh = roi.height() as usize;
-        if rw == 0 || rh == 0 || px.len() != rw * rh {
-            return Err(EngineError::CommandFailed { detail: "Yüz bölgesi hesaplanamadı".into() });
-        }
-
-        let fx = face_rect[0];
-        let fy = face_rect[1];
-        let fw = face_rect[2].max(8.0);
-        let fh = face_rect[3].max(8.0);
-        let face_cx = fx + fw * 0.5;
-        let face_cy = fy + fh * 0.5;
-        let face_rx = fw * 0.54;
-        let face_ry = fh * 0.58;
-
-        let (re_x, re_y) = (landmarks[0], landmarks[1]);
-        let (le_x, le_y) = (landmarks[2], landmarks[3]);
-        let (mr_x, mr_y) = (landmarks[6], landmarks[7]);
-        let (ml_x, ml_y) = (landmarks[8], landmarks[9]);
-        let eye_dist = ((le_x - re_x).powi(2) + (le_y - re_y).powi(2)).sqrt().max(fw * 0.28);
-        let eye_rx = (eye_dist * 0.26).max(4.0);
-        let eye_ry = (eye_dist * 0.16).max(3.0);
-        let mouth_cx = (mr_x + ml_x) * 0.5;
-        let mouth_cy = (mr_y + ml_y) * 0.5;
-        let mouth_w = ((ml_x - mr_x).powi(2) + (ml_y - mr_y).powi(2)).sqrt().max(fw * 0.25);
-        let mouth_rx = (mouth_w * 0.56).max(5.0);
-        let mouth_ry = (mouth_w * 0.28).max(3.5);
-
-        let orig = px.clone();
-        let radius: i32 = if s_skin > 0.005 { ((fw * 0.018).round() as i32).clamp(2, 6) } else { 0 };
-        let sigma_c = 0.085f32;
-        let inv_2sc2 = 1.0 / (2.0 * sigma_c * sigma_c);
-
-        let mut out_u8 = vec![0u8; rw * rh * 4];
-        for y in 0..rh {
-            let doc_y = roi.y0 as f32 + y as f32 + 0.5;
-            for x in 0..rw {
-                let doc_x = roi.x0 as f32 + x as f32 + 0.5;
-                let idx = y * rw + x;
-                let c0 = orig[idx];
-                let face_m = ellipse_mask(doc_x, doc_y, face_cx, face_cy, face_rx, face_ry, 0.32);
-                if face_m <= 0.002 || c0[3] <= 0.002 {
-                    continue;
-                }
-
-                let re_m = ellipse_mask(doc_x, doc_y, re_x, re_y, eye_rx, eye_ry, 0.45);
-                let le_m = ellipse_mask(doc_x, doc_y, le_x, le_y, eye_rx, eye_ry, 0.45);
-                let eyes_m = re_m.max(le_m);
-                let mouth_m = ellipse_mask(doc_x, doc_y, mouth_cx, mouth_cy, mouth_rx, mouth_ry, 0.45);
-
-                let mut r = c0[0];
-                let mut g = c0[1];
-                let mut b = c0[2];
-
-                // 1) Skin Smooth: edge-preserving bilateral blur inside face oval, excluding eyes & mouth
-                if s_skin > 0.005 && radius > 0 {
-                    let skin_m = (face_m * (1.0 - eyes_m) * (1.0 - mouth_m)).clamp(0.0, 1.0);
-                    if skin_m > 0.01 {
-                        let mut wr = 0.0f32;
-                        let mut wg = 0.0f32;
-                        let mut wb = 0.0f32;
-                        let mut wsum = 0.0f32;
-                        let step = if radius >= 5 { 2 } else { 1 };
-                        let mut dy = -radius;
-                        while dy <= radius {
-                            let ny = (y as i32 + dy).clamp(0, rh as i32 - 1) as usize;
-                            let mut dx = -radius;
-                            while dx <= radius {
-                                let nx = (x as i32 + dx).clamp(0, rw as i32 - 1) as usize;
-                                let nc = orig[ny * rw + nx];
-                                let dr = nc[0] - c0[0];
-                                let dg = nc[1] - c0[1];
-                                let db = nc[2] - c0[2];
-                                let dist2 = dr * dr + dg * dg + db * db;
-                                let w = (-dist2 * inv_2sc2).exp();
-                                wr += nc[0] * w;
-                                wg += nc[1] * w;
-                                wb += nc[2] * w;
-                                wsum += w;
-                                dx += step;
-                            }
-                            dy += step;
-                        }
-                        if wsum > 1e-5 {
-                            let blend = (s_skin * 0.78 * skin_m).clamp(0.0, 0.85);
-                            r = r * (1.0 - blend) + (wr / wsum) * blend;
-                            g = g * (1.0 - blend) + (wg / wsum) * blend;
-                            b = b * (1.0 - blend) + (wb / wsum) * blend;
-                        }
-                    }
-                }
-
-                // 2) Eye Bright & Clarity
-                if s_eye > 0.005 && eyes_m > 0.01 {
-                    let amt = s_eye * eyes_m;
-                    let lift = 1.0 + amt * 0.24;
-                    let luma = 0.299 * r + 0.587 * g + 0.114 * b;
-                    let contrast = 1.0 + amt * 0.14;
-                    r = ((r - luma) * contrast + luma * lift).clamp(0.0, 1.0);
-                    g = ((g - luma) * contrast + luma * lift).clamp(0.0, 1.0);
-                    b = ((b - luma) * contrast + luma * (lift + amt * 0.04)).clamp(0.0, 1.0);
-                }
-
-                // 3) Teeth Whiten (targets bright warm/yellowish pixels inside mouth, avoids red lips)
-                if s_teeth > 0.005 && mouth_m > 0.01 {
-                    let luma = 0.299 * r + 0.587 * g + 0.114 * b;
-                    let max_c = r.max(g).max(b);
-                    let min_c = r.min(g).min(b);
-                    let sat = if max_c > 1e-4 { (max_c - min_c) / max_c } else { 0.0 };
-                    let redness = (r - g).max(0.0);
-                    if luma > 0.34 && sat < 0.48 && redness < 0.16 {
-                        let tooth_w = mouth_m * s_teeth * ((luma - 0.34) / 0.45).clamp(0.0, 1.0);
-                        let target_l = (luma + tooth_w * 0.16).clamp(0.0, 1.0);
-                        let desat = (tooth_w * 0.65).clamp(0.0, 0.72);
-                        r = (r * (1.0 - desat) + target_l * desat).clamp(0.0, 1.0);
-                        g = (g * (1.0 - desat) + target_l * desat).clamp(0.0, 1.0);
-                        b = (b * (1.0 - desat) + (target_l + tooth_w * 0.04).min(1.0) * desat).clamp(0.0, 1.0);
-                    }
-                }
-
-                // 4) Face Light (soft screen/dodge lift centered on face oval)
-                if s_light > 0.005 {
-                    let lm = s_light * face_m * 0.38;
-                    r = (r + (1.0 - r) * r * lm * 1.45).clamp(0.0, 1.0);
-                    g = (g + (1.0 - g) * g * lm * 1.45).clamp(0.0, 1.0);
-                    b = (b + (1.0 - b) * b * lm * 1.45).clamp(0.0, 1.0);
-                }
-
-                px[idx] = [r, g, b, (c0[3] * face_m).clamp(0.0, 1.0)];
-                let o = idx * 4;
-                out_u8[o] = (r * 255.0).round() as u8;
-                out_u8[o + 1] = (g * 255.0).round() as u8;
-                out_u8[o + 2] = (b * 255.0).round() as u8;
-                out_u8[o + 3] = (px[idx][3] * 255.0).round() as u8;
-            }
-        }
-
-        let rgba8_surf = Surface::from_interleaved(PixelFormat::RGBA8, roi, &out_u8);
-        let target_fmt = PixelFormat::new(doc_fmt.mode, doc_fmt.sample, true);
-        let retouch_surf = if target_fmt == PixelFormat::RGBA8 {
-            rgba8_surf
-        } else {
-            rgba8_surf.convert(target_fmt)
+            let aid = ds.active_layer();
+            let res = compute_face_portrait_surface_parallel(
+                ds.doc(),
+                &face_rect,
+                &landmarks,
+                s_skin,
+                s_eye,
+                s_teeth,
+                s_light,
+            )?;
+            (aid, res)
         };
         guard
             .session
             .edit("Yüz Portre Rötuşu", |doc, active| {
                 let layer = Layer::new("Yüz Portre Rötuşu", LayerContent::Raster(retouch_surf.clone()));
                 let new_id = layer.id;
-                let insert_at = (active_idx + 1).min(doc.layers.len());
-                doc.layers.insert(insert_at, layer);
+                insert_layer_above_active_group_safe(&mut doc.layers, active_id, layer);
                 *active = Some(new_id);
                 Ok(())
             })
@@ -28762,5 +28861,107 @@ LUT_3D_SIZE 2
             "apply_content_aware_move must reject non-bg pixel-locked layer"
         );
         assert_eq!(read_target(), orig, "Non-bg pixel-locked layer pixels must remain unmodified");
+    }
+
+    #[test]
+    fn test_v306_face_portrait_parallel_and_proxy_preview() {
+        let eng = test_engine();
+        eng.new_document("v306_face_portrait".into(), 128, 128).unwrap();
+        eng.add_layer("PortraitLeaf".into()).unwrap();
+        let leaf_id = {
+            let mut g = eng.core.lock();
+            let lid = g.session.active().unwrap().active_layer().unwrap();
+            g.session.edit("fill portrait skin", |doc, _| {
+                if let Some(l) = doc.layer_mut(lid) {
+                    let mut px = vec![0u8; 128 * 128 * 4];
+                    for y in 0..128 {
+                        for x in 0..128 {
+                            let o = (y * 128 + x) * 4;
+                            let grain = ((x * 7 + y * 13) % 24) as u8;
+                            px[o] = 190u8.saturating_add(grain);
+                            px[o + 1] = 140u8.saturating_add(grain / 2);
+                            px[o + 2] = 110u8.saturating_add(grain / 2);
+                            px[o + 3] = 255;
+                        }
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 128, 128), &px));
+                }
+                Ok(())
+            }).unwrap();
+            // Put PortraitLeaf inside a group so we also verify group-safe insertion
+            g.session.execute("layer.new.groupFromLayers", json!({ "name": "PortraitGroup" })).unwrap();
+            g.session.set_active_layer(Some(lid));
+            lid
+        };
+
+        let face_rect = vec![32.0f32, 24.0, 64.0, 80.0];
+        let landmarks = vec![
+            48.0f32, 50.0, // right eye
+            80.0, 50.0,    // left eye
+            64.0, 66.0,    // nose
+            52.0, 82.0,    // mouth right
+            76.0, 82.0,    // mouth left
+        ];
+
+        // 1) Live proxy preview creates "Yüz Portre Rötuşu" inside proxy.session
+        eng.begin_proxy_preview().unwrap();
+        eng.update_proxy_face_portrait_pro(
+            face_rect.clone(),
+            landmarks.clone(),
+            65.0,
+            40.0,
+            35.0,
+            30.0,
+        ).unwrap();
+        {
+            let g = eng.core.lock();
+            let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+            let has_retouch_in_group = pdoc.layers.iter().any(|l| {
+                if let LayerContent::Group(grp) = &l.content {
+                    grp.children.iter().any(|c| c.name == "Yüz Portre Rötuşu")
+                } else {
+                    false
+                }
+            });
+            assert!(has_retouch_in_group, "Proxy face portrait must insert 'Yüz Portre Rötuşu' inside active group");
+        }
+
+        // 2) Resetting all 4 sliders to 0 clears the retouch layer from proxy.session
+        eng.update_proxy_face_portrait_pro(
+            face_rect.clone(),
+            landmarks.clone(),
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ).unwrap();
+        {
+            let g = eng.core.lock();
+            let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+            let any_retouch = pdoc.layers.iter().any(|l| {
+                l.name == "Yüz Portre Rötuşu"
+                    || matches!(&l.content, LayerContent::Group(grp) if grp.children.iter().any(|c| c.name == "Yüz Portre Rötuşu"))
+            });
+            assert!(!any_retouch, "Zeroing all portrait sliders must clean 'Yüz Portre Rötuşu' from proxy");
+        }
+
+        // 3) Commit apply_face_portrait_pro on grouped active layer succeeds and inserts above leaf_id
+        {
+            let mut g = eng.core.lock();
+            g.session.set_active_layer(Some(leaf_id));
+        }
+        eng.apply_face_portrait_pro(face_rect, landmarks, 65.0, 40.0, 35.0, 30.0).unwrap();
+        {
+            let g = eng.core.lock();
+            let doc = g.session.active().unwrap().doc();
+            let grp = doc.layers.iter().find_map(|l| match &l.content {
+                LayerContent::Group(gr) => Some(gr),
+                _ => None,
+            }).expect("PortraitGroup must exist");
+            let leaf_pos = grp.children.iter().position(|c| c.id == leaf_id).expect("leaf in group");
+            let retouch_pos = grp.children.iter().position(|c| c.name == "Yüz Portre Rötuşu").expect("retouch in group");
+            assert_eq!(retouch_pos, leaf_pos + 1, "'Yüz Portre Rötuşu' must be inserted immediately above grouped active layer");
+        }
     }
 }

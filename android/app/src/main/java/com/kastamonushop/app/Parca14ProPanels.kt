@@ -370,6 +370,13 @@ internal fun FacePortraitProPanel(
     s: StudioSessionState,
     onClose: () -> Unit
 ) {
+    DisposableEffect(Unit) {
+        vm.beginProxyPreview()
+        onDispose {
+            vm.endProxyPreview()
+        }
+    }
+
     LaunchedEffect(Unit) {
         if (s.detectedFaces.isEmpty()) {
             vm.detectFacesAsync(s.faceMinScore, s.faceSampleAllLayers) { faces ->
@@ -381,6 +388,19 @@ internal fun FacePortraitProPanel(
 
     val safeFaceIdx = s.selectedFaceIdx.coerceIn(0, (s.detectedFaces.size - 1).coerceAtLeast(0))
     val activeFace = s.detectedFaces.getOrNull(safeFaceIdx)
+
+    LaunchedEffect(activeFace, s.faceSkinSmooth, s.faceEyeBright, s.faceTeethWhiten, s.faceLight) {
+        if (activeFace != null) {
+            kotlinx.coroutines.delay(48L)
+            vm.updateProxyFacePortraitPro(
+                face = activeFace,
+                skinSmooth = s.faceSkinSmooth,
+                eyeBright = s.faceEyeBright,
+                teethWhiten = s.faceTeethWhiten,
+                faceLight = s.faceLight
+            )
+        }
+    }
 
     Column(
         modifier = Modifier

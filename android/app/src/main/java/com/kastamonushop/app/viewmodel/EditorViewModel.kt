@@ -5281,16 +5281,10 @@ class EditorViewModel : ViewModel() {
             runCatching {
                 val info = engine.applyAdjustmentOnce(kind, paramsJson)
                 val layers = engine.getLayers()
-                NativeSurfaceBridge.nativeSetAdjustPreview(0f, 0f, 0f, 0f, 0f, 0f)
-                NativeSurfaceBridge.nativeSetTonePreview(0f, 1f, 1f, 0f, 0f, 0f)
-                NativeSurfaceBridge.nativeSetCurvePreview(0.0f, 0.25f, 0.50f, 0.75f, 1.0f, false)
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("$labelTr uygulandı", 2000L)
             }.onFailure { err ->
-                NativeSurfaceBridge.nativeSetAdjustPreview(0f, 0f, 0f, 0f, 0f, 0f)
-                NativeSurfaceBridge.nativeSetTonePreview(0f, 1f, 1f, 0f, 0f, 0f)
-                NativeSurfaceBridge.nativeSetCurvePreview(0.0f, 0.25f, 0.50f, 0.75f, 1.0f, false)
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("$labelTr hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
@@ -5300,10 +5294,9 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    // One-shot low-memory Blur bake after 60 FPS GPU preview
+    // One-shot low-memory Blur bake
     fun applyBlurFast(radius: Float) {
         if (radius < 0.5f) {
-            NativeSurfaceBridge.nativeSetAdjustPreview(0f, 0f, 0f, 0f, 0f, 0f)
             NativeSurfaceBridge.nativeRenderFrame()
             return
         }
@@ -5313,12 +5306,10 @@ class EditorViewModel : ViewModel() {
             runCatching {
                 val info = engine.applyBlurFast(radius)
                 val layers = engine.getLayers()
-                NativeSurfaceBridge.nativeSetAdjustPreview(0f, 0f, 0f, 0f, 0f, 0f)
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Bulanıklaştırma uygulandı", 2000L)
             }.onFailure { err ->
-                NativeSurfaceBridge.nativeSetAdjustPreview(0f, 0f, 0f, 0f, 0f, 0f)
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Bulanıklaştırma hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
@@ -5328,10 +5319,9 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    // One-shot low-memory Sharpen bake after 60 FPS GPU preview
+    // One-shot low-memory Sharpen bake
     fun applySharpenFast(amount: Float) {
         if (amount < 1f) {
-            NativeSurfaceBridge.nativeSetAdjustPreview(0f, 0f, 0f, 0f, 0f, 0f)
             NativeSurfaceBridge.nativeRenderFrame()
             return
         }
@@ -5341,12 +5331,10 @@ class EditorViewModel : ViewModel() {
             runCatching {
                 val info = engine.applySharpenFast(amount)
                 val layers = engine.getLayers()
-                NativeSurfaceBridge.nativeSetAdjustPreview(0f, 0f, 0f, 0f, 0f, 0f)
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Keskinleştirme uygulandı", 2000L)
             }.onFailure { err ->
-                NativeSurfaceBridge.nativeSetAdjustPreview(0f, 0f, 0f, 0f, 0f, 0f)
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Keskinleştirme hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
@@ -9282,6 +9270,29 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
             }
             viewModelScope.launch(Dispatchers.Main) { onResult(out) }
+        }
+    }
+
+    fun updateProxyFacePortraitPro(
+        face: com.kastamonushop.app.DetectedFaceUi,
+        skinSmooth: Float,
+        eyeBright: Float,
+        teethWhiten: Float,
+        faceLight: Float
+    ) {
+        val rect = listOf(face.x, face.y, face.w, face.h)
+        val lm = listOf(
+            face.rightEye.first, face.rightEye.second,
+            face.leftEye.first, face.leftEye.second,
+            face.nose.first, face.nose.second,
+            face.mouthRight.first, face.mouthRight.second,
+            face.mouthLeft.first, face.mouthLeft.second
+        )
+        launchLatestProxy(48L) {
+            runCatching {
+                engine.updateProxyFacePortraitPro(rect, lm, skinSmooth, eyeBright, teethWhiten, faceLight)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
         }
     }
 
