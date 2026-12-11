@@ -320,7 +320,7 @@ internal fun MatchColorProPanel(
                 onClick = { s.mcSourceLayerId = -1L; pushProxy() },
                 label = { Text("Kendi / Nötrle", fontSize = 11.sp) }
             )
-            state.layers.filter { !it.isGroup && !it.isAdjustment }.forEach { layer ->
+            state.layers.filter { !it.isGroup && it.visible }.forEach { layer ->
                 val lid = layer.id.toLong()
                 ProPill(
                     selected = s.mcSourceLayerId == lid,
