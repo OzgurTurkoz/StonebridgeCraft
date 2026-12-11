@@ -11,6 +11,6 @@ object NativeSurfaceBridge {
     external fun nativeResizeSurface(width: Int, height: Int)
     external fun nativeDetachSurface()
     external fun nativeSetCamera(panX: Float, panY: Float, zoom: Float, rotationRad: Float)
-    external fun nativeSetPreview(mirrorMode: Int, mirrorAxis: Float, flipX: Boolean, flipY: Boolean)
+    external fun nativeSetFlipPreview(flipX: Boolean, flipY: Boolean)
     external fun nativeRenderFrame(): Boolean
 }

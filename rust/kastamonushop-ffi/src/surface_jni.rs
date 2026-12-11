@@ -128,18 +128,14 @@ pub extern "system" fn Java_com_kastamonushop_app_bridge_NativeSurfaceBridge_nat
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_kastamonushop_app_bridge_NativeSurfaceBridge_nativeSetPreview(
+pub extern "system" fn Java_com_kastamonushop_app_bridge_NativeSurfaceBridge_nativeSetFlipPreview(
     _env: JNIEnv,
     _class: JClass,
-    mirror_mode: jint,
-    mirror_axis: jfloat,
     flip_x: jboolean,
     flip_y: jboolean,
 ) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         let mut p = runtime().preview.lock();
-        p.mirror_mode = mirror_mode;
-        p.mirror_axis = mirror_axis.clamp(0.05, 0.95);
         p.flip_x = flip_x != JNI_FALSE;
         p.flip_y = flip_y != JNI_FALSE;
     }));

@@ -26,25 +26,11 @@ impl Default for ViewportCamera {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct GpuPreviewState {
-    pub mirror_mode: i32,
-    pub mirror_axis: f32,
     pub flip_x: bool,
     pub flip_y: bool,
     pub color_blindness_mode: u32,
-}
-
-impl Default for GpuPreviewState {
-    fn default() -> Self {
-        Self {
-            mirror_mode: 0,
-            mirror_axis: 0.5,
-            flip_x: false,
-            flip_y: false,
-            color_blindness_mode: 0,
-        }
-    }
 }
 
 #[repr(C)]
@@ -355,8 +341,8 @@ impl VulkanRenderer {
             camera: [camera.pan_x, camera.pan_y, camera.zoom, camera.rotation_rad],
             style: [16.0, 0.10, 0.10, 0.12],
             preview: [
-                preview.mirror_mode as f32,
-                preview.mirror_axis.clamp(0.05, 0.95),
+                0.0,
+                0.0,
                 if preview.flip_x { 1.0 } else { 0.0 },
                 if preview.flip_y { 1.0 } else { 0.0 },
             ],

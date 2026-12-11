@@ -8,7 +8,7 @@ struct ViewportUniforms {
     camera: vec4<f32>,
     // [checker_size_px, bg_r, bg_g, bg_b]
     style: vec4<f32>,
-    // [mirror_mode (0..4), mirror_axis, flip_x, flip_y]
+    // [unused, unused, flip_x, flip_y]
     preview: vec4<f32>,
     // [color_blindness_mode (0=off, 1=protanopia, 2=deuteranopia), 0.0, 0.0, 0.0]
     preview_flags: vec4<f32>,

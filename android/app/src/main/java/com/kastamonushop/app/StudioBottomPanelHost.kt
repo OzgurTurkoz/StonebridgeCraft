@@ -111,7 +111,7 @@ internal fun StudioBottomPanelHost(
     onImportLut: () -> Unit,
     onImportAbr: () -> Unit,
     onPushCurveGpu: (Float, Float, Float, Float, Float) -> Unit,
-    onPushGpuMirrorPreview: (MirrorModeOption, Float) -> Unit,
+    onPushMirrorProxyPreview: (MirrorModeOption, Float) -> Unit,
     onFitToSafeArea: (Int, BottomPanel) -> Unit,
     onClearGpuPreview: () -> Unit,
     onClearAdjustGpuPreviewOnly: () -> Unit,
@@ -1648,7 +1648,7 @@ internal fun StudioBottomPanelHost(
                                 selected = isEnine,
                                 onClick = {
                                     s.selectedMirrorMode = MIRROR_MODES[0]
-                                    onPushGpuMirrorPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
+                                    onPushMirrorProxyPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
                                 },
                                 label = { Text("Ayna (Enine)", fontSize = 11.sp) }
                             )
@@ -1656,7 +1656,7 @@ internal fun StudioBottomPanelHost(
                                 selected = !isEnine,
                                 onClick = {
                                     s.selectedMirrorMode = MIRROR_MODES[2]
-                                    onPushGpuMirrorPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
+                                    onPushMirrorProxyPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
                                 },
                                 label = { Text("Ayna (Boyuna)", fontSize = 11.sp) }
                             )
@@ -1670,7 +1670,7 @@ internal fun StudioBottomPanelHost(
                                         "boyuna_auto" -> MIRROR_MODES[3]
                                         else -> MIRROR_MODES[2]
                                     }
-                                    onPushGpuMirrorPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
+                                    onPushMirrorProxyPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
                                 },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                 modifier = Modifier.height(32.dp)
@@ -1688,7 +1688,7 @@ internal fun StudioBottomPanelHost(
                             defaultValue = 0.50f
                         ) {
                             s.mirrorAxisRatio = it
-                            onPushGpuMirrorPreview(s.selectedMirrorMode, it)
+                            onPushMirrorProxyPreview(s.selectedMirrorMode, it)
                         }
                     }
                 }

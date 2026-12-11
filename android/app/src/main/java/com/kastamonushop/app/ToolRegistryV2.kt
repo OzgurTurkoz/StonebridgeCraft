@@ -59,7 +59,7 @@ internal data class StudioLaunchContext(
     val state: EditorUiState,
     val s: StudioSessionState,
     val context: Context,
-    val onPushGpuMirrorPreview: (MirrorModeOption, Float) -> Unit,
+    val onPushMirrorProxyPreview: (MirrorModeOption, Float) -> Unit,
     val onClearGpuPreview: () -> Unit
 )
 
@@ -1502,7 +1502,7 @@ internal object ToolRegistryV2 {
             s.mirrorAxisRatio = 0.50f
             s.canvasViewRef?.fitToDocument(0)
             vm.beginProxyPreview()
-            onPushGpuMirrorPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
+            onPushMirrorProxyPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
             s.activePanel = BottomPanel.MIRROR_EDIT
         },
         StudioToolSpec(

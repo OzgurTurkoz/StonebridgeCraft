@@ -3,7 +3,6 @@ package com.kastamonushop.app
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -105,56 +104,100 @@ internal fun VectorShapeOverlay(
                 } else {
                     Modifier.pointerInput(docW, docH, s.shapeKind) {
                         if (s.shapeKind == "line") {
-                            var dragMode = 5 // 1=start, 3=end, 5=body move
-                            var lastDocX = 0f
-                            var lastDocY = 0f
-                            detectDragGestures(
-                                onDragStart = { pos ->
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
+
                                     val (c0x, c0y) = viewRef.docToScreen(docW * s.shapeX0Norm, docH * s.shapeY0Norm)
                                     val (c1x, c1y) = viewRef.docToScreen(docW * s.shapeX1Norm, docH * s.shapeY1Norm)
-                                    val (dx, dy) = viewRef.screenToDoc(pos.x, pos.y)
-                                    lastDocX = dx
-                                    lastDocY = dy
-                                    val d0 = hypot(pos.x - c0x, pos.y - c0y)
-                                    val d1 = hypot(pos.x - c1x, pos.y - c1y)
-                                    dragMode = when {
+                                    val (downDocX, downDocY) = viewRef.screenToDoc(down.position.x, down.position.y)
+                                    var lastDocX = downDocX
+                                    var lastDocY = downDocY
+                                    val d0 = hypot(down.position.x - c0x, down.position.y - c0y)
+                                    val d1 = hypot(down.position.x - c1x, down.position.y - c1y)
+                                    var dragMode = when {
                                         d0 <= handleHitPx -> 1
                                         d1 <= handleHitPx -> 3
                                         else -> 5
                                     }
-                                },
-                                onDrag = { change, _ ->
-                                    change.consume()
-                                    val (dx, dy) = viewRef.screenToDoc(change.position.x, change.position.y)
-                                    val nx = (dx / docW).coerceIn(0f, 1f)
-                                    val ny = (dy / docH).coerceIn(0f, 1f)
-                                    when (dragMode) {
-                                        1 -> { s.shapeX0Norm = nx; s.shapeY0Norm = ny }
-                                        3 -> { s.shapeX1Norm = nx; s.shapeY1Norm = ny }
-                                        else -> {
-                                            val dnx = (dx - lastDocX) / docW
-                                            val dny = (dy - lastDocY) / docH
-                                            lastDocX = dx
-                                            lastDocY = dy
-                                            val bx0 = min(s.shapeX0Norm, s.shapeX1Norm)
-                                            val bx1 = max(s.shapeX0Norm, s.shapeX1Norm)
-                                            val by0 = min(s.shapeY0Norm, s.shapeY1Norm)
-                                            val by1 = max(s.shapeY0Norm, s.shapeY1Norm)
-                                            val loX = -0.2f - bx0
-                                            val hiX = (1.2f - bx1).coerceAtLeast(loX)
-                                            val loY = -0.2f - by0
-                                            val hiY = (1.2f - by1).coerceAtLeast(loY)
-                                            val cdx = dnx.coerceIn(loX, hiX)
-                                            val cdy = dny.coerceIn(loY, hiY)
-                                            s.shapeX0Norm += cdx
-                                            s.shapeX1Norm += cdx
-                                            s.shapeY0Norm += cdy
-                                            s.shapeY1Norm += cdy
+                                    var twoFingerMode = 0
+                                    var suppressUntilAllUp = false
+                                    var prevTwoDist = 1f
+                                    var prevMid = Offset.Zero
+                                    var prevSingle = down.position
+
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val pressed = ev.changes.filter { it.pressed }
+                                        if (pressed.isEmpty()) break
+
+                                        if (pressed.size >= 2) {
+                                            val a0 = pressed[0].position
+                                            val a1 = pressed[1].position
+                                            val mid = Offset((a0.x + a1.x) * 0.5f, (a0.y + a1.y) * 0.5f)
+                                            val dist = hypot((a1.x - a0.x).toDouble(), (a1.y - a0.y).toDouble()).toFloat().coerceAtLeast(1f)
+                                            if (twoFingerMode == 0) {
+                                                twoFingerMode = 2
+                                                prevTwoDist = dist
+                                                prevMid = mid
+                                            } else {
+                                                val dPan = mid - prevMid
+                                                val step = (dist / prevTwoDist.coerceAtLeast(16f)).coerceIn(0.88f, 1.14f)
+                                                viewRef.applyExternalPinchPan(step, dPan.x, dPan.y, mid.x, mid.y)
+                                                s.cameraTick++
+                                                prevTwoDist = dist
+                                                prevMid = mid
+                                            }
+                                            pressed.forEach { it.consume() }
+                                        } else if (twoFingerMode != 0) {
+                                            twoFingerMode = 0
+                                            suppressUntilAllUp = true
+                                            prevSingle = pressed[0].position
+                                            pressed[0].consume()
+                                        } else {
+                                            if (suppressUntilAllUp) {
+                                                pressed[0].consume()
+                                                continue
+                                            }
+                                            val ch = pressed[0]
+                                            val pan = ch.position - prevSingle
+                                            prevSingle = ch.position
+                                            if (pan != Offset.Zero) {
+                                                val (dx, dy) = viewRef.screenToDoc(ch.position.x, ch.position.y)
+                                                val nx = (dx / docW).coerceIn(-0.2f, 1.2f)
+                                                val ny = (dy / docH).coerceIn(-0.2f, 1.2f)
+                                                when (dragMode) {
+                                                    1 -> { s.shapeX0Norm = nx; s.shapeY0Norm = ny }
+                                                    3 -> { s.shapeX1Norm = nx; s.shapeY1Norm = ny }
+                                                    else -> {
+                                                        val dnx = (dx - lastDocX) / docW
+                                                        val dny = (dy - lastDocY) / docH
+                                                        lastDocX = dx
+                                                        lastDocY = dy
+                                                        val bx0 = min(s.shapeX0Norm, s.shapeX1Norm)
+                                                        val bx1 = max(s.shapeX0Norm, s.shapeX1Norm)
+                                                        val by0 = min(s.shapeY0Norm, s.shapeY1Norm)
+                                                        val by1 = max(s.shapeY0Norm, s.shapeY1Norm)
+                                                        val loX = -0.2f - bx0
+                                                        val hiX = (1.2f - bx1).coerceAtLeast(loX)
+                                                        val loY = -0.2f - by0
+                                                        val hiY = (1.2f - by1).coerceAtLeast(loY)
+                                                        val cdx = dnx.coerceIn(loX, hiX)
+                                                        val cdy = dny.coerceIn(loY, hiY)
+                                                        s.shapeX0Norm += cdx
+                                                        s.shapeX1Norm += cdx
+                                                        s.shapeY0Norm += cdy
+                                                        s.shapeY1Norm += cdy
+                                                    }
+                                                }
+                                                dispatchShapeProxy()
+                                                ch.consume()
+                                            }
                                         }
                                     }
-                                    dispatchShapeProxy()
                                 }
-                            )
+                            }
                         } else {
                             // 9-Handle Zero-Jump Proportional Scale, Local-Axis Stretch, 360° Rotate + Smart Guides + 2-Finger Pinch/Rotate
                             awaitPointerEventScope {
@@ -255,6 +298,7 @@ internal fun VectorShapeOverlay(
                                     var wasSnapY = false
 
                                     var twoFingerMode = 0 // 0=none, 1=shape pinch/rotate, 2=canvas pinch/pan
+                                    var suppressUntilAllUp = false
                                     var initTwoDist = 1f
                                     var initTwoAng = 0f
                                     var initTwoW = initW
@@ -342,19 +386,16 @@ internal fun VectorShapeOverlay(
                                             pressed.forEach { it.consume() }
                                         } else if (twoFingerMode != 0) {
                                             twoFingerMode = 0
-                                            prevSingle = pressed[0].position
-                                            initCx = curCx
-                                            initCy = curCy
-                                            initW = curW
-                                            initH = curH
-                                            initRotDeg = curRotDeg
-                                            rawDx = 0f
-                                            rawDy = 0f
-                                            totalSingleMove = 0f
-                                            grab = -1
+                                            suppressUntilAllUp = true
                                             startInside = false
+                                            grab = -1
+                                            prevSingle = pressed[0].position
                                             pressed[0].consume()
                                         } else {
+                                            if (suppressUntilAllUp) {
+                                                pressed[0].consume()
+                                                continue
+                                            }
                                             val ch = pressed[0]
                                             val pan = ch.position - prevSingle
                                             prevSingle = ch.position

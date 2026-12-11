@@ -237,7 +237,7 @@ fun StonebridgeStudioScreen(
     var pickerS by remember(state.colorHex) { mutableFloatStateOf(initHsv[1]) }
     var pickerV by remember(state.colorHex) { mutableFloatStateOf(initHsv[2]) }
 
-    fun pushGpuMirrorPreview(mode: MirrorModeOption, ratio: Float) {
+    fun pushMirrorProxyPreview(mode: MirrorModeOption, ratio: Float) {
         vm.updateProxyPhotoMirror(mode.id, ratio)
     }
 
@@ -272,7 +272,7 @@ fun StonebridgeStudioScreen(
         s.pendingQuarterTurns = 0
         s.pendingFlipH = false
         s.pendingFlipV = false
-        NativeSurfaceBridge.nativeSetPreview(0, 0.5f, false, false)
+        NativeSurfaceBridge.nativeSetFlipPreview(false, false)
         s.curveOverlayExpanded = false
         vm.endProxyPreview()
         fitToSafeArea(0, BottomPanel.DOCK)
@@ -287,7 +287,7 @@ fun StonebridgeStudioScreen(
     }
 
     fun pushGpuTransformPreview(turns: Int, flipH: Boolean, flipV: Boolean) {
-        NativeSurfaceBridge.nativeSetPreview(0, 0.5f, flipH, flipV)
+        NativeSurfaceBridge.nativeSetFlipPreview(flipH, flipV)
         s.canvasViewRef?.fitToDocument(turns)
     }
 
@@ -308,7 +308,6 @@ fun StonebridgeStudioScreen(
             }
             BottomPanel.MIRROR_EDIT -> {
                 clearGpuPreview()
-                vm.endProxyPreview()
                 s.activePanel = BottomPanel.DOCK
             }
             BottomPanel.LAYER_TRANSFORM -> {
@@ -426,7 +425,6 @@ fun StonebridgeStudioScreen(
             }
             BottomPanel.MIRROR_EDIT -> {
                 clearGpuPreview()
-                vm.endProxyPreview()
                 s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
             BottomPanel.CROP_MENU -> {
@@ -1174,7 +1172,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     },
                     onMirrorAxisDrag = { ratio ->
                         s.mirrorAxisRatio = ratio
-                        pushGpuMirrorPreview(currentMirrorModeState, ratio)
+                        pushMirrorProxyPreview(currentMirrorModeState, ratio)
                     },
                     onTextPositionDrag = { nx, ny ->
                         s.textNormX = nx
@@ -1495,9 +1493,9 @@ val openDocLauncher = rememberLauncherForActivityResult(
             )
         }
 
-        // v3.0.10 Fixed bottom-right "✓ Bitti" (Apply & Release) pill button above Bottom Dock
+        // v3.0.11 Fixed bottom-right "✓ Bitti" (Apply & Release) pill button above Bottom Dock
         AnimatedVisibility(
-            visible = directSelectedLayerId != null && s.activePanel == BottomPanel.DOCK,
+            visible = directSelectedLayerId != null && s.activePanel == BottomPanel.DOCK && !s.showLayers && !s.showToolPopover,
             enter = fadeIn() + scaleIn(initialScale = 0.9f),
             exit = fadeOut() + scaleOut(targetScale = 0.9f),
             modifier = Modifier
@@ -1509,12 +1507,15 @@ val openDocLauncher = rememberLauncherForActivityResult(
             Surface(
                 onClick = {
                     if (directHasPendingTransform) {
-                        commitPendingDirectTransform()
+                        commitPendingDirectTransform {
+                            directSelectedLayerId = null
+                            vm.clearActiveLayerPreview()
+                        }
                     } else {
                         resetPendingDirectTransform()
+                        directSelectedLayerId = null
+                        vm.clearActiveLayerPreview()
                     }
-                    directSelectedLayerId = null
-                    vm.clearActiveLayerPreview()
                 },
                 shape = RoundedCornerShape(22.dp),
                 color = if (isPending) StudioV2Colors.Amber else Color(0xE614171F),
@@ -5436,7 +5437,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                         state = state,
                         s = s,
                         context = context,
-                        onPushGpuMirrorPreview = { mode, ratio -> pushGpuMirrorPreview(mode, ratio) },
+                        onPushMirrorProxyPreview = { mode, ratio -> pushMirrorProxyPreview(mode, ratio) },
                         onClearGpuPreview = { clearGpuPreview() }
                     )
                     spec.onLaunch(ctx)
@@ -5710,7 +5711,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 onImportLut = { importLutLauncher.launch(arrayOf("*/*")) },
                 onImportAbr = { importAbrLauncher.launch(arrayOf("*/*")) },
                 onPushCurveGpu = { y0, y1, y2, y3, y4 -> pushCurveGpu(y0, y1, y2, y3, y4) },
-                onPushGpuMirrorPreview = { mode, ratio -> pushGpuMirrorPreview(mode, ratio) },
+                onPushMirrorProxyPreview = { mode, ratio -> pushMirrorProxyPreview(mode, ratio) },
                 onFitToSafeArea = { turns, panel -> fitToSafeArea(turns, panel) },
                 onClearGpuPreview = { clearGpuPreview() },
                 onClearAdjustGpuPreviewOnly = { clearAdjustGpuPreviewOnly() },
@@ -5757,7 +5758,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                         state = state,
                         s = s,
                         context = context,
-                        onPushGpuMirrorPreview = { mode, ratio -> pushGpuMirrorPreview(mode, ratio) },
+                        onPushMirrorProxyPreview = { mode, ratio -> pushMirrorProxyPreview(mode, ratio) },
                         onClearGpuPreview = { clearGpuPreview() }
                     )
                     spec.onLaunch(ctx)

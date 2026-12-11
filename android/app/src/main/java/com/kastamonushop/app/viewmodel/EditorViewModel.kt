@@ -2809,7 +2809,11 @@ class EditorViewModel : ViewModel() {
             while (true) {
                 val item = pendingLambdaProxy.getAndSet(null) ?: break
                 if (item.first != proxyGeneration.get()) continue
-                item.second.invoke()
+                try {
+                    item.second.invoke()
+                } catch (t: Throwable) {
+                    android.util.Log.w("EditorViewModel", "Proxy preview failed", t)
+                }
             }
         } finally {
             lambdaProxyDrainScheduled.set(false)
@@ -5123,8 +5127,12 @@ class EditorViewModel : ViewModel() {
 
     fun updateProxyPhotoMirror(mode: String, axisRatio: Float) {
         launchLatestProxy(0L) {
-            engine.updateProxyPhotoMirror(mode, axisRatio)
-            NativeSurfaceBridge.nativeRenderFrame()
+            runCatching {
+                engine.updateProxyPhotoMirror(mode, axisRatio)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }.onFailure { err ->
+                showStatus("Ayna önizleme: ${translateEngineErrorTr(err)}", 2500L)
+            }
         }
     }
 
@@ -5135,13 +5143,11 @@ class EditorViewModel : ViewModel() {
             runCatching {
                 val info = engine.applyPhotoMirror(mode, axisRatio)
                 val layers = engine.getLayers()
-                NativeSurfaceBridge.nativeSetPreview(0, 0.5f, false, false)
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Ayna efekti uygulandı", 2000L)
                 viewModelScope.launch { onSuccess() }
             }.onFailure { err ->
-                NativeSurfaceBridge.nativeSetPreview(0, 0.5f, false, false)
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Ayna hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
@@ -5155,7 +5161,7 @@ class EditorViewModel : ViewModel() {
     fun applyTransformBatch(quarterTurnsCw: Int, flipH: Boolean, flipV: Boolean, onSuccess: () -> Unit = {}) {
         val turns = ((quarterTurnsCw % 4) + 4) % 4
         if (turns == 0 && !flipH && !flipV) {
-            NativeSurfaceBridge.nativeSetPreview(0, 0.5f, false, false)
+            NativeSurfaceBridge.nativeSetFlipPreview(false, false)
             _uiState.update { it.copy(fitCameraSignal = it.fitCameraSignal + 1) }
             return
         }
@@ -5165,7 +5171,7 @@ class EditorViewModel : ViewModel() {
             runCatching {
                 val info = engine.applyCanvasTransformBatch(turns, flipH, flipV)
                 val layers = engine.getLayers()
-                NativeSurfaceBridge.nativeSetPreview(0, 0.5f, false, false)
+                NativeSurfaceBridge.nativeSetFlipPreview(false, false)
                 _uiState.update {
                     it.copy(
                         docInfo = info,
@@ -5177,7 +5183,7 @@ class EditorViewModel : ViewModel() {
                 showStatus("Dönüştürme uygulandı", 1800L)
                             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
-                NativeSurfaceBridge.nativeSetPreview(0, 0.5f, false, false)
+                NativeSurfaceBridge.nativeSetFlipPreview(false, false)
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Döndürme hatası: ${translateEngineErrorTr(err)}", 3500L)
             }
