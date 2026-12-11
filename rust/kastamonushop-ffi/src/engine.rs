@@ -28646,14 +28646,14 @@ LUT_3D_SIZE 2
             (lid, gid)
         };
 
-        let read_leaf = |eng: &PhotoCraftEngine| -> Vec<[f32; 4]> {
+        let read_leaf = || -> Vec<[f32; 4]> {
             let g = eng.core.lock();
             let mut buf = vec![[0.0f32; 4]; 64 * 64];
             g.session.active().unwrap().doc().layer(leaf_id).unwrap().surface().unwrap()
                 .read_rgba_into(Rect::new(0, 0, 64, 64), &mut buf);
             buf
         };
-        let orig_leaf = read_leaf(&eng);
+        let orig_leaf = read_leaf();
 
         // 1) Start liquify on grouped leaf and make 1 stroke
         eng.set_effect_target_all_layers(false).unwrap();
@@ -28683,7 +28683,7 @@ LUT_3D_SIZE 2
             eng.commit_liquify_session().is_err(),
             "commit_liquify_session must fail when parent group is hidden"
         );
-        assert_eq!(read_leaf(&eng), orig_leaf, "Leaf pixels must remain untouched after blocked commit");
+        assert_eq!(read_leaf(), orig_leaf, "Leaf pixels must remain untouched after blocked commit");
         {
             let g = eng.core.lock();
             assert!(g.live_liquify.is_some(), "Active liquify session must be preserved after blocked commit");
@@ -28707,7 +28707,7 @@ LUT_3D_SIZE 2
             eng.commit_liquify_session().is_err(),
             "commit_liquify_session must fail when leaf layer is locked"
         );
-        assert_eq!(read_leaf(&eng), orig_leaf, "Leaf pixels must remain untouched when leaf is locked");
+        assert_eq!(read_leaf(), orig_leaf, "Leaf pixels must remain untouched when leaf is locked");
         eng.cancel_liquify_session();
     }
 
@@ -28744,14 +28744,14 @@ LUT_3D_SIZE 2
         // Add a rectangular selection so content-aware move reaches the layer lock check
         eng.select_rect(8, 8, 24, 24, false, "replace".into()).unwrap();
 
-        let read_target = |eng: &PhotoCraftEngine| -> Vec<[f32; 4]> {
+        let read_target = || -> Vec<[f32; 4]> {
             let g = eng.core.lock();
             let mut buf = vec![[0.0f32; 4]; 64 * 64];
             g.session.active().unwrap().doc().layer(target_id).unwrap().surface().unwrap()
                 .read_rgba_into(Rect::new(0, 0, 64, 64), &mut buf);
             buf
         };
-        let orig = read_target(&eng);
+        let orig = read_target();
 
         assert!(
             eng.update_proxy_content_aware_move(10.0, 0.0, "move".into(), 4, 4, 100.0, 100.0, 0.0, false).is_err(),
@@ -28761,6 +28761,6 @@ LUT_3D_SIZE 2
             eng.apply_content_aware_move(10.0, 0.0, "move".into(), 4, 4, 100.0, 100.0, 0.0, false).is_err(),
             "apply_content_aware_move must reject non-bg pixel-locked layer"
         );
-        assert_eq!(read_target(&eng), orig, "Non-bg pixel-locked layer pixels must remain unmodified");
+        assert_eq!(read_target(), orig, "Non-bg pixel-locked layer pixels must remain unmodified");
     }
 }
