@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -18,16 +19,9 @@ import com.kastamonushop.app.viewmodel.ActiveTool
 import com.kastamonushop.app.viewmodel.EditorUiState
 import com.kastamonushop.app.viewmodel.EditorViewModel
 
-internal class BottomPanelHostContext(
-    val vm: EditorViewModel,
-    val state: EditorUiState,
-    val s: StudioSessionState,
+@Stable
+internal class BottomPanelHostActions(
     val context: Context,
-    val activeColor: Color,
-    val studioFonts: List<EditorViewModel.StudioFontOption>,
-    val cinemaThumbs: List<ImageBitmap>,
-    val galleryThumbs: List<ImageBitmap>,
-    val lightDistortThumbs: List<ImageBitmap>,
     val dockScrollState: ScrollState,
     val drawScrollState: ScrollState,
     val selectScrollState: ScrollState,
@@ -44,114 +38,109 @@ internal class BottomPanelHostContext(
     val onClearGpuPreview: () -> Unit,
     val onClearAdjustGpuPreviewOnly: () -> Unit,
     val onPushGpuTransformPreview: (Int, Boolean, Boolean) -> Unit,
-    val onPickVpPasteImage: () -> Unit,
-    val onPickPanoPhotos: () -> Unit,
-    val onPickHdrPhotos: () -> Unit,
-    val onExportGifRequest: () -> Unit,
-    val onExportArtboardsPdf: () -> Unit,
-    val onExportSvg: () -> Unit,
-    val onPickFrameImage: () -> Unit,
-    val onImportSwatches: () -> Unit,
-    val onExportSwatches: () -> Unit,
-    val onImportGrd: () -> Unit,
-    val onImportPat: () -> Unit,
-    val onExportPat: () -> Unit,
-    val onImportAtn: () -> Unit,
-    val onExportAtn: (String) -> Unit,
-    val onImportAbrPro: () -> Unit,
-    val onImportBrushImage: () -> Unit
+    val onPickVpPasteImage: () -> Unit = {},
+    val onPickPanoPhotos: () -> Unit = {},
+    val onPickHdrPhotos: () -> Unit = {},
+    val onExportGifRequest: () -> Unit = {},
+    val onExportArtboardsPdf: () -> Unit = {},
+    val onExportSvg: () -> Unit = {},
+    val onPickFrameImage: () -> Unit = {},
+    val onImportSwatches: () -> Unit = {},
+    val onExportSwatches: () -> Unit = {},
+    val onImportGrd: () -> Unit = {},
+    val onImportPat: () -> Unit = {},
+    val onExportPat: () -> Unit = {},
+    val onImportAtn: () -> Unit = {},
+    val onExportAtn: (String) -> Unit = {},
+    val onImportAbrPro: () -> Unit = {},
+    val onImportBrushImage: () -> Unit = {}
 )
+
+@Stable
+internal class BottomPanelHostContext(
+    val vm: EditorViewModel,
+    val state: EditorUiState,
+    val s: StudioSessionState,
+    val activeColor: Color,
+    val studioFonts: List<EditorViewModel.StudioFontOption>,
+    val cinemaThumbs: List<ImageBitmap>,
+    val galleryThumbs: List<ImageBitmap>,
+    val lightDistortThumbs: List<ImageBitmap>,
+    val actions: BottomPanelHostActions
+) {
+    val context: Context get() = actions.context
+    val dockScrollState: ScrollState get() = actions.dockScrollState
+    val drawScrollState: ScrollState get() = actions.drawScrollState
+    val selectScrollState: ScrollState get() = actions.selectScrollState
+    val adjustScrollState: ScrollState get() = actions.adjustScrollState
+    val cropScrollState: ScrollState get() = actions.cropScrollState
+    val effectScrollState: ScrollState get() = actions.effectScrollState
+    val onImportFont get() = actions.onImportFont
+    val onImportXmp get() = actions.onImportXmp
+    val onImportLut get() = actions.onImportLut
+    val onImportAbr get() = actions.onImportAbr
+    val onPushCurveGpu get() = actions.onPushCurveGpu
+    val onPushMirrorProxyPreview get() = actions.onPushMirrorProxyPreview
+    val onFitToSafeArea get() = actions.onFitToSafeArea
+    val onClearGpuPreview get() = actions.onClearGpuPreview
+    val onClearAdjustGpuPreviewOnly get() = actions.onClearAdjustGpuPreviewOnly
+    val onPushGpuTransformPreview get() = actions.onPushGpuTransformPreview
+    val onPickVpPasteImage get() = actions.onPickVpPasteImage
+    val onPickPanoPhotos get() = actions.onPickPanoPhotos
+    val onPickHdrPhotos get() = actions.onPickHdrPhotos
+    val onExportGifRequest get() = actions.onExportGifRequest
+    val onExportArtboardsPdf get() = actions.onExportArtboardsPdf
+    val onExportSvg get() = actions.onExportSvg
+    val onPickFrameImage get() = actions.onPickFrameImage
+    val onImportSwatches get() = actions.onImportSwatches
+    val onExportSwatches get() = actions.onExportSwatches
+    val onImportGrd get() = actions.onImportGrd
+    val onImportPat get() = actions.onImportPat
+    val onExportPat get() = actions.onExportPat
+    val onImportAtn get() = actions.onImportAtn
+    val onExportAtn get() = actions.onExportAtn
+    val onImportAbrPro get() = actions.onImportAbrPro
+    val onImportBrushImage get() = actions.onImportBrushImage
+}
 
 @Composable
 internal fun StudioBottomPanelHost(
     vm: EditorViewModel,
     state: EditorUiState,
     s: StudioSessionState,
-    context: Context,
     studioFonts: List<EditorViewModel.StudioFontOption>,
     cinemaThumbs: List<ImageBitmap>,
     galleryThumbs: List<ImageBitmap>,
     lightDistortThumbs: List<ImageBitmap>,
-    dockScrollState: ScrollState,
-    drawScrollState: ScrollState,
-    selectScrollState: ScrollState,
-    adjustScrollState: ScrollState,
-    cropScrollState: ScrollState,
-    effectScrollState: ScrollState,
-    onImportFont: () -> Unit,
-    onImportXmp: () -> Unit,
-    onImportLut: () -> Unit,
-    onImportAbr: () -> Unit,
-    onPushCurveGpu: (Float, Float, Float, Float, Float) -> Unit,
-    onPushMirrorProxyPreview: (MirrorModeOption, Float) -> Unit,
-    onFitToSafeArea: (Int, BottomPanel) -> Unit,
-    onClearGpuPreview: () -> Unit,
-    onClearAdjustGpuPreviewOnly: () -> Unit,
-    onPushGpuTransformPreview: (Int, Boolean, Boolean) -> Unit,
-    onPickVpPasteImage: () -> Unit = {},
-    onPickPanoPhotos: () -> Unit = {},
-    onPickHdrPhotos: () -> Unit = {},
-    onExportGifRequest: () -> Unit = {},
-    onExportArtboardsPdf: () -> Unit = {},
-    onExportSvg: () -> Unit = {},
-    onPickFrameImage: () -> Unit = {},
-    onImportSwatches: () -> Unit = {},
-    onExportSwatches: () -> Unit = {},
-    onImportGrd: () -> Unit = {},
-    onImportPat: () -> Unit = {},
-    onExportPat: () -> Unit = {},
-    onImportAtn: () -> Unit = {},
-    onExportAtn: (String) -> Unit = {},
-    onImportAbrPro: () -> Unit = {},
-    onImportBrushImage: () -> Unit = {}
+    actions: BottomPanelHostActions
 ) {
     val activeColor = remember(state.colorHex) {
         runCatching { Color(AndroidColor.parseColor(state.colorHex)) }
             .getOrDefault(Color.Red)
     }
-    val ctx = BottomPanelHostContext(
-        vm = vm,
-        state = state,
-        s = s,
-        context = context,
-        activeColor = activeColor,
-        studioFonts = studioFonts,
-        cinemaThumbs = cinemaThumbs,
-        galleryThumbs = galleryThumbs,
-        lightDistortThumbs = lightDistortThumbs,
-        dockScrollState = dockScrollState,
-        drawScrollState = drawScrollState,
-        selectScrollState = selectScrollState,
-        adjustScrollState = adjustScrollState,
-        cropScrollState = cropScrollState,
-        effectScrollState = effectScrollState,
-        onImportFont = onImportFont,
-        onImportXmp = onImportXmp,
-        onImportLut = onImportLut,
-        onImportAbr = onImportAbr,
-        onPushCurveGpu = onPushCurveGpu,
-        onPushMirrorProxyPreview = onPushMirrorProxyPreview,
-        onFitToSafeArea = onFitToSafeArea,
-        onClearGpuPreview = onClearGpuPreview,
-        onClearAdjustGpuPreviewOnly = onClearAdjustGpuPreviewOnly,
-        onPushGpuTransformPreview = onPushGpuTransformPreview,
-        onPickVpPasteImage = onPickVpPasteImage,
-        onPickPanoPhotos = onPickPanoPhotos,
-        onPickHdrPhotos = onPickHdrPhotos,
-        onExportGifRequest = onExportGifRequest,
-        onExportArtboardsPdf = onExportArtboardsPdf,
-        onExportSvg = onExportSvg,
-        onPickFrameImage = onPickFrameImage,
-        onImportSwatches = onImportSwatches,
-        onExportSwatches = onExportSwatches,
-        onImportGrd = onImportGrd,
-        onImportPat = onImportPat,
-        onExportPat = onExportPat,
-        onImportAtn = onImportAtn,
-        onExportAtn = onExportAtn,
-        onImportAbrPro = onImportAbrPro,
-        onImportBrushImage = onImportBrushImage
-    )
+    val ctx = remember(
+        vm,
+        state,
+        s,
+        activeColor,
+        studioFonts,
+        cinemaThumbs,
+        galleryThumbs,
+        lightDistortThumbs,
+        actions
+    ) {
+        BottomPanelHostContext(
+            vm = vm,
+            state = state,
+            s = s,
+            activeColor = activeColor,
+            studioFonts = studioFonts,
+            cinemaThumbs = cinemaThumbs,
+            galleryThumbs = galleryThumbs,
+            lightDistortThumbs = lightDistortThumbs,
+            actions = actions
+        )
+    }
 
     androidx.compose.animation.AnimatedContent(
         targetState = s.activePanel,
@@ -174,11 +163,50 @@ internal fun StudioBottomPanelHost(
                     .verticalScroll(rememberScrollState())
             }
         ) {
-            if (!BottomPanelsLightColor(panel, ctx) &&
-                !BottomPanelsTransformCrop(panel, ctx) &&
-                !BottomPanelsDrawSelectText(panel, ctx)
-            ) {
-                when (panel) {
+            when (panel) {
+                BottomPanel.CAMERA_LIGHT_LIVE,
+                BottomPanel.LIGHT_LIVE,
+                BottomPanel.COLOR_LIVE,
+                BottomPanel.LEVELS_LIVE,
+                BottomPanel.COLOR_BAL_LIVE,
+                BottomPanel.CURVES_LIVE,
+                BottomPanel.HSL_MIXER_LIVE,
+                BottomPanel.POSTER_THRESH_LIVE,
+                BottomPanel.AUTO_ENHANCE_MENU,
+                BottomPanel.CINEMA_LOOK_EDIT,
+                BottomPanel.FILTER_GALLERY_EDIT,
+                BottomPanel.LIGHT_DISTORT_EDIT,
+                BottomPanel.BLUR_EDIT,
+                BottomPanel.SHARPEN_EDIT,
+                BottomPanel.MOTION_BLUR_EDIT,
+                BottomPanel.RADIAL_BLUR_EDIT,
+                BottomPanel.LENS_CORRECTION_EDIT,
+                BottomPanel.LUT_IMPORT_EDIT -> BottomPanelsLightColor(panel, ctx)
+
+                BottomPanel.CROP_MENU,
+                BottomPanel.CROP_RATIO_EDIT,
+                BottomPanel.PERSPECTIVE_CROP_EDIT,
+                BottomPanel.IMAGE_RESIZE_EDIT,
+                BottomPanel.MIRROR_EDIT,
+                BottomPanel.LAYER_FX_EDIT,
+                BottomPanel.BLEND_IF_EDIT,
+                BottomPanel.PUPPET_WARP_EDIT -> BottomPanelsTransformCrop(panel, ctx)
+
+                BottomPanel.DRAW_MENU,
+                BottomPanel.RETOUCH_MENU,
+                BottomPanel.SELECT_MENU,
+                BottomPanel.TEXT_EDIT,
+                BottomPanel.GRADIENT_EDIT,
+                BottomPanel.SHAPE_EDIT,
+                BottomPanel.LIQUIFY_EDIT,
+                BottomPanel.CONTENT_AWARE_FILL_EDIT,
+                BottomPanel.CONTENT_AWARE_MOVE_EDIT,
+                BottomPanel.CONTENT_AWARE_SCALE_EDIT,
+                BottomPanel.SELECT_COLOR_RANGE_EDIT,
+                BottomPanel.SELECT_SKY_EDIT,
+                BottomPanel.SELECT_FOCUS_AREA_EDIT,
+                BottomPanel.SELECT_MODIFY_EDIT -> BottomPanelsDrawSelectText(panel, ctx)
+
                 BottomPanel.DOCK -> {
                     StudioFixedDockV2(
                         activeWorkspace = s.activeWorkspaceV2,
@@ -227,7 +255,7 @@ internal fun StudioBottomPanelHost(
                     vm = vm,
                     state = state,
                     s = s,
-                    onClearAdjustGpuPreviewOnly = onClearAdjustGpuPreviewOnly
+                    onClearAdjustGpuPreviewOnly = actions.onClearAdjustGpuPreviewOnly
                 )
                 BottomPanel.CANVAS_SIZE_EDIT,
                 BottomPanel.STROKE_PRO_EDIT,
@@ -246,7 +274,7 @@ internal fun StudioBottomPanelHost(
                     vm = vm,
                     state = state,
                     s = s,
-                    onPickFrameImage = onPickFrameImage
+                    onPickFrameImage = actions.onPickFrameImage
                 )
                 BottomPanel.REMOVE_BG_PRO_EDIT,
                 BottomPanel.VANISHING_POINT_EDIT -> Parca9ExtendedPanelHost(
@@ -254,7 +282,7 @@ internal fun StudioBottomPanelHost(
                     vm = vm,
                     state = state,
                     s = s,
-                    onPickVpPasteImage = onPickVpPasteImage
+                    onPickVpPasteImage = actions.onPickVpPasteImage
                 )
                 BottomPanel.PHOTOMERGE_PRO_EDIT,
                 BottomPanel.HDR_PRO_EDIT,
@@ -264,8 +292,8 @@ internal fun StudioBottomPanelHost(
                     vm = vm,
                     state = state,
                     s = s,
-                    onPickPanoPhotos = onPickPanoPhotos,
-                    onPickHdrPhotos = onPickHdrPhotos
+                    onPickPanoPhotos = actions.onPickPanoPhotos,
+                    onPickHdrPhotos = actions.onPickHdrPhotos
                 )
                 BottomPanel.MESH_WARP_PRO_EDIT,
                 BottomPanel.FREE_DISTORT_PRO_EDIT,
@@ -285,9 +313,9 @@ internal fun StudioBottomPanelHost(
                     vm = vm,
                     state = state,
                     s = s,
-                    onExportGifRequest = onExportGifRequest,
-                    onImportPat = onImportPat,
-                    onExportPat = onExportPat
+                    onExportGifRequest = actions.onExportGifRequest,
+                    onImportPat = actions.onImportPat,
+                    onExportPat = actions.onExportPat
                 )
                 BottomPanel.ARTBOARD_SLICE_PRO_EDIT,
                 BottomPanel.OPENTYPE_PRO_EDIT,
@@ -297,8 +325,8 @@ internal fun StudioBottomPanelHost(
                     vm = vm,
                     state = state,
                     s = s,
-                    onExportArtboardsPdf = onExportArtboardsPdf,
-                    onExportSvg = onExportSvg
+                    onExportArtboardsPdf = actions.onExportArtboardsPdf,
+                    onExportSvg = actions.onExportSvg
                 )
                 BottomPanel.PALETTE_STUDIO_PRO_EDIT,
                 BottomPanel.BRUSH_DYNAMICS_PRO_EDIT,
@@ -308,10 +336,10 @@ internal fun StudioBottomPanelHost(
                     vm = vm,
                     state = state,
                     s = s,
-                    onImportSwatches = onImportSwatches,
-                    onExportSwatches = onExportSwatches,
-                    onImportAbr = onImportAbrPro,
-                    onImportBrushImage = onImportBrushImage
+                    onImportSwatches = actions.onImportSwatches,
+                    onExportSwatches = actions.onExportSwatches,
+                    onImportAbr = actions.onImportAbrPro,
+                    onImportBrushImage = actions.onImportBrushImage
                 )
                 BottomPanel.RENDER_STUDIO_PRO_EDIT,
                 BottomPanel.ART_GALLERY_PRO_EDIT -> Parca7ExtendedPanelHost(
@@ -322,8 +350,8 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.ACTIONS_RECORDER_PRO_EDIT -> ActionsRecorderProPanel(
                     vm = vm,
                     s = s,
-                    onImportAtn = onImportAtn,
-                    onExportAtn = onExportAtn,
+                    onImportAtn = actions.onImportAtn,
+                    onExportAtn = actions.onExportAtn,
                     onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 )
                 BottomPanel.FACE_PORTRAIT_PRO_EDIT -> FacePortraitProPanel(
@@ -344,7 +372,6 @@ internal fun StudioBottomPanelHost(
                     onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 )
                 else -> Unit
-                }
             }
         }
     }

@@ -44,7 +44,7 @@ import kotlin.math.roundToInt
 internal fun BottomPanelsTransformCrop(
     panel: BottomPanel,
     ctx: BottomPanelHostContext
-): Boolean {
+) {
     with(ctx) {
         when (panel) {
                 BottomPanel.CROP_MENU -> {
@@ -620,8 +620,7 @@ internal fun BottomPanelsTransformCrop(
                         }
                     )
                 }
-            else -> return false
+            else -> Unit
         }
     }
-    return true
 }

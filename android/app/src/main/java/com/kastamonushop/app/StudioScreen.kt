@@ -1708,53 +1708,58 @@ val openDocLauncher = rememberLauncherForActivityResult(
             border = androidx.compose.foundation.BorderStroke(1.dp, StudioV2Colors.GlassBorder),
             tonalElevation = 10.dp
         ) {
+            val bottomPanelActions = remember(context) {
+                BottomPanelHostActions(
+                    context = context,
+                    dockScrollState = dockScrollState,
+                    drawScrollState = drawScrollState,
+                    selectScrollState = selectScrollState,
+                    adjustScrollState = adjustScrollState,
+                    cropScrollState = cropScrollState,
+                    effectScrollState = effectScrollState,
+                    onImportFont = { importFontLauncher.launch(arrayOf("*/*")) },
+                    onImportXmp = { importXmpLauncher.launch(arrayOf("*/*")) },
+                    onImportLut = { importLutLauncher.launch(arrayOf("*/*")) },
+                    onImportAbr = { importAbrLauncher.launch(arrayOf("*/*")) },
+                    onPushCurveGpu = { y0, y1, y2, y3, y4 -> pushCurveGpu(y0, y1, y2, y3, y4) },
+                    onPushMirrorProxyPreview = { mode, ratio -> pushMirrorProxyPreview(mode, ratio) },
+                    onFitToSafeArea = { turns, panel -> fitToSafeArea(turns, panel) },
+                    onClearGpuPreview = { clearGpuPreview() },
+                    onClearAdjustGpuPreviewOnly = { clearAdjustGpuPreviewOnly() },
+                    onPushGpuTransformPreview = { turns, fh, fv -> pushGpuTransformPreview(turns, fh, fv) },
+                    onPickVpPasteImage = {
+                        s.openAsLayer = true
+                        imageChooserLauncher.launch(buildDirectGalleryPickIntent(context))
+                    },
+                    onPickPanoPhotos = { panoMultiPickerLauncher.launch("image/*") },
+                    onPickHdrPhotos = { hdrMultiPickerLauncher.launch("image/*") },
+                    onExportGifRequest = { gifExportLauncher.launch("StonebridgeCraft_anim.gif") },
+                    onExportArtboardsPdf = { artboardPdfExportLauncher.launch("StonebridgeCraft_artboards.pdf") },
+                    onExportSvg = { svgExportLauncher.launch("StonebridgeCraft_vector.svg") },
+                    onPickFrameImage = { frameImagePickerLauncher.launch(buildDirectGalleryPickIntent(context)) },
+                    onImportSwatches = { importSwatchesLauncher.launch(arrayOf("*/*")) },
+                    onExportSwatches = { exportSwatchesLauncher.launch("StonebridgeCraft_kartela.aco") },
+                    onImportGrd = { importGrdLauncher.launch(arrayOf("*/*")) },
+                    onImportPat = { importPatLauncher.launch(arrayOf("*/*")) },
+                    onExportPat = { exportPatLauncher.launch("StonebridgeCraft_desenler.pat") },
+                    onImportAtn = { importAtnLauncher.launch(arrayOf("*/*")) },
+                    onExportAtn = { setName ->
+                        pendingAtnExportSet = setName
+                        exportAtnLauncher.launch("StonebridgeCraft_eylemler.atn")
+                    },
+                    onImportAbrPro = { importAbrProLauncher.launch(arrayOf("*/*")) },
+                    onImportBrushImage = { importBrushImageLauncher.launch(buildDirectGalleryPickIntent(context)) }
+                )
+            }
             StudioBottomPanelHost(
                 vm = vm,
                 state = state,
                 s = s,
-                context = context,
                 studioFonts = studioFonts,
                 cinemaThumbs = cinemaThumbs,
                 galleryThumbs = galleryThumbs,
                 lightDistortThumbs = lightDistortThumbs,
-                dockScrollState = dockScrollState,
-                drawScrollState = drawScrollState,
-                selectScrollState = selectScrollState,
-                adjustScrollState = adjustScrollState,
-                cropScrollState = cropScrollState,
-                effectScrollState = effectScrollState,
-                onImportFont = { importFontLauncher.launch(arrayOf("*/*")) },
-                onImportXmp = { importXmpLauncher.launch(arrayOf("*/*")) },
-                onImportLut = { importLutLauncher.launch(arrayOf("*/*")) },
-                onImportAbr = { importAbrLauncher.launch(arrayOf("*/*")) },
-                onPushCurveGpu = { y0, y1, y2, y3, y4 -> pushCurveGpu(y0, y1, y2, y3, y4) },
-                onPushMirrorProxyPreview = { mode, ratio -> pushMirrorProxyPreview(mode, ratio) },
-                onFitToSafeArea = { turns, panel -> fitToSafeArea(turns, panel) },
-                onClearGpuPreview = { clearGpuPreview() },
-                onClearAdjustGpuPreviewOnly = { clearAdjustGpuPreviewOnly() },
-                onPushGpuTransformPreview = { turns, fh, fv -> pushGpuTransformPreview(turns, fh, fv) },
-                onPickVpPasteImage = {
-                    s.openAsLayer = true
-                    imageChooserLauncher.launch(buildDirectGalleryPickIntent(context))
-                },
-                onPickPanoPhotos = { panoMultiPickerLauncher.launch("image/*") },
-                onPickHdrPhotos = { hdrMultiPickerLauncher.launch("image/*") },
-                onExportGifRequest = { gifExportLauncher.launch("StonebridgeCraft_anim.gif") },
-                onExportArtboardsPdf = { artboardPdfExportLauncher.launch("StonebridgeCraft_artboards.pdf") },
-                onExportSvg = { svgExportLauncher.launch("StonebridgeCraft_vector.svg") },
-                onPickFrameImage = { frameImagePickerLauncher.launch(buildDirectGalleryPickIntent(context)) },
-                onImportSwatches = { importSwatchesLauncher.launch(arrayOf("*/*")) },
-                onExportSwatches = { exportSwatchesLauncher.launch("StonebridgeCraft_kartela.aco") },
-                onImportGrd = { importGrdLauncher.launch(arrayOf("*/*")) },
-                onImportPat = { importPatLauncher.launch(arrayOf("*/*")) },
-                onExportPat = { exportPatLauncher.launch("StonebridgeCraft_desenler.pat") },
-                onImportAtn = { importAtnLauncher.launch(arrayOf("*/*")) },
-                onExportAtn = { setName ->
-                    pendingAtnExportSet = setName
-                    exportAtnLauncher.launch("StonebridgeCraft_eylemler.atn")
-                },
-                onImportAbrPro = { importAbrProLauncher.launch(arrayOf("*/*")) },
-                onImportBrushImage = { importBrushImageLauncher.launch(buildDirectGalleryPickIntent(context)) }
+                actions = bottomPanelActions
             )
         }
         }

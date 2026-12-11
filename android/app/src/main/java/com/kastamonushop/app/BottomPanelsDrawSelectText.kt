@@ -44,7 +44,7 @@ import kotlin.math.roundToInt
 internal fun BottomPanelsDrawSelectText(
     panel: BottomPanel,
     ctx: BottomPanelHostContext
-): Boolean {
+) {
     with(ctx) {
         when (panel) {
                 BottomPanel.DRAW_MENU -> DrawRetouchProStudioPanel(
@@ -680,8 +680,7 @@ internal fun BottomPanelsDrawSelectText(
                     },
                     onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.SELECT_MENU; s.activeWorkspaceV2 = null } }
                 )
-            else -> return false
+            else -> Unit
         }
     }
-    return true
 }

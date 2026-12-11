@@ -50,7 +50,7 @@ import kotlin.math.roundToInt
 internal fun BottomPanelsLightColor(
     panel: BottomPanel,
     ctx: BottomPanelHostContext
-): Boolean {
+) {
     with(ctx) {
         when (panel) {
                 BottomPanel.CAMERA_LIGHT_LIVE -> CameraRawProPanel(
@@ -624,8 +624,7 @@ internal fun BottomPanelsLightColor(
                         }
                     )
                 }
-            else -> return false
+            else -> Unit
         }
     }
-    return true
 }
