@@ -310,8 +310,8 @@ class EditorViewModel : ViewModel() {
     @InternalEditorVmApi @Volatile
     internal var lastEnqueuedProxyJob: ProxyJob? = null
 
-    @Volatile internal var lastReplayProxyJob: ProxyJob? = null
-    @Volatile internal var lastLambdaProxyBlock: (() -> Unit)? = null
+    @InternalEditorVmApi @Volatile internal var lastReplayProxyJob: ProxyJob? = null
+    @InternalEditorVmApi @Volatile internal var lastLambdaProxyBlock: (() -> Unit)? = null
     private val proxyDrainScheduled = AtomicBoolean(false)
 
     @InternalEditorVmApi @Volatile
