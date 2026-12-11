@@ -3987,12 +3987,23 @@ fn apply_photo_mirror_on_session(
     axis_ratio: f32,
     history_label: Option<&str>,
 ) -> Result<(), EngineError> {
+    let ratio = axis_ratio.clamp(0.05, 0.95);
     let dir = match mode {
-        "enine_auto" | "left_to_right" => PhotoMirrorDir::LeftToRight,
-        "enine_flip" | "right_to_left" => PhotoMirrorDir::RightToLeft,
-        "boyuna_auto" | "top_to_bottom" => PhotoMirrorDir::TopToBottom,
-        "boyuna_flip" | "bottom_to_top" => PhotoMirrorDir::BottomToTop,
-        _ => PhotoMirrorDir::LeftToRight,
+        "enine_auto" | "left_to_right" => {
+            if ratio >= 0.5 { PhotoMirrorDir::LeftToRight } else { PhotoMirrorDir::RightToLeft }
+        }
+        "enine_flip" | "right_to_left" => {
+            if ratio >= 0.5 { PhotoMirrorDir::RightToLeft } else { PhotoMirrorDir::LeftToRight }
+        }
+        "boyuna_auto" | "top_to_bottom" => {
+            if ratio >= 0.5 { PhotoMirrorDir::TopToBottom } else { PhotoMirrorDir::BottomToTop }
+        }
+        "boyuna_flip" | "bottom_to_top" => {
+            if ratio >= 0.5 { PhotoMirrorDir::BottomToTop } else { PhotoMirrorDir::TopToBottom }
+        }
+        _ => {
+            if ratio >= 0.5 { PhotoMirrorDir::LeftToRight } else { PhotoMirrorDir::RightToLeft }
+        }
     };
 
     let (target_ids, prev_active, to_rasterize) = {
@@ -4043,7 +4054,6 @@ fn apply_photo_mirror_on_session(
     }
 
     let target_set: std::collections::HashSet<LayerId> = target_ids.into_iter().collect();
-    let ratio = axis_ratio.clamp(0.05, 0.95);
     let label = history_label.unwrap_or("Ayna Efekti");
 
     let edit_res = session.edit(label, |doc, _| {
@@ -29203,7 +29213,7 @@ LUT_3D_SIZE 2
     }
 
     #[test]
-    fn test_v310_mirror_c0_continuity_across_half_axis() {
+    fn test_v312_mirror_auto_flips_direction_across_half_axis() {
         let eng = test_engine();
         let w = 64usize;
         let h = 32usize;
@@ -29217,23 +29227,58 @@ LUT_3D_SIZE 2
                 }
             }
         }
-        eng.open_rgba_bytes("mirror_c0.png".into(), w as u32, h as u32, rgba.clone()).unwrap();
+        // ratio = 0.49 (< 0.5): enine_auto automatically mirrors RightToLeft (large right blue -> small left)
+        eng.open_rgba_bytes("mirror_auto_49.png".into(), w as u32, h as u32, rgba.clone()).unwrap();
         eng.apply_photo_mirror("enine_auto".into(), 0.49).unwrap();
         let flat_49 = {
             let g = eng.core.lock();
             photocraft_compose::flatten(g.active_document().unwrap().as_ref())
         };
-        let px_49 = flat_49.px[16 * w + 8];
-        assert!(px_49[0] > 0.7 && px_49[2] < 0.25, "at ratio=0.49 left half must remain red, got {:?}", px_49);
+        let px_49_left = flat_49.px[16 * w + 8];
+        let px_49_right = flat_49.px[16 * w + 56];
+        assert!(px_49_left[2] > 0.7 && px_49_left[0] < 0.25, "at ratio=0.49 left pixel must flip to blue, got {:?}", px_49_left);
+        assert!(px_49_right[2] > 0.7 && px_49_right[0] < 0.25, "at ratio=0.49 right pixel must remain blue, got {:?}", px_49_right);
 
-        eng.open_rgba_bytes("mirror_c0_51.png".into(), w as u32, h as u32, rgba).unwrap();
+        // ratio = 0.51 (>= 0.5): enine_auto automatically mirrors LeftToRight (large left red -> small right)
+        eng.open_rgba_bytes("mirror_auto_51.png".into(), w as u32, h as u32, rgba).unwrap();
         eng.apply_photo_mirror("enine_auto".into(), 0.51).unwrap();
         let flat_51 = {
             let g = eng.core.lock();
             photocraft_compose::flatten(g.active_document().unwrap().as_ref())
         };
-        let px_51 = flat_51.px[16 * w + 8];
-        assert!(px_51[0] > 0.7 && px_51[2] < 0.25, "at ratio=0.51 left half must remain red (no 0.5 jump), got {:?}", px_51);
+        let px_51_left = flat_51.px[16 * w + 8];
+        let px_51_right = flat_51.px[16 * w + 56];
+        assert!(px_51_left[0] > 0.7 && px_51_left[2] < 0.25, "at ratio=0.51 left pixel must remain red, got {:?}", px_51_left);
+        assert!(px_51_right[0] > 0.7 && px_51_right[2] < 0.25, "at ratio=0.51 right pixel must flip to red, got {:?}", px_51_right);
+
+        // ratio = 0.25 on linear gradient: enine_auto must produce exact 1:1 reflection (src_x = 2*ax_f - x, zero stretch)
+        let gw = 100usize;
+        let gh = 16usize;
+        let mut grad = Vec::with_capacity(gw * gh * 4);
+        for _y in 0..gh {
+            for x in 0..gw {
+                let v = ((x as f32 / (gw - 1) as f32) * 255.0).round().clamp(0.0, 255.0) as u8;
+                grad.extend_from_slice(&[v, v, v, 255]);
+            }
+        }
+        eng.open_rgba_bytes("mirror_auto_1to1.png".into(), gw as u32, gh as u32, grad).unwrap();
+        eng.apply_photo_mirror("enine_auto".into(), 0.25).unwrap();
+        let flat_grad = {
+            let g = eng.core.lock();
+            photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+        };
+        let ax_f = 0.25 * (gw - 1) as f32;
+        let ax = ax_f.round() as usize;
+        let row = 8 * gw;
+        for x in 0..ax {
+            let expected_src = (2.0 * ax_f - x as f32).clamp(0.0, (gw - 1) as f32);
+            let expected = expected_src / (gw - 1) as f32;
+            let actual = flat_grad.px[row + x][0];
+            assert!(
+                (actual - expected).abs() < 0.015,
+                "enine_auto at ratio=0.25 must be exact 1:1 reflection at x={x}: expected={expected}, actual={actual}"
+            );
+        }
     }
 
     #[test]
@@ -29249,7 +29294,7 @@ LUT_3D_SIZE 2
             }
         }
         eng.open_rgba_bytes("mirror_grad.png".into(), w as u32, h as u32, rgba).unwrap();
-        eng.apply_photo_mirror("enine_auto".into(), 0.25).unwrap();
+        eng.apply_photo_mirror("enine_flip".into(), 0.25).unwrap();
         let flat = {
             let g = eng.core.lock();
             photocraft_compose::flatten(g.active_document().unwrap().as_ref())

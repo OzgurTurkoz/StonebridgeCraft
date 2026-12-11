@@ -237,7 +237,7 @@ impl VulkanRenderer {
             dims: [config.width as f32, config.height as f32, 1.0, 1.0],
             camera: [0.0, 0.0, 1.0, 0.0],
             style: [16.0, 0.10, 0.10, 0.12],
-            preview: [0.0, 0.5, 0.0, 0.0],
+            preview: [0.0, 0.0, 0.0, 0.0],
             preview_flags: [0.0, 0.0, 0.0, 0.0],
             sel_info: [0.0, 1.0, 1.0, 0.0],
             doc_tex_window: [0.0, 0.0, 1.0, 1.0],

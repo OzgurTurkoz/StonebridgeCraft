@@ -116,7 +116,7 @@ internal fun VectorShapeOverlay(
                                     var lastDocY = downDocY
                                     val d0 = hypot(down.position.x - c0x, down.position.y - c0y)
                                     val d1 = hypot(down.position.x - c1x, down.position.y - c1y)
-                                    var dragMode = when {
+                                    val dragMode = when {
                                         d0 <= handleHitPx -> 1
                                         d1 <= handleHitPx -> 3
                                         else -> 5
