@@ -2591,32 +2591,6 @@ fn is_layer_effectively_editable(layers: &[Layer], target: LayerId) -> Option<bo
     walk(layers, target, false)
 }
 
-fn insert_layer_above_active_group_safe(layers: &mut Vec<Layer>, active_id: Option<LayerId>, new_layer: Layer) {
-    fn walk(layers: &mut Vec<Layer>, target_id: LayerId, new_layer: Layer) -> Result<(), Layer> {
-        if let Some(pos) = layers.iter().position(|l| l.id == target_id) {
-            layers.insert(pos + 1, new_layer);
-            return Ok(());
-        }
-        let mut pending = new_layer;
-        for l in layers.iter_mut() {
-            if let LayerContent::Group(grp) = &mut l.content {
-                match walk(&mut grp.children, target_id, pending) {
-                    Ok(()) => return Ok(()),
-                    Err(returned) => pending = returned,
-                }
-            }
-        }
-        Err(pending)
-    }
-    if let Some(aid) = active_id {
-        if let Err(returned) = walk(layers, aid, new_layer) {
-            layers.push(returned);
-        }
-    } else {
-        layers.push(new_layer);
-    }
-}
-
 fn compute_face_portrait_surface_parallel(
     doc: &Document,
     face_rect: &[f32],
@@ -2670,6 +2644,8 @@ fn compute_face_portrait_surface_parallel(
     let radius: i32 = if s_skin > 0.005 { ((fw * 0.018).round() as i32).clamp(2, 6) } else { 0 };
     let sigma_c = 0.085f32;
     let inv_2sc2 = 1.0 / (2.0 * sigma_c * sigma_c);
+    let sigma_s = (radius as f32 * 0.65).max(1.0);
+    let inv_2ss2 = 1.0 / (2.0 * sigma_s * sigma_s);
 
     let mut out_u8 = vec![0u8; rw * rh * 4];
     out_u8
@@ -2703,26 +2679,25 @@ fn compute_face_portrait_surface_parallel(
                         let mut wg = 0.0f32;
                         let mut wb = 0.0f32;
                         let mut wsum = 0.0f32;
-                        let step = if radius >= 5 { 2 } else { 1 };
-                        let mut dy = -radius;
-                        while dy <= radius {
+                        for dy in -radius..=radius {
                             let ny = (y as i32 + dy).clamp(0, rh as i32 - 1) as usize;
-                            let mut dx = -radius;
-                            while dx <= radius {
+                            for dx in -radius..=radius {
                                 let nx = (x as i32 + dx).clamp(0, rw as i32 - 1) as usize;
                                 let nc = orig[ny * rw + nx];
+                                if nc[3] <= 0.01 {
+                                    continue;
+                                }
                                 let dr = nc[0] - c0[0];
                                 let dg = nc[1] - c0[1];
                                 let db = nc[2] - c0[2];
                                 let dist2 = dr * dr + dg * dg + db * db;
-                                let w = (-dist2 * inv_2sc2).exp();
+                                let sp2 = (dx * dx + dy * dy) as f32;
+                                let w = (-dist2 * inv_2sc2 - sp2 * inv_2ss2).exp() * nc[3];
                                 wr += nc[0] * w;
                                 wg += nc[1] * w;
                                 wb += nc[2] * w;
                                 wsum += w;
-                                dx += step;
                             }
-                            dy += step;
                         }
                         if wsum > 1e-5 {
                             let blend = (s_skin * 0.78 * skin_m).clamp(0.0, 0.85);
@@ -9065,25 +9040,13 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         guard.proxy_preview = None;
         let all_layers = guard.effect_target_all_layers;
-        if all_layers {
-            execute_filter_cmd_with_target(
-                &mut guard.session,
-                true,
-                "edit.transform.warp",
-                params,
-                Some("Kafes Bükme"),
-            )?;
-        } else {
-            {
-                let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-                resolve_explicit_target_layer(ds.doc(), ds.active_layer())?;
-            }
-            auto_unlock_background_if_active(&mut guard.session);
-            guard
-                .session
-                .execute("edit.transform.warp", params)
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        }
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "edit.transform.warp",
+            params,
+            Some("Kafes Bükme"),
+        )?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -9133,25 +9096,13 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         guard.proxy_preview = None;
         let all_layers = guard.effect_target_all_layers;
-        if all_layers {
-            execute_filter_cmd_with_target(
-                &mut guard.session,
-                true,
-                "edit.transform",
-                params,
-                Some("4 Köşe Bükme"),
-            )?;
-        } else {
-            {
-                let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-                resolve_explicit_target_layer(ds.doc(), ds.active_layer())?;
-            }
-            auto_unlock_background_if_active(&mut guard.session);
-            guard
-                .session
-                .execute("edit.transform", params)
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        }
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "edit.transform",
+            params,
+            Some("4 Köşe Bükme"),
+        )?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -19154,7 +19105,7 @@ impl KastamonuEngine {
         let _ = ps.edit("Yüz Portre Önizleme", |doc, active| {
             let layer = Layer::new("Yüz Portre Rötuşu", LayerContent::Raster(retouch_surf.clone()));
             let new_id = layer.id;
-            insert_layer_above_active_group_safe(&mut doc.layers, active_id, layer);
+            doc.layers.push(layer);
             *active = Some(new_id);
             Ok(())
         });
@@ -19190,10 +19141,9 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
-        let (active_id, (_roi, retouch_surf)) = {
+        let (_roi, retouch_surf) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            let aid = ds.active_layer();
-            let res = compute_face_portrait_surface_parallel(
+            compute_face_portrait_surface_parallel(
                 ds.doc(),
                 &face_rect,
                 &landmarks,
@@ -19201,15 +19151,14 @@ impl KastamonuEngine {
                 s_eye,
                 s_teeth,
                 s_light,
-            )?;
-            (aid, res)
+            )?
         };
         guard
             .session
             .edit("Yüz Portre Rötuşu", |doc, active| {
                 let layer = Layer::new("Yüz Portre Rötuşu", LayerContent::Raster(retouch_surf.clone()));
                 let new_id = layer.id;
-                insert_layer_above_active_group_safe(&mut doc.layers, active_id, layer);
+                doc.layers.push(layer);
                 *active = Some(new_id);
                 Ok(())
             })
@@ -28917,14 +28866,11 @@ LUT_3D_SIZE 2
         {
             let g = eng.core.lock();
             let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
-            let has_retouch_in_group = pdoc.layers.iter().any(|l| {
-                if let LayerContent::Group(grp) = &l.content {
-                    grp.children.iter().any(|c| c.name == "Yüz Portre Rötuşu")
-                } else {
-                    false
-                }
-            });
-            assert!(has_retouch_in_group, "Proxy face portrait must insert 'Yüz Portre Rötuşu' inside active group");
+            assert_eq!(
+                pdoc.layers.last().map(|l| l.name.as_str()),
+                Some("Yüz Portre Rötuşu"),
+                "Proxy face portrait must push 'Yüz Portre Rötuşu' to top of stack"
+            );
         }
 
         // 2) Resetting all 4 sliders to 0 clears the retouch layer from proxy.session
@@ -28946,7 +28892,7 @@ LUT_3D_SIZE 2
             assert!(!any_retouch, "Zeroing all portrait sliders must clean 'Yüz Portre Rötuşu' from proxy");
         }
 
-        // 3) Commit apply_face_portrait_pro on grouped active layer succeeds and inserts above leaf_id
+        // 3) Commit apply_face_portrait_pro on grouped active layer succeeds and pushes to top of stack
         {
             let mut g = eng.core.lock();
             g.session.set_active_layer(Some(leaf_id));
@@ -28955,13 +28901,102 @@ LUT_3D_SIZE 2
         {
             let g = eng.core.lock();
             let doc = g.session.active().unwrap().doc();
-            let grp = doc.layers.iter().find_map(|l| match &l.content {
-                LayerContent::Group(gr) => Some(gr),
-                _ => None,
-            }).expect("PortraitGroup must exist");
-            let leaf_pos = grp.children.iter().position(|c| c.id == leaf_id).expect("leaf in group");
-            let retouch_pos = grp.children.iter().position(|c| c.name == "Yüz Portre Rötuşu").expect("retouch in group");
-            assert_eq!(retouch_pos, leaf_pos + 1, "'Yüz Portre Rötuşu' must be inserted immediately above grouped active layer");
+            assert_eq!(
+                doc.layers.last().map(|l| l.name.as_str()),
+                Some("Yüz Portre Rötuşu"),
+                "'Yüz Portre Rötuşu' must be pushed to top of document stack"
+            );
         }
+    }
+
+    #[test]
+    fn test_v307_face_portrait_places_layer_above_adjustments_no_double_grading() {
+        let eng = test_engine();
+        eng.new_document("v307_portrait_no_double_grade".into(), 128, 128).unwrap();
+        let photo_id = {
+            let mut g = eng.core.lock();
+            let bid = g.session.active().unwrap().doc().layers[0].id;
+            g.session.edit("fill skin", |doc, _| {
+                if let Some(l) = doc.layer_mut(bid) {
+                    let mut px = vec![0u8; 128 * 128 * 4];
+                    for i in 0..(128 * 128) {
+                        px[i * 4] = 180; px[i * 4 + 1] = 135; px[i * 4 + 2] = 105; px[i * 4 + 3] = 255;
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 128, 128), &px));
+                }
+                Ok(())
+            }).unwrap();
+            bid
+        };
+
+        // Add a Brightness/Contrast adjustment layer on top, then re-select the bottom photo layer
+        eng.execute_command(
+            "layer.newAdjustmentLayer.brightnessContrast".into(),
+            r#"{"brightness":35,"contrast":10}"#.into(),
+        ).unwrap();
+        let adj_id = {
+            let mut g = eng.core.lock();
+            let aid = g.session.active().unwrap().active_layer().unwrap();
+            g.session.set_active_layer(Some(photo_id));
+            aid
+        };
+
+        let face_rect = vec![32.0f32, 24.0, 64.0, 80.0];
+        let landmarks = vec![48.0f32, 50.0, 80.0, 50.0, 64.0, 66.0, 52.0, 82.0, 76.0, 82.0];
+        eng.apply_face_portrait_pro(face_rect, landmarks, 60.0, 30.0, 20.0, 25.0).unwrap();
+
+        let g = eng.core.lock();
+        let doc = g.session.active().unwrap().doc();
+        let adj_pos = doc.layers.iter().position(|l| l.id == adj_id).expect("adjustment layer present");
+        let retouch_pos = doc.layers.iter().position(|l| l.name == "Yüz Portre Rötuşu").expect("retouch layer present");
+        assert!(
+            retouch_pos > adj_pos && retouch_pos == doc.layers.len() - 1,
+            "Face portrait layer must be placed at top of stack above adjustment layers to avoid double-grading"
+        );
+    }
+
+    #[test]
+    fn test_v307_mesh_warp_and_free_distort_text_layer_single_mode_proxy_commit_parity() {
+        let eng = test_engine();
+        eng.new_document("v307_warp_text_parity".into(), 128, 128).unwrap();
+        eng.set_effect_target_all_layers(false).unwrap();
+
+        // 1) Mesh Warp on Text layer in single-layer mode
+        eng.add_or_edit_text_layer(
+            None, "WarpMe".into(), 64.0, 64.0, 26.0, "#FFFFFF".into(), "center".into(), "".into(),
+            false, false, false, false, "normal".into(), 100.0, 100.0, 0.0, 1.2, false, "none".into(), 0.0, 0.0, 0.0
+        ).unwrap();
+        let mut pts = Vec::new();
+        for r in 0..4 {
+            for c in 0..4 {
+                let x = 20.0 + (c as f64) * 80.0 / 3.0;
+                let y = 20.0 + (r as f64) * 80.0 / 3.0 + if r == 1 && c == 1 { 6.0 } else { 0.0 };
+                pts.push(json!([x, y]));
+            }
+        }
+        let warp_json = json!({
+            "style": "custom",
+            "rect": [20.0, 20.0, 100.0, 100.0],
+            "mesh": { "us": [0.0, 1.0], "vs": [0.0, 1.0], "points": pts },
+            "interpolation": "bicubic"
+        }).to_string();
+        eng.update_proxy_mesh_warp_pro(warp_json.clone()).unwrap();
+        let info_mw = eng.apply_mesh_warp_pro(warp_json).unwrap();
+        assert!(info_mw.can_undo, "apply_mesh_warp_pro on Text layer in single mode must succeed");
+
+        // 2) Free Distort on fresh Text layer in single-layer mode
+        eng.add_or_edit_text_layer(
+            None, "DistortMe".into(), 64.0, 64.0, 26.0, "#F59E0B".into(), "center".into(), "".into(),
+            false, false, false, false, "normal".into(), 100.0, 100.0, 0.0, 1.2, false, "none".into(), 0.0, 0.0, 0.0
+        ).unwrap();
+        let quad_json = json!({
+            "rect": [20.0, 20.0, 100.0, 100.0],
+            "quad": [[24.0, 18.0], [98.0, 24.0], [104.0, 96.0], [16.0, 102.0]],
+            "interpolation": "bicubic"
+        }).to_string();
+        eng.update_proxy_free_distort_pro(quad_json.clone()).unwrap();
+        let info_fd = eng.apply_free_distort_pro(quad_json).unwrap();
+        assert!(info_fd.can_undo, "apply_free_distort_pro on Text layer in single mode must succeed");
     }
 }

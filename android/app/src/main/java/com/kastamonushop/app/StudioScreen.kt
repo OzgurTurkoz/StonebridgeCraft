@@ -889,9 +889,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        val isActiveLayerVisible = state.layers
-            .firstOrNull { it.id == state.docInfo?.activeLayerId }
-            ?.visible != false
+        val isActiveLayerVisible = isLayerEffectivelyVisible(state.layers, state.docInfo?.activeLayerId)
         val directPreviewPair by vm.activeLayerPreview.collectAsState()
         val directHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
         var directSelectedLayerId by remember { mutableStateOf<ULong?>(null) }
@@ -3211,9 +3209,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
 
                             // 120 FPS GPU bitmap preview while dragging
                             val editTextTargetId = s.textEditLayerId ?: state.docInfo?.activeLayerId
-                            val isTextTargetVisible = state.layers
-                                .firstOrNull { it.id == editTextTargetId }
-                                ?.visible != false
+                            val isTextTargetVisible = isLayerEffectivelyVisible(state.layers, editTextTargetId)
                             val bmp = liveTextBitmap
                             if (textGestureActive && bmp != null && isTextTargetVisible) {
                                 withTransform({
@@ -5998,4 +5994,24 @@ private fun SymmetryAxisOverlay(
             drawLine(col, Offset(l, t), Offset(r, b), strokeWidth = 2.2f, pathEffect = dash)
         }
     }
+}
+
+internal fun isLayerEffectivelyVisible(layers: List<LayerSummary>, targetId: ULong?): Boolean {
+    if (targetId == null) return true
+    val idx = layers.indexOfFirst { it.id == targetId }
+    if (idx < 0) return true
+    if (!layers[idx].visible) return false
+    // engine.rs doc.walk() (pre-order) is reversed via .rev(), so state.layers is post-order:
+    // every child's ancestor group appears at j > idx with strictly smaller depth.
+    var curDepth = layers[idx].depth
+    var j = idx + 1
+    while (j < layers.size && curDepth > 0u) {
+        val cand = layers[j]
+        if (cand.depth < curDepth) {
+            if (!cand.visible) return false
+            curDepth = cand.depth
+        }
+        j++
+    }
+    return true
 }

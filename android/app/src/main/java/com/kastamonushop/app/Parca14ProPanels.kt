@@ -391,7 +391,6 @@ internal fun FacePortraitProPanel(
 
     LaunchedEffect(activeFace, s.faceSkinSmooth, s.faceEyeBright, s.faceTeethWhiten, s.faceLight) {
         if (activeFace != null) {
-            kotlinx.coroutines.delay(48L)
             vm.updateProxyFacePortraitPro(
                 face = activeFace,
                 skinSmooth = s.faceSkinSmooth,

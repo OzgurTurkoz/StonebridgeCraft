@@ -651,34 +651,61 @@ internal fun BottomEditorHeader(
     subtitle: String,
     applyLabel: String? = null,
     onClose: () -> Unit,
-    onApply: (() -> Unit)? = null
+    onApply: (() -> Unit)? = null,
+    secondaryActionLabel: String? = null,
+    secondaryActionIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    onSecondaryAction: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White, modifier = Modifier.size(18.dp))
             }
             Column(modifier = Modifier.padding(start = 4.dp)) {
                 Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, color = Color(0xFF9EA4B8), fontSize = 10.sp, maxLines = 1)
+                Text(subtitle, color = Color(0xFF9EA4B8), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (applyLabel != null && onApply != null) {
-            Button(
-                onClick = onApply,
-                shape = RoundedCornerShape(20.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = StudioV2Colors.Amber,
-                    contentColor = Color(0xFF0A0B0E)
-                ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
-            ) {
-                Text(applyLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (secondaryActionLabel != null && onSecondaryAction != null) {
+                OutlinedButton(
+                    onClick = onSecondaryAction,
+                    shape = RoundedCornerShape(20.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StudioV2Colors.Amber.copy(alpha = 0.85f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xFF1A1D26),
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    if (secondaryActionIcon != null) {
+                        Icon(secondaryActionIcon, contentDescription = null, tint = StudioV2Colors.Amber, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(secondaryActionLabel, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+            if (applyLabel != null && onApply != null) {
+                Button(
+                    onClick = onApply,
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudioV2Colors.Amber,
+                        contentColor = Color(0xFF0A0B0E)
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Text(applyLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
             }
         }
     }

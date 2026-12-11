@@ -521,7 +521,20 @@ internal fun StudioBottomPanelHost(
                                 s.activeWorkspaceV2 = s.lastWorkspaceV2
                             }
                         },
+                        onSwitchToNew = {
+                            s.textEditLayerId = null
+                            s.textStyleRuns = emptyList()
+                            s.textSelectionStart = 0
+                            s.textSelectionEnd = 0
+                            s.textActiveOpenTypeFeatures = emptySet()
+                            s.textActiveNumeralStyle = "default"
+                            s.textNormY = if (s.textNormY + 0.06f <= 0.84f) s.textNormY + 0.06f else 0.22f
+                            s.markTextStateCommitted()
+                            s.textProxyRefreshTick++
+                            vm.showActionHud("Yeni metin modu — yazıp Uygula'ya bas")
+                        },
                         onApply = {
+                            val wasEditingExisting = s.textEditLayerId != null
                             s.textSnapX = false; s.textSnapY = false
                             val finalTxt = s.textDraft
                             val extras = s.toTextProExtras()
@@ -554,7 +567,10 @@ internal fun StudioBottomPanelHost(
                                     if (activeId != null) s.textEditLayerId = activeId
                                     s.markTextStateCommitted()
                                     s.textProxyRefreshTick++
-                                    vm.showActionHud("Metin katmana eklendi — düzenlemeye devam edebilirsin")
+                                    vm.showActionHud(
+                                        if (wasEditingExisting) "Metin güncellendi"
+                                        else "Yeni metin katmanı eklendi — düzenlemeye devam edebilirsin"
+                                    )
                                 }
                             )
                         }

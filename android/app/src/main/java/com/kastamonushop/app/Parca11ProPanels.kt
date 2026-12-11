@@ -97,7 +97,6 @@ private fun MeshWarpProPanel(
     }
 
     LaunchedEffect(Unit) {
-        vm.beginProxyPreview()
         if (s.meshWarpPoints.size != s.meshWarpCols * s.meshWarpRows) {
             vm.loadActiveLayerBoundsAsync { bounds -> s.resetMeshWarpGrid(docW, docH, s.meshWarpCols, s.meshWarpRows, bounds) }
         }
@@ -199,7 +198,6 @@ private fun FreeDistortProPanel(
     }
 
     LaunchedEffect(Unit) {
-        vm.beginProxyPreview()
         if (s.freeDistortQuad.size != 4) {
             vm.loadActiveLayerBoundsAsync { bounds -> s.resetFreeDistortQuad(docW, docH, bounds) }
         }

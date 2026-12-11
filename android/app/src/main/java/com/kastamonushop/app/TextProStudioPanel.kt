@@ -288,7 +288,8 @@ internal fun TextProStudioPanel(
     onCreateSelection: () -> Unit,
     onRasterize: () -> Unit,
     onClose: () -> Unit,
-    onApply: () -> Unit
+    onApply: () -> Unit,
+    onSwitchToNew: () -> Unit = {}
 ) {
     var mainTab by remember { mutableIntStateOf(0) } // 0=Metin, 1=Biçim, 2=Efekt, 3=Bükme, 4=Yol
     var metinSub by remember { mutableIntStateOf(0) } // 0=İçerik, 1=Font, 2=Stiller
@@ -347,12 +348,16 @@ internal fun TextProStudioPanel(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
+        val isEditing = s.textEditLayerId != null
         BottomEditorHeader(
-            title = if (s.textEditLayerId != null) "Metni Düzenle" else "Metin Stüdyosu",
+            title = if (isEditing) "Metni Düzenle" else "Metin Stüdyosu",
             subtitle = "Sürükle · Merkezde mıknatıslanır",
-            applyLabel = "Uygula",
+            applyLabel = if (isEditing) "Kaydet" else "Uygula",
             onClose = onClose,
-            onApply = onApply
+            onApply = onApply,
+            secondaryActionLabel = if (isEditing) "Yeni" else null,
+            secondaryActionIcon = if (isEditing) Icons.Default.Add else null,
+            onSecondaryAction = if (isEditing) onSwitchToNew else null
         )
 
         // 5-Icon Main Tab Bar (pinned at top, equal weight, never clips)
@@ -421,17 +426,6 @@ internal fun TextProStudioPanel(
                                     textStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 13.sp),
                                     modifier = Modifier.imePadding().weight(1f)
                                 )
-                                if (s.textEditLayerId != null) {
-                                    TypographyTouchPill(
-                                        selected = false,
-                                        onClick = {
-                                            s.textEditLayerId = null
-                                            s.textActiveOpenTypeFeatures = emptySet()
-                                            s.textActiveNumeralStyle = "default"
-                                        },
-                                        label = { Text("+ Yeni", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
-                                    )
-                                }
                             }
 
                             val wordSpans = remember(s.textDraft) { extractWordSpans(s.textDraft) }
