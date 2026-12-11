@@ -1361,12 +1361,13 @@ fn match_color_neutralizes_cast_and_transfers_from_source_layer() {
     eng.add_solid_color_layer("#325ADC".into()).unwrap();
     let layers_after = eng.get_layers().unwrap();
     let blue_layer_id = layers_after.iter().find(|l| l.id != base_layer_id).unwrap().id;
-    // Hide source layer so flatten reflects target layer, and select target layer
-    eng.set_layer_visibility(blue_layer_id, false).unwrap();
+    // Select target base layer while source blue layer stays visible for Lab stats
     eng.select_layer(base_layer_id).unwrap();
 
     eng.update_proxy_match_color(blue_layer_id as i64, 100.0, 100.0, 0.0, false).unwrap();
     eng.apply_match_color(blue_layer_id as i64, 100.0, 100.0, 0.0, false).unwrap();
+    // Hide source layer so flatten reflects the modified target layer
+    eng.set_layer_visibility(blue_layer_id, false).unwrap();
 
     let flat = {
         let g = eng.core.lock();
@@ -1461,7 +1462,7 @@ fn direct_color_lookup_applies_builtin_lut_with_single_undo() {
         .and_then(|v| v.as_array())
         .and_then(|a| a.first())
         .and_then(|item| item.get("id").or_else(|| item.get("name")).and_then(|s| s.as_str()).or_else(|| item.as_str()))
-        .unwrap_or("CrispWarm")
+        .unwrap_or("tealOrange")
         .to_string();
 
     let layers_before = eng.get_layers().unwrap().len();
