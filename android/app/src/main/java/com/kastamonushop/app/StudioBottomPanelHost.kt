@@ -1632,8 +1632,11 @@ internal fun StudioBottomPanelHost(
                             onApply = {
                                 val modeId = s.selectedMirrorMode.id
                                 val ratio = s.mirrorAxisRatio
-                                vm.applyPhotoMirror(modeId, ratio)
-                                onClearGpuPreview()
+                                vm.applyPhotoMirror(modeId, ratio) {
+                                    vm.endProxyPreview()
+                                    s.activePanel = BottomPanel.DOCK
+                                    s.activeWorkspaceV2 = s.lastWorkspaceV2
+                                }
                             }
                         )
                         Row(

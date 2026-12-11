@@ -21,6 +21,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -236,8 +238,7 @@ fun StonebridgeStudioScreen(
     var pickerV by remember(state.colorHex) { mutableFloatStateOf(initHsv[2]) }
 
     fun pushGpuMirrorPreview(mode: MirrorModeOption, ratio: Float) {
-        NativeSurfaceBridge.nativeSetPreview(mode.gpuId, ratio, false, false)
-        NativeSurfaceBridge.nativeRenderFrame()
+        vm.updateProxyPhotoMirror(mode.id, ratio)
     }
 
     fun bottomInsetPxForPanel(panel: BottomPanel): Float {
@@ -307,6 +308,7 @@ fun StonebridgeStudioScreen(
             }
             BottomPanel.MIRROR_EDIT -> {
                 clearGpuPreview()
+                vm.endProxyPreview()
                 s.activePanel = BottomPanel.DOCK
             }
             BottomPanel.LAYER_TRANSFORM -> {
@@ -370,6 +372,7 @@ fun StonebridgeStudioScreen(
             BottomPanel.HSL_MIXER_LIVE -> vm.updateProxyHslMixer(s.hslHue, s.hslSat, s.hslLum)
             BottomPanel.BLUR_EDIT -> if (s.blurRadiusVal > 0.5f) vm.updateProxyBlur(s.blurRadiusVal)
             BottomPanel.SHARPEN_EDIT -> if (s.sharpenAmountVal > 0.5f) vm.updateProxySharpen(s.sharpenAmountVal)
+            BottomPanel.MIRROR_EDIT -> vm.updateProxyPhotoMirror(s.selectedMirrorMode.id, s.mirrorAxisRatio)
             BottomPanel.PUPPET_WARP_EDIT -> {
                 if (s.puppetPins.isNotEmpty()) {
                     vm.updateProxyPuppetWarp(s.puppetPins, s.puppetMode, s.puppetDensity, s.puppetExpansion)
@@ -423,6 +426,7 @@ fun StonebridgeStudioScreen(
             }
             BottomPanel.MIRROR_EDIT -> {
                 clearGpuPreview()
+                vm.endProxyPreview()
                 s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
             BottomPanel.CROP_MENU -> {
@@ -1489,6 +1493,60 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 },
                 onCameraChanged = { s.cameraTick++ }
             )
+        }
+
+        // v3.0.10 Fixed bottom-right "✓ Bitti" (Apply & Release) pill button above Bottom Dock
+        AnimatedVisibility(
+            visible = directSelectedLayerId != null && s.activePanel == BottomPanel.DOCK,
+            enter = fadeIn() + scaleIn(initialScale = 0.9f),
+            exit = fadeOut() + scaleOut(targetScale = 0.9f),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 14.dp, bottom = 86.dp)
+        ) {
+            val isPending = directHasPendingTransform
+            Surface(
+                onClick = {
+                    if (directHasPendingTransform) {
+                        commitPendingDirectTransform()
+                    } else {
+                        resetPendingDirectTransform()
+                    }
+                    directSelectedLayerId = null
+                    vm.clearActiveLayerPreview()
+                },
+                shape = RoundedCornerShape(22.dp),
+                color = if (isPending) StudioV2Colors.Amber else Color(0xE614171F),
+                contentColor = if (isPending) Color(0xFF0A0B0E) else Color.White,
+                border = if (isPending) null else androidx.compose.foundation.BorderStroke(
+                    1.2.dp,
+                    StudioV2Colors.Amber.copy(alpha = 0.85f)
+                ),
+                shadowElevation = if (isPending) 6.dp else 4.dp,
+                modifier = Modifier
+                    .height(44.dp)
+                    .widthIn(min = 88.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "Bitti",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Bitti",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
         }
 
         // Parça 9: Interactive 4-Corner Perspective Crop & 3D Vanishing Point Overlay

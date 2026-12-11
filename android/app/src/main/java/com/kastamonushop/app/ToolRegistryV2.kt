@@ -1501,6 +1501,7 @@ internal object ToolRegistryV2 {
             s.selectedMirrorMode = MIRROR_MODES.first()
             s.mirrorAxisRatio = 0.50f
             s.canvasViewRef?.fitToDocument(0)
+            vm.beginProxyPreview()
             onPushGpuMirrorPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
             s.activePanel = BottomPanel.MIRROR_EDIT
         },

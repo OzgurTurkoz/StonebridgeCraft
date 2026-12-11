@@ -35,12 +35,6 @@ struct VertexOut {
     @location(0) screen_px: vec2<f32>,
 };
 
-fn ping_pong_01(v: f32) -> f32 {
-    let period = 2.0;
-    let m = v - period * floor(v / period);
-    return select(period - m, m, m <= 1.0);
-}
-
 @vertex
 fn vs_main(@builtin(vertex_index) idx: u32) -> VertexOut {
     var pos = array<vec2<f32>, 3>(
@@ -97,35 +91,6 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
     if (u.preview.w > 0.5) {
         doc_uv.y = 1.0 - doc_uv.y;
-    }
-
-    // 60 FPS Smart GPU Mirror preview
-    let mirror_mode = i32(round(u.preview.x));
-    let axis = clamp(u.preview.y, 0.05, 0.95);
-    if (mirror_mode == 1) {
-        if (axis >= 0.5 && doc_uv.x > axis) {
-            doc_uv.x = ping_pong_01(2.0 * axis - doc_uv.x);
-        } else if (axis < 0.5 && doc_uv.x < axis) {
-            doc_uv.x = ping_pong_01(2.0 * axis - doc_uv.x);
-        }
-    } else if (mirror_mode == 2) {
-        if (axis >= 0.5 && doc_uv.x < axis) {
-            doc_uv.x = ping_pong_01(2.0 * axis - doc_uv.x);
-        } else if (axis < 0.5 && doc_uv.x > axis) {
-            doc_uv.x = ping_pong_01(2.0 * axis - doc_uv.x);
-        }
-    } else if (mirror_mode == 3) {
-        if (axis >= 0.5 && doc_uv.y > axis) {
-            doc_uv.y = ping_pong_01(2.0 * axis - doc_uv.y);
-        } else if (axis < 0.5 && doc_uv.y < axis) {
-            doc_uv.y = ping_pong_01(2.0 * axis - doc_uv.y);
-        }
-    } else if (mirror_mode == 4) {
-        if (axis >= 0.5 && doc_uv.y < axis) {
-            doc_uv.y = ping_pong_01(2.0 * axis - doc_uv.y);
-        } else if (axis < 0.5 && doc_uv.y > axis) {
-            doc_uv.y = ping_pong_01(2.0 * axis - doc_uv.y);
-        }
     }
 
     let win_span = max(u.doc_tex_window.zw, vec2<f32>(1e-6, 1e-6));

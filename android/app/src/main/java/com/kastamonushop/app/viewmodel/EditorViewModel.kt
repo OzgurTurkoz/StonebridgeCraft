@@ -5121,7 +5121,14 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun applyPhotoMirror(mode: String, axisRatio: Float) {
+    fun updateProxyPhotoMirror(mode: String, axisRatio: Float) {
+        launchLatestProxy(0L) {
+            engine.updateProxyPhotoMirror(mode, axisRatio)
+            NativeSurfaceBridge.nativeRenderFrame()
+        }
+    }
+
+    fun applyPhotoMirror(mode: String, axisRatio: Float, onSuccess: () -> Unit = {}) {
         _uiState.update { it.copy(isBusy = true) }
         paintExecutor.execute {
             try {
@@ -5132,6 +5139,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Ayna efekti uygulandı", 2000L)
+                viewModelScope.launch { onSuccess() }
             }.onFailure { err ->
                 NativeSurfaceBridge.nativeSetPreview(0, 0.5f, false, false)
                 _uiState.update { it.copy(isBusy = false) }
