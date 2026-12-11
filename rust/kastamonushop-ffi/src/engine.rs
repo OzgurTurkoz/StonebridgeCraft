@@ -4827,31 +4827,41 @@ impl KastamonuEngine {
                     extras.bg_radius.clamp(0.0, 80.0),
                     4,
                 );
-                guard.session.execute("shape.create", bg_params).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-                if let Some(ds) = guard.session.active() {
-                    if let Some(bg_id) = ds.active_layer() {
-                        let _ = guard.session.execute(
-                            "layer.setProps",
+                if let Err(e) = guard.session.execute("shape.create", bg_params) {
+                    rollback_history_to(&mut guard.session, before_past);
+                    return Err(EngineError::CommandFailed { detail: e.to_string() });
+                }
+                if let Some(bg_id) = guard.session.active().and_then(|ds| ds.active_layer()) {
+                    if let Err(e) = guard.session.execute(
+                        "layer.setProps",
+                        json!({
+                            "layer": bg_id.0,
+                            "name": bg_tag,
+                            "opacity": extras.bg_opacity.clamp(0.05, 1.0) as f64
+                        }),
+                    ) {
+                        rollback_history_to(&mut guard.session, before_past);
+                        return Err(EngineError::CommandFailed { detail: e.to_string() });
+                    }
+                    if extras.rotation_deg.abs() > 0.05 {
+                        if let Err(e) = guard.session.execute(
+                            "edit.transform",
                             json!({
-                                "layer": bg_id.0,
-                                "name": bg_tag,
-                                "opacity": extras.bg_opacity.clamp(0.05, 1.0) as f64
+                                "dx": 0.0,
+                                "dy": 0.0,
+                                "scaleX": 100.0,
+                                "scaleY": 100.0,
+                                "rotate": extras.rotation_deg.clamp(-180.0, 180.0) as f64,
+                                "interpolation": "bicubic"
                             }),
-                        );
-                        if extras.rotation_deg.abs() > 0.05 {
-                            guard.session.execute(
-                                "edit.transform",
-                                json!({
-                                    "dx": 0.0,
-                                    "dy": 0.0,
-                                    "scaleX": 100.0,
-                                    "scaleY": 100.0,
-                                    "rotate": extras.rotation_deg.clamp(-180.0, 180.0) as f64,
-                                    "interpolation": "bicubic"
-                                }),
-                            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                        ) {
+                            rollback_history_to(&mut guard.session, before_past);
+                            return Err(EngineError::CommandFailed { detail: e.to_string() });
                         }
-                        let _ = guard.session.execute("layer.arrange.sendBackward", json!({}));
+                    }
+                    if let Err(e) = guard.session.execute("layer.arrange.sendBackward", json!({})) {
+                        rollback_history_to(&mut guard.session, before_past);
+                        return Err(EngineError::CommandFailed { detail: e.to_string() });
                     }
                 }
                 if let Some(ds) = guard.session.active_mut() {
@@ -7200,20 +7210,20 @@ impl KastamonuEngine {
             .execute("shape.create", params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         if rotation_deg.is_finite() && rotation_deg.abs() > 0.05 {
-            guard
-                .session
-                .execute(
-                    "edit.transform",
-                    json!({
-                        "dx": 0.0,
-                        "dy": 0.0,
-                        "scaleX": 100.0,
-                        "scaleY": 100.0,
-                        "rotate": rotation_deg as f64,
-                        "interpolation": "bicubic"
-                    }),
-                )
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            if let Err(e) = guard.session.execute(
+                "edit.transform",
+                json!({
+                    "dx": 0.0,
+                    "dy": 0.0,
+                    "scaleX": 100.0,
+                    "scaleY": 100.0,
+                    "rotate": rotation_deg as f64,
+                    "interpolation": "bicubic"
+                }),
+            ) {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
             collapse_history_since(&mut guard.session, before_past, Some("Vektör Şekil"));
         }
         guard.mark_full_dirty();
@@ -19578,20 +19588,20 @@ impl KastamonuEngine {
             .execute("shape.presets.place", Value::Object(params))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         if rotation_deg.is_finite() && rotation_deg.abs() > 0.05 {
-            guard
-                .session
-                .execute(
-                    "edit.transform",
-                    json!({
-                        "dx": 0.0,
-                        "dy": 0.0,
-                        "scaleX": 100.0,
-                        "scaleY": 100.0,
-                        "rotate": rotation_deg as f64,
-                        "interpolation": "bicubic"
-                    }),
-                )
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            if let Err(e) = guard.session.execute(
+                "edit.transform",
+                json!({
+                    "dx": 0.0,
+                    "dy": 0.0,
+                    "scaleX": 100.0,
+                    "scaleY": 100.0,
+                    "rotate": rotation_deg as f64,
+                    "interpolation": "bicubic"
+                }),
+            ) {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
             collapse_history_since(&mut guard.session, before_past, Some("Vektör Şekil"));
         }
         guard.mark_full_dirty();
@@ -23892,7 +23902,24 @@ LUT_3D_SIZE 2
             StrokeSample { x: 48.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
             StrokeSample { x: 52.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
         ];
-        // Clone stamp pro FFI removed in v3.0.8 (live clone session used instead).
+        let before_clone = {
+            let g = eng.core.lock();
+            photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+        };
+        eng.begin_live_clone(pts[0].clone(), 16.0, 16.0, 18.0, 0.8, 1.0).unwrap();
+        eng.push_live_clone(vec![pts[1].clone()]).unwrap();
+        let info_clone = eng.finish_live_clone().unwrap();
+        assert!(info_clone.can_undo);
+        let after_clone = {
+            let g = eng.core.lock();
+            photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+        };
+        let clone_diff = before_clone
+            .iter()
+            .zip(after_clone.iter())
+            .filter(|(a, b)| (a[0] - b[0]).abs() > 0.05 || (a[1] - b[1]).abs() > 0.05)
+            .count();
+        assert!(clone_diff > 10, "live clone stamp must copy source pixels to target ROI (diff={clone_diff})");
         eng.reset_clone_source_transform(1).unwrap();
 
         let info2 = eng.apply_healing_brush_pro(pts.clone(), 14.0, 0.7, 16.0, 16.0, false, "all".into(), "normal".into()).unwrap();
@@ -26182,7 +26209,33 @@ LUT_3D_SIZE 2
         .expect("create text layer");
         let plain_png = eng.export_document_bytes("png".into()).expect("plain png");
 
-        let styled_png = plain_png.clone();
+        // 2. Apply real per-range character styling via upstream type.edit runs and verify pixel diff
+        let active_tid = {
+            let g = eng.core.lock();
+            g.session.active().expect("active doc").active_layer().expect("active text layer").0
+        };
+        test_exec(
+            &eng,
+            "type.edit",
+            &json!({
+                "layer": active_tid,
+                "runs": [{
+                    "start": 0,
+                    "end": 11,
+                    "color": "#EF4444",
+                    "size": 36.0,
+                    "weight": 700,
+                    "fauxBold": true
+                }]
+            })
+            .to_string(),
+        )
+        .expect("range style via type.edit runs");
+        let styled_png = eng.export_document_bytes("png".into()).expect("styled png");
+        assert_ne!(
+            plain_png, styled_png,
+            "per-range character styling must produce visible pixel difference"
+        );
 
         // 3. Apply real paragraph box + justify + firstLineIndent + spaceAfter + rtl + hyphenate
         let extras = TextProExtras {

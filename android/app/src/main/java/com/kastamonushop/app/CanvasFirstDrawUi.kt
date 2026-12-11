@@ -1,50 +1,30 @@
 package com.kastamonushop.app
 
-import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kastamonushop.app.viewmodel.ActiveTool
 import com.kastamonushop.app.viewmodel.EditorUiState
 import com.kastamonushop.app.viewmodel.EditorViewModel
-import kotlin.math.PI
 import kotlin.math.ln
-import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 // ==================== PROCREATE-STYLE LEFT EDGE VERTICAL SIDEBAR ====================
 
@@ -340,101 +320,3 @@ internal fun SlimToolChip(
     }
 }
 
-// ==================== FLOATING BRUSH / TOOL SETTINGS POPOVER (AUTO-CLOSES ON DRAW) ====================
-
-@Composable
-private fun VisualBrushStrokeItem(
-    name: String,
-    hardness: Float,
-    isSampled: Boolean,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) Color(0xFF2B436E) else Color(0xFF232632),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(44.dp)
-            .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) Color(0xFF6BB5FF) else Color(0xFF323646),
-                shape = RoundedCornerShape(10.dp)
-            )
-            .clickable { onClick() }
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Live stylized stroke-wave preview (Photoshop/PhotoCraft style)
-            Canvas(
-                modifier = Modifier
-                    .width(96.dp)
-                    .height(26.dp)
-            ) {
-                val path = Path()
-                val steps = 28
-                for (i in 0..steps) {
-                    val t = i.toFloat() / steps
-                    val x = 6f + t * (size.width - 12f)
-                    val y = size.height * 0.5f + sin(t * 2.0 * PI).toFloat() * (size.height * 0.28f)
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                if (isSampled) {
-                    // Textured / sampled brush wave
-                    drawPath(
-                        path = path,
-                        color = Color(0x66DDE6FF),
-                        style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-                    for (i in 0..14) {
-                        val t = i / 14f
-                        val x = 6f + t * (size.width - 12f)
-                        val y = size.height * 0.5f + sin(t * 2.0 * PI).toFloat() * (size.height * 0.28f)
-                        drawCircle(Color.White, radius = (2.5f + (i % 3) * 1.2f).dp.toPx(), center = Offset(x, y))
-                    }
-                } else {
-                    val softHalo = (1f - hardness.coerceIn(0f, 1f))
-                    if (softHalo > 0.1f) {
-                        drawPath(
-                            path = path,
-                            color = Color.White.copy(alpha = 0.22f * softHalo),
-                            style = Stroke(width = (10f + softHalo * 6f).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                        )
-                        drawPath(
-                            path = path,
-                            color = Color.White.copy(alpha = 0.45f),
-                            style = Stroke(width = (7f + softHalo * 2f).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                        )
-                    }
-                    drawPath(
-                        path = path,
-                        color = Color.White,
-                        style = Stroke(width = (5f + hardness * 3f).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-                }
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = name,
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (isSampled) "Örnekli Uç (.abr)" else "Sertlik %${(hardness * 100f).roundToInt()}",
-                    color = Color(0xFF9EA5BA),
-                    fontSize = 9.sp,
-                    maxLines = 1
-                )
-            }
-        }
-    }
-}
