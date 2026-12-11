@@ -1,6 +1,6 @@
 [package]
 name = "kastamonushop-ffi"
-version = "3.0.7"
+version = "3.0.8"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -56,6 +56,7 @@ codegen-units = 1
 opt-level = 3
 strip = "debuginfo"
 
+# Keep upstream craft-libs git rev for pdf/vello crates while overriding craft-font-catalog locally for CI & cargo test stability.
 [patch.crates-io]
 krilla = { git = "https://github.com/storytold/craft-libs", rev = "e953d47a378776dea207899b10baf969fc8cbe53" }
 hayro = { git = "https://github.com/storytold/craft-libs", rev = "e953d47a378776dea207899b10baf969fc8cbe53" }

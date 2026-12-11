@@ -342,7 +342,8 @@ class EditorViewModel : ViewModel() {
             val strokeHex: String,
             val strokeWidth: Float,
             val cornerRadius: Float,
-            val sides: UInt
+            val sides: UInt,
+            val rotationDeg: Float = 0f
         ) : ProxyJob()
         data class ShapePreset(
             val presetName: String,
@@ -354,7 +355,8 @@ class EditorViewModel : ViewModel() {
             val fillHex: String,
             val strokeHex: String,
             val strokeWidth: Float,
-            val keepAspect: Boolean
+            val keepAspect: Boolean,
+            val rotationDeg: Float = 0f
         ) : ProxyJob()
         data class CinemaLook(
             val preset: String,
@@ -1762,16 +1764,6 @@ class EditorViewModel : ViewModel() {
         _uiState.update { it.copy(selectEllipse = !it.selectEllipse) }
     }
 
-    fun toggleWandSmartMode() {
-        val next = !_uiState.value.wandSmartMode
-        _uiState.update { it.copy(wandSmartMode = next) }
-        showStatus(
-            if (next) "Akıllı Nesne Değneği açık: dokunduğun bütün nesneyi kenarlarıyla seçer"
-            else "Renk Değneği açık: toleransa göre benzer renkleri seçer",
-            2200L
-        )
-    }
-
     fun updateWandTolerance(tol: Float) {
         val clamped = tol.coerceIn(0f, 150f)
         _uiState.update { it.copy(wandTolerance = clamped) }
@@ -1801,36 +1793,6 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
             }
         }
-    }
-
-    fun toggleWandContiguous() {
-        val next = !_uiState.value.wandContiguous
-        _uiState.update { it.copy(wandContiguous = next) }
-        showStatus(
-            if (next) "Bitişik açık: sadece dokunduğun bağlantılı bölge seçilir"
-            else "Bitişik kapalı: fotoğraftaki tüm benzer renkler seçilir",
-            2200L
-        )
-    }
-
-    fun toggleSelectAddMode() {
-        val next = !_uiState.value.selectAddMode
-        _uiState.update { it.copy(selectAddMode = next, selectSubtractMode = false) }
-        showStatus(
-            if (next) "Ekle (+) açık: yeni dokunuşlar mevcut seçime eklenir"
-            else "Yeni seçim modu: her dokunuş yeni seçim başlatır",
-            2200L
-        )
-    }
-
-    fun toggleSelectSubtractMode() {
-        val next = !_uiState.value.selectSubtractMode
-        _uiState.update { it.copy(selectSubtractMode = next, selectAddMode = false) }
-        showStatus(
-            if (next) "Çıkar (-) açık: dokunduğun yerler seçimden çıkarılır"
-            else "Normal ekleme moduna dönüldü",
-            2200L
-        )
     }
 
     fun selectSubject() {
@@ -1970,27 +1932,6 @@ class EditorViewModel : ViewModel() {
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Silme hatası: ${translateEngineErrorTr(err)}", 3000L)
-            }
-            } finally {
-                _uiState.update { it.copy(isBusy = false) }
-            }
-        }
-    }
-
-    fun fillSelection() {
-        val hex = _uiState.value.colorHex
-        _uiState.update { it.copy(isBusy = true) }
-        paintExecutor.execute {
-            try {
-            runCatching {
-                val info = engine.fillSelectionPixels(hex)
-                val layers = engine.getLayers()
-                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
-                NativeSurfaceBridge.nativeRenderFrame()
-                showStatus("Seçili alan dolduruldu", 1800L)
-            }.onFailure { err ->
-                _uiState.update { it.copy(isBusy = false) }
-                showStatus("Doldurma hatası: ${translateEngineErrorTr(err)}", 3000L)
             }
             } finally {
                 _uiState.update { it.copy(isBusy = false) }
@@ -2143,11 +2084,11 @@ class EditorViewModel : ViewModel() {
                     )
                     is ProxyJob.Shape -> engine.updateProxyShape(
                         job.kind, job.x0, job.y0, job.x1, job.y1,
-                        job.fillHex, job.strokeHex, job.strokeWidth, job.cornerRadius, job.sides
+                        job.fillHex, job.strokeHex, job.strokeWidth, job.cornerRadius, job.sides, job.rotationDeg
                     )
                     is ProxyJob.ShapePreset -> engine.updateProxyShapePreset(
                         job.presetName, job.groupName, job.x0, job.y0, job.x1, job.y1,
-                        job.fillHex, job.strokeHex, job.strokeWidth, job.keepAspect
+                        job.fillHex, job.strokeHex, job.strokeWidth, job.keepAspect, job.rotationDeg
                     )
                     is ProxyJob.CinemaLook -> engine.updateProxyCinemaLook(job.preset, job.intensity, job.vignette, job.grain)
                     is ProxyJob.MotionBlur -> engine.updateProxyMotionBlur(job.angle, job.distance)
@@ -2404,10 +2345,11 @@ class EditorViewModel : ViewModel() {
         strokeHex: String,
         strokeWidth: Float,
         cornerRadius: Float,
-        sides: Int
+        sides: Int,
+        rotationDeg: Float = 0f
     ) {
         enqueueProxyJob(
-            ProxyJob.Shape(kind, x0, y0, x1, y1, fillHex, strokeHex, strokeWidth, cornerRadius, sides.coerceIn(3, 12).toUInt())
+            ProxyJob.Shape(kind, x0, y0, x1, y1, fillHex, strokeHex, strokeWidth, cornerRadius, sides.coerceIn(3, 12).toUInt(), rotationDeg)
         )
     }
 
@@ -2421,11 +2363,12 @@ class EditorViewModel : ViewModel() {
         fillHex: String,
         strokeHex: String,
         strokeWidth: Float,
-        keepAspect: Boolean
+        keepAspect: Boolean,
+        rotationDeg: Float = 0f
     ) {
         if (presetName.isBlank()) return
         enqueueProxyJob(
-            ProxyJob.ShapePreset(presetName, groupName, x0, y0, x1, y1, fillHex, strokeHex, strokeWidth, keepAspect)
+            ProxyJob.ShapePreset(presetName, groupName, x0, y0, x1, y1, fillHex, strokeHex, strokeWidth, keepAspect, rotationDeg)
         )
     }
 
@@ -2439,7 +2382,8 @@ class EditorViewModel : ViewModel() {
         strokeHex: String,
         strokeWidth: Float,
         cornerRadius: Float,
-        sides: Int
+        sides: Int,
+        rotationDeg: Float = 0f
     ) {
         invalidateProxyQueue()
         dismissCompareOriginal()
@@ -2448,7 +2392,7 @@ class EditorViewModel : ViewModel() {
             try {
             runCatching {
                 val info = engine.createShapeLayer(
-                    kind, x0, y0, x1, y1, fillHex, strokeHex, strokeWidth, cornerRadius, sides.coerceIn(3, 12).toUInt()
+                    kind, x0, y0, x1, y1, fillHex, strokeHex, strokeWidth, cornerRadius, sides.coerceIn(3, 12).toUInt(), rotationDeg
                 )
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
@@ -2481,18 +2425,6 @@ class EditorViewModel : ViewModel() {
                 NativeSurfaceBridge.nativeRenderFrame()
             }.onFailure { err ->
                 showStatus("Sıvılaştırma başlatılamadı: ${translateEngineErrorTr(err)}", 2600L)
-            }
-        }
-    }
-
-    fun onLiquifyStart(tool: String, size: Float, pressure: Float, density: Float, docX: Float, docY: Float) {
-        pendingLiquifyPt.set(null)
-        paintExecutor.execute {
-            runCatching {
-                engine.liquifyStrokeBegin(tool, size, pressure, density, docX, docY)
-                val hs = engine.getLiquifyHistoryState()
-                _uiState.update { it.copy(liquifyCanUndo = hs.canUndo, liquifyCanRedo = hs.canRedo) }
-                NativeSurfaceBridge.nativeRenderFrame()
             }
         }
     }
@@ -5393,7 +5325,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("$labelTr uygulandı", 2000L)
-            }
+            }.onFailure { err -> showStatus(translateEngineErrorTr(err), 3000L) }
         }
     }
 
@@ -5473,31 +5405,6 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
-            }
-        }
-    }
-
-    fun toggleBlackAndWhite() {
-        val existingId = _uiState.value.bwLayerId
-        paintExecutor.execute {
-            runCatching {
-                if (existingId != null) {
-                    runCatching { engine.deleteLayerById(existingId) }
-                    val info = engine.getDocumentInfo()
-                    val layers = engine.getLayers()
-                    _uiState.update { it.copy(docInfo = info, layers = layers, bwLayerId = null) }
-                    NativeSurfaceBridge.nativeRenderFrame()
-                    showStatus("Siyah-Beyaz kapatıldı", 1800L)
-                } else {
-                    val newId = engine.beginLiveAdjustment("blackWhite", "{}")
-                    val info = engine.getDocumentInfo()
-                    val layers = engine.getLayers()
-                    _uiState.update { it.copy(docInfo = info, layers = layers, bwLayerId = newId) }
-                    NativeSurfaceBridge.nativeRenderFrame()
-                    showStatus("Siyah-Beyaz açıldı", 1800L)
-                }
-            }.onFailure { err ->
-                showStatus("Siyah-Beyaz hatası: ${translateEngineErrorTr(err)}")
             }
         }
     }
@@ -5588,7 +5495,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Katman $nextIndex eklendi", 2000L)
-            }
+            }.onFailure { err -> showStatus(translateEngineErrorTr(err), 3000L) }
         }
     }
 
@@ -5905,7 +5812,7 @@ class EditorViewModel : ViewModel() {
                         fitCameraSignal = it.fitCameraSignal + 1
                     )
                 }
-            }
+            }.onFailure { err -> showStatus(translateEngineErrorTr(err), 3000L) }
         }
     }
 
@@ -6350,7 +6257,7 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 showStatus("Ton Karışımı sıfırlandı", 1500L)
-            }
+            }.onFailure { err -> showStatus(translateEngineErrorTr(err), 3000L) }
         }
     }
 
@@ -6525,27 +6432,6 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun importAbrFromUri(resolver: ContentResolver, uri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-            _uiState.update { it.copy(isBusy = true) }
-            runCatching {
-                val name = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "FırçaPaketi.abr"
-                val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: error("ABR dosyası okunamadı")
-                val list = runOnEngineBlocking { engine.importAbrBytes(name, bytes) }
-                _uiState.update { it.copy(brushPresets = list, isBusy = false) }
-                showStatus("${list.size} fırça yüklendi ($name)")
-            }.onFailure { err ->
-                _uiState.update { it.copy(isBusy = false) }
-                showStatus("ABR içe aktarma hatası: ${translateEngineErrorTr(err)}")
-            }
-            } finally {
-                _uiState.update { it.copy(isBusy = false) }
-            }
-        }
-    }
-
     fun selectBrushPreset(name: String) {
         paintExecutor.execute {
             runCatching { engine.selectBrushPreset(name) }.onSuccess { summary ->
@@ -6577,7 +6463,7 @@ class EditorViewModel : ViewModel() {
                     )
                 }
                 showStatus("Yuvarlak fırçaya dönüldü")
-            }
+            }.onFailure { err -> showStatus(translateEngineErrorTr(err), 3000L) }
         }
     }
 
@@ -7445,7 +7331,7 @@ class EditorViewModel : ViewModel() {
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
                 NativeSurfaceBridge.nativeRenderFrame()
-            }
+            }.onFailure { err -> showStatus(translateEngineErrorTr(err), 3000L) }
         }
     }
 
@@ -7473,7 +7359,7 @@ class EditorViewModel : ViewModel() {
                 val info = engine.setLayerLabelColor(layerId, color)
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers) }
-            }
+            }.onFailure { err -> showStatus(translateEngineErrorTr(err), 3000L) }
         }
     }
 
@@ -9936,6 +9822,7 @@ class EditorViewModel : ViewModel() {
         strokeHex: String = "#FFFFFF",
         strokeWidth: Float = 0f,
         keepAspect: Boolean = true,
+        rotationDeg: Float = 0f,
         onDone: () -> Unit = {}
     ) {
         invalidateProxyQueue()
@@ -9944,7 +9831,7 @@ class EditorViewModel : ViewModel() {
         paintExecutor.execute {
             try {
                 runCatching {
-                    val info = engine.placeShapePresetPro(presetName, groupName, x0, y0, x1, y1, fillHex, strokeHex, strokeWidth, keepAspect)
+                    val info = engine.placeShapePresetPro(presetName, groupName, x0, y0, x1, y1, fillHex, strokeHex, strokeWidth, keepAspect, rotationDeg)
                     val layers = engine.getLayers()
                     val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
                     NativeSurfaceBridge.nativeRenderFrame()
@@ -10297,38 +10184,6 @@ class EditorViewModel : ViewModel() {
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Kopyalama hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
-            } finally {
-                _uiState.update { it.copy(isBusy = false) }
-            }
-        }
-    }
-
-    fun replaceSmartObjectContentsFromUri(context: Context, uri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
-            _uiState.update { it.copy(isBusy = true) }
-            try {
-                runCatching {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: error("Görsel okunamadı")
-                    val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
-                    val ext = when {
-                        mime.contains("jpeg") || mime.contains("jpg") -> "jpg"
-                        mime.contains("webp") -> "webp"
-                        else -> "png"
-                    }
-                    val (info, layers, sfs) = runOnEngineBlocking {
-                        val i = engine.replaceSmartObjectContentsBytes(bytes, ext)
-                        val l = engine.getLayers()
-                        val sf = engine.getActiveSmartFilters()
-                        NativeSurfaceBridge.nativeRenderFrame()
-                        Triple(i, l, sf)
-                    }
-                    _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs, isBusy = false) }
-                    refreshLayerThumbnails(force = false)
-                    showStatus("Akıllı Nesne içeriği değiştirildi", 1800L)
-                }.onFailure { err ->
-                    showStatus("İçerik değiştirme hatası: ${translateEngineErrorTr(err)}", 2800L)
-                }
             } finally {
                 _uiState.update { it.copy(isBusy = false) }
             }
@@ -11891,13 +11746,6 @@ class EditorViewModel : ViewModel() {
             } finally {
                 _uiState.update { it.copy(isBusy = false) }
             }
-        }
-    }
-
-    fun getGradientFillJsonAsync(onResult: (String?) -> Unit) {
-        paintExecutor.execute {
-            val res = runCatching { engine.getGradientFillJson() }.getOrNull()
-            viewModelScope.launch(Dispatchers.Main) { onResult(res) }
         }
     }
 

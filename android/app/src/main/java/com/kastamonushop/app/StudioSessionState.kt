@@ -358,6 +358,7 @@ internal class StudioSessionState {
     var shapeY0Norm by mutableFloatStateOf(0.25f)
     var shapeX1Norm by mutableFloatStateOf(0.75f)
     var shapeY1Norm by mutableFloatStateOf(0.75f)
+    var shapeRotDeg by mutableFloatStateOf(0f)
     var shapeFillHex by mutableStateOf("#4F9CFF")
     var shapeStrokeHex by mutableStateOf("#FFFFFF")
     var shapeStrokeWidth by mutableFloatStateOf(6f)

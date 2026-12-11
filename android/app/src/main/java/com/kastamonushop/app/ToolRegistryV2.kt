@@ -1287,6 +1287,7 @@ internal object ToolRegistryV2 {
             val docH = (state.docInfo?.height?.toInt() ?: 2048).toFloat()
             s.shapeX0Norm = 0.25f; s.shapeY0Norm = 0.25f
             s.shapeX1Norm = 0.75f; s.shapeY1Norm = 0.75f
+            s.shapeRotDeg = 0f
             s.showShapeFineTune = false
             vm.beginProxyPreview()
             vm.updateProxyShape(

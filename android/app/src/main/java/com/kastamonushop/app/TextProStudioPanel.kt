@@ -1424,23 +1424,3 @@ private fun ColorSwatchRowV2(selectedHex: String, onSelect: (String) -> Unit) {
     }
 }
 
-internal fun wrapTextForBox(raw: String, maxCharsPerLine: Int): String {
-    if (maxCharsPerLine <= 2) return raw
-    val out = StringBuilder()
-    raw.split("\n").forEachIndexed { lineIdx, para ->
-        if (lineIdx > 0) out.append('\n')
-        var curLen = 0
-        para.split(" ").forEach { word ->
-            if (curLen > 0 && curLen + 1 + word.length > maxCharsPerLine) {
-                out.append('\n')
-                curLen = 0
-            } else if (curLen > 0) {
-                out.append(' ')
-                curLen += 1
-            }
-            out.append(word)
-            curLen += word.length
-        }
-    }
-    return out.toString()
-}

@@ -647,7 +647,8 @@ internal fun StudioBottomPanelHost(
                                         s.customShapePreset, s.customShapeGroup,
                                         docW * s.shapeX0Norm, docH * s.shapeY0Norm,
                                         docW * s.shapeX1Norm, docH * s.shapeY1Norm,
-                                        s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.customShapeKeepAspect
+                                        s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.customShapeKeepAspect,
+                                        rotationDeg = s.shapeRotDeg
                                     )
                                 }
                             } else {
@@ -655,11 +656,12 @@ internal fun StudioBottomPanelHost(
                                     s.shapeKind,
                                     docW * s.shapeX0Norm, docH * s.shapeY0Norm,
                                     docW * s.shapeX1Norm, docH * s.shapeY1Norm,
-                                    s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides
+                                    s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides,
+                                    rotationDeg = s.shapeRotDeg
                                 )
                             }
                         },
-                        onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
+                        onClose = { s.shapeRotDeg = 0f; s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                         onApply = {
                             if (s.shapeKind == "custom") {
                                 if (s.customShapePreset.isNotBlank()) {
@@ -671,7 +673,8 @@ internal fun StudioBottomPanelHost(
                                         fillHex = s.shapeFillHex,
                                         strokeHex = s.shapeStrokeHex,
                                         strokeWidth = s.shapeStrokeWidth,
-                                        keepAspect = s.customShapeKeepAspect
+                                        keepAspect = s.customShapeKeepAspect,
+                                        rotationDeg = s.shapeRotDeg
                                     )
                                 }
                             } else {
@@ -679,9 +682,11 @@ internal fun StudioBottomPanelHost(
                                     s.shapeKind,
                                     docW * s.shapeX0Norm, docH * s.shapeY0Norm,
                                     docW * s.shapeX1Norm, docH * s.shapeY1Norm,
-                                    s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides
+                                    s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.shapeCornerRadius, s.shapeSides,
+                                    rotationDeg = s.shapeRotDeg
                                 )
                             }
+                            s.shapeRotDeg = 0f
                             s.activePanel = BottomPanel.DOCK
                             s.activeWorkspaceV2 = null
                         }

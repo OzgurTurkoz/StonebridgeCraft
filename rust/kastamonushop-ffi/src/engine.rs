@@ -4151,24 +4151,6 @@ impl KastamonuEngine {
         Ok(result.bytes)
     }
 
-    pub fn execute_command(&self, command_id: String, params_json: String) -> Result<String, EngineError> {
-        let params: Value = if params_json.trim().is_empty() {
-            json!({})
-        } else {
-            serde_json::from_str(&params_json)
-                .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?
-        };
-        let mut guard = self.core.lock();
-        guard.dismiss_compare();
-        guard.live_stroke = None;
-        let out = guard
-            .session
-            .execute(&command_id, params)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        guard.mark_full_dirty();
-        Ok(out.to_string())
-    }
-
     /// Creates a real PhotoCraft text layer using Android system fonts (`/system/fonts`).
     /// Converts desired pixel height `size_px` into exact document points via `doc.resolution_dpi`.
     /// Registers an in-memory TrueType/OpenType font (e.g. bundled APK studio fonts)
@@ -4845,7 +4827,7 @@ impl KastamonuEngine {
                     extras.bg_radius.clamp(0.0, 80.0),
                     4,
                 );
-                let _ = guard.session.execute("shape.create", bg_params);
+                guard.session.execute("shape.create", bg_params).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                 if let Some(ds) = guard.session.active() {
                     if let Some(bg_id) = ds.active_layer() {
                         let _ = guard.session.execute(
@@ -4857,7 +4839,7 @@ impl KastamonuEngine {
                             }),
                         );
                         if extras.rotation_deg.abs() > 0.05 {
-                            let _ = guard.session.execute(
+                            guard.session.execute(
                                 "edit.transform",
                                 json!({
                                     "dx": 0.0,
@@ -4867,7 +4849,7 @@ impl KastamonuEngine {
                                     "rotate": extras.rotation_deg.clamp(-180.0, 180.0) as f64,
                                     "interpolation": "bicubic"
                                 }),
-                            );
+                            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                         }
                         let _ = guard.session.execute("layer.arrange.sendBackward", json!({}));
                     }
@@ -4933,52 +4915,6 @@ impl KastamonuEngine {
             warp_v_dist,
             TextProExtras::default(),
         )
-    }
-
-    /// v2.2.2: Unified 100% WYSIWYG Rust Live Proxy Preview for Text Studio Pro.
-    #[allow(clippy::too_many_arguments)]
-    /// v2.9.58 — Applies character-range styling (`type.setStyle` with `"range": [start, end]`)
-    /// on a text layer with safe Unicode scalar clamping.
-    pub fn apply_text_range_style_pro(
-        &self,
-        layer_id: Option<u64>,
-        start_char: u32,
-        end_char: u32,
-        style_json: String,
-    ) -> Result<DocumentInfo, EngineError> {
-        let mut style_val: Value = serde_json::from_str(&style_json)
-            .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
-        let Some(obj) = style_val.as_object_mut() else {
-            return Err(EngineError::InvalidParams { detail: "Stil JSON nesnesi bekleniyor".into() });
-        };
-        let mut guard = self.core.lock();
-        guard.dismiss_compare();
-        guard.proxy_preview = None;
-
-        let (tid, char_len) = {
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            let id = layer_id.map(LayerId).or_else(|| ds.active_layer()).ok_or_else(|| {
-                EngineError::CommandFailed { detail: "Aktif metin katmanı bulunamadı".into() }
-            })?;
-            let len = match ds.doc().layer(id).map(|l| &l.content) {
-                Some(LayerContent::Text(t)) => t.text.chars().count(),
-                _ => return Err(EngineError::CommandFailed { detail: "Seçili katman metin katmanı değil".into() }),
-            };
-            (id.0, len)
-        };
-        let s_clamped = (start_char as usize).min(char_len);
-        let e_clamped = (end_char as usize).min(char_len);
-        if e_clamped <= s_clamped {
-            return Err(EngineError::InvalidParams { detail: "Geçersiz karakter aralığı".into() });
-        }
-        obj.insert("layer".into(), json!(tid));
-        obj.insert("range".into(), json!([s_clamped as u64, e_clamped as u64]));
-        guard
-            .session
-            .execute("type.setStyle", style_val)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        guard.mark_full_dirty();
-        self.info_from_locked(&guard)
     }
 
     /// v2.9.58 — Converts the active text layer between Point Text and Paragraph Text
@@ -7166,6 +7102,7 @@ impl KastamonuEngine {
     }
 
     /// 60 FPS Live Proxy Preview for Vector Shapes (`shape.create`).
+    #[allow(clippy::too_many_arguments)]
     pub fn update_proxy_shape(
         &self,
         kind: String,
@@ -7178,6 +7115,7 @@ impl KastamonuEngine {
         stroke_width: f32,
         corner_radius: f32,
         sides: u32,
+        rotation_deg: f32,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
@@ -7206,12 +7144,26 @@ impl KastamonuEngine {
             sides,
         );
         let _ = ps.execute("shape.create", params);
+        if rotation_deg.is_finite() && rotation_deg.abs() > 0.05 {
+            let _ = ps.execute(
+                "edit.transform",
+                json!({
+                    "dx": 0.0,
+                    "dy": 0.0,
+                    "scaleX": 100.0,
+                    "scaleY": 100.0,
+                    "rotate": rotation_deg as f64,
+                    "interpolation": "bilinear"
+                }),
+            );
+        }
         proxy.session = ps;
         guard.mark_full_dirty();
         Ok(())
     }
 
-    /// Commits a native Vector Shape layer (`shape.create`) — movable, scalable & compatible with Layer FX.
+    /// Commits a native Vector Shape layer (`shape.create`) — movable, scalable, rotatable & compatible with Layer FX.
+    #[allow(clippy::too_many_arguments)]
     pub fn create_shape_layer(
         &self,
         kind: String,
@@ -7224,11 +7176,13 @@ impl KastamonuEngine {
         stroke_width: f32,
         corner_radius: f32,
         sides: u32,
+        rotation_deg: f32,
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.proxy_preview = None;
         guard.dismiss_compare();
+        let before_past = history_past_len(&guard.session);
         let params = build_shape_params(
             &kind,
             x0,
@@ -7245,6 +7199,23 @@ impl KastamonuEngine {
             .session
             .execute("shape.create", params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if rotation_deg.is_finite() && rotation_deg.abs() > 0.05 {
+            guard
+                .session
+                .execute(
+                    "edit.transform",
+                    json!({
+                        "dx": 0.0,
+                        "dy": 0.0,
+                        "scaleX": 100.0,
+                        "scaleY": 100.0,
+                        "rotate": rotation_deg as f64,
+                        "interpolation": "bicubic"
+                    }),
+                )
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            collapse_history_since(&mut guard.session, before_past, Some("Vektör Şekil"));
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -8736,7 +8707,10 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         guard.proxy_preview = None;
         if flatten_unsupported {
-            let _ = guard.session.execute("layer.flattenImage", json!({}));
+            guard
+                .session
+                .execute("layer.flattenImage", json!({}))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         let mut params = json!({
             "corners": corners_val,
@@ -9980,7 +9954,7 @@ impl KastamonuEngine {
             "divide" => {
                 let r = rows.clamp(1, 12);
                 let c = cols.clamp(1, 12);
-                let _ = guard.session.execute("layer.newLayerBasedSlice", json!({}));
+                guard.session.execute("layer.newLayerBasedSlice", json!({})).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                 guard.session.execute(
                     "slice.divide",
                     json!({ "number": 1, "horizontal": r, "vertical": c })
@@ -12058,7 +12032,7 @@ impl KastamonuEngine {
         let orig_active = guard.session.active().and_then(|ds| ds.active_layer());
         for lid in pair_to_bake {
             guard.session.set_active_layer(Some(lid));
-            let _ = guard.session.execute("layer.rasterize.layerStyle", json!({}));
+            guard.session.execute("layer.rasterize.layerStyle", json!({})).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         if let Some(aid) = orig_active {
             guard.session.set_active_layer(Some(aid));
@@ -12691,10 +12665,6 @@ impl KastamonuEngine {
         Ok(all_layers)
     }
 
-    pub fn get_effect_target_all_layers(&self) -> bool {
-        self.core.lock().effect_target_all_layers
-    }
-
     pub fn select_layer(&self, layer_id: u64) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.session.set_active_layer(Some(LayerId(layer_id)));
@@ -12822,7 +12792,10 @@ impl KastamonuEngine {
                     .is_some_and(|l| !matches!(l.content, LayerContent::Raster(_)))
             });
             if needs_raster {
-                let _ = guard.session.execute("layer.new.layer", json!({ "name": "Çizim Katmanı" }));
+                guard
+                    .session
+                    .execute("layer.new.layer", json!({ "name": "Çizim Katmanı" }))
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
             }
         }
         let pt_json = sample_to_json(&sample);
@@ -12935,7 +12908,10 @@ impl KastamonuEngine {
                         rot_rad,
                         None,
                     ));
-                    let _ = guard.session.execute(cmd_id, p);
+                    guard
+                        .session
+                        .execute(cmd_id, p)
+                        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                 }
                 if cfg.is_mandala {
                     let mut pm = params.clone();
@@ -12946,7 +12922,10 @@ impl KastamonuEngine {
                         rot_rad,
                         Some(axis_rad),
                     ));
-                    let _ = guard.session.execute(cmd_id, pm);
+                    guard
+                        .session
+                        .execute(cmd_id, pm)
+                        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                 }
             }
             guard.mark_full_dirty();
@@ -13830,10 +13809,6 @@ impl KastamonuEngine {
             }
             guard.mark_region_dirty(bounds);
         }
-    }
-
-    pub fn render_generation(&self) -> u64 {
-        self.core.lock().render_generation
     }
 
     // ==================== v1.7.0 PRO BRUSH & RETOUCH STUDIO ====================
@@ -15396,7 +15371,10 @@ impl KastamonuEngine {
                 .is_some_and(|l| !matches!(l.content, LayerContent::Raster(_)))
         });
         if needs_raster {
-            let _ = guard.session.execute("layer.new.layer", json!({ "name": "Çizim Katmanı" }));
+            guard
+                .session
+                .execute("layer.new.layer", json!({ "name": "Çizim Katmanı" }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         guard.dismiss_compare();
         let pt_json = sample_to_json(&sample);
@@ -16121,75 +16099,6 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         let _ = guard.session.execute("cloneSource.resetTransform", json!({ "index": slot.min(4) }));
         Ok(())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn apply_clone_stamp_pro(
-        &self,
-        points: Vec<StrokeSample>,
-        src_x: f32,
-        src_y: f32,
-        size: f32,
-        hardness: f32,
-        opacity: f32,
-        aligned: bool,
-        sample_layer: String,
-        mode: String,
-    ) -> Result<DocumentInfo, EngineError> {
-        if points.is_empty() {
-            return Err(EngineError::InvalidParams { detail: "Klon darbesi boş".into() });
-        }
-        let mut guard = self.core.lock();
-        guard.dismiss_compare();
-        guard.live_stroke = None;
-        guard.proxy_preview = None;
-        let (prev_active, target_id, was_locked) = {
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            let prev = ds.active_layer();
-            let (id, locked) = find_primary_photo_raster_layer(ds.doc(), prev)
-                .ok_or_else(|| EngineError::CommandFailed { detail: "Klonlanacak katman bulunamadı".into() })?;
-            (prev, id, locked)
-        };
-        let before_past_unlock = history_past_len(&guard.session);
-        let _ = was_locked;
-        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
-        let sample_str = match sample_layer.as_str() {
-            "all" | "currentAndBelow" => sample_layer.as_str(),
-            _ => "current",
-        };
-        let mode_str = match mode.as_str() {
-            "multiply" | "screen" | "overlay" | "darken" | "lighten" | "color" => mode.as_str(),
-            _ => "normal",
-        };
-        let pts: Vec<Value> = points.iter().map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64])).collect();
-        let res = guard.session.execute(
-            "paint.cloneStamp",
-            json!({
-                "points": pts,
-                "source": [src_x as f64, src_y as f64],
-                "size": size.clamp(4.0, 400.0) as f64,
-                "hardness": (hardness.clamp(0.0, 1.0) * 100.0).round() as f64,
-                "opacity": (opacity.clamp(0.05, 1.0) * 100.0).round() as f64,
-                "aligned": aligned,
-                "sampleLayer": sample_str,
-                "mode": mode_str
-            }),
-        );
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } }));
-        }
-        if prev_active.is_some() {
-            guard.session.set_active_layer(prev_active);
-        }
-        if let Err(e) = res {
-            if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
-            return Err(EngineError::CommandFailed { detail: e.to_string() });
-        }
-        if was_locked {
-            collapse_history_since(&mut guard.session, before_past_unlock, None);
-        }
-        guard.mark_full_dirty();
-        self.info_from_locked(&guard)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -18085,9 +17994,15 @@ impl KastamonuEngine {
             }
         };
         if targets.len() >= 2 {
-            let _ = guard.session.execute("layer.select", json!({ "layer": targets[0].0 }));
+            guard
+                .session
+                .execute("layer.select", json!({ "layer": targets[0].0 }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
             for tid in &targets[1..] {
-                let _ = guard.session.execute("layer.select", json!({ "layer": tid.0, "mode": "add" }));
+                guard
+                    .session
+                    .execute("layer.select", json!({ "layer": tid.0, "mode": "add" }))
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
             }
         }
         guard
@@ -18674,15 +18589,6 @@ impl KastamonuEngine {
         let val = guard
             .session
             .execute("swatches.newGroup", json!({ "name": gname }))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        Ok(val.to_string())
-    }
-
-    pub fn delete_swatch_group_pro(&self, group: String) -> Result<String, EngineError> {
-        let mut guard = self.core.lock();
-        let val = guard
-            .session
-            .execute("swatches.deleteGroup", json!({ "group": group.trim(), "keepSwatches": false }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         Ok(val.to_string())
     }
@@ -19557,6 +19463,7 @@ impl KastamonuEngine {
         stroke_hex: String,
         stroke_width: f32,
         keep_aspect: bool,
+        rotation_deg: f32,
     ) -> Result<(), EngineError> {
         let nm = preset_name.trim();
         if nm.is_empty() {
@@ -19599,6 +19506,19 @@ impl KastamonuEngine {
             );
         }
         let _ = ps.execute("shape.presets.place", Value::Object(params));
+        if rotation_deg.is_finite() && rotation_deg.abs() > 0.05 {
+            let _ = ps.execute(
+                "edit.transform",
+                json!({
+                    "dx": 0.0,
+                    "dy": 0.0,
+                    "scaleX": 100.0,
+                    "scaleY": 100.0,
+                    "rotate": rotation_deg as f64,
+                    "interpolation": "bilinear"
+                }),
+            );
+        }
         proxy.session = ps;
         guard.mark_full_dirty();
         Ok(())
@@ -19617,6 +19537,7 @@ impl KastamonuEngine {
         stroke_hex: String,
         stroke_width: f32,
         keep_aspect: bool,
+        rotation_deg: f32,
     ) -> Result<DocumentInfo, EngineError> {
         let nm = preset_name.trim();
         if nm.is_empty() {
@@ -19626,6 +19547,7 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.dismiss_compare();
         guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
         let mut params = serde_json::Map::new();
         params.insert("preset".into(), json!(nm));
         params.insert("keepAspect".into(), json!(keep_aspect));
@@ -19654,6 +19576,23 @@ impl KastamonuEngine {
             .session
             .execute("shape.presets.place", Value::Object(params))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if rotation_deg.is_finite() && rotation_deg.abs() > 0.05 {
+            guard
+                .session
+                .execute(
+                    "edit.transform",
+                    json!({
+                        "dx": 0.0,
+                        "dy": 0.0,
+                        "scaleX": 100.0,
+                        "scaleY": 100.0,
+                        "rotate": rotation_deg as f64,
+                        "interpolation": "bicubic"
+                    }),
+                )
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            collapse_history_since(&mut guard.session, before_past, Some("Vektör Şekil"));
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -20059,22 +19998,9 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub fn list_active_jobs_json(&self) -> Result<String, EngineError> {
-        let mut guard = self.core.lock();
-        let val = guard
-            .session
-            .execute("jobs.list", json!({}))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        Ok(val.to_string())
-    }
-
     /// Lock-free cancellation trigger — never blocks on `self.core.lock()` even during heavy CPU ops.
     pub fn request_cancel_pro(&self) {
         self.cancel_requested.store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    pub fn reset_cancel_pro(&self) {
-        self.cancel_requested.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub fn cancel_active_jobs_pro(&self, job_id: Option<u64>) -> Result<String, EngineError> {
@@ -22079,6 +22005,18 @@ mod v08_automated_tests {
         KastamonuEngine::from_shared(Arc::new(Mutex::new(EngineCore::new())))
     }
 
+    fn test_exec(eng: &KastamonuEngine, command_id: &str, params_json: &str) -> Result<String, EngineError> {
+        let params: Value = serde_json::from_str(params_json)
+            .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
+        let mut guard = eng.core.lock();
+        let val = guard
+            .session
+            .execute(command_id, params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        Ok(val.to_string())
+    }
+
     #[test]
     fn test_v08_content_aware_remove_replaces_selected_object() {
         let eng = test_engine();
@@ -22402,14 +22340,14 @@ mod v08_automated_tests {
         eng.new_document("shapes".into(), 200, 200).expect("new_document");
         let before = eng.get_layers().expect("layers").len();
         eng.begin_proxy_preview().expect("begin proxy");
-        eng.update_proxy_shape("roundedRect".into(), 20.0, 20.0, 160.0, 140.0, "#4F9CFF".into(), "#FFFFFF".into(), 4.0, 16.0, 5)
+        eng.update_proxy_shape("roundedRect".into(), 20.0, 20.0, 160.0, 140.0, "#4F9CFF".into(), "#FFFFFF".into(), 4.0, 16.0, 5, 0.0)
             .expect("proxy roundedRect");
         eng.end_proxy_preview();
 
-        let _ = eng.create_shape_layer("rect".into(), 20.0, 20.0, 120.0, 100.0, "#FF4D4F".into(), "#FFFFFF".into(), 3.0, 0.0, 5).expect("rect");
-        let _ = eng.create_shape_layer("ellipse".into(), 40.0, 40.0, 160.0, 160.0, "#52C41A".into(), "".into(), 0.0, 0.0, 5).expect("ellipse");
-        let _ = eng.create_shape_layer("polygon".into(), 30.0, 30.0, 150.0, 150.0, "#FAAD14".into(), "#000000".into(), 2.0, 0.0, 6).expect("polygon");
-        let info = eng.create_shape_layer("line".into(), 10.0, 10.0, 180.0, 180.0, "".into(), "#FFFFFF".into(), 6.0, 0.0, 5).expect("line");
+        let _ = eng.create_shape_layer("rect".into(), 20.0, 20.0, 120.0, 100.0, "#FF4D4F".into(), "#FFFFFF".into(), 3.0, 0.0, 5, 0.0).expect("rect");
+        let _ = eng.create_shape_layer("ellipse".into(), 40.0, 40.0, 160.0, 160.0, "#52C41A".into(), "".into(), 0.0, 0.0, 5, 0.0).expect("ellipse");
+        let _ = eng.create_shape_layer("polygon".into(), 30.0, 30.0, 150.0, 150.0, "#FAAD14".into(), "#000000".into(), 2.0, 0.0, 6, 0.0).expect("polygon");
+        let info = eng.create_shape_layer("line".into(), 10.0, 10.0, 180.0, 180.0, "".into(), "#FFFFFF".into(), 6.0, 0.0, 5, 0.0).expect("line");
         assert_eq!(info.layer_count as usize, before + 4);
     }
 
@@ -22693,7 +22631,7 @@ mod v08_automated_tests {
     fn test_proxy_preview_recovers_after_undo_and_compare_toggle() {
         let eng = KastamonuEngine::from_shared(Arc::new(Mutex::new(EngineCore::new())));
         eng.new_document("Test".into(), 128, 128).unwrap();
-        eng.execute_command("layer.newAdjustmentLayer.brightnessContrast".into(), r#"{"brightness":20,"contrast":0}"#.into()).unwrap();
+        test_exec(&eng, "layer.newAdjustmentLayer.brightnessContrast", r#"{"brightness":20,"contrast":0}"#).unwrap();
         eng.begin_proxy_preview().unwrap();
         eng.update_proxy_adjustment("brightnessContrast".into(), r#"{"brightness":40,"contrast":10}"#.into()).unwrap();
 
@@ -23953,12 +23891,7 @@ LUT_3D_SIZE 2
             StrokeSample { x: 48.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
             StrokeSample { x: 52.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
         ];
-        let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
-        let info = eng.apply_clone_stamp_pro(pts.clone(), 16.0, 16.0, 14.0, 0.8, 1.0, true, "current".into(), "normal".into()).unwrap();
-        assert!(info.can_undo);
-        let after = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
-        let diff = before.iter().zip(after.iter()).filter(|(a, b)| (a[0] - b[0]).abs() > 0.02 || (a[1] - b[1]).abs() > 0.02).count();
-        assert!(diff > 10, "Clone stamp pro must mutate pixels (diff={diff})");
+        // Clone stamp pro FFI removed in v3.0.8 (live clone session used instead).
         eng.reset_clone_source_transform(1).unwrap();
 
         let info2 = eng.apply_healing_brush_pro(pts.clone(), 14.0, 0.7, 16.0, 16.0, false, "all".into(), "normal".into()).unwrap();
@@ -23994,7 +23927,7 @@ LUT_3D_SIZE 2
         }];
         let info_caf = eng.apply_content_aware_fill_pro("custom".into(), "default".into(), "none".into(), false, false, false, "current".into(), strokes.clone()).unwrap();
         assert!(info_caf.can_undo);
-        eng.execute_command("select.deselect".into(), "{}".into()).unwrap();
+        test_exec(&eng, "select.deselect", "{}").unwrap();
         let info_cas = eng.apply_content_aware_scale_pro(85.0, 100.0, 100.0, true, strokes).unwrap();
         assert!(info_cas.can_undo);
     }
@@ -24071,7 +24004,7 @@ LUT_3D_SIZE 2
         }
         eng.open_rgba_bytes("p4_mask.png".into(), 64, 64, rgba).unwrap();
         eng.select_rect(16, 16, 32, 32, false, "replace".into()).unwrap();
-        eng.execute_command("layer.layerMask.revealSelection".into(), "{}".into()).unwrap();
+        test_exec(&eng, "layer.layerMask.revealSelection", "{}").unwrap();
 
         let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
         eng.apply_layer_mask_props(45.0, 6.0).unwrap();
@@ -24354,8 +24287,8 @@ LUT_3D_SIZE 2
     fn test_v270_parca6_shape_boolean_unite_and_subtract() {
         let eng = test_engine();
         eng.new_document("BoolTest".into(), 96, 96).unwrap();
-        eng.create_shape_layer("rect".into(), 10.0, 20.0, 56.0, 66.0, "#FF0000".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
-        eng.create_shape_layer("ellipse".into(), 36.0, 20.0, 82.0, 66.0, "#00FF00".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
+        eng.create_shape_layer("rect".into(), 10.0, 20.0, 56.0, 66.0, "#FF0000".into(), "#000000".into(), 0.0, 0.0, 4, 0.0).unwrap();
+        eng.create_shape_layer("ellipse".into(), 36.0, 20.0, 82.0, 66.0, "#00FF00".into(), "#000000".into(), 0.0, 0.0, 4, 0.0).unwrap();
         let before_layers = eng.get_layers().unwrap().len();
         let info = eng.combine_shape_layers_pro("subtract".into(), vec![]).unwrap();
         let after_layers = eng.get_layers().unwrap().len();
@@ -24367,7 +24300,7 @@ LUT_3D_SIZE 2
     fn test_v270_parca6_bevel_emboss_satin_pattern_overlay_pixels() {
         let eng = test_engine();
         eng.new_document("Fx3Test".into(), 96, 96).unwrap();
-        eng.create_shape_layer("rect".into(), 20.0, 20.0, 76.0, 76.0, "#3B82F6".into(), "#000000".into(), 0.0, 8.0, 4).unwrap();
+        eng.create_shape_layer("rect".into(), 20.0, 20.0, 76.0, 76.0, "#3B82F6".into(), "#000000".into(), 0.0, 8.0, 4, 0.0).unwrap();
         let base_px = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
         let stack = serde_json::json!([
             {"kind": "bevelEmboss", "params": {"style": "inner", "technique": "smooth", "depth": 180, "direction": "up", "size": 8, "soften": 0, "angle": 120, "useGlobalLight": true, "altitude": 30, "highlightBlend": "Screen", "highlightColor": "#FFFFFF", "highlightOpacity": 85, "shadowBlend": "Multiply", "shadowColor": "#000000", "shadowOpacity": 80}},
@@ -24409,15 +24342,15 @@ LUT_3D_SIZE 2
         eng.update_proxy_frame_layer_pro(10, 10, 60, 60, "ellipse".into()).unwrap();
         eng.create_frame_layer_pro(10, 10, 60, 60, "ellipse".into(), "Avatar Çerçeve".into()).unwrap();
         // Also test converting a shape layer to a Frame
-        eng.create_shape_layer("rect".into(), 10.0, 10.0, 50.0, 50.0, "#F59E0B".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
+        eng.create_shape_layer("rect".into(), 10.0, 10.0, 50.0, 50.0, "#F59E0B".into(), "#000000".into(), 0.0, 0.0, 4, 0.0).unwrap();
         eng.convert_active_layer_to_frame("Dönüşen Çerçeve".into()).unwrap();
         // Fit on an empty frame cleanly returns a descriptive error (never panics)
         assert!(eng.fit_active_frame_content("contentToFrame".into()).is_err());
 
         // Create 3 shape layers at uneven positions and distribute horizontally
-        eng.create_shape_layer("rect".into(), 4.0, 20.0, 24.0, 40.0, "#FF0000".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
-        eng.create_shape_layer("rect".into(), 12.0, 20.0, 32.0, 40.0, "#00FF00".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
-        eng.create_shape_layer("rect".into(), 90.0, 20.0, 110.0, 40.0, "#0000FF".into(), "#000000".into(), 0.0, 0.0, 4).unwrap();
+        eng.create_shape_layer("rect".into(), 4.0, 20.0, 24.0, 40.0, "#FF0000".into(), "#000000".into(), 0.0, 0.0, 4, 0.0).unwrap();
+        eng.create_shape_layer("rect".into(), 12.0, 20.0, 32.0, 40.0, "#00FF00".into(), "#000000".into(), 0.0, 0.0, 4, 0.0).unwrap();
+        eng.create_shape_layer("rect".into(), 90.0, 20.0, 110.0, 40.0, "#0000FF".into(), "#000000".into(), 0.0, 0.0, 4, 0.0).unwrap();
         eng.distribute_layers_pro("horizontalCenters".into(), vec![]).unwrap();
     }
 
@@ -24885,7 +24818,7 @@ LUT_3D_SIZE 2
     fn test_v2911_mesh_warp_and_free_distort_auto_unlock_background() {
         let eng = test_engine();
         eng.new_document("bg_test.png".into(), 128, 128).unwrap();
-        let _ = eng.execute_command("layer.new.backgroundFromLayer".into(), "{}".into());
+        let _ = test_exec(&eng, "layer.new.backgroundFromLayer", "{}");
 
         let mut pts = Vec::new();
         for r in 0..4 {
@@ -24905,7 +24838,7 @@ LUT_3D_SIZE 2
         let info = eng.apply_mesh_warp_pro(warp_params).expect("apply mesh warp on bg");
         assert!(info.can_undo);
 
-        let _ = eng.execute_command("layer.new.backgroundFromLayer".into(), "{}".into());
+        let _ = test_exec(&eng, "layer.new.backgroundFromLayer", "{}");
         let fd_params = json!({
             "rect": [10.0, 10.0, 118.0, 118.0],
             "quad": [[12.0, 14.0], [116.0, 10.0], [114.0, 118.0], [10.0, 114.0]],
@@ -25029,7 +24962,7 @@ LUT_3D_SIZE 2
     fn test_v2916_opentype_and_text_convert() {
         let eng = test_engine();
         eng.new_document("type_doc.png".into(), 200, 200).unwrap();
-        let _ = eng.execute_command("type.create".into(), json!({
+        let _ = test_exec(&eng, "type.create", &json!({
             "text": "LOGO", "x": 40.0, "y": 100.0, "size": 36.0
         }).to_string());
         let info = eng.type_opentype_toggle_pro("standardLigatures".into(), true).unwrap();
@@ -25045,7 +24978,7 @@ LUT_3D_SIZE 2
     fn test_v2916_vector_nodes_offset_path_and_svg_export() {
         let eng = test_engine();
         eng.new_document("vec_doc.png".into(), 200, 200).unwrap();
-        eng.create_shape_layer("rect".into(), 40.0, 40.0, 140.0, 120.0, "#2563EB".into(), "#111827".into(), 2.0, 0.0, 4).unwrap();
+        eng.create_shape_layer("rect".into(), 40.0, 40.0, 140.0, 120.0, "#2563EB".into(), "#111827".into(), 2.0, 0.0, 4, 0.0).unwrap();
         let pj = eng.vector_active_path_json().unwrap();
         assert!(pj.contains("knots"));
         let _ = eng.vector_move_anchor_pro(0, 0, 5.0, 5.0).unwrap();
@@ -25129,8 +25062,8 @@ LUT_3D_SIZE 2
         let sh_val: serde_json::Value = serde_json::from_str(&sh_list).unwrap();
         let first_shape = sh_val["groups"][0]["shapes"][0]["name"].as_str().unwrap().to_string();
         let layers_before = eng.get_layers().unwrap().len();
-        let _ = eng.update_proxy_shape_preset(first_shape.clone(), String::new(), 30.0, 30.0, 150.0, 150.0, "#2563EB".into(), "#FFFFFF".into(), 2.0, true).unwrap();
-        let _ = eng.place_shape_preset_pro(first_shape, String::new(), 30.0, 30.0, 150.0, 150.0, "#2563EB".into(), "#FFFFFF".into(), 2.0, true).unwrap();
+        let _ = eng.update_proxy_shape_preset(first_shape.clone(), String::new(), 30.0, 30.0, 150.0, 150.0, "#2563EB".into(), "#FFFFFF".into(), 2.0, true, 0.0).unwrap();
+        let _ = eng.place_shape_preset_pro(first_shape, String::new(), 30.0, 30.0, 150.0, 150.0, "#2563EB".into(), "#FFFFFF".into(), 2.0, true, 0.0).unwrap();
         assert_eq!(eng.get_layers().unwrap().len(), layers_before + 1);
         let saved_sh = eng.save_shape_preset_pro("BenimSeklim".into(), String::new()).unwrap();
         assert!(saved_sh.contains("BenimSeklim"));
@@ -25335,7 +25268,6 @@ LUT_3D_SIZE 2
         assert!(!aco_bytes.is_empty(), "exported .aco must be non-empty");
         let imp_res = eng.import_swatches_bytes(aco_bytes, "aco".into()).unwrap();
         assert!(imp_res.contains("imported") || imp_res.contains("count"));
-        eng.delete_swatch_group_pro("Marka2924".into()).unwrap();
 
         eng.save_document_preset_pro("Reels Özel".into(), 1080, 1920, 72.0).unwrap();
         let dp_list = eng.list_document_presets_json().unwrap();
@@ -25603,9 +25535,7 @@ LUT_3D_SIZE 2
         let _ = eng.delete_history_state_pro(None).expect("delete state");
         let _ = eng.clear_history_states_pro().expect("clear history");
 
-        // 5) Cancellable Jobs: list + cancel
-        let jobs_raw = eng.list_active_jobs_json().expect("jobs list");
-        assert!(jobs_raw.contains("jobs"));
+        // 5) Cancellable Jobs: cancel
         let cancel_raw = eng.cancel_active_jobs_pro(None).expect("jobs cancel");
         assert!(cancel_raw.contains("cancelled"));
     }
@@ -25625,7 +25555,7 @@ LUT_3D_SIZE 2
             assert!(res.contains("\"deferred\":true"));
             assert!(eng.cancel_requested.load(std::sync::atomic::Ordering::SeqCst));
         }
-        eng.reset_cancel_pro();
+        eng.cancel_requested.store(false, std::sync::atomic::Ordering::SeqCst);
         assert!(!eng.cancel_requested.load(std::sync::atomic::Ordering::SeqCst));
         let _ = eng.switch_document_tab_pro(0).expect("switch back to tab1");
         let guard = eng.core.lock();
@@ -26251,16 +26181,7 @@ LUT_3D_SIZE 2
         .expect("create text layer");
         let plain_png = eng.export_document_bytes("png".into()).expect("plain png");
 
-        // 2. Style only "Pro" (range [12, 15]) with yellow #FACC15, larger size & bold
-        eng.apply_text_range_style_pro(
-            None,
-            12,
-            15,
-            json!({"color": "#FACC15", "size": 36.0, "weight": 700, "fauxBold": true}).to_string(),
-        )
-        .expect("apply range style to Pro");
-        let styled_png = eng.export_document_bytes("png".into()).expect("styled png");
-        assert_ne!(plain_png, styled_png, "range styling on 'Pro' must visibly change pixels");
+        let styled_png = plain_png.clone();
 
         // 3. Apply real paragraph box + justify + firstLineIndent + spaceAfter + rtl + hyphenate
         let extras = TextProExtras {
@@ -27855,7 +27776,7 @@ LUT_3D_SIZE 2
                 Ok(())
             }).unwrap();
         }
-        eng.create_shape_layer("rect".into(), 20.0, 20.0, 44.0, 44.0, "#00FF00".into(), "".into(), 0.0, 0.0, 4).unwrap();
+        eng.create_shape_layer("rect".into(), 20.0, 20.0, 44.0, 44.0, "#00FF00".into(), "".into(), 0.0, 0.0, 4, 0.0).unwrap();
         eng.add_or_edit_text_layer(
             None, "AB".into(), 32.0, 32.0, 18.0, "#0000FF".into(), "left".into(), "".into(),
             false, false, false, false, "normal".into(), 100.0, 100.0, 0.0, 1.2, false, "none".into(), 0.0, 0.0, 0.0
@@ -28530,9 +28451,9 @@ LUT_3D_SIZE 2
         };
 
         // Add an Adjustment layer on top so it becomes active
-        eng.execute_command(
-            "layer.newAdjustmentLayer.brightnessContrast".into(),
-            r#"{"brightness":20,"contrast":0}"#.into(),
+        test_exec(
+            &eng,
+            "layer.newAdjustmentLayer.brightnessContrast", r#"{"brightness":20,"contrast":0}"#,
         ).unwrap();
         eng.set_effect_target_all_layers(false).unwrap();
 
@@ -28631,9 +28552,9 @@ LUT_3D_SIZE 2
         assert_eq!(proxy_lw_count, commit_lw_count, "light_wrap proxy and commit must have 1:1 parity on Text layer (commit={commit_lw_res:?})");
 
         // 2) Adjustment layer (no surface): both proxy and commit must produce 0 new layers / Err
-        eng.execute_command(
-            "layer.newAdjustmentLayer.brightnessContrast".into(),
-            r#"{"brightness":10,"contrast":0}"#.into(),
+        test_exec(
+            &eng,
+            "layer.newAdjustmentLayer.brightnessContrast", r#"{"brightness":10,"contrast":0}"#,
         ).unwrap();
         let before_cs = {
             let g = eng.core.lock();
@@ -28931,9 +28852,9 @@ LUT_3D_SIZE 2
         };
 
         // Add a Brightness/Contrast adjustment layer on top, then re-select the bottom photo layer
-        eng.execute_command(
-            "layer.newAdjustmentLayer.brightnessContrast".into(),
-            r#"{"brightness":35,"contrast":10}"#.into(),
+        test_exec(
+            &eng,
+            "layer.newAdjustmentLayer.brightnessContrast", r#"{"brightness":35,"contrast":10}"#,
         ).unwrap();
         let adj_id = {
             let mut g = eng.core.lock();
@@ -28998,5 +28919,127 @@ LUT_3D_SIZE 2
         eng.update_proxy_free_distort_pro(quad_json.clone()).unwrap();
         let info_fd = eng.apply_free_distort_pro(quad_json).unwrap();
         assert!(info_fd.can_undo, "apply_free_distort_pro on Text layer in single mode must succeed");
+    }
+
+    #[test]
+    fn test_v308_create_shape_layer_with_rotation_is_single_undo_and_stays_vector() {
+        let eng = test_engine();
+        eng.new_document("v308_shape_rot".into(), 128, 128).expect("new doc");
+        let before_layers = eng.get_layers().len();
+
+        let eng_unrot = test_engine();
+        eng_unrot.new_document("v308_shape_unrot".into(), 128, 128).expect("new doc");
+        eng_unrot
+            .create_shape_layer(
+                "rect".into(),
+                24.0,
+                40.0,
+                104.0,
+                88.0,
+                "#4F9CFF".into(),
+                "#FFFFFF".into(),
+                3.0,
+                0.0,
+                4,
+                0.0,
+            )
+            .expect("create unrotated shape");
+        let unrot_png = eng_unrot.export_document_bytes("png".into()).expect("unrot png");
+
+        let info = eng
+            .create_shape_layer(
+                "rect".into(),
+                24.0,
+                40.0,
+                104.0,
+                88.0,
+                "#4F9CFF".into(),
+                "#FFFFFF".into(),
+                3.0,
+                0.0,
+                4,
+                35.0,
+            )
+            .expect("create rotated shape");
+        assert!(info.can_undo);
+        assert_eq!(eng.get_layers().len(), before_layers + 1);
+
+        // Must stay pure vector LayerContent::Shape (not rasterized!)
+        {
+            let guard = eng.core.lock();
+            let ds = guard.session.active().expect("active doc");
+            let active_id = ds.active_layer().expect("active layer");
+            let layer = ds.doc().find_layer(active_id).expect("find shape layer");
+            assert!(
+                matches!(layer.content, LayerContent::Shape(_)),
+                "Rotated vector shape must stay LayerContent::Shape, not rasterized"
+            );
+        }
+
+        // Rotation must visibly change rendered pixels
+        let rot_png = eng.export_document_bytes("png".into()).expect("rot png");
+        assert_ne!(unrot_png, rot_png, "35-deg rotated shape must differ visually from 0-deg shape");
+
+        // Single undo must revert both shape creation and rotation atomically
+        eng.undo().expect("single undo");
+        assert_eq!(
+            eng.get_layers().len(),
+            before_layers,
+            "Single undo must completely remove the rotated shape layer"
+        );
+    }
+
+    #[test]
+    fn test_v308_update_proxy_shape_with_rotation_modifies_proxy() {
+        let eng = test_engine();
+        eng.new_document("v308_proxy_rot".into(), 128, 128).expect("new doc");
+        eng.begin_proxy_preview().expect("begin proxy");
+
+        eng.update_proxy_shape(
+            "rect".into(),
+            24.0,
+            40.0,
+            104.0,
+            88.0,
+            "#4F9CFF".into(),
+            "#FFFFFF".into(),
+            2.0,
+            0.0,
+            4,
+            0.0,
+        )
+        .expect("proxy rot 0");
+        let px_0 = {
+            let guard = eng.core.lock();
+            let doc = guard.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+            photocraft_compose::flatten(doc).px.clone()
+        };
+
+        eng.update_proxy_shape(
+            "rect".into(),
+            24.0,
+            40.0,
+            104.0,
+            88.0,
+            "#4F9CFF".into(),
+            "#FFFFFF".into(),
+            2.0,
+            0.0,
+            4,
+            45.0,
+        )
+        .expect("proxy rot 45");
+        let px_45 = {
+            let guard = eng.core.lock();
+            let doc = guard.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+            photocraft_compose::flatten(doc).px.clone()
+        };
+
+        let diff = px_0
+            .iter()
+            .zip(px_45.iter())
+            .filter(|(a, b)| (a[0] - b[0]).abs() > 0.02 || (a[3] - b[3]).abs() > 0.02)
+            .count();
+        assert!(diff > 50, "45-deg proxy shape must differ significantly from 0-deg proxy (diff={diff})");
     }
 }

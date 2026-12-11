@@ -231,11 +231,6 @@ internal fun hexToHsv(hex: String): FloatArray {
     return hsv
 }
 
-internal fun hsvToHex(h: Float, s: Float, v: Float): String {
-    val c = AndroidColor.HSVToColor(floatArrayOf(h.coerceIn(0f, 360f), s.coerceIn(0f, 1f), v.coerceIn(0f, 1f)))
-    return String.format("#%06X", 0xFFFFFF and c)
-}
-
 internal fun computeCropRect(docW: Int, docH: Int, ratio: Float?, scale: Float): IntArray {
     val w = docW.coerceAtLeast(1).toFloat()
     val h = docH.coerceAtLeast(1).toFloat()
@@ -790,25 +785,3 @@ internal fun FloatingLoupeOverlay(
 
 
 
-internal fun evalHermiteCurve(x: Float, y0: Float, y1: Float, y2: Float, y3: Float, y4: Float): Float {
-    val xc = x.coerceIn(0f, 1f)
-    val m0 = (y1 - y0) * 4f
-    val m1 = (y2 - y0) * 2f
-    val m2 = (y3 - y1) * 2f
-    val m3 = (y4 - y2) * 2f
-    val m4 = (y4 - y3) * 4f
-    val p0: Float; val p1: Float; val t0: Float; val t1: Float; val t: Float
-    when {
-        xc >= 0.75f -> { p0 = y3; p1 = y4; t0 = m3; t1 = m4; t = (xc - 0.75f) * 4f }
-        xc >= 0.50f -> { p0 = y2; p1 = y3; t0 = m2; t1 = m3; t = (xc - 0.50f) * 4f }
-        xc >= 0.25f -> { p0 = y1; p1 = y2; t0 = m1; t1 = m2; t = (xc - 0.25f) * 4f }
-        else -> { p0 = y0; p1 = y1; t0 = m0; t1 = m1; t = xc * 4f }
-    }
-    val t2 = t * t
-    val t3 = t2 * t
-    val h00 = 2f * t3 - 3f * t2 + 1f
-    val h10 = t3 - 2f * t2 + t
-    val h01 = -2f * t3 + 3f * t2
-    val h11 = t3 - t2
-    return (h00 * p0 + h10 * (t0 * 0.25f) + h01 * p1 + h11 * (t1 * 0.25f)).coerceIn(0f, 1f)
-}

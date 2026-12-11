@@ -195,14 +195,14 @@ internal fun computeDirectSmartSnap(
     )
 }
 
-private fun normalizeDeg(rawDeg: Float): Float {
+internal fun normalizeDeg(rawDeg: Float): Float {
     var deg = rawDeg % 360f
     if (deg > 180f) deg -= 360f
     if (deg <= -180f) deg += 360f
     return if (abs(deg) < 0.05f) 0f else deg
 }
 
-private fun snapAngle90(rawDeg: Float, prevDeg: Float): Pair<Float, Boolean> {
+internal fun snapAngle90(rawDeg: Float, prevDeg: Float): Pair<Float, Boolean> {
     var deg = rawDeg % 360f
     if (deg > 180f) deg -= 360f
     if (deg < -180f) deg += 360f
