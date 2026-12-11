@@ -3989,18 +3989,22 @@ fn apply_photo_mirror_on_session(
 ) -> Result<(), EngineError> {
     let ratio = axis_ratio.clamp(0.05, 0.95);
     let dir = match mode {
-        "enine_auto" | "left_to_right" => {
+        "enine_auto" => {
             if ratio >= 0.5 { PhotoMirrorDir::LeftToRight } else { PhotoMirrorDir::RightToLeft }
         }
-        "enine_flip" | "right_to_left" => {
+        "enine_flip" => {
             if ratio >= 0.5 { PhotoMirrorDir::RightToLeft } else { PhotoMirrorDir::LeftToRight }
         }
-        "boyuna_auto" | "top_to_bottom" => {
+        "boyuna_auto" => {
             if ratio >= 0.5 { PhotoMirrorDir::TopToBottom } else { PhotoMirrorDir::BottomToTop }
         }
-        "boyuna_flip" | "bottom_to_top" => {
+        "boyuna_flip" => {
             if ratio >= 0.5 { PhotoMirrorDir::BottomToTop } else { PhotoMirrorDir::TopToBottom }
         }
+        "left_to_right" => PhotoMirrorDir::LeftToRight,
+        "right_to_left" => PhotoMirrorDir::RightToLeft,
+        "top_to_bottom" => PhotoMirrorDir::TopToBottom,
+        "bottom_to_top" => PhotoMirrorDir::BottomToTop,
         _ => {
             if ratio >= 0.5 { PhotoMirrorDir::LeftToRight } else { PhotoMirrorDir::RightToLeft }
         }
@@ -29417,5 +29421,56 @@ LUT_3D_SIZE 2
         assert!(!layers_photo[0].locked, "open_rgba_bytes layer 0 must start unlocked");
         assert!(!layers_photo[0].lock_position, "open_rgba_bytes layer 0 lock_position must be false");
         assert!(!layers_photo[0].lock_pixels, "open_rgba_bytes layer 0 lock_pixels must be false");
+    }
+
+    #[test]
+    fn test_v313_mirror_explicit_direction_modes_ignore_half_axis_flip() {
+        let w = 64usize;
+        let h = 32usize;
+        let mut rgba = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let idx = (y * w + x) * 4;
+                if x < w / 2 {
+                    rgba[idx..idx + 4].copy_from_slice(&[240, 20, 20, 255]); // red left half
+                } else {
+                    rgba[idx..idx + 4].copy_from_slice(&[20, 20, 240, 255]); // blue right half
+                }
+            }
+        }
+
+        // Explicit left_to_right must mirror left -> right even when ratio < 0.5
+        let eng_lr = test_engine();
+        eng_lr
+            .open_rgba_bytes("mirror_lr.png".into(), w as u32, h as u32, rgba.clone())
+            .unwrap();
+        eng_lr.apply_photo_mirror("left_to_right".into(), 0.25).unwrap();
+        let flat_lr = {
+            let g = eng_lr.core.lock();
+            photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+        };
+        let px_lr = flat_lr.px[16 * w + 56];
+        assert!(
+            px_lr[0] > 0.7 && px_lr[2] < 0.25,
+            "left_to_right at ratio=0.25 must mirror red into x=56, got {:?}",
+            px_lr
+        );
+
+        // Explicit right_to_left must mirror right -> left even when ratio >= 0.5
+        let eng_rl = test_engine();
+        eng_rl
+            .open_rgba_bytes("mirror_rl.png".into(), w as u32, h as u32, rgba)
+            .unwrap();
+        eng_rl.apply_photo_mirror("right_to_left".into(), 0.75).unwrap();
+        let flat_rl = {
+            let g = eng_rl.core.lock();
+            photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+        };
+        let px_rl = flat_rl.px[16 * w + 8];
+        assert!(
+            px_rl[2] > 0.7 && px_rl[0] < 0.25,
+            "right_to_left at ratio=0.75 must mirror blue into x=8, got {:?}",
+            px_rl
+        );
     }
 }

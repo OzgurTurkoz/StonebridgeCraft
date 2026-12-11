@@ -1646,6 +1646,7 @@ internal fun StudioBottomPanelHost(
                                 selected = isEnine,
                                 onClick = {
                                     s.selectedMirrorMode = MIRROR_MODES[0]
+                                    s.panelHasUnsavedEdits = true
                                     onPushMirrorProxyPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
                                 },
                                 label = { Text("Ayna (Enine)", fontSize = 11.sp) }
@@ -1654,6 +1655,7 @@ internal fun StudioBottomPanelHost(
                                 selected = !isEnine,
                                 onClick = {
                                     s.selectedMirrorMode = MIRROR_MODES[2]
+                                    s.panelHasUnsavedEdits = true
                                     onPushMirrorProxyPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
                                 },
                                 label = { Text("Ayna (Boyuna)", fontSize = 11.sp) }
@@ -1668,6 +1670,7 @@ internal fun StudioBottomPanelHost(
                                         "boyuna_auto" -> MIRROR_MODES[3]
                                         else -> MIRROR_MODES[2]
                                     }
+                                    s.panelHasUnsavedEdits = true
                                     onPushMirrorProxyPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
                                 },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
@@ -1686,6 +1689,7 @@ internal fun StudioBottomPanelHost(
                             defaultValue = 0.50f
                         ) {
                             s.mirrorAxisRatio = it
+                            s.panelHasUnsavedEdits = true
                             onPushMirrorProxyPreview(s.selectedMirrorMode, it)
                         }
                     }

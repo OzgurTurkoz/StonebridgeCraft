@@ -1500,6 +1500,7 @@ internal object ToolRegistryV2 {
             vm.setTool(ActiveTool.NONE)
             s.selectedMirrorMode = MIRROR_MODES.first()
             s.mirrorAxisRatio = 0.50f
+            s.panelHasUnsavedEdits = false
             s.canvasViewRef?.fitToDocument(0)
             vm.beginProxyPreview()
             onPushMirrorProxyPreview(s.selectedMirrorMode, s.mirrorAxisRatio)

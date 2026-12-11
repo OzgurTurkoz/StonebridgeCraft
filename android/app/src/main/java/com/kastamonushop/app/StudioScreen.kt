@@ -520,7 +520,7 @@ fun StonebridgeStudioScreen(
             BottomPanel.CROP_MENU -> s.pendingQuarterTurns != 0 || s.pendingFlipH || s.pendingFlipV || s.panelHasUnsavedEdits
             BottomPanel.CROP_RATIO_EDIT -> s.cropNormL > 0.005f || s.cropNormT > 0.005f || s.cropNormR < 0.995f || s.cropNormB < 0.995f || kotlin.math.abs(s.cropAngleDeg) > 0.1f || s.panelHasUnsavedEdits
             BottomPanel.PERSPECTIVE_CROP_EDIT -> s.pTl != Offset(0.12f, 0.12f) || s.pTr != Offset(0.88f, 0.12f) || s.pBr != Offset(0.88f, 0.88f) || s.pBl != Offset(0.12f, 0.88f) || s.panelHasUnsavedEdits
-            BottomPanel.MIRROR_EDIT -> kotlin.math.abs(s.mirrorAxisRatio - 0.5f) > 0.005f || s.selectedMirrorMode != MIRROR_MODES.first() || s.panelHasUnsavedEdits
+            BottomPanel.MIRROR_EDIT -> s.panelHasUnsavedEdits
             BottomPanel.TEXT_EDIT -> s.computeTextStateFingerprint() != s.textSavedFingerprint
             BottomPanel.LAYER_TRANSFORM -> kotlin.math.abs(s.layerDx) > 0.5f || kotlin.math.abs(s.layerDy) > 0.5f || kotlin.math.abs(s.layerScaleXPct - 100f) > 0.5f || kotlin.math.abs(s.layerScaleYPct - 100f) > 0.5f || kotlin.math.abs(s.layerRotDeg) > 0.2f || kotlin.math.abs(s.layerSkewX) > 0.2f || kotlin.math.abs(s.layerSkewY) > 0.2f || kotlin.math.abs(s.layerPerspX) > 0.2f || kotlin.math.abs(s.layerPerspY) > 0.2f || s.layerFlipH || s.layerFlipV || s.panelHasUnsavedEdits
             BottomPanel.SHAPE_EDIT -> s.shapeX0Norm != 0.25f || s.shapeY0Norm != 0.25f || s.shapeX1Norm != 0.75f || s.shapeY1Norm != 0.75f || kotlin.math.abs(s.shapeRotDeg) > 0.2f || s.shapeStrokeWidth != 6f || s.shapeCornerRadius != 0f || s.panelHasUnsavedEdits
@@ -1172,6 +1172,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     },
                     onMirrorAxisDrag = { ratio ->
                         s.mirrorAxisRatio = ratio
+                        s.panelHasUnsavedEdits = true
                         pushMirrorProxyPreview(currentMirrorModeState, ratio)
                     },
                     onTextPositionDrag = { nx, ny ->
