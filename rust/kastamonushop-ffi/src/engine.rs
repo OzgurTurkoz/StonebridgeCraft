@@ -1626,7 +1626,7 @@ fn unlock_initial_background_layer(session: &mut Session) {
     if let Some(ds) = session.active_mut() {
         let doc = Arc::make_mut(ds.doc_mut());
         if let Some(bg) = doc.layers.first_mut() {
-            bg.locks = Locks::default();
+            bg.locks = Default::default();
         }
     }
 }
@@ -4406,7 +4406,7 @@ impl KastamonuEngine {
             || lower_name.ends_with(".psb");
         if !is_project_file && doc.layers.len() == 1 {
             if let Some(bg) = doc.layers.first_mut() {
-                bg.locks = Locks::default();
+                bg.locks = Default::default();
             }
         }
         if doc.name.is_empty() {
@@ -29313,7 +29313,7 @@ LUT_3D_SIZE 2
                 Ok(())
             }).unwrap();
         }
-        eng.set_active_layer(top_id).unwrap();
+        eng.select_layer(top_id).unwrap();
 
         // (a) Single layer mode: proxy & commit must mirror ONLY top layer, leaving bg untouched
         eng.set_effect_target_all_layers(false).unwrap();
@@ -29332,7 +29332,7 @@ LUT_3D_SIZE 2
             let tr = p_flat.px[(ph / 4) * pw + (pw * 3 / 4)];
             assert!(tr[0] > 0.7 && tr[1] < 0.3, "proxy single-layer must mirror top layer, got {:?}", tr);
         }
-        eng.end_proxy_preview().unwrap();
+        eng.end_proxy_preview();
 
         eng.apply_photo_mirror("enine_auto".into(), 0.5).unwrap();
         let flat_single = {
