@@ -1417,9 +1417,11 @@ fn apply_cast_shadow_on_session(
             .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
         let layer = doc.layer(aid)
             .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
-        let surf = layer.surface().ok_or_else(|| EngineError::CommandFailed {
-            detail: "Zemin gölgesi piksel katmanlarında çalışır".into(),
-        })?;
+        let LayerContent::Raster(surf) = &layer.content else {
+            return Err(EngineError::CommandFailed {
+                detail: "Zemin gölgesi piksel katmanlarında çalışır".into(),
+            });
+        };
         let w = doc.size.width.max(1) as usize;
         let h = doc.size.height.max(1) as usize;
         let area = Rect::new(0, 0, w as i32, h as i32);
@@ -1510,9 +1512,11 @@ fn apply_light_wrap_on_session(
             .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
         let layer = doc.layer(aid)
             .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
-        let surf = layer.surface().ok_or_else(|| EngineError::CommandFailed {
-            detail: "Işık sarma piksel katmanlarında çalışır".into(),
-        })?;
+        let LayerContent::Raster(surf) = &layer.content else {
+            return Err(EngineError::CommandFailed {
+                detail: "Işık sarma piksel katmanlarında çalışır".into(),
+            });
+        };
         let w = doc.size.width.max(1) as usize;
         let h = doc.size.height.max(1) as usize;
         let area = Rect::new(0, 0, w as i32, h as i32);
