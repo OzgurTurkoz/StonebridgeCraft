@@ -1,0 +1,580 @@
+use std::sync::Arc;
+use photocraft_color::{ColorMode, PixelFormat, SampleType};
+use photocraft_doc::{Document, Layer, LayerContent, LayerId};
+use photocraft_engine::Session;
+use photocraft_geom::Rect;
+use photocraft_raster::Surface;
+use serde_json::json;
+use super::EngineCore;
+use super::types::EngineError;
+
+pub(super) fn box_blur_rgba_f32(buf: &mut [[f32; 4]], w: usize, h: usize, radius: usize) {
+    if radius == 0 || w == 0 || h == 0 {
+        return;
+    }
+    let r = radius.min(64);
+    let mut tmp = vec![[0.0f32; 4]; w * h];
+    let win = (2 * r + 1) as f32;
+    for _pass in 0..2 {
+        // Horizontal
+        for y in 0..h {
+            let row = y * w;
+            let mut acc = [0.0f32; 4];
+            for dx in -(r as isize)..=(r as isize) {
+                let sx = dx.clamp(0, (w - 1) as isize) as usize;
+                let p = buf[row + sx];
+                for c in 0..4 { acc[c] += p[c]; }
+            }
+            for x in 0..w {
+                tmp[row + x] = [acc[0] / win, acc[1] / win, acc[2] / win, acc[3] / win];
+                let rm = (x as isize - r as isize).clamp(0, (w - 1) as isize) as usize;
+                let ad = (x as isize + r as isize + 1).clamp(0, (w - 1) as isize) as usize;
+                let pr = buf[row + rm];
+                let pa = buf[row + ad];
+                for c in 0..4 { acc[c] += pa[c] - pr[c]; }
+            }
+        }
+        // Vertical
+        for x in 0..w {
+            let mut acc = [0.0f32; 4];
+            for dy in -(r as isize)..=(r as isize) {
+                let sy = dy.clamp(0, (h - 1) as isize) as usize;
+                let p = tmp[sy * w + x];
+                for c in 0..4 { acc[c] += p[c]; }
+            }
+            for y in 0..h {
+                buf[y * w + x] = [acc[0] / win, acc[1] / win, acc[2] / win, acc[3] / win];
+                let rm = (y as isize - r as isize).clamp(0, (h - 1) as isize) as usize;
+                let ad = (y as isize + r as isize + 1).clamp(0, (h - 1) as isize) as usize;
+                let pr = tmp[rm * w + x];
+                let pa = tmp[ad * w + x];
+                for c in 0..4 { acc[c] += pa[c] - pr[c]; }
+            }
+        }
+    }
+}
+
+pub(super) fn smoothstep01(t: f32) -> f32 {
+    let x = t.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+pub(super) fn downscale_rgba_bilinear(src: &[[f32; 4]], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u8> {
+    let mut dst = vec![0u8; dw * dh * 4];
+    if src.is_empty() { return dst; }
+    for y in 0..dh {
+        let sy = ((y as f32 + 0.5) * (sh as f32 / dh as f32) - 0.5).clamp(0.0, (sh - 1) as f32);
+        let y0 = sy.floor() as usize;
+        let y1 = (y0 + 1).min(sh - 1);
+        let fy = sy - y0 as f32;
+        for x in 0..dw {
+            let sx = ((x as f32 + 0.5) * (sw as f32 / dw as f32) - 0.5).clamp(0.0, (sw - 1) as f32);
+            let x0 = sx.floor() as usize;
+            let x1 = (x0 + 1).min(sw - 1);
+            let fx = sx - x0 as f32;
+            let p00 = src[(y0 * sw + x0).min(src.len() - 1)];
+            let p10 = src[(y0 * sw + x1).min(src.len() - 1)];
+            let p01 = src[(y1 * sw + x0).min(src.len() - 1)];
+            let p11 = src[(y1 * sw + x1).min(src.len() - 1)];
+            let di = (y * dw + x) * 4;
+            for c in 0..4 {
+                let top = p00[c] * (1.0 - fx) + p10[c] * fx;
+                let bot = p01[c] * (1.0 - fx) + p11[c] * fx;
+                dst[di + c] = ((top * (1.0 - fy) + bot * fy).clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+        }
+    }
+    dst
+}
+
+pub(super) fn auto_unlock_background_if_active(session: &mut Session) {
+    let is_bg = session
+        .active()
+        .and_then(|ds| {
+            let aid = ds.active_layer()?;
+            let bg_id = ds.doc().background().map(|l| l.id)?;
+            Some(aid == bg_id)
+        })
+        .unwrap_or(false);
+    if is_bg {
+        let _ = session.execute("layer.new.layerFromBackground", json!({}));
+    }
+}
+
+pub(super) fn insert_layer_below_recursive(
+    layers: &mut Vec<Layer>,
+    target: LayerId,
+    new_layer: &mut Option<Layer>,
+) -> bool {
+    if let Some(pos) = layers.iter().position(|l| l.id == target) {
+        if let Some(nl) = new_layer.take() {
+            layers.insert(pos, nl);
+        }
+        return true;
+    }
+    for layer in layers.iter_mut() {
+        if let LayerContent::Group(ref mut grp) = layer.content {
+            if insert_layer_below_recursive(&mut grp.children, target, new_layer) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub(super) fn hide_layer_and_above_recursive(layers: &mut [Layer], target: LayerId) -> bool {
+    let mut found = false;
+    for layer in layers.iter_mut() {
+        if found {
+            layer.visible = false;
+        } else if layer.id == target {
+            layer.visible = false;
+            found = true;
+        } else if let LayerContent::Group(ref mut grp) = layer.content {
+            if hide_layer_and_above_recursive(&mut grp.children, target) {
+                found = true;
+            }
+        }
+    }
+    found
+}
+
+pub(super) fn has_visible_content_recursive(layers: &[Layer]) -> bool {
+    layers.iter().any(|l| {
+        if !l.visible {
+            return false;
+        }
+        match &l.content {
+            LayerContent::Group(grp) => has_visible_content_recursive(&grp.children),
+            _ => true,
+        }
+    })
+}
+
+pub(super) fn unlock_initial_background_layer(session: &mut Session) {
+    if let Some(ds) = session.active_mut() {
+        let doc = Arc::make_mut(ds.doc_mut());
+        if let Some(bg) = doc.layers.first_mut() {
+            bg.locks = Default::default();
+        }
+    }
+}
+
+pub(super) fn sync_color_blindness_gpu_locked(guard: &EngineCore) {
+    let gpu_code = guard
+        .session
+        .active()
+        .map(|ds| {
+            let pv = guard.session.color.proof(ds.doc().id);
+            if !pv.enabled {
+                0u32
+            } else {
+                match pv.setup.kind.id() {
+                    "colorBlindnessProtanopia" => 1u32,
+                    "colorBlindnessDeuteranopia" => 2u32,
+                    _ => 0u32,
+                }
+            }
+        })
+        .unwrap_or(0u32);
+    #[cfg(target_os = "android")]
+    crate::surface_jni::set_color_blindness_mode(gpu_code);
+    #[cfg(not(target_os = "android"))]
+    let _ = gpu_code;
+}
+
+pub(super) fn clear_live_sessions_on_doc_switch(guard: &mut EngineCore) {
+    guard.live_stroke = None;
+    guard.live_dab = None;
+    guard.live_clone = None;
+    guard.live_mixer = None;
+    guard.live_paint_eraser = None;
+    guard.live_liquify = None;
+    guard.live_adjustment = None;
+    guard.live_filter = None;
+    guard.proxy_preview = None;
+    guard.transform_hidden_layer = None;
+    guard.dismiss_compare();
+    guard.original_snapshot = guard.session.active().map(|ds| Arc::clone(ds.doc()));
+    sync_color_blindness_gpu_locked(guard);
+}
+
+pub(super) fn history_past_len(session: &Session) -> usize {
+    session.active().map(|st| st.history.past_len()).unwrap_or(0)
+}
+
+pub(super) fn collapse_history_since(session: &mut Session, before_past_len: usize, label: Option<&str>) {
+    if let Some(st) = session.active_mut() {
+        while st.history.past_len() > before_past_len + 1 {
+            if !st.history.purge_last() {
+                break;
+            }
+        }
+        if let Some(lbl) = label {
+            if st.history.past_len() > before_past_len {
+                st.history.set_current_label(lbl);
+            }
+        }
+    }
+}
+
+pub(super) fn rollback_history_to(session: &mut Session, before_past_len: usize) {
+    while history_past_len(session) > before_past_len {
+        if !session.rollback() {
+            break;
+        }
+    }
+}
+
+pub(super) fn exact_layer_bounds_locked(doc: &Document, layer: &Layer) -> Option<Rect> {
+    if let Some(f) = &layer.frame {
+        let fb = f.bounds();
+        return if fb.is_empty() { None } else { Some(fb) };
+    }
+    match &layer.content {
+        LayerContent::Group(_) => None,
+        LayerContent::Raster(surf) => {
+            let cb = surf.content_bounds();
+            if cb.is_empty() { None } else { Some(cb) }
+        }
+        LayerContent::Text(_) | LayerContent::Shape(_) | LayerContent::Smart(_) => {
+            let canvas = doc.bounds();
+            let b = photocraft_compose::layer_bounds(layer, canvas);
+            if !b.is_empty() {
+                return Some(b);
+            }
+            // Fallback: render layer once into canvas bounds and scan alpha > 0.02 bbox
+            let buf = photocraft_compose::render_layer_in(doc, layer, canvas);
+            if buf.rect.is_empty() || buf.px.is_empty() {
+                return None;
+            }
+            let rw = buf.rect.width().max(1) as usize;
+            let rh = buf.rect.height().max(1) as usize;
+            let mut min_x = i32::MAX;
+            let mut min_y = i32::MAX;
+            let mut max_x = i32::MIN;
+            let mut max_y = i32::MIN;
+            for y in 0..rh {
+                let row = y * rw;
+                for x in 0..rw {
+                    if buf.px[row + x][3] > 0.02 {
+                        let dx = buf.rect.x0 + x as i32;
+                        let dy = buf.rect.y0 + y as i32;
+                        min_x = min_x.min(dx);
+                        min_y = min_y.min(dy);
+                        max_x = max_x.max(dx + 1);
+                        max_y = max_y.max(dy + 1);
+                    }
+                }
+            }
+            if min_x < max_x && min_y < max_y {
+                Some(Rect::new(min_x, min_y, max_x, max_y))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn render_layer_thumbnail_from_region(
+    doc: &Document,
+    layer: &Layer,
+    region: Rect,
+    tw: u32,
+    th: u32,
+    skip_transparent: bool,
+) -> Vec<u8> {
+    let mut rgba = vec![0u8; (tw as usize) * (th as usize) * 4];
+    if region.is_empty() {
+        return rgba;
+    }
+    let bw = region.width().max(1) as f32;
+    let bh = region.height().max(1) as f32;
+    let sx_step = bw / tw.max(1) as f32;
+    let sy_step = bh / th.max(1) as f32;
+    let mask_ref = layer.mask.as_ref().filter(|m| m.enabled);
+
+    if let LayerContent::Raster(surf) = &layer.content {
+        for y in 0..th {
+            let dy = region.y0 + ((y as f32 + 0.5) * sy_step) as i32;
+            for x in 0..tw {
+                let dx = region.x0 + ((x as f32 + 0.5) * sx_step) as i32;
+                let p = surf.rgba(dx, dy);
+                let mut a = p[3].clamp(0.0, 1.0);
+                if let Some(m) = mask_ref {
+                    a *= m.value(dx, dy).clamp(0.0, 1.0);
+                }
+                if skip_transparent && a <= 0.002 {
+                    continue;
+                }
+                let o = ((y as usize) * (tw as usize) + (x as usize)) * 4;
+                rgba[o] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[o + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[o + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[o + 3] = (a * 255.0).round() as u8;
+            }
+        }
+        return rgba;
+    }
+
+    // Text, Shape, Smart: render through PhotoCraft compositor
+    let buf = photocraft_compose::render_layer_in(doc, layer, region);
+    if buf.rect.is_empty() || buf.px.is_empty() {
+        return rgba;
+    }
+    let rw = buf.rect.width().max(1) as i32;
+    let rh = buf.rect.height().max(1) as i32;
+    for y in 0..th {
+        let dy = region.y0 + ((y as f32 + 0.5) * sy_step) as i32;
+        let ly = dy - buf.rect.y0;
+        if ly < 0 || ly >= rh {
+            continue;
+        }
+        for x in 0..tw {
+            let dx = region.x0 + ((x as f32 + 0.5) * sx_step) as i32;
+            let lx = dx - buf.rect.x0;
+            if lx < 0 || lx >= rw {
+                continue;
+            }
+            let p = buf.px[(ly as usize) * (rw as usize) + (lx as usize)];
+            let a = p[3].clamp(0.0, 1.0);
+            if skip_transparent && a <= 0.002 {
+                continue;
+            }
+            let o = ((y as usize) * (tw as usize) + (x as usize)) * 4;
+            rgba[o] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+            rgba[o + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+            rgba[o + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+            rgba[o + 3] = (a * 255.0).round() as u8;
+        }
+    }
+    rgba
+}
+
+pub(super) fn ks_b64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);
+    let mut i = 0;
+    while i + 3 <= input.len() {
+        let n = ((input[i] as u32) << 16) | ((input[i + 1] as u32) << 8) | (input[i + 2] as u32);
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        out.push(TABLE[(n & 63) as usize] as char);
+        i += 3;
+    }
+    let rem = input.len() - i;
+    if rem == 1 {
+        let n = (input[i] as u32) << 16;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push('=');
+        out.push('=');
+    } else if rem == 2 {
+        let n = ((input[i] as u32) << 16) | ((input[i + 1] as u32) << 8);
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        out.push('=');
+    }
+    out
+}
+
+pub(super) fn ks_b64_decode(input: &str) -> Result<Vec<u8>, EngineError> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in input.bytes() {
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            b' ' | b'\n' | b'\r' | b'\t' => continue,
+            _ => {
+                return Err(EngineError::InvalidParams {
+                    detail: "Geçersiz base64 verisi".into(),
+                })
+            }
+        };
+        buf = (buf << 6) | (val as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Ok(out)
+}
+
+pub(super) fn rgba_to_hex_str(c: [f32; 4]) -> String {
+    let r = (c[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+    let g = (c[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+    let b = (c[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!("#{:02X}{:02X}{:02X}", r, g, b)
+}
+
+pub(super) fn normalize_sampler_size(sz: u32) -> u32 {
+    match sz {
+        0..=1 => 1,
+        2..=3 => 3,
+        4..=7 => 5,
+        8..=20 => 11,
+        21..=40 => 31,
+        41..=75 => 51,
+        _ => 101,
+    }
+}
+
+pub(super) fn ellipse_mask(px: f32, py: f32, cx: f32, cy: f32, rx: f32, ry: f32, feather: f32) -> f32 {
+    let dx = (px - cx) / rx.max(1.0);
+    let dy = (py - cy) / ry.max(1.0);
+    let d = (dx * dx + dy * dy).sqrt();
+    if d >= 1.0 {
+        return 0.0;
+    }
+    let inner = (1.0 - feather.clamp(0.05, 0.95)).max(0.0);
+    if d <= inner {
+        1.0
+    } else {
+        let t = ((d - inner) / (1.0 - inner).max(0.01)).clamp(0.0, 1.0);
+        1.0 - (t * t * (3.0 - 2.0 * t))
+    }
+}
+
+pub(super) fn collect_visible_content_layers_rec(layers: &[Layer], out: &mut Vec<LayerId>) {
+    for l in layers {
+        if !l.visible || l.locks.all {
+            continue;
+        }
+        match &l.content {
+            LayerContent::Group(g) => {
+                collect_visible_content_layers_rec(&g.children, out);
+            }
+            LayerContent::Raster(_)
+            | LayerContent::Smart(_)
+            | LayerContent::Text(_)
+            | LayerContent::Shape(_) => {
+                if !l.locks.pixels {
+                    out.push(l.id);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub(super) fn collect_visible_content_layers(doc: &Document) -> Vec<LayerId> {
+    let mut out = Vec::new();
+    collect_visible_content_layers_rec(&doc.layers, &mut out);
+    out
+}
+
+pub(super) fn resolve_explicit_target_layer(doc: &Document, active: Option<LayerId>) -> Result<LayerId, EngineError> {
+    if let Some(aid) = active {
+        let l = doc.layer(aid).ok_or_else(|| EngineError::CommandFailed {
+            detail: "Seçili katman bulunamadı".into(),
+        })?;
+        if !l.visible || l.locks.all || l.locks.pixels {
+            return Err(EngineError::CommandFailed {
+                detail: "Seçili katman gizli veya kilitli".into(),
+            });
+        }
+        if matches!(l.content, LayerContent::Group(_) | LayerContent::Adjustment(_)) {
+            return Err(EngineError::CommandFailed {
+                detail: "Seçili katman içerik katmanı değil".into(),
+            });
+        }
+        Ok(aid)
+    } else {
+        collect_visible_content_layers(doc)
+            .last()
+            .copied()
+            .ok_or_else(|| EngineError::CommandFailed {
+                detail: "İşlem uygulanacak görünür katman bulunamadı".into(),
+            })
+    }
+}
+
+pub(super) fn is_layer_effectively_editable(layers: &[Layer], target: LayerId) -> Option<bool> {
+    fn walk(layers: &[Layer], target: LayerId, parent_blocked: bool) -> Option<bool> {
+        for l in layers {
+            let self_blocked = parent_blocked || !l.visible || l.locks.all || l.locks.pixels;
+            if l.id == target {
+                return Some(!self_blocked);
+            }
+            if let LayerContent::Group(grp) = &l.content {
+                if let Some(res) = walk(&grp.children, target, self_blocked) {
+                    return Some(res);
+                }
+            }
+        }
+        None
+    }
+    walk(layers, target, false)
+}
+
+pub(super) fn find_primary_photo_raster_layer(doc: &Document, active: Option<LayerId>) -> Option<(LayerId, bool)> {
+    let bg_id = doc.background().map(|b| b.id);
+    if let Some(aid) = active {
+        let l = doc.layer(aid)?;
+        let is_bg = bg_id == Some(l.id);
+        if !l.visible || l.locks.all || (!is_bg && l.locks.pixels) {
+            return None;
+        }
+        if !is_bg && is_layer_effectively_editable(&doc.layers, l.id) != Some(true) {
+            return None;
+        }
+        if matches!(l.content, LayerContent::Raster(_)) {
+            return Some((l.id, l.locks.pixels));
+        }
+        return None;
+    }
+    doc.layers
+        .iter()
+        .find(|l| {
+            let is_bg = bg_id == Some(l.id);
+            l.visible
+                && !l.locks.all
+                && (is_bg || !l.locks.pixels)
+                && matches!(l.content, LayerContent::Raster(_))
+        })
+        .map(|l| (l.id, l.locks.pixels))
+}
+
+pub(super) fn flatten_to_surface(doc: &Document) -> Surface {
+    let flat = photocraft_compose::flatten(doc);
+    let w = doc.size.width.max(1) as i32;
+    let h = doc.size.height.max(1) as i32;
+    let mut bytes = Vec::with_capacity(flat.px.len() * 4);
+    for p in &flat.px {
+        bytes.push((p[0].clamp(0.0, 1.0) * 255.0).round() as u8);
+        bytes.push((p[1].clamp(0.0, 1.0) * 255.0).round() as u8);
+        bytes.push((p[2].clamp(0.0, 1.0) * 255.0).round() as u8);
+        bytes.push((p[3].clamp(0.0, 1.0) * 255.0).round() as u8);
+    }
+    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+    Surface::from_interleaved(fmt, Rect::new(0, 0, w, h), &bytes)
+}
+
+pub(super) fn set_only_layer_visible_recursive(layers: &mut [Layer], target: LayerId) -> bool {
+    let mut found = false;
+    for l in layers.iter_mut() {
+        if l.id == target {
+            l.visible = true;
+            found = true;
+        } else if let LayerContent::Group(ref mut g) = l.content {
+            let inside = set_only_layer_visible_recursive(&mut g.children, target);
+            l.visible = inside;
+            if inside {
+                found = true;
+            }
+        } else {
+            l.visible = false;
+        }
+    }
+    found
+}
