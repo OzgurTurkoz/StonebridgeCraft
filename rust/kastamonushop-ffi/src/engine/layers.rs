@@ -7,10 +7,8 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerBoundsEntry, LayerSummary, LayerThumbnail, SelectionBounds, SmartFilterItem, StrokeSample};
-use super::helpers::{box_blur_rgba_f32, collapse_history_since, exact_layer_bounds_locked, find_primary_photo_raster_layer, has_visible_content_recursive, hide_layer_and_above_recursive, history_past_len, insert_layer_below_recursive, render_layer_thumbnail_from_region, rollback_history_to, smoothstep01};
-use super::proxy::{apply_adjustment_clipping_if_single, ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_commit_target_for_adjustment, prepare_proxy_session_for_target, sync_layer_props_to_active_previews_locked, write_proxy_target_surface};
-use super::filters::apply_local_light_mask_on_session;
-use super::selection_io::commit_generated_doc_into_active;
+use super::helpers::{collapse_history_since, commit_generated_doc_into_active, exact_layer_bounds_locked, find_primary_photo_raster_layer, history_past_len, render_layer_thumbnail_from_region, rollback_history_to};
+use super::proxy::{apply_adjustment_clipping_if_single, ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, prepare_commit_target_for_adjustment, prepare_proxy_session_for_target, sync_layer_props_to_active_previews_locked};
 
 pub(super) fn apply_radial_array_on_session(
     session: &mut Session,
@@ -147,222 +145,6 @@ pub(super) fn apply_radial_array_on_session(
     Ok(())
 }
 
-pub(super) fn apply_cast_shadow_on_session(
-    session: &mut Session,
-    angle_deg: f32,
-    length_pct: f32,
-    blur_px: f32,
-    opacity: f32,
-    offset_y_px: f32,
-    label: &str,
-) -> Result<(), EngineError> {
-    let (doc_w, doc_h, fmt, active_id, src_rgba, base_y) = {
-        let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
-        let doc = ds.doc();
-        let aid = ds.active_layer().or_else(|| doc.layers.last().map(|l| l.id))
-            .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
-        let layer = doc.layer(aid)
-            .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
-        let LayerContent::Raster(surf) = &layer.content else {
-            return Err(EngineError::CommandFailed {
-                detail: "Zemin gölgesi piksel katmanlarında çalışır".into(),
-            });
-        };
-        let w = doc.size.width.max(1) as usize;
-        let h = doc.size.height.max(1) as usize;
-        let area = Rect::new(0, 0, w as i32, h as i32);
-        let mut rgba = vec![[0.0f32; 4]; w * h];
-        surf.read_rgba_into(area, &mut rgba);
-        // Find lowest non-transparent row (foot baseline)
-        let mut max_y = 0usize;
-        for y in 0..h {
-            for x in 0..w {
-                if rgba[y * w + x][3] > 0.05 {
-                    max_y = y;
-                    break;
-                }
-            }
-        }
-        (w, h, doc.pixel_format(), aid, rgba, max_y as f32)
-    };
-
-    let len_scale = (length_pct / 100.0).clamp(0.10, 2.0);
-    let skew_x = angle_deg.clamp(-70.0, 70.0).to_radians().tan();
-    let op = opacity.clamp(0.02, 1.0);
-    let mut shadow = vec![[0.0f32; 4]; doc_w * doc_h];
-
-    for y in 0..doc_h {
-        let dy = (y as f32) - (base_y + offset_y_px);
-        if dy < 0.0 { continue; }
-        let src_yf = base_y - (dy / len_scale);
-        let sy = src_yf.round() as isize;
-        if sy < 0 || sy >= doc_h as isize { continue; }
-        let syu = sy as usize;
-        let shift_x = dy * skew_x;
-        let fade = (1.0 - (dy / ((doc_h as f32) * 0.85)).clamp(0.0, 0.65));
-        for x in 0..doc_w {
-            let sx = ((x as f32) - shift_x).round() as isize;
-            if sx < 0 || sx >= doc_w as isize { continue; }
-            let a = src_rgba[syu * doc_w + (sx as usize)][3] * op * fade;
-            if a > 0.001 {
-                shadow[y * doc_w + x] = [0.0, 0.0, 0.0, a.clamp(0.0, 1.0)];
-            }
-        }
-    }
-    let rad = blur_px.round().clamp(0.0, 48.0) as usize;
-    if rad > 0 {
-        box_blur_rgba_f32(&mut shadow, doc_w, doc_h, rad);
-    }
-
-    let mut u8_rgba = vec![0u8; doc_w * doc_h * 4];
-    for (i, p) in shadow.iter().enumerate() {
-        u8_rgba[i * 4] = 0;
-        u8_rgba[i * 4 + 1] = 0;
-        u8_rgba[i * 4 + 2] = 0;
-        u8_rgba[i * 4 + 3] = (p[3].clamp(0.0, 1.0) * 255.0).round() as u8;
-    }
-    let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
-    let rgba8_surf = Surface::from_interleaved(PixelFormat::RGBA8, rect, &u8_rgba);
-    let target_fmt = PixelFormat::new(fmt.mode, fmt.sample, true);
-    let surf = if target_fmt == PixelFormat::RGBA8 {
-        rgba8_surf
-    } else {
-        rgba8_surf.convert(target_fmt)
-    };
-
-    session
-        .edit(label, |doc, active| {
-            let mut sh_opt = Some(Layer::new("Zemin Gölgesi", LayerContent::Raster(surf.clone())));
-            if !insert_layer_below_recursive(&mut doc.layers, active_id, &mut sh_opt) {
-                if let Some(sh_layer) = sh_opt {
-                    doc.layers.insert(0, sh_layer);
-                }
-            }
-            *active = Some(active_id);
-            Ok(())
-        })
-        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-    Ok(())
-}
-
-pub(super) fn apply_light_wrap_on_session(
-    session: &mut Session,
-    radius_px: f32,
-    strength: f32,
-    label: &str,
-) -> Result<(), EngineError> {
-    let (doc_w, doc_h, fmt, active_id, fg_rgba, bg_rgba) = {
-        let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
-        let doc = ds.doc();
-        let aid = ds.active_layer().or_else(|| doc.layers.last().map(|l| l.id))
-            .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
-        let layer = doc.layer(aid)
-            .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
-        let LayerContent::Raster(surf) = &layer.content else {
-            return Err(EngineError::CommandFailed {
-                detail: "Işık sarma piksel katmanlarında çalışır".into(),
-            });
-        };
-        let w = doc.size.width.max(1) as usize;
-        let h = doc.size.height.max(1) as usize;
-        let area = Rect::new(0, 0, w as i32, h as i32);
-        let mut fg = vec![[0.0f32; 4]; w * h];
-        surf.read_rgba_into(area, &mut fg);
-
-        // Build background-only document from layers strictly below active layer (recursive for groups)
-        let mut bg_doc = (**doc).clone();
-        let _ = hide_layer_and_above_recursive(&mut bg_doc.layers, aid);
-        let bg = if !has_visible_content_recursive(&bg_doc.layers) {
-            vec![[1.0f32, 0.96, 0.88, 1.0]; w * h]
-        } else {
-            let flat = photocraft_compose::flatten(&bg_doc);
-            if flat.px.len() == w * h {
-                flat.px.clone()
-            } else {
-                vec![[1.0f32, 0.96, 0.88, 1.0]; w * h]
-            }
-        };
-        (w, h, doc.pixel_format(), aid, fg, bg)
-    };
-
-    let rad = radius_px.round().clamp(1.0, 48.0) as usize;
-    let strn = strength.clamp(0.0, 1.0);
-    let mut bg_blur = bg_rgba;
-    box_blur_rgba_f32(&mut bg_blur, doc_w, doc_h, rad);
-
-    let mut alpha_blur: Vec<[f32; 4]> = fg_rgba.iter().map(|p| [0.0, 0.0, 0.0, p[3]]).collect();
-    box_blur_rgba_f32(&mut alpha_blur, doc_w, doc_h, rad);
-
-    let mut out_u8 = vec![0u8; doc_w * doc_h * 4];
-    for i in 0..(doc_w * doc_h) {
-        let fg = fg_rgba[i];
-        let a = fg[3];
-        if a <= 0.001 {
-            continue;
-        }
-        // Inward edge weight: high near transparent boundary, 0 deep inside subject
-        let edge = (1.0 - alpha_blur[i][3]).clamp(0.0, 1.0) * strn;
-        let bgc = bg_blur[i];
-        // Screen-blend light wrap into foreground RGB
-        let r = fg[0] + edge * (1.0 - fg[0]) * bgc[0];
-        let g = fg[1] + edge * (1.0 - fg[1]) * bgc[1];
-        let b = fg[2] + edge * (1.0 - fg[2]) * bgc[2];
-        out_u8[i * 4] = (r.clamp(0.0, 1.0) * 255.0).round() as u8;
-        out_u8[i * 4 + 1] = (g.clamp(0.0, 1.0) * 255.0).round() as u8;
-        out_u8[i * 4 + 2] = (b.clamp(0.0, 1.0) * 255.0).round() as u8;
-        out_u8[i * 4 + 3] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
-    }
-    let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
-    let new_surf = Surface::from_interleaved(fmt, rect, &out_u8);
-    session
-        .edit(label, |doc, _| {
-            if let Some(layer) = doc.layer_mut(active_id) {
-                layer.content = LayerContent::Raster(new_surf.clone());
-            }
-            Ok(())
-        })
-        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-    Ok(())
-}
-
-pub(super) fn extract_render_transform_params(cmd_id: &str, params: &mut Value) -> (f64, f64, f64) {
-    let is_movable_render = matches!(
-        cmd_id,
-        "filter.render.tree" | "filter.render.flame" | "filter.render.pictureFrame"
-    );
-    if !is_movable_render {
-        return (0.0, 0.0, 1.0);
-    }
-    if let Some(obj) = params.as_object_mut() {
-        let ox = obj.remove("offsetXNorm").and_then(|v| v.as_f64()).unwrap_or(0.0).clamp(-1.0, 1.0);
-        let oy = obj.remove("offsetYNorm").and_then(|v| v.as_f64()).unwrap_or(0.0).clamp(-1.0, 1.0);
-        let rs = obj.remove("renderScale").and_then(|v| v.as_f64()).unwrap_or(1.0).clamp(0.25, 2.5);
-        return (ox, oy, rs);
-    }
-    (0.0, 0.0, 1.0)
-}
-
-pub(super) fn apply_render_transform_if_needed(session: &mut Session, ox: f64, oy: f64, rs: f64) {
-    if ox.abs() <= 1e-4 && oy.abs() <= 1e-4 && (rs - 1.0).abs() <= 1e-3 {
-        return;
-    }
-    let (doc_w, doc_h) = match session.active() {
-        Some(ds) => (ds.doc().size.width.max(1) as f64, ds.doc().size.height.max(1) as f64),
-        None => return,
-    };
-    let _ = session.execute(
-        "edit.transform",
-        json!({
-            "dx": ox * doc_w,
-            "dy": oy * doc_h,
-            "scaleX": (rs * 100.0).clamp(25.0, 250.0),
-            "scaleY": (rs * 100.0).clamp(25.0, 250.0),
-            "rotate": 0.0,
-            "interpolation": "bicubic"
-        }),
-    );
-}
-
 pub(super) fn build_blend_if_params(this_black: u8, this_white: u8, under_black: u8, under_white: u8, feather: u8) -> Value {
     let f = feather.min(80);
     let tb0 = this_black;
@@ -382,9 +164,10 @@ pub(super) fn build_blend_if_params(this_black: u8, this_white: u8, under_black:
     })
 }
 
+#[uniffi::export]
 impl KastamonuEngine {
     /// Applies the net result of GPU-previewed flips and 90-degree rotations in one clean batch.
-    pub(super) fn apply_canvas_transform_batch_impl(
+    pub fn apply_canvas_transform_batch(
         &self,
         quarter_turns_cw: i32,
         flip_h: bool,
@@ -436,7 +219,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn update_proxy_layer_effect_impl(
+    pub fn update_proxy_layer_effect(
         &self,
         kind: String,
         color_hex: String,
@@ -503,7 +286,7 @@ impl KastamonuEngine {
     }
 
     /// 60 FPS Live Proxy Preview for non-destructive Gradient Fill (`gradient.fill.create`).
-    pub(super) fn update_proxy_gradient_impl(
+    pub fn update_proxy_gradient(
         &self,
         from_x: f32,
         from_y: f32,
@@ -542,7 +325,7 @@ impl KastamonuEngine {
     }
 
     /// Commits a real non-destructive Gradient Fill layer (`gradient.fill.create`), masked by any active selection.
-    pub(super) fn apply_gradient_fill_impl(
+    pub fn apply_gradient_fill(
         &self,
         from_x: f32,
         from_y: f32,
@@ -573,7 +356,7 @@ impl KastamonuEngine {
     }
 
     /// One-tap Smart Action: Automatically selects the main subject, inverts, and erases the background to transparency.
-    pub(super) fn smart_remove_background_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn smart_remove_background(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.proxy_preview = None;
@@ -655,7 +438,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn get_active_layer_bounds_impl(&self) -> Option<SelectionBounds> {
+    pub fn get_active_layer_bounds(&self) -> Option<SelectionBounds> {
         let guard = self.core.lock();
         let ds = guard.session.active()?;
         let active_id = ds.active_layer()?;
@@ -676,7 +459,7 @@ impl KastamonuEngine {
 
     /// Sets the document undo/history depth (35..200) and proportional history memory budget.
     /// One-tap offline Remove Background (`layer.removeBackground`) creating a non-destructive layer mask.
-    pub(super) fn remove_background_pro_impl(
+    pub fn remove_background_pro(
         &self,
         refine: bool,
         sample_all_layers: bool,
@@ -720,7 +503,7 @@ impl KastamonuEngine {
     }
 
     /// Panorama Stitching (`file.automate.photomerge`) — commits stitched panorama as an Undoable step.
-    pub(super) fn photomerge_pro_impl(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
+    pub fn photomerge_pro(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
         let params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let mut guard = self.core.lock();
@@ -742,7 +525,7 @@ impl KastamonuEngine {
     }
 
     /// Merge to HDR Pro (`file.automate.mergeToHdrPro`) — commits merged HDR as an Undoable step.
-    pub(super) fn merge_to_hdr_pro_impl(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
+    pub fn merge_to_hdr_pro(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
         let params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let mut guard = self.core.lock();
@@ -763,7 +546,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn update_proxy_mesh_warp_pro_impl(&self, params_json: String) -> Result<(), EngineError> {
+    pub fn update_proxy_mesh_warp_pro(&self, params_json: String) -> Result<(), EngineError> {
         let mut params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         if let Some(obj) = params.as_object_mut() {
@@ -801,7 +584,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn apply_mesh_warp_pro_impl(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
+    pub fn apply_mesh_warp_pro(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
         let params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let mut guard = self.core.lock();
@@ -819,7 +602,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn update_proxy_free_distort_pro_impl(&self, params_json: String) -> Result<(), EngineError> {
+    pub fn update_proxy_free_distort_pro(&self, params_json: String) -> Result<(), EngineError> {
         let mut params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         if let Some(obj) = params.as_object_mut() {
@@ -857,7 +640,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn apply_free_distort_pro_impl(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
+    pub fn apply_free_distort_pro(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
         let params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let mut guard = self.core.lock();
@@ -875,7 +658,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn active_layer_has_transparency_impl(&self) -> bool {
+    pub fn active_layer_has_transparency(&self) -> bool {
         let guard = self.core.lock();
         let Some(ds) = guard.session.active() else { return true; };
         let doc = ds.doc();
@@ -916,220 +699,7 @@ impl KastamonuEngine {
         false
     }
 
-    pub(super) fn update_proxy_cast_shadow_pro_impl(
-        &self,
-        angle_deg: f32,
-        length_pct: f32,
-        blur_px: f32,
-        opacity: f32,
-        offset_y_px: f32,
-    ) -> Result<(), EngineError> {
-        let mut guard = self.core.lock();
-        guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
-        let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
-        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
-        if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let mut fresh = prepare_proxy_session_for_target(proxy, active_id, false, true);
-            let _ = apply_cast_shadow_on_session(&mut fresh, angle_deg, length_pct, blur_px * scale, opacity, offset_y_px * scale, "Zemin Gölgesi");
-            proxy.session = fresh;
-        }
-        guard.mark_full_dirty();
-        Ok(())
-    }
-
-    pub(super) fn apply_cast_shadow_pro_impl(
-        &self,
-        angle_deg: f32,
-        length_pct: f32,
-        blur_px: f32,
-        opacity: f32,
-        offset_y_px: f32,
-    ) -> Result<DocumentInfo, EngineError> {
-        let mut guard = self.core.lock();
-        guard.dismiss_compare();
-        guard.proxy_preview = None;
-        apply_cast_shadow_on_session(&mut guard.session, angle_deg, length_pct, blur_px, opacity, offset_y_px, "Zemin Gölgesi")?;
-        guard.mark_full_dirty();
-        self.info_from_locked(&guard)
-    }
-
-    pub(super) fn update_proxy_light_wrap_pro_impl(&self, radius_px: f32, strength: f32) -> Result<(), EngineError> {
-        let mut guard = self.core.lock();
-        guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
-        let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
-        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
-        if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let mut fresh = prepare_proxy_session_for_target(proxy, active_id, false, true);
-            let _ = apply_light_wrap_on_session(&mut fresh, (radius_px * scale).max(1.0), strength, "Işık Sarma");
-            proxy.session = fresh;
-        }
-        guard.mark_full_dirty();
-        Ok(())
-    }
-
-    pub(super) fn apply_light_wrap_pro_impl(&self, radius_px: f32, strength: f32) -> Result<DocumentInfo, EngineError> {
-        let mut guard = self.core.lock();
-        guard.dismiss_compare();
-        guard.proxy_preview = None;
-        apply_light_wrap_on_session(&mut guard.session, radius_px, strength, "Işık Sarma")?;
-        guard.mark_full_dirty();
-        self.info_from_locked(&guard)
-    }
-
-    pub(super) fn update_proxy_local_light_mask_pro_impl(
-        &self,
-        mode: String,
-        x0_norm: f32,
-        y0_norm: f32,
-        x1_norm: f32,
-        y1_norm: f32,
-        feather: f32,
-        invert: bool,
-        exposure: f32,
-        contrast: f32,
-        warmth: f32,
-        saturation: f32,
-        clarity: f32,
-    ) -> Result<(), EngineError> {
-        let mut guard = self.core.lock();
-        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
-        let all_layers = guard.effect_target_all_layers;
-        guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
-        if let Some(proxy) = guard.proxy_preview.as_mut() {
-            if proxy.tilt_base_rgba.is_none() {
-                proxy.tilt_base_rgba = Some(extract_proxy_target_rgba(proxy, active_id, all_layers));
-            }
-            let (doc_w, doc_h, ref work) = *proxy.tilt_base_rgba.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() })?;
-            let n = doc_w * doc_h;
-            let clarity_amt = clarity.clamp(-1.0, 1.0);
-            let rad = ((doc_w.min(doc_h) as f32 * 0.015).round() as usize).clamp(2, 16);
-            if clarity_amt.abs() > 0.01 {
-                let need_blur = match &proxy.clarity_blur_cache {
-                    Some((cr, _)) => *cr != rad,
-                    None => true,
-                };
-                if need_blur {
-                    let mut bl = work.clone();
-                    box_blur_rgba_f32(&mut bl, doc_w, doc_h, rad);
-                    proxy.clarity_blur_cache = Some((rad, bl));
-                }
-            }
-            let blurred_opt = if clarity_amt.abs() > 0.01 {
-                proxy.clarity_blur_cache.as_ref().map(|(_, v)| v.as_slice())
-            } else {
-                None
-            };
-
-            let exp_mul = 2.0f32.powf(exposure.clamp(-3.0, 3.0));
-            let cont_mul = (1.0 + contrast.clamp(-1.0, 1.0) * 0.85).max(0.1);
-            let warm_amt = warmth.clamp(-1.0, 1.0);
-            let sat_mul = (1.0 + saturation.clamp(-1.0, 1.0)).max(0.0);
-
-            let x0 = x0_norm * doc_w as f32;
-            let y0 = y0_norm * doc_h as f32;
-            let x1 = x1_norm * doc_w as f32;
-            let y1 = y1_norm * doc_h as f32;
-            let dx = x1 - x0;
-            let dy = y1 - y0;
-            let dist = (dx * dx + dy * dy).sqrt().max(1.0);
-            let dist_sq = dist * dist;
-            let fth = feather.clamp(0.02, 1.0);
-            let is_radial = mode == "radial";
-            let inner = (1.0 - fth).clamp(0.0, 0.98);
-            let inv_rad_band = 1.0 / (1.0 - inner).max(0.02);
-            let half_band = (fth * 0.5).max(0.01);
-            let inv_lin_band = 1.0 / (2.0 * half_band);
-
-            let mut out_u8 = vec![0u8; n * 4];
-            for y in 0..doc_h {
-                let py = y as f32 + 0.5;
-                let row = y * doc_w;
-                for x in 0..doc_w {
-                    let px = x as f32 + 0.5;
-                    let mut m = if is_radial {
-                        let r = ((px - x0) * (px - x0) + (py - y0) * (py - y0)).sqrt() / dist;
-                        1.0 - smoothstep01((r - inner) * inv_rad_band)
-                    } else {
-                        let proj = ((px - x0) * dx + (py - y0) * dy) / dist_sq;
-                        1.0 - smoothstep01((proj - (0.5 - half_band)) * inv_lin_band)
-                    };
-                    if invert { m = 1.0 - m; }
-
-                    let idx = row + x;
-                    let sp = work[idx];
-                    let o = idx * 4;
-                    if m <= 0.002 {
-                        out_u8[o]     = (sp[0].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        out_u8[o + 1] = (sp[1].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        out_u8[o + 2] = (sp[2].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        out_u8[o + 3] = (sp[3].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        continue;
-                    }
-                    let mut r = sp[0] * exp_mul;
-                    let mut g = sp[1] * exp_mul;
-                    let mut b = sp[2] * exp_mul;
-                    r = (r - 0.5) * cont_mul + 0.5;
-                    g = (g - 0.5) * cont_mul + 0.5;
-                    b = (b - 0.5) * cont_mul + 0.5;
-                    r += warm_amt * 0.14;
-                    b -= warm_amt * 0.14;
-                    let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-                    r = luma + (r - luma) * sat_mul;
-                    g = luma + (g - luma) * sat_mul;
-                    b = luma + (b - luma) * sat_mul;
-                    if let Some(bl) = blurred_opt {
-                        let bp = bl[idx];
-                        r += (sp[0] - bp[0]) * clarity_amt * 0.75;
-                        g += (sp[1] - bp[1]) * clarity_amt * 0.75;
-                        b += (sp[2] - bp[2]) * clarity_amt * 0.75;
-                    }
-                    let inv_m = 1.0 - m;
-                    out_u8[o]     = ((sp[0] * inv_m + r * m).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    out_u8[o + 1] = ((sp[1] * inv_m + g * m).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    out_u8[o + 2] = ((sp[2] * inv_m + b * m).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    out_u8[o + 3] = (sp[3].clamp(0.0, 1.0) * 255.0).round() as u8;
-                }
-            }
-            let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
-            let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
-            let surf = Surface::from_interleaved(fmt, rect, &out_u8);
-            write_proxy_target_surface(proxy, active_id, all_layers, surf, "Local Light Preview");
-        }
-        guard.mark_full_dirty();
-        Ok(())
-    }
-
-    pub(super) fn apply_local_light_mask_pro_impl(
-        &self,
-        mode: String,
-        x0_norm: f32,
-        y0_norm: f32,
-        x1_norm: f32,
-        y1_norm: f32,
-        feather: f32,
-        invert: bool,
-        exposure: f32,
-        contrast: f32,
-        warmth: f32,
-        saturation: f32,
-        clarity: f32,
-    ) -> Result<DocumentInfo, EngineError> {
-        let mut guard = self.core.lock();
-        guard.dismiss_compare();
-        guard.proxy_preview = None;
-        apply_local_light_mask_on_session(
-            &mut guard.session, &mode, x0_norm, y0_norm, x1_norm, y1_norm,
-            feather, invert, exposure, contrast, warmth, saturation, clarity,
-            "Bölgesel Işık Maskesi",
-        )?;
-        guard.mark_full_dirty();
-        self.info_from_locked(&guard)
-    }
-
-    pub(super) fn list_patterns_json_impl(&self) -> Result<String, EngineError> {
+    pub fn list_patterns_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -1138,7 +708,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn define_pattern_pro_impl(&self, name: String) -> Result<String, EngineError> {
+    pub fn define_pattern_pro(&self, name: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let clean = if name.trim().is_empty() { "Özel Desen".to_string() } else { name.trim().to_string() };
         let val = guard
@@ -1148,7 +718,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn delete_pattern_pro_impl(&self, pattern_id: String) -> Result<String, EngineError> {
+    pub fn delete_pattern_pro(&self, pattern_id: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -1157,7 +727,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn update_proxy_pattern_fill_pro_impl(
+    pub fn update_proxy_pattern_fill_pro(
         &self,
         pattern_id: String,
         scale_pct: f32,
@@ -1247,7 +817,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn apply_pattern_fill_pro_impl(
+    pub fn apply_pattern_fill_pro(
         &self,
         pattern_id: String,
         scale_pct: f32,
@@ -1286,7 +856,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn timeline_restore_layer_visibilities_pro_impl(
+    pub fn timeline_restore_layer_visibilities_pro(
         &self,
         visible_layer_ids: Vec<u64>,
         show_all: bool,
@@ -1307,7 +877,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn timeline_add_frame_layer_pro_impl(&self, duplicate_current: bool) -> Result<DocumentInfo, EngineError> {
+    pub fn timeline_add_frame_layer_pro(&self, duplicate_current: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let before_past = history_past_len(&guard.session);
@@ -1335,7 +905,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn update_proxy_radial_array_pro_impl(
+    pub fn update_proxy_radial_array_pro(
         &self,
         count: u32,
         radius_px: f32,
@@ -1367,7 +937,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn apply_radial_array_pro_impl(
+    pub fn apply_radial_array_pro(
         &self,
         count: u32,
         radius_px: f32,
@@ -1389,7 +959,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn get_all_layer_bounds_impl(&self) -> Vec<LayerBoundsEntry> {
+    pub fn get_all_layer_bounds(&self) -> Vec<LayerBoundsEntry> {
         let guard = self.core.lock();
         let Some(ds) = guard.session.active() else {
             return Vec::new();
@@ -1468,7 +1038,7 @@ impl KastamonuEngine {
     /// Hit-tests visible layers from top to bottom at document pixel `(doc_x, doc_y)`.
     /// Skips fully transparent pixels on raster layers (with a small 6px touch tolerance for thin strokes)
     /// and returns the topmost matching layer ID, or `None` if tapping empty space.
-    pub(super) fn hit_test_layer_at_impl(&self, doc_x: f32, doc_y: f32) -> Option<u64> {
+    pub fn hit_test_layer_at(&self, doc_x: f32, doc_y: f32) -> Option<u64> {
         let guard = self.core.lock();
         let ds = guard.session.active()?;
         let doc = ds.doc();
@@ -1513,14 +1083,14 @@ impl KastamonuEngine {
     }
 
     /// Temporarily hides a layer in the GPU composite while dragging its floating preview (zero undo steps).
-    pub(super) fn set_transform_hidden_layer_impl(&self, layer_id: Option<u64>) {
+    pub fn set_transform_hidden_layer(&self, layer_id: Option<u64>) {
         let mut guard = self.core.lock();
         guard.transform_hidden_layer = layer_id.map(LayerId);
         guard.mark_full_dirty();
     }
 
     /// Independently moves, scales (%), and rotates (deg) ONLY the currently active layer (`edit.transform`).
-    pub(super) fn transform_active_layer_impl(
+    pub fn transform_active_layer(
         &self,
         dx: f32,
         dy: f32,
@@ -1554,7 +1124,7 @@ impl KastamonuEngine {
     }
 
     /// Independently moves, stretches (scaleX%, scaleY%), and rotates (deg) the active layer in 1 clean Undo step.
-    pub(super) fn transform_active_layer_xy_impl(
+    pub fn transform_active_layer_xy(
         &self,
         dx: f32,
         dy: f32,
@@ -1694,7 +1264,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn delete_layer_by_id_impl(&self, layer_id: u64) -> Result<(), EngineError> {
+    pub fn delete_layer_by_id(&self, layer_id: u64) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard
@@ -1705,7 +1275,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn get_layers_impl(&self) -> Result<Vec<LayerSummary>, EngineError> {
+    pub fn get_layers(&self) -> Result<Vec<LayerSummary>, EngineError> {
         let guard = self.core.lock();
         let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
         let active_id = ds.active_layer();
@@ -1755,7 +1325,7 @@ impl KastamonuEngine {
     /// Generates a lightweight RGBA8 mini-thumbnail (<= max_dim px) for a single layer
     /// so the user can visually see what is painted on each layer in the Layers panel.
     /// Renders ONLY the layer's tight `content_bounds` (zero canvas letterboxing) for 1:1 Free Transform preview.
-    pub(super) fn get_layer_bounds_preview_impl(&self, layer_id: u64, max_dim: u32) -> Result<Option<LayerThumbnail>, EngineError> {
+    pub fn get_layer_bounds_preview(&self, layer_id: u64, max_dim: u32) -> Result<Option<LayerThumbnail>, EngineError> {
         let guard = self.core.lock();
         let doc = guard.active_document().ok_or(EngineError::NoActiveDocument)?;
         let Some(layer) = doc.layers.iter().find(|l| l.id.0 == layer_id) else {
@@ -1781,7 +1351,7 @@ impl KastamonuEngine {
         Ok(Some(LayerThumbnail { width: tw, height: th, rgba }))
     }
 
-    pub(super) fn move_layer_up_impl(&self) -> Result<Vec<LayerSummary>, EngineError> {
+    pub fn move_layer_up(&self) -> Result<Vec<LayerSummary>, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard
@@ -1793,7 +1363,7 @@ impl KastamonuEngine {
         self.get_layers()
     }
 
-    pub(super) fn move_layer_down_impl(&self) -> Result<Vec<LayerSummary>, EngineError> {
+    pub fn move_layer_down(&self) -> Result<Vec<LayerSummary>, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard
@@ -1805,7 +1375,7 @@ impl KastamonuEngine {
         self.get_layers()
     }
 
-    pub(super) fn duplicate_active_layer_impl(&self) -> Result<Vec<LayerSummary>, EngineError> {
+    pub fn duplicate_active_layer(&self) -> Result<Vec<LayerSummary>, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard
@@ -1817,7 +1387,7 @@ impl KastamonuEngine {
         self.get_layers()
     }
 
-    pub(super) fn merge_layer_down_impl(&self) -> Result<Vec<LayerSummary>, EngineError> {
+    pub fn merge_layer_down(&self) -> Result<Vec<LayerSummary>, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         // Bake active layer styles (fx) on both the active layer and the layer directly beneath it
@@ -1859,7 +1429,7 @@ impl KastamonuEngine {
     }
 
     /// Applies a non-destructive PhotoCraft Layer Style (`dropShadow`, `stroke`, `outerGlow`, `colorOverlay`).
-    pub(super) fn apply_layer_effect_impl(
+    pub fn apply_layer_effect(
         &self,
         kind: String,
         color_hex: String,
@@ -1922,7 +1492,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn clear_layer_effects_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn clear_layer_effects(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
@@ -1931,7 +1501,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn add_layer_mask_impl(&self, mode: String) -> Result<DocumentInfo, EngineError> {
+    pub fn add_layer_mask(&self, mode: String) -> Result<DocumentInfo, EngineError> {
         let cmd = match mode.as_str() {
             "revealAll" => "layer.layerMask.revealAll",
             "hideAll" => "layer.layerMask.hideAll",
@@ -1956,7 +1526,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn toggle_layer_mask_enabled_impl(&self, layer_id: u64, enabled: bool) -> Result<DocumentInfo, EngineError> {
+    pub fn toggle_layer_mask_enabled(&self, layer_id: u64, enabled: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard
@@ -1967,7 +1537,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn invert_active_layer_mask_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn invert_active_layer_mask(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
@@ -2005,7 +1575,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn delete_active_layer_mask_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn delete_active_layer_mask(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
@@ -2018,7 +1588,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn apply_active_layer_mask_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn apply_active_layer_mask(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
@@ -2031,7 +1601,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn toggle_clipping_mask_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn toggle_clipping_mask(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let (is_clipped, can_clip) = guard.session.active().map_or((false, false), |ds| {
@@ -2059,7 +1629,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn group_active_layer_impl(&self, name: String) -> Result<DocumentInfo, EngineError> {
+    pub fn group_active_layer(&self, name: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let clean = if name.trim().is_empty() { "Grup".to_string() } else { name };
@@ -2071,7 +1641,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn ungroup_active_layer_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn ungroup_active_layer(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard
@@ -2082,7 +1652,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn update_proxy_blend_if_impl(
+    pub fn update_proxy_blend_if(
         &self,
         this_black: u8,
         this_white: u8,
@@ -2110,7 +1680,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn apply_blend_if_impl(
+    pub fn apply_blend_if(
         &self,
         this_black: u8,
         this_white: u8,
@@ -2130,7 +1700,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn reset_blend_if_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn reset_blend_if(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -2142,7 +1712,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn add_layer_impl(&self, name: String) -> Result<Vec<LayerSummary>, EngineError> {
+    pub fn add_layer(&self, name: String) -> Result<Vec<LayerSummary>, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard
@@ -2154,7 +1724,7 @@ impl KastamonuEngine {
         self.get_layers()
     }
 
-    pub(super) fn delete_active_layer_impl(&self) -> Result<Vec<LayerSummary>, EngineError> {
+    pub fn delete_active_layer(&self) -> Result<Vec<LayerSummary>, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard
@@ -2166,7 +1736,7 @@ impl KastamonuEngine {
         self.get_layers()
     }
 
-    pub(super) fn set_layer_visibility_impl(&self, layer_id: u64, visible: bool) -> Result<(), EngineError> {
+    pub fn set_layer_visibility(&self, layer_id: u64, visible: bool) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         {
             let ds = guard.session.active_mut().ok_or(EngineError::NoActiveDocument)?;
@@ -2181,7 +1751,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn set_layer_opacity_impl(&self, layer_id: u64, opacity: f32) -> Result<(), EngineError> {
+    pub fn set_layer_opacity(&self, layer_id: u64, opacity: f32) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard
             .session
@@ -2192,7 +1762,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn set_layer_blend_mode_impl(&self, layer_id: u64, blend_mode: String) -> Result<(), EngineError> {
+    pub fn set_layer_blend_mode(&self, layer_id: u64, blend_mode: String) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard
             .session
@@ -2203,7 +1773,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn set_layer_locked_impl(&self, layer_id: u64, locked: bool) -> Result<(), EngineError> {
+    pub fn set_layer_locked(&self, layer_id: u64, locked: bool) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         {
             let ds = guard.session.active_mut().ok_or(EngineError::NoActiveDocument)?;
@@ -2222,7 +1792,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn update_proxy_layer_style_stack_impl(&self, effects_json: String) -> Result<(), EngineError> {
+    pub fn update_proxy_layer_style_stack(&self, effects_json: String) -> Result<(), EngineError> {
         let mut effects: Vec<Value> = serde_json::from_str(&effects_json)
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
         let mut guard = self.core.lock();
@@ -2273,7 +1843,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn apply_layer_style_stack_impl(&self, effects_json: String) -> Result<DocumentInfo, EngineError> {
+    pub fn apply_layer_style_stack(&self, effects_json: String) -> Result<DocumentInfo, EngineError> {
         let effects: Vec<Value> = serde_json::from_str(&effects_json)
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
         let mut guard = self.core.lock();
@@ -2305,7 +1875,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn apply_remove_tool_impl(
+    pub fn apply_remove_tool(
         &self,
         points: Vec<StrokeSample>,
         size: f32,
@@ -2377,7 +1947,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn toggle_quick_mask_mode_impl(&self, on: bool) -> Result<bool, EngineError> {
+    pub fn toggle_quick_mask_mode(&self, on: bool) -> Result<bool, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard
@@ -2392,7 +1962,7 @@ impl KastamonuEngine {
         Ok(active)
     }
 
-    pub(super) fn is_quick_mask_active_impl(&self) -> bool {
+    pub fn is_quick_mask_active(&self) -> bool {
         let guard = self.core.lock();
         guard
             .session
@@ -2400,7 +1970,7 @@ impl KastamonuEngine {
             .is_some_and(|ds| ds.doc().quick_mask.is_some())
     }
 
-    pub(super) fn set_layer_fill_opacity_impl(&self, layer_id: u64, fill_opacity: f32) -> Result<DocumentInfo, EngineError> {
+    pub fn set_layer_fill_opacity(&self, layer_id: u64, fill_opacity: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.session.execute(
@@ -2412,7 +1982,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn set_layer_lock_impl(&self, layer_id: u64, lock_key: String, locked: bool) -> Result<DocumentInfo, EngineError> {
+    pub fn set_layer_lock(&self, layer_id: u64, lock_key: String, locked: bool) -> Result<DocumentInfo, EngineError> {
         let key = match lock_key.as_str() {
             "transparency" | "pixels" | "position" | "all" => lock_key.as_str(),
             _ => return Err(EngineError::InvalidParams { detail: format!("unknown lock key: {lock_key}") }),
@@ -2430,7 +2000,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn set_layer_label_color_impl(&self, layer_id: u64, color: String) -> Result<DocumentInfo, EngineError> {
+    pub fn set_layer_label_color(&self, layer_id: u64, color: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.session.execute(
@@ -2440,7 +2010,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn arrange_layer_extreme_impl(&self, layer_id: u64, to_front: bool) -> Result<DocumentInfo, EngineError> {
+    pub fn arrange_layer_extreme(&self, layer_id: u64, to_front: bool) -> Result<DocumentInfo, EngineError> {
         let cmd = if to_front { "layer.arrange.bringToFront" } else { "layer.arrange.sendToBack" };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
@@ -2450,7 +2020,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn align_active_layer_impl(&self, edge: String, align_to: String) -> Result<DocumentInfo, EngineError> {
+    pub fn align_active_layer(&self, edge: String, align_to: String) -> Result<DocumentInfo, EngineError> {
         let cmd = match edge.as_str() {
             "topEdges" => "layer.align.topEdges",
             "verticalCenters" => "layer.align.verticalCenters",
@@ -2472,7 +2042,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn merge_group_layer_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn merge_group_layer(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.session.execute("layer.mergeGroup", json!({}))
@@ -2481,7 +2051,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn add_solid_color_layer_impl(&self, hex_color: String) -> Result<DocumentInfo, EngineError> {
+    pub fn add_solid_color_layer(&self, hex_color: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.session.execute("layer.newFillLayer.solidColor", json!({ "color": hex_color }))
@@ -2490,7 +2060,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn toggle_isolate_active_layer_impl(&self) -> Result<bool, EngineError> {
+    pub fn toggle_isolate_active_layer(&self) -> Result<bool, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let res = guard.session.execute("select.isolateLayers", json!({}))
@@ -2500,7 +2070,7 @@ impl KastamonuEngine {
         Ok(isolated)
     }
 
-    pub(super) fn smart_object_action_impl(&self, action: String) -> Result<DocumentInfo, EngineError> {
+    pub fn smart_object_action(&self, action: String) -> Result<DocumentInfo, EngineError> {
         let cmd = match action.as_str() {
             "convert" => "layer.smartObjects.convertToSmartObject",
             "resetTransform" => "layer.smartObjects.resetTransform",
@@ -2517,7 +2087,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn layer_matting_action_impl(&self, action: String, amount: f32, radius: f32) -> Result<DocumentInfo, EngineError> {
+    pub fn layer_matting_action(&self, action: String, amount: f32, radius: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let res = match action.as_str() {
@@ -2535,7 +2105,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn layer_style_pro_action_impl(&self, action: String, value: f32, altitude: f32) -> Result<DocumentInfo, EngineError> {
+    pub fn layer_style_pro_action(&self, action: String, value: f32, altitude: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let res = match action.as_str() {
@@ -2552,7 +2122,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn update_proxy_mask_props_impl(&self, density_pct: f32, feather_px: f32) -> Result<(), EngineError> {
+    pub fn update_proxy_mask_props(&self, density_pct: f32, feather_px: f32) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         ensure_proxy_preview_sized_locked(&mut guard, 512)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
@@ -2576,7 +2146,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn apply_layer_mask_props_impl(&self, density_pct: f32, feather_px: f32) -> Result<DocumentInfo, EngineError> {
+    pub fn apply_layer_mask_props(&self, density_pct: f32, feather_px: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -2591,7 +2161,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn set_mask_view_mode_impl(&self, mode: String) -> Result<String, EngineError> {
+    pub fn set_mask_view_mode(&self, mode: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let res = guard.session.execute("view.layerMask", json!({ "mode": mode }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
@@ -2602,7 +2172,7 @@ impl KastamonuEngine {
         Ok(active_mode)
     }
 
-    pub(super) fn mask_all_objects_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn mask_all_objects(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.session.execute("layer.maskAllObjects", json!({}))
@@ -2611,7 +2181,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn mask_from_transparency_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn mask_from_transparency(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.session.execute("layer.layerMask.fromTransparency", json!({}))
@@ -2621,7 +2191,7 @@ impl KastamonuEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn update_proxy_transform_pro_impl(
+    pub fn update_proxy_transform_pro(
         &self,
         dx: f32,
         dy: f32,
@@ -2676,7 +2246,7 @@ impl KastamonuEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn apply_transform_pro_impl(
+    pub fn apply_transform_pro(
         &self,
         dx: f32,
         dy: f32,
@@ -2752,7 +2322,7 @@ impl KastamonuEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn update_proxy_gradient_pro_impl(
+    pub fn update_proxy_gradient_pro(
         &self,
         from_x: f32,
         from_y: f32,
@@ -2794,7 +2364,7 @@ impl KastamonuEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn apply_gradient_pro_impl(
+    pub fn apply_gradient_pro(
         &self,
         from_x: f32,
         from_y: f32,
@@ -2826,7 +2396,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn update_proxy_adjustment_layer_pro_impl(&self, kind: String, params_json: String) -> Result<(), EngineError> {
+    pub fn update_proxy_adjustment_layer_pro(&self, kind: String, params_json: String) -> Result<(), EngineError> {
         let cmd = format!("layer.newAdjustmentLayer.{kind}");
         let params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
@@ -2845,7 +2415,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn create_adjustment_layer_pro_impl(&self, kind: String, params_json: String) -> Result<DocumentInfo, EngineError> {
+    pub fn create_adjustment_layer_pro(&self, kind: String, params_json: String) -> Result<DocumentInfo, EngineError> {
         let cmd = format!("layer.newAdjustmentLayer.{kind}");
         let params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
@@ -2865,7 +2435,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn update_proxy_frame_layer_pro_impl(&self, x: i32, y: i32, width: i32, height: i32, shape: String) -> Result<(), EngineError> {
+    pub fn update_proxy_frame_layer_pro(&self, x: i32, y: i32, width: i32, height: i32, shape: String) -> Result<(), EngineError> {
         let sh = if shape == "ellipse" { "ellipse" } else { "rectangle" };
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|d| d.active_layer());
@@ -2890,7 +2460,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn create_frame_layer_pro_impl(&self, x: i32, y: i32, width: i32, height: i32, shape: String, name: String) -> Result<DocumentInfo, EngineError> {
+    pub fn create_frame_layer_pro(&self, x: i32, y: i32, width: i32, height: i32, shape: String, name: String) -> Result<DocumentInfo, EngineError> {
         let sh = if shape == "ellipse" { "ellipse" } else { "rectangle" };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
@@ -2913,7 +2483,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn convert_active_layer_to_frame_impl(&self, name: String) -> Result<DocumentInfo, EngineError> {
+    pub fn convert_active_layer_to_frame(&self, name: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -2926,7 +2496,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn distribute_layers_pro_impl(&self, mode: String, layer_ids: Vec<u64>) -> Result<DocumentInfo, EngineError> {
+    pub fn distribute_layers_pro(&self, mode: String, layer_ids: Vec<u64>) -> Result<DocumentInfo, EngineError> {
         let cmd = match mode.as_str() {
             "topEdges" => "layer.distribute.topEdges",
             "verticalCenters" => "layer.distribute.verticalCenters",
@@ -2983,7 +2553,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn align_layers_multi_pro_impl(
+    pub fn align_layers_multi_pro(
         &self,
         edge: String,
         layer_ids: Vec<u64>,
@@ -3033,7 +2603,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn group_layers_multi_pro_impl(
+    pub fn group_layers_multi_pro(
         &self,
         layer_ids: Vec<u64>,
         name: String,
@@ -3076,7 +2646,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn get_layer_effects_json_impl(&self, layer_id: u64) -> Result<String, EngineError> {
+    pub fn get_layer_effects_json(&self, layer_id: u64) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let (resolved_id, cloned_effects) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -3105,7 +2675,7 @@ impl KastamonuEngine {
         Ok(json!({ "copied": true, "count": count, "sourceLayer": resolved_id }).to_string())
     }
 
-    pub(super) fn apply_layer_effects_json_pro_impl(
+    pub fn apply_layer_effects_json_pro(
         &self,
         layer_id: u64,
         _effects_json: String,
@@ -3149,7 +2719,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn new_swatch_group_pro_impl(&self, name: String) -> Result<String, EngineError> {
+    pub fn new_swatch_group_pro(&self, name: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let gname = if name.trim().is_empty() { "Özel Kartela" } else { name.trim() };
         let val = guard
@@ -3159,7 +2729,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn list_gradient_presets_json_impl(&self) -> Result<String, EngineError> {
+    pub fn list_gradient_presets_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -3168,7 +2738,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn actions_duplicate_impl(&self, action_name: String) -> Result<String, EngineError> {
+    pub fn actions_duplicate(&self, action_name: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -3177,7 +2747,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn list_style_presets_json_impl(&self) -> Result<String, EngineError> {
+    pub fn list_style_presets_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -3186,7 +2756,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn apply_style_preset_pro_impl(
+    pub fn apply_style_preset_pro(
         &self,
         preset_name: String,
         group_name: String,
@@ -3222,7 +2792,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn reset_style_presets_pro_impl(&self) -> Result<String, EngineError> {
+    pub fn reset_style_presets_pro(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -3231,7 +2801,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn list_style_contours_json_impl(&self) -> Result<String, EngineError> {
+    pub fn list_style_contours_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -3240,7 +2810,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn new_style_contour_pro_impl(&self, name: String, preset_curve: String) -> Result<String, EngineError> {
+    pub fn new_style_contour_pro(&self, name: String, preset_curve: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let curve = match preset_curve.trim() {
             "cone" => json!({"name": "Cone", "points": [[0.0, 0.0], [0.5, 1.0], [1.0, 0.0]], "corners": [false, true, false]}),
@@ -3260,7 +2830,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn delete_style_contour_pro_impl(&self, name: String) -> Result<String, EngineError> {
+    pub fn delete_style_contour_pro(&self, name: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -3269,7 +2839,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn apply_gradient_fill_layer_pro_impl(
+    pub fn apply_gradient_fill_layer_pro(
         &self,
         stops_hex: Vec<String>,
         style: String,
@@ -3306,7 +2876,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn reset_gradient_presets_pro_impl(&self) -> Result<String, EngineError> {
+    pub fn reset_gradient_presets_pro(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -3315,7 +2885,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn rename_pattern_pro_impl(&self, pattern_id: String, new_name: String) -> Result<String, EngineError> {
+    pub fn rename_pattern_pro(&self, pattern_id: String, new_name: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -3324,7 +2894,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn rename_swatch_group_pro_impl(&self, group_name: String, new_name: String) -> Result<String, EngineError> {
+    pub fn rename_swatch_group_pro(&self, group_name: String, new_name: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -3333,7 +2903,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn get_active_smart_filters_impl(&self) -> Result<Vec<SmartFilterItem>, EngineError> {
+    pub fn get_active_smart_filters(&self) -> Result<Vec<SmartFilterItem>, EngineError> {
         let guard = self.core.lock();
         let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
         let Some(aid) = ds.active_layer() else {
@@ -3358,7 +2928,7 @@ impl KastamonuEngine {
         }
     }
 
-    pub(super) fn replace_smart_object_contents_bytes_impl(&self, bytes: Vec<u8>, ext: String) -> Result<DocumentInfo, EngineError> {
+    pub fn replace_smart_object_contents_bytes(&self, bytes: Vec<u8>, ext: String) -> Result<DocumentInfo, EngineError> {
         let clean_ext = match ext.to_lowercase().as_str() {
             "jpg" | "jpeg" => "jpg",
             "webp" => "webp",
@@ -3388,7 +2958,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn set_smart_filter_visible_impl(&self, index: u32, visible: bool) -> Result<DocumentInfo, EngineError> {
+    pub fn set_smart_filter_visible(&self, index: u32, visible: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -3400,7 +2970,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn delete_smart_filter_impl(&self, index: u32) -> Result<DocumentInfo, EngineError> {
+    pub fn delete_smart_filter(&self, index: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -3412,7 +2982,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn move_smart_filter_impl(&self, from_index: u32, to_index: u32) -> Result<DocumentInfo, EngineError> {
+    pub fn move_smart_filter(&self, from_index: u32, to_index: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -3424,7 +2994,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn clear_smart_filters_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn clear_smart_filters(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -3436,7 +3006,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn toggle_layer_mask_linked_pro_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn toggle_layer_mask_linked_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -3448,7 +3018,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn move_layer_mask_to_pro_impl(
+    pub fn move_layer_mask_to_pro(
         &self,
         target_layer_id: u64,
         copy_mask: bool,
@@ -3479,7 +3049,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn get_gradient_fill_json_impl(&self) -> Result<String, EngineError> {
+    pub fn get_gradient_fill_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -3489,7 +3059,7 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })
     }
 
-    pub(super) fn set_gradient_fill_pro_impl(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
+    pub fn set_gradient_fill_pro(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
         let params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
         let mut guard = self.core.lock();
@@ -3503,7 +3073,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn edit_gradient_fill_stop_pro_impl(
+    pub fn edit_gradient_fill_stop_pro(
         &self,
         action: String,
         kind: String,
@@ -3541,7 +3111,7 @@ impl KastamonuEngine {
 
     /// Toggles Layers panel isolation (`select.isolateLayers`) for the currently selected layer(s)
     /// and returns the list of isolated layer IDs (empty when isolation is turned off).
-    pub(super) fn toggle_isolate_active_layer_pro_impl(&self) -> Result<Vec<u64>, EngineError> {
+    pub fn toggle_isolate_active_layer_pro(&self) -> Result<Vec<u64>, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -3555,6 +3125,22 @@ impl KastamonuEngine {
         Ok(ids)
     }
 
+    pub fn save_style_preset_pro(&self, name: String, group_name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let mut params = serde_json::Map::new();
+        params.insert("name".into(), json!(if name.trim().is_empty() { "Özel Stil" } else { name.trim() }));
+        if !group_name.trim().is_empty() {
+            params.insert("group".into(), json!(group_name.trim()));
+        }
+        let val = guard
+            .session
+            .execute("style.presets.new", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+}
+
+impl KastamonuEngine {
     pub(super) fn build_gradient_stops_json(stops_hex: &[String]) -> Value {
         let list: Vec<String> = if stops_hex.len() >= 2 {
             stops_hex.to_vec()

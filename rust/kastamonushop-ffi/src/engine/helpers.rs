@@ -4,7 +4,7 @@ use photocraft_doc::{Document, Layer, LayerContent, LayerId};
 use photocraft_engine::Session;
 use photocraft_geom::Rect;
 use photocraft_raster::Surface;
-use serde_json::json;
+use serde_json::{Value, json};
 use super::EngineCore;
 use super::types::EngineError;
 
@@ -577,4 +577,111 @@ pub(super) fn set_only_layer_visible_recursive(layers: &mut [Layer], target: Lay
         }
     }
     found
+}
+
+pub(super) fn ensure_paint_target_unlocked_locked(
+    session: &mut Session,
+    target_id: LayerId,
+    before_past: usize,
+) -> Result<(), EngineError> {
+    let (is_default_bg, is_locked) = {
+        let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        let is_bg = doc.background().map(|l| l.id) == Some(target_id);
+        let locked = doc
+            .layer(target_id)
+            .map(|l| l.locks.pixels || l.locks.all)
+            .unwrap_or(false);
+        (is_bg, locked)
+    };
+    if !is_default_bg && is_locked {
+        return Err(EngineError::CommandFailed {
+            detail: "Katman kilitli — boyamak için kilidi açın veya üstüne yeni çizim katmanı ekleyin".into(),
+        });
+    }
+    session.set_active_layer(Some(target_id));
+    if is_default_bg {
+        if let Err(e) = session.execute("layer.new.layerFromBackground", json!({})) {
+            rollback_history_to(session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn extract_render_transform_params(cmd_id: &str, params: &mut Value) -> (f64, f64, f64) {
+    let is_movable_render = matches!(
+        cmd_id,
+        "filter.render.tree" | "filter.render.flame" | "filter.render.pictureFrame"
+    );
+    if !is_movable_render {
+        return (0.0, 0.0, 1.0);
+    }
+    if let Some(obj) = params.as_object_mut() {
+        let ox = obj.remove("offsetXNorm").and_then(|v| v.as_f64()).unwrap_or(0.0).clamp(-1.0, 1.0);
+        let oy = obj.remove("offsetYNorm").and_then(|v| v.as_f64()).unwrap_or(0.0).clamp(-1.0, 1.0);
+        let rs = obj.remove("renderScale").and_then(|v| v.as_f64()).unwrap_or(1.0).clamp(0.25, 2.5);
+        return (ox, oy, rs);
+    }
+    (0.0, 0.0, 1.0)
+}
+
+pub(super) fn apply_render_transform_if_needed(session: &mut Session, ox: f64, oy: f64, rs: f64) {
+    if ox.abs() <= 1e-4 && oy.abs() <= 1e-4 && (rs - 1.0).abs() <= 1e-3 {
+        return;
+    }
+    let (doc_w, doc_h) = match session.active() {
+        Some(ds) => (ds.doc().size.width.max(1) as f64, ds.doc().size.height.max(1) as f64),
+        None => return,
+    };
+    let _ = session.execute(
+        "edit.transform",
+        json!({
+            "dx": ox * doc_w,
+            "dy": oy * doc_h,
+            "scaleX": (rs * 100.0).clamp(25.0, 250.0),
+            "scaleY": (rs * 100.0).clamp(25.0, 250.0),
+            "rotate": 0.0,
+            "interpolation": "bicubic"
+        }),
+    );
+}
+
+pub(super) fn commit_generated_doc_into_active(
+    guard: &mut EngineCore,
+    orig_doc_count: usize,
+    generated_idx: usize,
+    history_label: &str,
+) -> Result<(), EngineError> {
+    let new_doc = guard
+        .session
+        .documents()
+        .get(generated_idx)
+        .map(|ds| (**ds.doc()).clone())
+        .ok_or_else(|| EngineError::CommandFailed {
+            detail: "Oluşturulan belge okunamadı".into(),
+        })?;
+    while guard.session.documents().len() > orig_doc_count {
+        let _ = guard.session.close(orig_doc_count);
+    }
+    if orig_doc_count > 0 {
+        let _ = guard.session.set_active(orig_doc_count - 1);
+        guard
+            .session
+            .edit(history_label, |doc, active| {
+                *doc = new_doc.clone();
+                *active = doc.layers.last().map(|l| l.id);
+                Ok(())
+            })
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let top_id = guard
+            .session
+            .active()
+            .and_then(|ds| ds.doc().layers.last().map(|l| l.id));
+        guard.session.set_active_layer(top_id);
+    } else {
+        let idx = guard.session.add_document(new_doc, None);
+        guard.session.set_active(idx);
+    }
+    Ok(())
 }

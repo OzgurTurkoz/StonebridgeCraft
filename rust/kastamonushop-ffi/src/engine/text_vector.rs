@@ -1,13 +1,11 @@
 use std::sync::Arc;
-use photocraft_color::{ColorMode, PixelFormat, SampleType};
-use photocraft_doc::{Document, Layer, LayerContent, LayerId};
+use photocraft_doc::{Layer, LayerContent, LayerId};
 use photocraft_engine::Session;
-use photocraft_geom::{Rect, Size};
-use photocraft_raster::Surface;
+use photocraft_geom::Rect;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerBounds, LayerThumbnail, TextLayerStyle, TextProExtras};
-use super::helpers::{collapse_history_since, exact_layer_bounds_locked, history_past_len, render_layer_thumbnail_from_region, rollback_history_to, sync_color_blindness_gpu_locked, unlock_initial_background_layer};
+use super::helpers::{collapse_history_since, exact_layer_bounds_locked, history_past_len, render_layer_thumbnail_from_region, rollback_history_to};
 use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target};
 
 pub(super) fn active_vector_target_is_shape_layer(session: &Session) -> bool {
@@ -21,41 +19,6 @@ pub(super) fn active_vector_target_is_shape_layer(session: &Session) -> bool {
         .unwrap_or(false)
 }
 
-pub(super) fn path_to_svg_d(path: &photocraft_doc::Path) -> String {
-    use std::fmt::Write;
-    let mut d = String::new();
-    for sp in &path.subpaths {
-        if sp.knots.is_empty() {
-            continue;
-        }
-        let k0 = sp.knots[0];
-        let _ = write!(d, "M {:.2} {:.2}", k0.anchor.x, k0.anchor.y);
-        let n = sp.knots.len();
-        let seg_count = if sp.closed { n } else { n.saturating_sub(1) };
-        for i in 0..seg_count {
-            let a = sp.knots[i];
-            let b = sp.knots[(i + 1) % n];
-            let is_line = (a.out_ctrl.x - a.anchor.x).abs() < 0.01
-                && (a.out_ctrl.y - a.anchor.y).abs() < 0.01
-                && (b.in_ctrl.x - b.anchor.x).abs() < 0.01
-                && (b.in_ctrl.y - b.anchor.y).abs() < 0.01;
-            if is_line {
-                let _ = write!(d, " L {:.2} {:.2}", b.anchor.x, b.anchor.y);
-            } else {
-                let _ = write!(
-                    d,
-                    " C {:.2} {:.2}, {:.2} {:.2}, {:.2} {:.2}",
-                    a.out_ctrl.x, a.out_ctrl.y, b.in_ctrl.x, b.in_ctrl.y, b.anchor.x, b.anchor.y
-                );
-            }
-        }
-        if sp.closed {
-            d.push_str(" Z");
-        }
-        d.push(' ');
-    }
-    d.trim().to_string()
-}
 
 pub(super) fn offset_path_knots(path: &photocraft_doc::Path, offset_px: f64) -> photocraft_doc::Path {
     let mut out = path.clone();
@@ -511,91 +474,13 @@ pub(super) fn center_align_point_text_layer_if_needed(
     }
 }
 
+#[uniffi::export]
 impl KastamonuEngine {
-    pub(super) fn open_document_bytes_impl(&self, file_name: String, bytes: Vec<u8>) -> Result<DocumentInfo, EngineError> {
-        let imported = photocraft_io::import(&file_name, &bytes)
-            .map_err(|e| EngineError::IoFailed { detail: e.to_string() })?;
-        let mut doc = imported.document;
-        let lower_name = file_name.to_ascii_lowercase();
-        let is_project_file = lower_name.ends_with(".pcraft")
-            || lower_name.ends_with(".sbcp")
-            || lower_name.ends_with(".psd")
-            || lower_name.ends_with(".psb");
-        if !is_project_file && doc.layers.len() == 1 {
-            if let Some(bg) = doc.layers.first_mut() {
-                bg.locks = Default::default();
-            }
-        }
-        if doc.name.is_empty() {
-            doc.name = file_name;
-        }
-        let top_id = doc.layers.last().map(|l| l.id);
-        let mut guard = self.core.lock();
-        guard.live_stroke = None;
-        guard.live_dab = None;
-        guard.live_adjustment = None;
-        guard.proxy_preview = None;
-        guard.live_liquify = None;
-        guard.live_filter = None;
-        while guard.session.close(0).is_some() {}
-        let idx = guard.session.add_document(doc, None);
-        guard.session.set_active(idx);
-        if let Some(tid) = top_id {
-            guard.session.set_active_layer(Some(tid));
-        }
-        guard.capture_original_snapshot();
-        sync_color_blindness_gpu_locked(&guard);
-        guard.mark_full_dirty();
-        self.info_from_locked(&guard)
-    }
-
-    /// Fast zero-reencode path for Android hardware-decoded RGBA8 bitmaps.
-    /// Closes any previous document first so RAM never accumulates across opens.
-    pub(super) fn open_rgba_bytes_impl(
-        &self,
-        file_name: String,
-        width: u32,
-        height: u32,
-        rgba_bytes: Vec<u8>,
-    ) -> Result<DocumentInfo, EngineError> {
-        let w = width.max(1);
-        let h = height.max(1);
-        let expected = (w as usize).saturating_mul(h as usize).saturating_mul(4);
-        if rgba_bytes.len() < expected {
-            return Err(EngineError::InvalidParams {
-                detail: format!("RGBA buffer size mismatch: got {}, expected {}", rgba_bytes.len(), expected),
-            });
-        }
-        let rect = Rect::new(0, 0, w as i32, h as i32);
-        let surf = Surface::from_interleaved(PixelFormat::RGBA8, rect, &rgba_bytes[..expected]);
-        let mut doc = Document::new(file_name, Size::new(w, h), ColorMode::Rgb, SampleType::U8);
-        let bg = Layer::new("Background", LayerContent::Raster(surf));
-        let bg_id = bg.id;
-        doc.layers.push(bg);
-
-        let mut guard = self.core.lock();
-        guard.live_stroke = None;
-        guard.live_dab = None;
-        guard.live_adjustment = None;
-        guard.proxy_preview = None;
-        guard.live_liquify = None;
-        guard.live_filter = None;
-        while guard.session.close(0).is_some() {}
-        let idx = guard.session.add_document(doc, None);
-        guard.session.set_active(idx);
-        guard.session.set_active_layer(Some(bg_id));
-        unlock_initial_background_layer(&mut guard.session);
-        guard.capture_original_snapshot();
-        sync_color_blindness_gpu_locked(&guard);
-        guard.mark_full_dirty();
-        self.info_from_locked(&guard)
-    }
-
     /// Creates a real PhotoCraft text layer using Android system fonts (`/system/fonts`).
     /// Converts desired pixel height `size_px` into exact document points via `doc.resolution_dpi`.
     /// Registers an in-memory TrueType/OpenType font (e.g. bundled APK studio fonts)
     /// into PhotoCraft's global text engine and returns the discovered font family names.
-    pub(super) fn register_font_bytes_impl(&self, bytes: Vec<u8>) -> Vec<String> {
+    pub fn register_font_bytes(&self, bytes: Vec<u8>) -> Vec<String> {
         if bytes.is_empty() {
             return Vec::new();
         }
@@ -604,7 +489,7 @@ impl KastamonuEngine {
     }
 
     /// Returns all available font family names (bundled studio fonts + Android system fonts).
-    pub(super) fn list_available_fonts_impl(&self) -> Vec<String> {
+    pub fn list_available_fonts(&self) -> Vec<String> {
         let mut text_eng = photocraft_text::shared().lock().unwrap_or_else(|e| e.into_inner());
         let mut families = text_eng.fonts.families();
         families.sort();
@@ -614,7 +499,7 @@ impl KastamonuEngine {
 
     /// If the currently active layer is a PhotoCraft Text layer, returns its full typography properties
     /// so the Typography Studio opens in `type.edit` mode automatically.
-    pub(super) fn get_active_text_layer_style_impl(&self) -> Option<TextLayerStyle> {
+    pub fn get_active_text_layer_style(&self) -> Option<TextLayerStyle> {
         let guard = self.core.lock();
         let ds = guard.session.active()?;
         let active_id = ds.active_layer()?;
@@ -837,7 +722,7 @@ impl KastamonuEngine {
     /// Creates a new PhotoCraft text layer (`type.create`) or edits an existing text layer in-place
     /// (`type.edit` + `type.setStyle`) + optional curved text warp (`type.warpText`).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn add_or_edit_text_layer_impl(
+    pub fn add_or_edit_text_layer(
         &self,
         edit_layer_id: Option<u64>,
         text: String,
@@ -1016,7 +901,7 @@ impl KastamonuEngine {
     #[allow(clippy::too_many_arguments)]
     /// v2.2.0 Parça 1: Applies Text Pro non-destructive extras (Stroke, Drop Shadow, Outer Glow,
     /// Gradient Overlay, Opacity, Blend Mode, Rotation & optional Background Pill Box) to the active text layer.
-    pub(super) fn apply_text_pro_extras_impl(
+    pub fn apply_text_pro_extras(
         &self,
         primary_color: String,
         extras: TextProExtras,
@@ -1315,7 +1200,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn update_proxy_text_preview_impl(
+    pub fn update_proxy_text_preview(
         &self,
         edit_layer_id: Option<u64>,
         text: String,
@@ -1369,7 +1254,7 @@ impl KastamonuEngine {
 
     /// v2.9.58 — Converts the active text layer between Point Text and Paragraph Text
     /// (`type.convertToParagraphText` / `type.convertToPointText`).
-    pub(super) fn convert_text_shape_pro_impl(&self, to_paragraph: bool) -> Result<DocumentInfo, EngineError> {
+    pub fn convert_text_shape_pro(&self, to_paragraph: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -1386,7 +1271,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn apply_text_kern_pair_pro_impl(
+    pub fn apply_text_kern_pair_pro(
         &self,
         caret_char: u32,
         delta_em_1000: f32,
@@ -1420,7 +1305,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn update_proxy_text_pro_preview_impl(
+    pub fn update_proxy_text_pro_preview(
         &self,
         edit_layer_id: Option<u64>,
         text: String,
@@ -1714,15 +1599,15 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn get_live_text_bounds_doc_impl(&self) -> Option<LayerBounds> {
+    pub fn get_live_text_bounds_doc(&self) -> Option<LayerBounds> {
         self.core.lock().live_text_bounds_doc.clone()
     }
 
-    pub(super) fn get_live_text_preview_thumb_impl(&self) -> Option<LayerThumbnail> {
+    pub fn get_live_text_preview_thumb(&self) -> Option<LayerThumbnail> {
         self.core.lock().live_text_preview_thumb.clone()
     }
 
-    pub(super) fn set_live_text_hidden_in_proxy_impl(&self, hidden: bool) -> Result<(), EngineError> {
+    pub fn set_live_text_hidden_in_proxy(&self, hidden: bool) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.live_text_hidden_in_proxy = hidden;
         let lid_opt = guard.live_text_proxy_layer_id;
@@ -1752,7 +1637,7 @@ impl KastamonuEngine {
 
     /// Creates an anti-aliased glyph-shaped selection mask (`type.createSelection`) without leaving a text layer behind.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn create_text_selection_mask_impl(
+    pub fn create_text_selection_mask(
         &self,
         text: String,
         x: f32,
@@ -1864,7 +1749,7 @@ impl KastamonuEngine {
     }
 
     /// Rasterizes the currently active Text layer into a normal editable pixel layer (`type.rasterize`).
-    pub(super) fn rasterize_active_text_layer_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn rasterize_active_text_layer(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
@@ -1877,7 +1762,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn add_text_layer_impl(
+    pub fn add_text_layer(
         &self,
         text: String,
         x: f32,
@@ -1951,7 +1836,7 @@ impl KastamonuEngine {
     }
 
     /// Tiled upstream Unsharp Mask sharpen (`filter.sharpen.unsharpMask`) with transparency, lock & selection parity.
-    pub(super) fn apply_sharpen_fast_impl(&self, amount: f32) -> Result<DocumentInfo, EngineError> {
+    pub fn apply_sharpen_fast(&self, amount: f32) -> Result<DocumentInfo, EngineError> {
         let amt = amount.clamp(0.0, 250.0);
         let mut guard = self.core.lock();
         guard.live_stroke = None;
@@ -1973,7 +1858,7 @@ impl KastamonuEngine {
 
     /// 60 FPS Live Proxy Preview for Vector Shapes (`shape.create`).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn update_proxy_shape_impl(
+    pub fn update_proxy_shape(
         &self,
         kind: String,
         x0: f32,
@@ -2034,7 +1919,7 @@ impl KastamonuEngine {
 
     /// Commits a native Vector Shape layer (`shape.create`) — movable, scalable, rotatable & compatible with Layer FX.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn create_shape_layer_impl(
+    pub fn create_shape_layer(
         &self,
         kind: String,
         x0: f32,
@@ -2090,7 +1975,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn artboard_new_pro_impl(
+    pub fn artboard_new_pro(
         &self,
         name: String,
         width: u32,
@@ -2127,7 +2012,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn artboard_add_beside_pro_impl(
+    pub fn artboard_add_beside_pro(
         &self,
         side: String,
         duplicate: bool,
@@ -2146,7 +2031,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn artboard_from_layers_pro_impl(&self, name: String) -> Result<DocumentInfo, EngineError> {
+    pub fn artboard_from_layers_pro(&self, name: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard
@@ -2160,43 +2045,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn export_artboards_pdf_bytes_impl(
-        &self,
-        include_bg: bool,
-        include_name: bool,
-    ) -> Result<Vec<u8>, EngineError> {
-        let mut guard = self.core.lock();
-        let tmp = std::env::temp_dir().join(format!(
-            "stonebridge_artboards_{}.pdf",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis())
-                .unwrap_or(0)
-        ));
-        let path_str = tmp.to_string_lossy().to_string();
-        let res = guard.session.execute(
-            "file.export.artboardsToPdf",
-            json!({
-                "path": path_str,
-                "includeBackground": include_bg,
-                "includeName": include_name
-            }),
-        );
-        match res {
-            Ok(_) => {
-                let bytes = std::fs::read(&tmp)
-                    .map_err(|e| EngineError::IoFailed { detail: e.to_string() })?;
-                let _ = std::fs::remove_file(&tmp);
-                Ok(bytes)
-            }
-            Err(e) => {
-                let _ = std::fs::remove_file(&tmp);
-                Err(EngineError::CommandFailed { detail: e.to_string() })
-            }
-        }
-    }
-
-    pub(super) fn slice_list_json_impl(&self) -> Result<String, EngineError> {
+    pub fn slice_list_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -2205,7 +2054,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn slice_action_pro_impl(
+    pub fn slice_action_pro(
         &self,
         action: String,
         rows: u32,
@@ -2243,7 +2092,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn type_opentype_toggle_pro_impl(
+    pub fn type_opentype_toggle_pro(
         &self,
         feature: String,
         enabled: bool,
@@ -2294,7 +2143,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn set_text_numerals_pro_impl(&self, style: String) -> Result<DocumentInfo, EngineError> {
+    pub fn set_text_numerals_pro(&self, style: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -2320,7 +2169,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn list_text_styles_json_impl(&self, paragraph: bool) -> Result<String, EngineError> {
+    pub fn list_text_styles_json(&self, paragraph: bool) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let cmd = if paragraph { "type.paragraphStyle.list" } else { "type.characterStyle.list" };
         let res = guard
@@ -2330,7 +2179,7 @@ impl KastamonuEngine {
         Ok(res.to_string())
     }
 
-    pub(super) fn create_text_style_pro_impl(&self, paragraph: bool, name: String) -> Result<String, EngineError> {
+    pub fn create_text_style_pro(&self, paragraph: bool, name: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let before_past = history_past_len(&guard.session);
@@ -2349,7 +2198,7 @@ impl KastamonuEngine {
         Ok(res.to_string())
     }
 
-    pub(super) fn apply_text_style_pro_impl(&self, paragraph: bool, style_id: u32) -> Result<DocumentInfo, EngineError> {
+    pub fn apply_text_style_pro(&self, paragraph: bool, style_id: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -2364,7 +2213,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn delete_text_style_pro_impl(&self, paragraph: bool, style_id: u32) -> Result<String, EngineError> {
+    pub fn delete_text_style_pro(&self, paragraph: bool, style_id: u32) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let before_past = history_past_len(&guard.session);
@@ -2377,7 +2226,7 @@ impl KastamonuEngine {
         Ok(res.to_string())
     }
 
-    pub(super) fn save_or_load_default_type_styles_pro_impl(&self, save: bool) -> Result<DocumentInfo, EngineError> {
+    pub fn save_or_load_default_type_styles_pro(&self, save: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -2396,7 +2245,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn hit_test_text_pro_impl(&self, doc_x: f32, doc_y: f32) -> Result<String, EngineError> {
+    pub fn hit_test_text_pro(&self, doc_x: f32, doc_y: f32) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let mut params = json!({
             "x": if doc_x.is_finite() { doc_x as f64 } else { 0.0 },
@@ -2419,7 +2268,7 @@ impl KastamonuEngine {
         Ok(res.to_string())
     }
 
-    pub(super) fn replace_all_missing_fonts_pro_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn replace_all_missing_fonts_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -2433,7 +2282,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn update_all_text_layers_pro_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn update_all_text_layers_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -2447,7 +2296,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn type_orientation_pro_impl(&self, vertical: bool) -> Result<DocumentInfo, EngineError> {
+    pub fn type_orientation_pro(&self, vertical: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let cmd = if vertical { "type.orientation.vertical" } else { "type.orientation.horizontal" };
@@ -2459,7 +2308,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn type_path_or_convert_pro_impl(&self, action: String) -> Result<DocumentInfo, EngineError> {
+    pub fn type_path_or_convert_pro(&self, action: String) -> Result<DocumentInfo, EngineError> {
         if action == "fillPath" {
             return self.fill_text_in_path_pro();
         }
@@ -2498,7 +2347,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn set_text_path_placement_pro_impl(
+    pub fn set_text_path_placement_pro(
         &self,
         start_px: f32,
         end_px: Option<f32>,
@@ -2535,7 +2384,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn fill_text_in_path_pro_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn fill_text_in_path_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -2580,7 +2429,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn attach_text_to_circle_path_pro_impl(
+    pub fn attach_text_to_circle_path_pro(
         &self,
         radius_norm: f32,
         start_px: f32,
@@ -2653,7 +2502,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn vector_active_path_json_impl(&self) -> Result<String, EngineError> {
+    pub fn vector_active_path_json(&self) -> Result<String, EngineError> {
         let guard = self.core.lock();
         let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
         let doc = ds.doc();
@@ -2701,7 +2550,7 @@ impl KastamonuEngine {
         Ok(json!({ "source": source, "subpaths": subpaths_json }).to_string())
     }
 
-    pub(super) fn vector_move_anchor_pro_impl(
+    pub fn vector_move_anchor_pro(
         &self,
         subpath: u32,
         knot: u32,
@@ -2722,7 +2571,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn vector_move_handle_pro_impl(
+    pub fn vector_move_handle_pro(
         &self,
         subpath: u32,
         knot: u32,
@@ -2752,7 +2601,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn vector_convert_point_pro_impl(&self, subpath: u32, knot: u32) -> Result<DocumentInfo, EngineError> {
+    pub fn vector_convert_point_pro(&self, subpath: u32, knot: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let mut p = json!({ "subpath": subpath, "knot": knot, "curvature": true });
@@ -2767,7 +2616,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn vector_add_anchor_pro_impl(&self, subpath: u32, knot: u32, t: f64) -> Result<DocumentInfo, EngineError> {
+    pub fn vector_add_anchor_pro(&self, subpath: u32, knot: u32, t: f64) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let mut p = json!({ "subpath": subpath, "knot": knot, "t": t.clamp(0.05, 0.95) });
@@ -2782,7 +2631,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn vector_delete_anchor_pro_impl(&self, subpath: u32, knot: u32) -> Result<DocumentInfo, EngineError> {
+    pub fn vector_delete_anchor_pro(&self, subpath: u32, knot: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let mut p = json!({ "subpath": subpath, "knot": knot });
@@ -2797,7 +2646,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn vector_path_selection_pro_impl(&self, op: String) -> Result<DocumentInfo, EngineError> {
+    pub fn vector_path_selection_pro(&self, op: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let cmd = match op.as_str() {
@@ -2818,7 +2667,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn apply_offset_path_pro_impl(&self, offset_px: f32) -> Result<DocumentInfo, EngineError> {
+    pub fn apply_offset_path_pro(&self, offset_px: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -2869,129 +2718,8 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn export_document_svg_bytes_impl(&self) -> Result<Vec<u8>, EngineError> {
-        use std::fmt::Write;
-        let guard = self.core.lock();
-        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-        let doc = ds.doc();
-        let w = doc.size.width.max(1);
-        let h = doc.size.height.max(1);
-        let mut defs = String::new();
-        let mut body = String::with_capacity(2048);
-        let mut grad_idx = 0usize;
-        let mut exported_count = 0usize;
-        for layer in doc.layers.iter() {
-            if !layer.visible {
-                continue;
-            }
-            if let LayerContent::Shape(ref shape) = layer.content {
-                let d = path_to_svg_d(&shape.path);
-                if d.is_empty() {
-                    continue;
-                }
-                let fill_attr = match &shape.fill {
-                    Some(photocraft_doc::Fill::Solid(c)) => {
-                        let [r, g, b, _] = c.to_rgba8();
-                        format!("#{r:02X}{g:02X}{b:02X}")
-                    }
-                    Some(photocraft_doc::Fill::Gradient { stops, angle, reverse, .. }) => {
-                        grad_idx += 1;
-                        let gid = format!("grad_{grad_idx}");
-                        let rad = angle.to_radians();
-                        let dx = rad.cos() * 0.5;
-                        let dy = -rad.sin() * 0.5;
-                        let (x1, y1, x2, y2) = if *reverse {
-                            ((0.5 + dx) * 100.0, (0.5 + dy) * 100.0, (0.5 - dx) * 100.0, (0.5 - dy) * 100.0)
-                        } else {
-                            ((0.5 - dx) * 100.0, (0.5 - dy) * 100.0, (0.5 + dx) * 100.0, (0.5 + dy) * 100.0)
-                        };
-                        let _ = writeln!(
-                            defs,
-                            r#"    <linearGradient id="{gid}" x1="{x1:.1}%" y1="{y1:.1}%" x2="{x2:.1}%" y2="{y2:.1}%">"#
-                        );
-                        for (pos, col) in stops {
-                            let [r, g, b, a] = col.to_rgba8();
-                            let pct = (pos.clamp(0.0, 1.0) * 100.0);
-                            let op = (a as f32) / 255.0;
-                            let _ = writeln!(
-                                defs,
-                                r##"      <stop offset="{pct:.1}%" stop-color="#{r:02X}{g:02X}{b:02X}" stop-opacity="{op:.3}" />"##
-                            );
-                        }
-                        let _ = writeln!(defs, "    </linearGradient>");
-                        format!("url(#{gid})")
-                    }
-                    Some(_) => "#3B82F6".to_string(),
-                    None => "none".to_string(),
-                };
-                let (stroke_attr, stroke_w) = match &shape.stroke {
-                    Some(st) if st.width > 0.0 => {
-                        let col = match &st.paint {
-                            photocraft_doc::Fill::Solid(c) => {
-                                let [r, g, b, _] = c.to_rgba8();
-                                format!("#{r:02X}{g:02X}{b:02X}")
-                            },
-                            _ => "#111827".to_string(),
-                        };
-                        (col, st.width)
-                    }
-                    _ => ("none".to_string(), 0.0),
-                };
-                let op = layer.opacity.clamp(0.0, 1.0);
-                let _ = writeln!(
-                    body,
-                    r#"  <path d="{d}" fill="{fill_attr}" stroke="{stroke_attr}" stroke-width="{stroke_w:.2}" opacity="{op:.3}" />"#
-                );
-                exported_count += 1;
-            }
-        }
-
-        if let Some(ref wp) = doc.work_path {
-            let d = path_to_svg_d(wp);
-            if !d.is_empty() {
-                let _ = writeln!(
-                    body,
-                    r##"  <path d="{d}" fill="none" stroke="#111827" stroke-width="2" />"##
-                );
-                exported_count += 1;
-            }
-        }
-        for np in &doc.paths {
-            let d = path_to_svg_d(&np.path);
-            if !d.is_empty() {
-                let _ = writeln!(
-                    body,
-                    r##"  <path d="{d}" fill="none" stroke="#111827" stroke-width="2" />"##
-                );
-                exported_count += 1;
-            }
-        }
-        let mut svg = String::with_capacity(body.len() + defs.len() + 256);
-        let _ = writeln!(svg, r#"<?xml version="1.0" encoding="UTF-8"?>"#);
-        let _ = writeln!(
-            svg,
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">"#
-        );
-        if !defs.is_empty() {
-            svg.push_str("  <defs>
-");
-            svg.push_str(&defs);
-            svg.push_str("  </defs>
-");
-        }
-        svg.push_str(&body);
-        svg.push_str("</svg>\n");
-
-        if exported_count == 0 {
-            return Err(EngineError::CommandFailed {
-                detail: "SVG dışa aktarmak için belgede en az bir vektör şekil veya yol bulunmalıdır".into(),
-            });
-        }
-        Ok(svg.into_bytes())
-    }
-
     /// Executes a Pen/Bezier vector path action: "select", "stroke", or "fill".
-    pub(super) fn apply_bezier_path_pro_impl(
+    pub fn apply_bezier_path_pro(
         &self,
         points_json: String,
         closed: bool,
@@ -3075,7 +2803,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn combine_shape_layers_pro_impl(&self, op: String, layer_ids: Vec<u64>) -> Result<DocumentInfo, EngineError> {
+    pub fn combine_shape_layers_pro(&self, op: String, layer_ids: Vec<u64>) -> Result<DocumentInfo, EngineError> {
         let cmd = match op.as_str() {
             "unite" => "layer.combineShapes.unite",
             "subtract" | "subtractFrontShape" => "layer.combineShapes.subtractFrontShape",
@@ -3126,7 +2854,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn update_proxy_vector_mask_shape_pro_impl(
+    pub fn update_proxy_vector_mask_shape_pro(
         &self,
         shape: String,
         cx_norm: f32,
@@ -3161,7 +2889,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn apply_vector_mask_shape_pro_impl(
+    pub fn apply_vector_mask_shape_pro(
         &self,
         shape: String,
         cx_norm: f32,
@@ -3193,7 +2921,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn delete_vector_mask_pro_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn delete_vector_mask_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -3205,7 +2933,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn rasterize_vector_mask_pro_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn rasterize_vector_mask_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -3217,7 +2945,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn list_shape_presets_json_impl(&self) -> Result<String, EngineError> {
+    pub fn list_shape_presets_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -3227,7 +2955,7 @@ impl KastamonuEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn update_proxy_shape_preset_impl(
+    pub fn update_proxy_shape_preset(
         &self,
         preset_name: String,
         group_name: String,
@@ -3301,7 +3029,7 @@ impl KastamonuEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn place_shape_preset_pro_impl(
+    pub fn place_shape_preset_pro(
         &self,
         preset_name: String,
         group_name: String,
@@ -3373,7 +3101,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn save_shape_preset_pro_impl(&self, name: String, group_name: String) -> Result<String, EngineError> {
+    pub fn save_shape_preset_pro(&self, name: String, group_name: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let mut params = serde_json::Map::new();
         params.insert("name".into(), json!(if name.trim().is_empty() { "Özel Şekil" } else { name.trim() }));
@@ -3387,7 +3115,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn reset_shape_presets_pro_impl(&self) -> Result<String, EngineError> {
+    pub fn reset_shape_presets_pro(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -3396,31 +3124,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn list_open_documents_json_impl(&self) -> Result<String, EngineError> {
-        let guard = self.core.lock();
-        let active_idx = guard.session.active_index();
-        let docs: Vec<Value> = guard
-            .session
-            .documents()
-            .iter()
-            .enumerate()
-            .map(|(i, tracked)| {
-                let d = tracked.doc();
-                json!({
-                    "index": i,
-                    "name": d.name,
-                    "width": d.size.width,
-                    "height": d.size.height,
-                    "layerCount": d.layers.len(),
-                    "dirty": tracked.is_dirty(),
-                    "isActive": active_idx == Some(i),
-                })
-            })
-            .collect();
-        Ok(json!({ "activeIndex": active_idx, "documents": docs }).to_string())
-    }
-
-    pub(super) fn list_favorite_fonts_json_impl(&self) -> Result<String, EngineError> {
+    pub fn list_favorite_fonts_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -3429,7 +3133,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn toggle_favorite_font_pro_impl(&self, family: String) -> Result<String, EngineError> {
+    pub fn toggle_favorite_font_pro(&self, family: String) -> Result<String, EngineError> {
         let fam = family.trim();
         if fam.is_empty() {
             return Err(EngineError::InvalidParams { detail: "Yazı tipi adı boş olamaz".into() });
@@ -3442,7 +3146,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn set_warp_grid_size_pro_impl(&self, size: u32) -> Result<DocumentInfo, EngineError> {
+    pub fn set_warp_grid_size_pro(&self, size: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -3454,7 +3158,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn split_warp_grid_pro_impl(&self, mode: String) -> Result<DocumentInfo, EngineError> {
+    pub fn split_warp_grid_pro(&self, mode: String) -> Result<DocumentInfo, EngineError> {
         let cmd = match mode.trim() {
             "horizontal" => "edit.transform.splitWarpHorizontally",
             "vertical" => "edit.transform.splitWarpVertically",
@@ -3477,7 +3181,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn vector_mask_action_pro_impl(&self, action: String) -> Result<DocumentInfo, EngineError> {
+    pub fn vector_mask_action_pro(&self, action: String) -> Result<DocumentInfo, EngineError> {
         let (cmd, params) = match action.as_str() {
             "revealAll" => ("layer.vectorMask.revealAll", json!({})),
             "hideAll" => ("layer.vectorMask.hideAll", json!({})),
@@ -3503,7 +3207,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn edit_vector_mask_props_pro_impl(
+    pub fn edit_vector_mask_props_pro(
         &self,
         density_pct: f32,
         feather_px: f32,
@@ -3525,7 +3229,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn get_vector_mask_info_json_impl(&self) -> Result<String, EngineError> {
+    pub fn get_vector_mask_info_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -3535,7 +3239,7 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })
     }
 
-    pub(super) fn selection_to_work_path_pro_impl(&self, tolerance_px: f32) -> Result<DocumentInfo, EngineError> {
+    pub fn selection_to_work_path_pro(&self, tolerance_px: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -3550,7 +3254,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn selection_to_shape_layer_pro_impl(&self, tolerance_px: f32) -> Result<DocumentInfo, EngineError> {
+    pub fn selection_to_shape_layer_pro(&self, tolerance_px: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -3566,12 +3270,14 @@ impl KastamonuEngine {
     }
 
     /// Lists saved vector path names on the active document for Custom Path Symmetry.
-    pub(super) fn list_saved_paths_pro_impl(&self) -> Result<Vec<String>, EngineError> {
+    pub fn list_saved_paths_pro(&self) -> Result<Vec<String>, EngineError> {
         let guard = self.core.lock();
         let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
         Ok(ds.doc().paths.iter().map(|p| p.name.clone()).collect())
     }
+}
 
+impl KastamonuEngine {
     pub(super) fn build_vector_mask_path_json(shape: &str, cx: f64, cy: f64, rx: f64, ry: f64) -> Value {
         let knots: Vec<Value> = match shape {
             "ellipse" => {

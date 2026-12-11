@@ -7,7 +7,7 @@ use photocraft_raster::Surface;
 use photocraft_algo::liquify::ProxyImage as LiquifyProxyImage;
 use serde_json::{Value, json};
 use super::{EngineCore, KastamonuEngine};
-use super::types::{DocumentInfo, EngineError, HistogramData, HistoryPanelData, LayerThumbnail, LiveAdjustmentSession, LiveFilterSession, ProxyPreviewSession, SampledColorInfo};
+use super::types::{DocumentInfo, EngineError, LayerThumbnail, LiveAdjustmentSession, LiveFilterSession, ProxyPreviewSession};
 use super::helpers::{auto_unlock_background_if_active, collapse_history_since, collect_visible_content_layers, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, normalize_sampler_size, render_layer_thumbnail_from_region, resolve_explicit_target_layer, rollback_history_to};
 
 /// Ensures a 512px alpha- & layer-preserving ProxyPreviewSession exists on `guard`.
@@ -511,29 +511,11 @@ pub(super) fn execute_filter_cmd_with_target(
     }
 }
 
+#[uniffi::export]
 impl KastamonuEngine {
-    pub(super) fn sample_color_hex_impl(&self, x: f32, y: f32) -> Result<String, EngineError> {
-        let mut guard = self.core.lock();
-        let out = guard
-            .session
-            .execute(
-                "document.sampleColor",
-                json!({ "x": x as f64, "y": y as f64, "size": 3 }),
-            )
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        let arr = out
-            .as_array()
-            .filter(|a| a.len() >= 3)
-            .ok_or_else(|| EngineError::CommandFailed { detail: "Geçersiz renk örneği".into() })?;
-        let r = (arr[0].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * 255.0).round() as u8;
-        let g = (arr[1].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * 255.0).round() as u8;
-        let b = (arr[2].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * 255.0).round() as u8;
-        Ok(format!("#{r:02X}{g:02X}{b:02X}"))
-    }
-
     /// Starts a 60 FPS exact-parity alpha- & layer-preserving Proxy Preview (~512px) so EVERY PhotoCraft
     /// adjustment and filter preserves transparency, layers, and selection masks identically to `Uygula`.
-    pub(super) fn begin_proxy_preview_impl(&self) -> Result<(), EngineError> {
+    pub fn begin_proxy_preview(&self) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.live_dab = None;
@@ -591,7 +573,7 @@ impl KastamonuEngine {
     }
 
     /// Resets the live proxy preview back to its clean untouched `base_doc` (used by Reset / Sıfırla).
-    pub(super) fn reset_proxy_preview_impl(&self) -> Result<(), EngineError> {
+    pub fn reset_proxy_preview(&self) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
@@ -611,7 +593,7 @@ impl KastamonuEngine {
 
     /// Starts a 60 FPS multi-layer Proxy Preview (~512px WITHOUT flattening) so Layer Styles (`fx`)
     /// and future per-layer tools preview 100% live and identically to `Uygula` in 2-4ms.
-    pub(super) fn begin_layer_proxy_preview_impl(&self) -> Result<(), EngineError> {
+    pub fn begin_layer_proxy_preview(&self) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.live_dab = None;
@@ -667,159 +649,9 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    /// v2.3.0 Parça 2: Fast 64-bin RGB + Luma histogram & clipping readout.
-    /// Performance Rule #8/#9: Uses the <=1024px proxy when active, or stride-samples the document
-    /// without ever allocating a full 50MP flatten buffer.
-    pub(super) fn get_active_histogram_impl(&self) -> Result<HistogramData, EngineError> {
-        let mut guard = self.core.lock();
-        let mut r_bins = [0u32; 64];
-        let mut g_bins = [0u32; 64];
-        let mut b_bins = [0u32; 64];
-        let mut l_bins = [0u32; 64];
-        let mut total = 0u32;
-        let mut shadow_clip = 0u32;
-        let mut high_clip = 0u32;
-
-        // Prefer active proxy (already <=1024px), otherwise ensure lightweight proxy or flatten small doc
-        let doc = if let Some(ref p) = guard.proxy_preview {
-            p.session.active().map(|ds| Arc::clone(ds.doc()))
-        } else {
-            let need_proxy = guard.session.active().is_some_and(|ds| {
-                let sz = ds.doc().size;
-                sz.width.max(sz.height) > 1024
-            });
-            if need_proxy {
-                let _ = ensure_proxy_preview_locked(&mut guard);
-                guard.proxy_preview.as_ref().and_then(|p| p.session.active().map(|ds| Arc::clone(ds.doc())))
-            } else {
-                guard.session.active().map(|ds| Arc::clone(ds.doc()))
-            }
-        }.ok_or(EngineError::NoActiveDocument)?;
-
-        let flat = photocraft_compose::flatten(doc.as_ref());
-        let w = flat.rect.width().max(0) as usize;
-        let h = flat.rect.height().max(0) as usize;
-        let step = (((w * h) as f32 / 40_000.0).sqrt().ceil() as usize).max(1);
-        let mut y = 0usize;
-        while y < h {
-            let row = y * w;
-            let mut x = 0usize;
-            while x < w {
-                let px = flat.px[row + x];
-                if px[3] > 0.05 {
-                    let r = (px[0].clamp(0.0, 1.0) * 255.0).round() as u32;
-                    let g = (px[1].clamp(0.0, 1.0) * 255.0).round() as u32;
-                    let b = (px[2].clamp(0.0, 1.0) * 255.0).round() as u32;
-                    let l = ((0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2]).clamp(0.0, 1.0) * 255.0).round() as u32;
-                    r_bins[(r >> 2).min(63) as usize] += 1;
-                    g_bins[(g >> 2).min(63) as usize] += 1;
-                    b_bins[(b >> 2).min(63) as usize] += 1;
-                    l_bins[(l >> 2).min(63) as usize] += 1;
-                    if l <= 2 { shadow_clip += 1; }
-                    if l >= 253 { high_clip += 1; }
-                    total += 1;
-                }
-                x += step;
-            }
-            y += step;
-        }
-
-        let norm = |bins: &[u32; 64]| -> Vec<f32> {
-            let peak = bins.iter().copied().max().unwrap_or(1).max(1) as f32;
-            bins.iter().map(|&c| (c as f32 / peak).clamp(0.0, 1.0)).collect()
-        };
-        let denom = total.max(1) as f32;
-        Ok(HistogramData {
-            luma: norm(&l_bins),
-            red: norm(&r_bins),
-            green: norm(&g_bins),
-            blue: norm(&b_bins),
-            shadow_clip_pct: (shadow_clip as f32 * 100.0 / denom).clamp(0.0, 100.0),
-            highlight_clip_pct: (high_clip as f32 * 100.0 / denom).clamp(0.0, 100.0),
-        })
-    }
-
-    /// v2.3.0 Parça 2: Ultra-fast (<0.05ms) 5x5 pixel neighborhood sampler at normalized (0..1) coordinates.
-    /// Powers BOTH HSL Targeted Adjustment Tool (TAT) and Curves Black/Gray/White Eyedropper.
-    pub(super) fn sample_color_at_norm_impl(&self, nx: f32, ny: f32) -> Result<SampledColorInfo, EngineError> {
-        let guard = self.core.lock();
-        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-        let doc = ds.doc();
-        let dw = doc.size.width.max(1) as i32;
-        let dh = doc.size.height.max(1) as i32;
-        let cx = ((nx.clamp(0.0, 1.0) * (dw - 1) as f32).round() as i32).clamp(0, dw - 1);
-        let cy = ((ny.clamp(0.0, 1.0) * (dh - 1) as f32).round() as i32).clamp(0, dh - 1);
-        let x0 = (cx - 2).clamp(0, dw - 1);
-        let y0 = (cy - 2).clamp(0, dh - 1);
-        let x1 = (cx + 3).clamp(x0 + 1, dw);
-        let y1 = (cy + 3).clamp(y0 + 1, dh);
-
-        let mut sr = 0.0f32;
-        let mut sg = 0.0f32;
-        let mut sb = 0.0f32;
-        let mut cnt = 0.0f32;
-
-        if let Some((lid, _)) = find_primary_photo_raster_layer(doc, ds.active_layer()) {
-            if let Some(layer) = doc.layer(lid) {
-                if let LayerContent::Raster(surf) = &layer.content {
-                    let ch = (surf.channels() as usize).max(3);
-                    let data = surf.read_region(Rect { x0, y0, x1, y1 });
-                    let px_count = data.len() / ch;
-                    for i in 0..px_count {
-                        let base = i * ch;
-                        let a = if ch >= 4 { data[base + 3] } else { 1.0 };
-                        if a > 0.05 {
-                            sr += data[base].clamp(0.0, 1.0);
-                            sg += data[base + 1].clamp(0.0, 1.0);
-                            sb += data[base + 2].clamp(0.0, 1.0);
-                            cnt += 1.0;
-                        }
-                    }
-                }
-            }
-        }
-        let (rf, gf, bf) = if cnt > 0.0 { (sr / cnt, sg / cnt, sb / cnt) } else { (0.5, 0.5, 0.5) };
-        let r = (rf * 255.0).round().clamp(0.0, 255.0) as u8;
-        let g = (gf * 255.0).round().clamp(0.0, 255.0) as u8;
-        let b = (bf * 255.0).round().clamp(0.0, 255.0) as u8;
-        let luma = ((0.2126 * rf + 0.7152 * gf + 0.0722 * bf) * 255.0).round().clamp(0.0, 255.0) as u8;
-
-        // Map RGB -> Hue (0..360) -> 8 HSL bands: 0=Red,1=Orange,2=Yellow,3=Green,4=Cyan,5=Blue,6=Purple,7=Magenta
-        let max_c = rf.max(gf).max(bf);
-        let min_c = rf.min(gf).min(bf);
-        let delta = max_c - min_c;
-        let hue = if delta < 1e-4 {
-            0.0
-        } else if (max_c - rf).abs() < 1e-6 {
-            60.0 * (((gf - bf) / delta).rem_euclid(6.0))
-        } else if (max_c - gf).abs() < 1e-6 {
-            60.0 * (((bf - rf) / delta) + 2.0)
-        } else {
-            60.0 * (((rf - gf) / delta) + 4.0)
-        };
-        let hsl_band: u32 = if hue < 20.0 || hue >= 340.0 {
-            0 // Red
-        } else if hue < 45.0 {
-            1 // Orange
-        } else if hue < 75.0 {
-            2 // Yellow
-        } else if hue < 155.0 {
-            3 // Green
-        } else if hue < 200.0 {
-            4 // Cyan
-        } else if hue < 255.0 {
-            5 // Blue
-        } else if hue < 295.0 {
-            6 // Purple
-        } else {
-            7 // Magenta
-        };
-        Ok(SampledColorInfo { r, g, b, luma, hsl_band })
-    }
-
     /// 60 FPS Proxy Preview for PhotoCraft's native Camera Raw develop pipeline
     /// (Exposure, Shadows, Highlights, Vibrance, Temperature, Tint, Clarity, Dehaze).
-    pub(super) fn update_proxy_camera_light_impl(
+    pub fn update_proxy_camera_light(
         &self,
         exposure: f32,
         shadows: f32,
@@ -856,7 +688,7 @@ impl KastamonuEngine {
     }
 
     /// Commits PhotoCraft's native Camera Raw develop pipeline once on the active photo layer.
-    pub(super) fn apply_camera_light_impl(
+    pub fn apply_camera_light(
         &self,
         exposure: f32,
         shadows: f32,
@@ -887,7 +719,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn end_proxy_preview_impl(&self) {
+    pub fn end_proxy_preview(&self) {
         let mut guard = self.core.lock();
         guard.live_text_bounds_doc = None;
         guard.live_text_preview_thumb = None;
@@ -902,7 +734,7 @@ impl KastamonuEngine {
     /// Returns bounds for all visible non-group layers for direct manipulation & Smart Guides.
     /// Sets the live proxy preview max dimension (Yüksek 1280, Orta 768, Düşük 512, Patates 320).
     /// Renders a tiny (e.g. 88px) live thumbnail of the active document with a PhotoCraft filter command applied.
-    pub(super) fn render_filter_pro_thumbnail_impl(
+    pub fn render_filter_pro_thumbnail(
         &self,
         cmd_id: String,
         params_json: String,
@@ -961,7 +793,7 @@ impl KastamonuEngine {
         })
     }
 
-    pub(super) fn begin_live_adjustment_impl(&self, kind: String, params_json: String) -> Result<u64, EngineError> {
+    pub fn begin_live_adjustment(&self, kind: String, params_json: String) -> Result<u64, EngineError> {
         let params: Value = if params_json.trim().is_empty() {
             json!({})
         } else {
@@ -998,7 +830,7 @@ impl KastamonuEngine {
         Ok(layer_id)
     }
 
-    pub(super) fn update_live_adjustment_impl(&self, layer_id: u64, params_json: String) -> Result<(), EngineError> {
+    pub fn update_live_adjustment(&self, layer_id: u64, params_json: String) -> Result<(), EngineError> {
         let mut params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
         if let Some(obj) = params.as_object_mut() {
@@ -1026,14 +858,14 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn commit_live_adjustment_impl(&self) -> Result<(), EngineError> {
+    pub fn commit_live_adjustment(&self) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.live_adjustment = None;
         guard.mark_full_dirty();
         Ok(())
     }
 
-    pub(super) fn cancel_live_adjustment_impl(&self) -> Result<(), EngineError> {
+    pub fn cancel_live_adjustment(&self) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         if let Some(adj) = guard.live_adjustment.take() {
             if adj.has_updated {
@@ -1045,7 +877,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn begin_live_filter_impl(&self) -> Result<(), EngineError> {
+    pub fn begin_live_filter(&self) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
 
@@ -1089,7 +921,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn update_live_filter_impl(&self, command_id: String, params_json: String) -> Result<(), EngineError> {
+    pub fn update_live_filter(&self, command_id: String, params_json: String) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let Some(mut lf) = guard.live_filter.take() else {
             return Ok(());
@@ -1124,7 +956,7 @@ impl KastamonuEngine {
         }
     }
 
-    pub(super) fn commit_live_filter_impl(&self) -> Result<(), EngineError> {
+    pub fn commit_live_filter(&self) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let Some(lf) = guard.live_filter.take() else {
             return Ok(());
@@ -1146,7 +978,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn cancel_live_filter_impl(&self) -> Result<(), EngineError> {
+    pub fn cancel_live_filter(&self) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let Some(lf) = guard.live_filter.take() else {
             return Ok(());
@@ -1164,7 +996,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn get_layer_thumbnail_impl(&self, layer_id: u64, max_dim: u32) -> Result<Option<LayerThumbnail>, EngineError> {
+    pub fn get_layer_thumbnail(&self, layer_id: u64, max_dim: u32) -> Result<Option<LayerThumbnail>, EngineError> {
         let guard = self.core.lock();
         let doc = guard.active_document().ok_or(EngineError::NoActiveDocument)?;
         let Some(layer) = doc.layers.iter().find(|l| l.id.0 == layer_id) else {
@@ -1195,14 +1027,14 @@ impl KastamonuEngine {
     }
 
     /// Instant Before/After compare mode: hides all layers except the original Background (zero undo steps).
-    pub(super) fn set_compare_original_impl(&self, enabled: bool) {
+    pub fn set_compare_original(&self, enabled: bool) {
         let mut guard = self.core.lock();
         guard.compare_original = enabled;
         guard.mark_selection_dirty();
     }
 
     /// Live 60 FPS proxy preview for full Camera RAW Pro JSON parameters (Basic, Detail, 3-Way Color Grading, Calibration, Vignette/Grain).
-    pub(super) fn update_proxy_camera_raw_json_impl(&self, params_json: String) -> Result<(), EngineError> {
+    pub fn update_proxy_camera_raw_json(&self, params_json: String) -> Result<(), EngineError> {
         let params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
         let mut guard = self.core.lock();
@@ -1221,7 +1053,7 @@ impl KastamonuEngine {
     }
 
     /// Commits full Camera RAW Pro JSON parameters to the active layer in 1 clean Undo step.
-    pub(super) fn apply_camera_raw_json_impl(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
+    pub fn apply_camera_raw_json(&self, params_json: String) -> Result<DocumentInfo, EngineError> {
         let params: Value = serde_json::from_str(&params_json)
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
         let mut guard = self.core.lock();
@@ -1234,7 +1066,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn set_effect_target_all_layers_impl(&self, all_layers: bool) -> Result<bool, EngineError> {
+    pub fn set_effect_target_all_layers(&self, all_layers: bool) -> Result<bool, EngineError> {
         let mut guard = self.core.lock();
         guard.effect_target_all_layers = all_layers;
         if guard.proxy_preview.is_some() {
@@ -1244,12 +1076,7 @@ impl KastamonuEngine {
         Ok(all_layers)
     }
 
-    pub(super) fn get_history_panel_data_impl(&self) -> Result<HistoryPanelData, EngineError> {
-        let guard = self.core.lock();
-        Self::build_history_panel_data(&guard)
-    }
-
-    pub(super) fn color_samplers_list_json_impl(&self, sample_size: u32) -> Result<String, EngineError> {
+    pub fn color_samplers_list_json(&self, sample_size: u32) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let sz = normalize_sampler_size(sample_size);
         let val = guard
@@ -1259,7 +1086,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn color_samplers_add_json_impl(&self, x: f32, y: f32, sample_size: u32) -> Result<String, EngineError> {
+    pub fn color_samplers_add_json(&self, x: f32, y: f32, sample_size: u32) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let sz = normalize_sampler_size(sample_size);
         let val = guard
@@ -1269,7 +1096,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn color_samplers_move_json_impl(
+    pub fn color_samplers_move_json(
         &self,
         index: u32,
         x: f32,
@@ -1288,7 +1115,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn color_samplers_delete_json_impl(&self, index: u32) -> Result<String, EngineError> {
+    pub fn color_samplers_delete_json(&self, index: u32) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -1297,7 +1124,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn color_samplers_clear_json_impl(&self) -> Result<String, EngineError> {
+    pub fn color_samplers_clear_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -1308,7 +1135,7 @@ impl KastamonuEngine {
 
     /// Enables or disables non-destructive Color Blindness Soft Proofing (`protanopia`, `deuteranopia`, `off`)
     /// in both the PhotoCraft engine session and the 120 FPS Vulkan GPU blit shader.
-    pub(super) fn set_color_blindness_proof_pro_impl(&self, mode: String) -> Result<String, EngineError> {
+    pub fn set_color_blindness_proof_pro(&self, mode: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let norm = mode.trim().to_ascii_lowercase();
         let (canonical, gpu_code) = match norm.as_str() {
@@ -1342,7 +1169,7 @@ impl KastamonuEngine {
     }
 
     /// Returns the active color blindness proof mode (`off`, `protanopia`, or `deuteranopia`).
-    pub(super) fn get_color_blindness_proof_pro_impl(&self) -> String {
+    pub fn get_color_blindness_proof_pro(&self) -> String {
         let guard = self.core.lock();
         let Some(ds) = guard.session.active() else {
             return "off".to_string();
@@ -1357,7 +1184,9 @@ impl KastamonuEngine {
             _ => "off".to_string(),
         }
     }
+}
 
+impl KastamonuEngine {
     pub(super) fn info_from_locked(&self, guard: &EngineCore) -> Result<DocumentInfo, EngineError> {
         let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
         let doc = ds.doc();

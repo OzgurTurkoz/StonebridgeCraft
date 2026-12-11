@@ -4,11 +4,11 @@ mod types;
 mod helpers;
 mod proxy;
 mod filters;
-mod draw_liquify;
+mod brush_paint;
+mod warp_liquify;
 mod layers;
 mod text_vector;
 mod selection_io;
-mod ffi;
 #[cfg(test)]
 mod tests;
 

@@ -1,0 +1,1258 @@
+use super::test_engine;
+use std::sync::Arc;
+use parking_lot::Mutex;
+use photocraft_color::{ColorMode, PixelFormat, SampleType};
+use photocraft_doc::{Document, LayerContent, LayerId};
+use photocraft_geom::Rect;
+use photocraft_raster::Surface;
+use serde_json::{Value, json};
+use super::super::{EngineCore, KastamonuEngine};
+use super::super::proxy::{ensure_proxy_preview_locked, write_proxy_target_surface};
+use super::super::filters::apply_cast_shadow_on_session;
+
+#[test]
+fn test_v082_proxy_preview_exact_blur_and_hue_saturation() {
+    let eng = test_engine();
+    eng.new_document("proxy".into(), 640, 480).expect("new_document");
+    eng.begin_proxy_preview().expect("begin_proxy_preview");
+    eng.update_proxy_adjustment("hueSaturation".into(), r#"{"hue":0,"saturation":100,"lightness":0}"#.into())
+        .expect("proxy hueSaturation");
+    eng.update_proxy_blur(40.0).expect("proxy blur");
+    eng.update_proxy_sharpen(80.0).expect("proxy sharpen");
+    eng.end_proxy_preview();
+    let info = eng.get_document_info().expect("doc info");
+    assert_eq!((info.width, info.height), (640, 480));
+}
+
+#[test]
+fn test_v095_camera_light_proxy_and_apply_preserves_alpha() {
+    let eng = test_engine();
+    let w = 96u32;
+    let h = 96u32;
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let i = ((y * w + x) * 4) as usize;
+            let inside = (24..72).contains(&x) && (24..72).contains(&y);
+            rgba[i] = if inside { 90 } else { 0 };
+            rgba[i + 1] = if inside { 80 } else { 0 };
+            rgba[i + 2] = if inside { 70 } else { 0 };
+            rgba[i + 3] = if inside { 255 } else { 0 };
+        }
+    }
+    eng.open_rgba_bytes("cam.png".into(), w, h, rgba).expect("open");
+    eng.begin_proxy_preview().expect("begin proxy");
+    eng.update_proxy_camera_light(1.2, 45.0, -30.0, 35.0, 20.0, 0.0, 25.0, 10.0)
+        .expect("proxy camera light");
+    eng.end_proxy_preview();
+    let info = eng
+        .apply_camera_light(1.2, 45.0, -30.0, 35.0, 20.0, 0.0, 25.0, 10.0)
+        .expect("apply camera light");
+    assert_eq!((info.width, info.height), (w, h));
+    // Verify transparent corner stays transparent after Camera Raw develop
+    let guard = eng.core.lock();
+    let doc = guard.active_document().unwrap();
+    let LayerContent::Raster(surf) = &doc.layers[0].content else { panic!("raster") };
+    let corner = surf.read_region(Rect::new(2, 2, 3, 3));
+    assert!(corner[3] < 0.01, "camera light must preserve transparency");
+}
+
+#[test]
+fn test_v099_auto_enhance_tone_color_contrast() {
+    let eng = test_engine();
+    let w = 64u32;
+    let h = 64u32;
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let i = ((y * w + x) * 4) as usize;
+            rgba[i] = (60 + x * 2) as u8;
+            rgba[i + 1] = (70 + y) as u8;
+            rgba[i + 2] = 90;
+            rgba[i + 3] = 255;
+        }
+    }
+    eng.open_rgba_bytes("auto.png".into(), w, h, rgba).expect("open");
+    for mode in ["tone", "color", "contrast"] {
+        let info = eng.apply_auto_enhance(mode.into()).expect("auto enhance");
+        assert_eq!((info.width, info.height), (w, h));
+        let _ = eng.undo().expect("undo auto");
+    }
+}
+
+#[test]
+fn test_v099_cinema_look_vignette_grain_proxy_and_apply() {
+    let eng = test_engine();
+    eng.new_document("cinema".into(), 128, 128).expect("new_document");
+    eng.begin_proxy_preview().expect("begin proxy");
+    eng.update_proxy_cinema_look("tealOrange".into(), 80.0, -35.0, 20.0).expect("proxy cinema");
+    eng.end_proxy_preview();
+    let info = eng.apply_cinema_look("golden".into(), 90.0, -30.0, 15.0).expect("apply cinema");
+    assert_eq!((info.width, info.height), (128, 128));
+}
+
+#[test]
+fn test_v099_motion_and_radial_blur_proxy_and_apply() {
+    let eng = test_engine();
+    eng.new_document("blurs".into(), 128, 128).expect("new_document");
+    eng.begin_proxy_preview().expect("begin proxy");
+    eng.update_proxy_motion_blur(45.0, 24.0).expect("proxy motion");
+    eng.update_proxy_radial_blur(15.0, "zoom".into()).expect("proxy radial");
+    eng.end_proxy_preview();
+    let _ = eng.apply_motion_blur(30.0, 18.0).expect("apply motion");
+    let info = eng.apply_radial_blur(12.0, "spin".into()).expect("apply radial");
+    assert_eq!((info.width, info.height), (128, 128));
+}
+
+#[test]
+fn test_v0995_sample_loupe_patch_returns_crisp_center_pixels() {
+    let eng = test_engine();
+    let w = 64u32;
+    let h = 64u32;
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let i = ((y * w + x) * 4) as usize;
+            rgba[i] = 250;
+            rgba[i + 1] = 20;
+            rgba[i + 2] = 30;
+            rgba[i + 3] = 255;
+        }
+    }
+    eng.open_rgba_bytes("loupe.png".into(), w, h, rgba).expect("open");
+    let patch = eng.sample_loupe_patch(32.0, 32.0, 12.0, 48).expect("loupe patch");
+    assert_eq!((patch.width, patch.height), (48, 48));
+    assert_eq!(patch.rgba.len(), 48 * 48 * 4);
+    let center_idx = (24 * 48 + 24) * 4;
+    assert!(patch.rgba[center_idx] > 230 && patch.rgba[center_idx + 1] < 40, "center pixel must match red photo");
+}
+
+#[test]
+fn test_v110_live_cinema_look_thumbs_returns_7_previews() {
+    let eng = test_engine();
+    eng.new_document("thumbs".into(), 120, 90).expect("new_document");
+    let thumbs = eng.render_cinema_look_thumbs(64).expect("cinema thumbs");
+    assert_eq!(thumbs.len(), 7, "must return all 7 live cinema look preview thumbnails");
+    assert!(thumbs[0].width <= 64 && thumbs[0].height <= 64 && !thumbs[0].rgba.is_empty());
+}
+
+#[test]
+fn test_v120_filter_gallery_live_thumbs_returns_10_previews() {
+    let eng = test_engine();
+    eng.new_document("gal_thumbs".into(), 96, 72).expect("new_document");
+    let thumbs = eng.render_filter_gallery_thumbs(64).expect("gallery thumbs");
+    assert_eq!(thumbs.len(), 10, "must return Orijinal + 9 live filter preview thumbnails");
+    assert!(thumbs[0].width <= 64 && !thumbs[0].rgba.is_empty());
+}
+
+#[test]
+fn test_reset_proxy_preview_restores_original_pixels() {
+    let eng = KastamonuEngine::from_shared(Arc::new(Mutex::new(EngineCore::new())));
+    eng.new_document("Test".into(), 64, 64).unwrap();
+    eng.begin_proxy_preview().unwrap();
+    eng.update_proxy_adjustment("posterize".into(), r#"{"levels":3}"#.into()).unwrap();
+    eng.reset_proxy_preview().unwrap();
+    let g = eng.core.lock();
+    let proxy = g.proxy_preview.as_ref().expect("proxy must remain active after reset");
+    let cur = proxy.session.active().unwrap().doc();
+    assert_eq!(cur.layers.len(), proxy.base_doc.layers.len(), "reset_proxy_preview must restore exact original layer stack");
+}
+
+#[test]
+fn test_v160_lens_correction_proxy_and_apply() {
+    let eng = test_engine();
+    let rgba = vec![100u8, 150, 200, 255].repeat(48 * 48);
+    eng.open_rgba_bytes("lens.png".into(), 48, 48, rgba).unwrap();
+    eng.begin_proxy_preview().unwrap();
+    eng.update_proxy_lens_correction(-25.0, -15.0, 10.0, -10.0, 5.0, 0.0).unwrap();
+    let info = eng.apply_lens_correction(-25.0, -15.0, 10.0, -10.0, 5.0, 0.0).unwrap();
+    assert!(info.can_undo);
+}
+
+#[test]
+fn test_v160_rgb_curves_and_three_tone_color_balance() {
+    let eng = test_engine();
+    let rgba = vec![120u8, 120, 120, 255].repeat(32 * 32);
+    eng.open_rgba_bytes("rgb_cb.png".into(), 32, 32, rgba).unwrap();
+    let c_info = eng.apply_adjustment_once(
+        "curves".into(),
+        r#"{"points":[[0,0],[128,128],[255,255]],"red":[[0,0],[128,160],[255,255]],"green":[[0,0],[128,128],[255,255]],"blue":[[0,0],[128,96],[255,255]]}"#.into(),
+    ).unwrap();
+    assert!(c_info.can_undo);
+    let cb_info = eng.apply_adjustment_once(
+        "colorBalance".into(),
+        r#"{"shadows":[-20,0,25],"midtones":[10,-5,0],"highlights":[25,5,-20],"preserveLuminosity":true}"#.into(),
+    ).unwrap();
+    assert!(cb_info.can_undo);
+}
+
+#[test]
+fn test_v170_red_eye_removal_click() {
+    let eng = test_engine();
+    let mut rgba = vec![200u8, 170, 150, 255].repeat(64 * 64);
+    for y in 26..38 {
+        for x in 26..38 {
+            let dx = x as i32 - 32;
+            let dy = y as i32 - 32;
+            if dx * dx + dy * dy <= 25 {
+                let i = (y * 64 + x) * 4;
+                rgba[i] = 230; rgba[i+1] = 20; rgba[i+2] = 20;
+            }
+        }
+    }
+    eng.open_rgba_bytes("redeye.png".into(), 64, 64, rgba).unwrap();
+    let info = eng.apply_red_eye(32.0, 32.0, 50.0, 60.0).unwrap();
+    assert!(info.can_undo);
+}
+
+#[test]
+fn test_v182_modify_expand_contract_border_grow_similar() {
+    let eng = test_engine();
+    let rgba = vec![100u8, 150, 200, 255].repeat(64 * 64);
+    eng.open_rgba_bytes("modsel.png".into(), 64, 64, rgba).unwrap();
+    eng.select_rect(20, 20, 20, 20, false, "replace".into()).unwrap();
+    eng.modify_selection("expand".into(), 4.0).unwrap();
+    eng.modify_selection("contract".into(), 2.0).unwrap();
+    eng.modify_selection("border".into(), 3.0).unwrap();
+    eng.modify_selection("smooth".into(), 2.0).unwrap();
+    eng.grow_or_similar_selection(false, 32.0, true).unwrap();
+    eng.grow_or_similar_selection(true, 32.0, true).unwrap();
+    assert!(eng.get_selection_bounds().is_some());
+}
+
+#[test]
+fn test_v230_parca2_all_adjustments_real_pixel_diff() {
+    let cases: &[(&str, &str)] = &[
+        ("levels", r#"{"inBlack":20,"gamma":1.2,"inWhite":220,"outBlack":15,"outWhite":240,"red":{"inBlack":10,"gamma":1.3,"inWhite":230,"outBlack":0,"outWhite":255}}"#),
+        ("curves", r#"{"points":[[0,0],[40,25],[90,115],[150,180],[210,235],[255,255]],"red":[[0,0],[128,165],[255,255]],"green":[[0,0],[255,255]],"blue":[[0,0],[128,95],[255,255]]}"#),
+        ("colorBalance", r#"{"shadows":[25,-15,10],"midtones":[15,5,-20],"highlights":[-10,10,20],"preserveLuminosity":false}"#),
+        ("blackWhite", r##"{"reds":120,"yellows":80,"greens":20,"cyans":40,"blues":-20,"magentas":60,"tint":true,"tintColor":"#D9B88C"}"##),
+        ("photoFilter", r##"{"color":"#EC8A00","density":45,"preserveLuminosity":true}"##),
+        ("selectiveColor", r#"{"method":"relative","reds":[20,-10,30,5],"neutrals":[-10,5,10,0]}"#),
+        ("channelMixer", r#"{"red":[110,-10,0,0],"green":[10,90,0,0],"blue":[0,15,85,0],"monochrome":false}"#),
+        ("gradientMap", r##"{"stops":[[0.0,"#141B3A"],[0.5,"#B84A39"],[1.0,"#F7D488"]],"reverse":false,"dither":false}"##),
+    ];
+
+    for &(kind, json_str) in cases {
+        let eng = test_engine();
+        let mut rgba = Vec::with_capacity(48 * 48 * 4);
+        for y in 0..48u8 {
+            for x in 0..48u8 {
+                rgba.extend_from_slice(&[
+                    60u8.saturating_add(x * 3),
+                    50u8.saturating_add(y * 3),
+                    80u8.saturating_add((x + y) * 2),
+                    255,
+                ]);
+            }
+        }
+        eng.open_rgba_bytes(format!("{kind}.png"), 48, 48, rgba).unwrap();
+        let before = {
+            let g = eng.core.lock();
+            photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+        };
+        let info = eng.apply_adjustment_once(kind.into(), json_str.into()).unwrap();
+        assert!(info.can_undo, "{kind} must be undoable");
+        let after = {
+            let g = eng.core.lock();
+            photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+        };
+        let diff_px = before.iter().zip(after.iter()).filter(|(a, b)| {
+            (a[0] - b[0]).abs() > 0.01 || (a[1] - b[1]).abs() > 0.01 || (a[2] - b[2]).abs() > 0.01
+        }).count();
+        assert!(diff_px > 100, "{kind} must visibly mutate pixels (got diff_px={diff_px})");
+    }
+}
+
+#[test]
+fn test_v260_parca5_filter_studio_pro_real_pixels() {
+    let eng = test_engine();
+    let mut rgba = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64u8 {
+        for x in 0..64u8 {
+            let base = if (x / 8 + y / 8) % 2 == 0 { 190u8 } else { 55u8 };
+            let jitter = ((x.wrapping_mul(13) ^ y.wrapping_mul(7)) % 24) as u8;
+            let c = base.saturating_add(jitter);
+            rgba.extend_from_slice(&[c, c.saturating_sub(20), 255u8.saturating_sub(c), 255]);
+        }
+    }
+    eng.open_rgba_bytes("p5_filters.png".into(), 64, 64, rgba).unwrap();
+
+    for (cmd, params) in [
+        ("filter.blur.surfaceBlur", r#"{"radius":4,"threshold":40}"#),
+        ("filter.sharpen.unsharpMask", r#"{"amount":120,"radius":2,"threshold":0}"#),
+        ("filter.sharpen.smartSharpen", r#"{"amount":120,"radius":2,"reduceNoise":15}"#),
+        ("filter.other.highPass", r#"{"radius":4}"#),
+        ("filter.noise.addNoise", r#"{"amount":25,"distribution":"gaussian","monochromatic":true}"#),
+        ("filter.noise.median", r#"{"radius":2}"#),
+        ("filter.stylize.findEdges", r#"{}"#),
+        ("filter.stylize.solarize", r#"{}"#),
+        ("filter.render.clouds", r#"{}"#),
+        ("filter.other.offset", r#"{"horizontal":12,"vertical":8,"undefinedAreas":"wrap"}"#),
+        ("filter.stylize.wind", r#"{"method":"wind","direction":"fromRight"}"#),
+        ("image.adjustments.hdrToning", r#"{"strength":1.5,"detail":40,"saturation":20}"#),
+    ] {
+        eng.update_proxy_filter_pro(cmd.into(), params.into()).unwrap();
+        let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        eng.apply_filter_pro(cmd.into(), params.into()).unwrap();
+        let after = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        let diff = before.iter().zip(after.iter()).filter(|(a, b)| (a[0] - b[0]).abs() > 0.02 || (a[1] - b[1]).abs() > 0.02).count();
+        assert!(diff > 20, "Filter {cmd} must mutate pixels (diff={diff})");
+        eng.undo().unwrap();
+    }
+}
+
+#[test]
+fn test_v280_parca7_gallery_artistic_filters_real_pixels() {
+    let eng = test_engine();
+    let mut rgba = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64u8 {
+        for x in 0..64u8 {
+            let r = (x.wrapping_mul(4)).saturating_add((y / 4) * 3);
+            let g = (y.wrapping_mul(4)).saturating_add(((x ^ y) % 32));
+            let b = 255u8.saturating_sub(r / 2);
+            rgba.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    eng.open_rgba_bytes("p7_gal.png".into(), 64, 64, rgba).unwrap();
+
+    for cmd in [
+        "filter.gallery.dryBrush",
+        "filter.gallery.filmGrain",
+        "filter.gallery.neonGlow",
+        "filter.gallery.posterEdges",
+        "filter.gallery.crosshatch",
+        "filter.gallery.charcoal",
+        "filter.gallery.stainedGlass",
+        "filter.gallery.mosaicTiles",
+    ] {
+        eng.update_proxy_filter_pro(cmd.into(), "{}".into()).unwrap();
+        let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        eng.apply_filter_pro(cmd.into(), "{}".into()).unwrap();
+        let after = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        let diff = before.iter().zip(after.iter()).filter(|(a, b)| (a[0] - b[0]).abs() > 0.02 || (a[1] - b[1]).abs() > 0.02).count();
+        assert!(diff > 20, "Gallery filter {cmd} must mutate pixels (diff={diff})");
+        eng.undo().unwrap();
+    }
+}
+
+#[test]
+fn test_v280_parca7_render_lighting_relight_tree_frame_fibers() {
+    let eng = test_engine();
+    let mut rgba = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64u8 {
+        for x in 0..64u8 {
+            rgba.extend_from_slice(&[60u8.saturating_add(x * 2), 90u8.saturating_add(y * 2), 140, 255]);
+        }
+    }
+    eng.open_rgba_bytes("p7_ren.png".into(), 64, 64, rgba).unwrap();
+
+    for (cmd, params) in [
+        ("filter.render.lightingEffects", "{}"),
+        ("filter.render.relight", "{}"),
+        ("filter.render.fibers", "{}"),
+        ("filter.render.differenceClouds", "{}"),
+        ("filter.render.tree", "{}"),
+        ("filter.render.pictureFrame", "{}"),
+    ] {
+        eng.update_proxy_filter_pro(cmd.into(), params.into()).unwrap();
+        let before = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        eng.apply_filter_pro(cmd.into(), params.into()).unwrap();
+        let after = { let g = eng.core.lock(); photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone() };
+        let diff = before.iter().zip(after.iter()).filter(|(a, b)| (a[0] - b[0]).abs() > 0.02 || (a[1] - b[1]).abs() > 0.02).count();
+        assert!(diff > 15, "Render filter {cmd} must mutate pixels (diff={diff})");
+        eng.undo().unwrap();
+    }
+}
+
+#[test]
+fn test_a3_render_filter_pro_thumbnail_produces_valid_88px_preview() {
+    let eng = test_engine();
+    eng.new_document("a3_thumb".into(), 320, 240).expect("new_document");
+    let t = eng
+        .render_filter_pro_thumbnail("filter.gallery.dryBrush".into(), "{}".into(), 88)
+        .expect("render_filter_pro_thumbnail");
+    assert_eq!(t.width, 88);
+    assert_eq!(t.height, 66);
+    assert_eq!(t.rgba.len(), (88 * 66 * 4) as usize);
+}
+
+#[test]
+fn test_p8_extract_dominant_palette_returns_valid_hex_colors() {
+    let eng = test_engine();
+    eng.new_document("p8_pal".into(), 128, 128).expect("new_document");
+    let _ = eng.select_rect(0, 0, 64, 128, false, "replace".into()).expect("sel");
+    let _ = eng.fill_selection_pixels("#FF2200".into()).expect("fill");
+    let _ = eng.select_deselect().expect("desel");
+    let pal = eng.extract_dominant_palette(5).expect("palette");
+    assert!(!pal.is_empty());
+    assert!(pal.iter().all(|h| h.starts_with('#') && h.len() == 7));
+}
+
+#[test]
+fn test_v2910_color_to_alpha_cast_shadow_light_wrap_and_tilt_iris() {
+    let eng = test_engine();
+    eng.new_document("manip.png".into(), 96, 96).unwrap();
+    let layers = eng.add_layer("Subject".into()).unwrap();
+    let lid = layers.iter().find(|l| l.name == "Subject").unwrap().id;
+    eng.select_layer(lid).unwrap();
+    let _ = eng.select_rect(24, 24, 48, 48, false, "replace".into()).unwrap();
+    let _ = eng.fill_selection_pixels("#E11D48".into()).unwrap();
+    let _ = eng.select_deselect().unwrap();
+
+    eng.update_proxy_color_to_alpha_pro("#FFFFFF".into(), 0.0, 1.0).unwrap();
+    let i1 = eng.apply_color_to_alpha_pro("#FFFFFF".into(), 0.0, 1.0).unwrap();
+    assert!(i1.can_undo);
+
+    eng.update_proxy_cast_shadow_pro(25.0, 55.0, 8.0, 0.55, 0.0).unwrap();
+    let i2 = eng.apply_cast_shadow_pro(25.0, 55.0, 8.0, 0.55, 0.0).unwrap();
+    assert!(i2.layer_count >= 3 && i2.can_undo);
+
+    eng.update_proxy_light_wrap_pro(10.0, 0.45).unwrap();
+    let i3 = eng.apply_light_wrap_pro(10.0, 0.45).unwrap();
+    assert!(i3.can_undo);
+
+    eng.update_proxy_tilt_iris_pro("tiltShift".into(), 48.0, 48.0, 24.0, 24.0, 0.0, 12.0, 0.4).unwrap();
+    let i4 = eng.apply_tilt_iris_pro("irisBlur".into(), 48.0, 48.0, 24.0, 24.0, 0.0, 12.0, 0.4).unwrap();
+    assert!(i4.can_undo);
+}
+
+#[test]
+fn test_v295_proxy_vanishing_point_live_preview_modifies_proxy_pixels() {
+    let eng = test_engine();
+    eng.new_document("vp_proxy".into(), 200, 200).expect("new_document");
+    let layers = eng.add_layer("Logo".into()).expect("add logo");
+    let logo_id = layers.iter().find(|l| l.name == "Logo").expect("logo_id").id;
+    eng.select_layer(logo_id).expect("sel logo");
+    let _ = eng.select_rect(10, 10, 80, 80, false, "replace".into()).expect("rect");
+    let _ = eng.fill_selection_pixels("#E11D48".into()).expect("fill");
+    let _ = eng.select_deselect().expect("desel");
+
+    let vp_json = format!(
+        r#"{{"planes":[{{"corners":[[30,40],[170,25],[175,165],[35,175]]}}],"paste":[{{"plane":0,"layer":{},"at":[0.2,0.2],"width":0.6}}],"newLayer":true}}"#,
+        logo_id
+    );
+    eng.update_proxy_vanishing_point(vp_json).expect("proxy vp");
+    let guard = eng.core.lock();
+    let proxy = guard.proxy_preview.as_ref().expect("proxy active");
+    let pdoc = proxy.session.active().expect("proxy doc").doc();
+    assert!(pdoc.layers.len() >= 3, "proxy VP with newLayer=true must show live pasted layer");
+}
+
+#[test]
+fn test_v2914_fast_cached_tilt_iris_and_bilinear_warp_proxy() {
+    let eng = test_engine();
+    eng.new_document("perf_test.png".into(), 160, 160).unwrap();
+    // First call builds blur cache; second call with moved focus center reuses cached blur
+    eng.update_proxy_tilt_iris_pro("tiltShift".into(), 80.0, 80.0, 40.0, 30.0, 0.0, 24.0, 0.5).unwrap();
+    eng.update_proxy_tilt_iris_pro("tiltShift".into(), 80.0, 95.0, 40.0, 30.0, 15.0, 24.0, 0.6).unwrap();
+    eng.update_proxy_tilt_iris_pro("irisBlur".into(), 70.0, 75.0, 35.0, 35.0, 0.0, 32.0, 0.4).unwrap();
+    eng.end_proxy_preview();
+}
+
+#[test]
+fn test_v2918_cached_local_light_and_fs_proxy_and_quality_cap() {
+    let eng = test_engine();
+    eng.new_document("perf_v2918.png".into(), 600, 600).unwrap();
+    // Potato quality cap (256px) must cap 384px proxy to 256px
+    eng.set_proxy_quality(256);
+    eng.update_proxy_local_light_mask_pro(
+        "radial".into(), 0.5, 0.5, 0.8, 0.5, 0.4, false, 0.5, 0.2, 0.1, 0.1, 0.5
+    ).unwrap();
+    // Second call moves handle and reuses clarity_blur_cache without re-flattening
+    eng.update_proxy_local_light_mask_pro(
+        "radial".into(), 0.4, 0.4, 0.7, 0.4, 0.4, false, 0.5, 0.2, 0.1, 0.1, 0.5
+    ).unwrap();
+    // Frequency separation preview reuses base_rgba & fs_blur_cache across mode switches
+    eng.update_proxy_frequency_separation_pro(6.0, "low".into()).unwrap();
+    eng.update_proxy_frequency_separation_pro(6.0, "high".into()).unwrap();
+    eng.update_proxy_frequency_separation_pro(6.0, "combined".into()).unwrap();
+    eng.end_proxy_preview();
+}
+
+#[test]
+fn test_v2926_parca3_actions_atn_faces_and_color_samplers() {
+    let eng = test_engine();
+    eng.new_document("parca3.png".into(), 200, 200).unwrap();
+
+    // 1) Actions record -> execute command -> stop -> get -> toggle -> play -> export .atn -> import .atn
+    let _ = eng.actions_new_set("OzelSet".into()).unwrap();
+    let rec = eng.actions_record_start("HizliEfekt".into(), "OzelSet".into(), false).unwrap();
+    assert!(rec.contains("HizliEfekt"));
+    eng.add_layer("MakroKatman".into()).unwrap();
+    let stopped = eng.actions_record_stop().unwrap();
+    assert!(stopped.contains("HizliEfekt"));
+
+    let list_a = eng.actions_list_json().unwrap();
+    assert!(list_a.contains("HizliEfekt"));
+    let get_a = eng.actions_get_json("HizliEfekt".into()).unwrap();
+    assert!(get_a.contains("steps"));
+
+    let atn_bytes = eng.actions_export_atn_bytes("OzelSet".into()).unwrap();
+    assert!(atn_bytes.len() > 8, "exported .atn must be non-empty");
+    let imp_a = eng.actions_import_atn_bytes(atn_bytes, "IthalSet".into(), false).unwrap();
+    assert!(imp_a.contains("actions") || imp_a.contains("sets"));
+
+    let played = eng.actions_play("HizliEfekt".into(), 0, true).unwrap();
+    assert!(played.contains("HizliEfekt"));
+    let dup = eng.actions_duplicate("HizliEfekt".into()).unwrap();
+    assert!(dup.contains("action"));
+    let _ = eng.actions_rename("HizliEfekt".into(), "HizliEfekt2".into()).unwrap();
+    let _ = eng.actions_delete("HizliEfekt2".into(), -1).unwrap();
+
+    // 2) Offline AI Face Detection (returns valid JSON on plain canvas) + Portrait Retouch single-step Undo
+    let faces_json = eng.detect_faces_json(0.5, true).unwrap();
+    assert!(faces_json.contains("faces"));
+    let layers_before = eng.get_layers().unwrap().len();
+    let _ = eng.apply_face_portrait_pro(
+        vec![40.0, 40.0, 100.0, 120.0],
+        vec![70.0, 82.0, 110.0, 82.0, 90.0, 105.0, 74.0, 132.0, 106.0, 132.0],
+        60.0,
+        40.0,
+        35.0,
+        25.0,
+    ).unwrap();
+    assert_eq!(eng.get_layers().unwrap().len(), layers_before + 1);
+    eng.undo().unwrap();
+    assert_eq!(eng.get_layers().unwrap().len(), layers_before, "portrait retouch must undo in 1 step");
+
+    // 3) Persistent Color Samplers (add, move, list with sample size, real RGB array check, delete, clear)
+    let _ = eng.select_rect(10, 10, 60, 60, false, "replace".into()).unwrap();
+    let _ = eng.fill_selection_pixels("#FF0000".into()).unwrap();
+    let _ = eng.select_deselect().unwrap();
+    let s1 = eng.color_samplers_add_json(25.0, 35.0, 5).unwrap();
+    assert!(s1.contains("rgb") && s1.contains("cmyk"));
+    let s2 = eng.color_samplers_add_json(80.0, 90.0, 11).unwrap();
+    assert!(s2.contains("number"));
+    let moved = eng.color_samplers_move_json(0, 40.0, 40.0, 3).unwrap();
+    assert!(moved.contains("40"));
+    let listed = eng.color_samplers_list_json(5).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&listed).unwrap();
+    let rgb_arr = parsed["samplers"][0]["rgb"].as_array().expect("rgb must be a JSON array [r,g,b]");
+    assert_eq!(rgb_arr.len(), 3);
+    assert!(rgb_arr[0].as_i64().unwrap_or(0) >= 250, "red channel must reflect painted #FF0000: {:?}", rgb_arr);
+    assert!(rgb_arr[1].as_i64().unwrap_or(255) <= 5, "green channel must reflect painted #FF0000: {:?}", rgb_arr);
+    assert!(rgb_arr[2].as_i64().unwrap_or(255) <= 5, "blue channel must reflect painted #FF0000: {:?}", rgb_arr);
+    let _ = eng.color_samplers_delete_json(1).unwrap();
+    let cleared = eng.color_samplers_clear_json().unwrap();
+    assert!(cleared.contains("remaining"));
+}
+
+#[test]
+fn test_v2938_parca8_notes_variables_channels_trap() {
+    let eng = test_engine();
+    eng.new_document("parca8".into(), 160, 160).expect("new_doc");
+
+    // 1) Notes: add -> list -> update -> delete
+    let _ = eng.add_note_pro(20.0, 30.0, "Logo ortalanacak".into(), "Tasarimci".into(), "#FFF59D".into()).expect("add note");
+    let n_list = eng.list_notes_json().expect("list notes");
+    assert!(n_list.contains("Logo ortalanacak"));
+    let _ = eng.update_note_pro(0, "Logo ortalandi".into(), "Tasarimci".into(), "#A7F3D0".into()).expect("update note");
+    let n_list2 = eng.list_notes_json().expect("list notes 2");
+    assert!(n_list2.contains("Logo ortalandi"));
+    let _ = eng.delete_note_pro(Some(0)).expect("delete note");
+
+    // 2) Variables & Data Sets: define -> save dataset -> apply dataset
+    let _ = eng.add_or_edit_text_layer(
+        None, "Merhaba".into(), 80.0, 80.0, 32.0, "#111111".into(), "center".into(),
+        String::new(), false, false, false, false, "normal".into(), 100.0, 100.0, 0.0, 1.2,
+        false, "none".into(), 0.0, 0.0, 0.0
+    ).expect("text layer");
+    let layers = eng.get_layers().expect("layers");
+    let txt_id = layers.iter().find(|l| l.is_text).expect("text").id;
+    let _ = eng.define_variable_pro("Baslik".into(), txt_id, "textReplacement".into()).expect("define var");
+    let _ = eng.save_variable_dataset_pro("Set1".into(), "Baslik".into(), "text".into(), "Kampanya 2026".into()).expect("save ds");
+    let v_list = eng.list_variables_json().expect("list vars");
+    assert!(v_list.contains("Baslik") && v_list.contains("Set1"));
+    let _ = eng.apply_variable_dataset_pro("Set1".into()).expect("apply ds");
+
+    // 3) Channels: list -> new alpha -> new spot -> load selection -> delete -> split -> multichannel
+    let ch_list = eng.list_channels_json().expect("ch list");
+    assert!(ch_list.contains("Red") || ch_list.contains("channels"));
+    let _ = eng.new_alpha_channel_pro("Alfa1".into(), false).expect("new alpha");
+    let _ = eng.new_spot_channel_pro("PantoneKirmizi".into(), "#E11D48".into(), 50.0).expect("new spot");
+    let _ = eng.load_channel_as_selection_pro("Alfa1".into(), false).expect("load sel");
+    let _ = eng.delete_channel_pro("Alfa1".into()).expect("del alpha");
+    let orig_layers_before = eng.get_layers().expect("orig layers before").len();
+    assert!(orig_layers_before >= 2, "Expected multi-layer doc before split");
+    let _ = eng.split_channels_pro().expect("split channels");
+    let _ = eng.switch_document_tab_pro(0).expect("switch back to orig tab");
+    assert_eq!(eng.get_layers().expect("orig layers after").len(), orig_layers_before, "Original multi-layer tab must remain untouched after split_channels_pro");
+
+    // 4) Multichannel conversion & CMYK Trap
+    let eng2 = test_engine();
+    eng2.new_document("parca8_cmyk".into(), 64, 64).expect("cmyk doc");
+    let _ = eng2.core.lock().session.execute("image.mode.cmyk", json!({})).expect("to cmyk");
+    let _ = eng2.apply_trap_pro(2).expect("trap cmyk");
+    let _ = eng2.convert_multichannel_pro().expect("multichannel");
+}
+
+#[test]
+fn test_v2943_mobile_pack2_gallery_stack_flame_proof() {
+    let eng = test_engine();
+    eng.new_document("mobile_pack2".into(), 96, 96).expect("new_doc");
+    // Paint a colorful rect so artistic filters have real edges & color contrast
+    let _ = eng.select_rect(16, 16, 64, 64, false, "replace".into()).expect("sel");
+    let _ = eng.fill_selection_pixels("#E11D48".into()).expect("fill");
+    let _ = eng.select_deselect().expect("desel");
+
+    // 1. Multi-effect stacked Filter Gallery (`filter.filterGallery`)
+    let stack_json = json!({
+        "effects": [
+            { "filter": "dryBrush", "params": {}, "visible": true },
+            { "filter": "filmGrain", "params": { "grain": 6, "intensity": 8 }, "visible": true }
+        ]
+    }).to_string();
+    let _ = eng.apply_filter_pro("filter.filterGallery".into(), stack_json).expect("gallery stack");
+
+    // 2. Flame generator with custom parameters on a new layer
+    let before_layers = eng.get_layers().expect("layers").len();
+    let flame_json = json!({
+        "flameType": "candleLight",
+        "flameStyle": "violent",
+        "length": 120,
+        "width": 36,
+        "turbulent": 40,
+        "opacity": 85,
+        "useCustomColor": true,
+        "color": "#38BDF8",
+        "newLayer": true
+    }).to_string();
+    let _ = eng.apply_filter_pro("filter.render.flame".into(), flame_json).expect("flame");
+    assert_eq!(eng.get_layers().expect("layers").len(), before_layers + 1);
+
+    // 3. Color Blindness Proofing (Protanopia -> Deuteranopia -> Off)
+    assert_eq!(eng.get_color_blindness_proof_pro(), "off");
+    assert_eq!(eng.set_color_blindness_proof_pro("protanopia".into()).expect("protan"), "protanopia");
+    assert_eq!(eng.get_color_blindness_proof_pro(), "protanopia");
+    assert_eq!(eng.set_color_blindness_proof_pro("deuteranopia".into()).expect("deutan"), "deuteranopia");
+    assert_eq!(eng.get_color_blindness_proof_pro(), "deuteranopia");
+    assert_eq!(eng.set_color_blindness_proof_pro("off".into()).expect("off"), "off");
+    assert_eq!(eng.get_color_blindness_proof_pro(), "off");
+
+    // 4. Saved paths list starts empty on fresh doc
+    assert!(eng.list_saved_paths_pro().expect("paths").is_empty());
+}
+
+#[test]
+fn test_v2947_tool_registry_reachability_and_no_orphans() {
+    let reg_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../android/app/src/main/java/com/kastamonushop/app/ToolRegistryV2.kt");
+    let src = std::fs::read_to_string(&reg_path)
+        .unwrap_or_else(|e| panic!("Failed to read ToolRegistryV2.kt at {:?}: {e}", reg_path));
+
+    // 1. Collect all StudioToolSpec id = "..." values and assert uniqueness
+    let needle = "id = \"";
+    let mut ids = std::collections::HashSet::new();
+    let list_start = src.find("val allTools: List<StudioToolSpec> = listOf(").expect("allTools list missing");
+    let mut cursor = &src[list_start..];
+    while let Some(pos) = cursor.find("StudioToolSpec(") {
+        cursor = &cursor[pos + "StudioToolSpec(".len()..];
+        let id_pos = cursor.find(needle).expect("StudioToolSpec missing id");
+        let after_id = &cursor[id_pos + needle.len()..];
+        let end_q = after_id.find('"').expect("unterminated id string");
+        let id = &after_id[..end_q];
+        assert!(!id.is_empty(), "ToolRegistryV2 contains an empty tool id");
+        assert!(ids.insert(id.to_string()), "Duplicate ToolRegistryV2 tool id: {id}");
+    }
+    assert!(ids.len() >= 130, "Expected at least 130 registered tools, found {}", ids.len());
+
+    // 2. Assert critical panels & tools can never be silently dropped from ToolRegistryV2
+    for required in [
+        "LIGHT_DISTORT_EDIT",
+        "FILTER_GALLERY_EDIT",
+        "ART_GALLERY_PRO_EDIT",
+        "RENDER_STUDIO_PRO_EDIT",
+        "PATTERN_STAMP",
+        "PERSPECTIVE_CROP_EDIT",
+        "smartPortraitBlur",
+        r#"id = "light_distort""#,
+        r#"id = "filter_gallery""#,
+        r#"id = "smart_portrait_blur""#,
+        r#"id = "remove_bg_pro""#,
+        r#"id = "paint_eraser""#,
+        r#"id = "proof_protanopia_pro""#,
+        r#"id = "proof_deuteranopia_pro""#,
+        r#"id = "duplicate_doc_pro""#,
+        r#"id = "isolate_layer_pro""#,
+        r#"id = "purge_history_ram_pro""#,
+        r#"id = "reselect_pro""#,
+        r#"id = "layer_via_cut_pro""#,
+        r#"id = "copy_merged_pro""#,
+        r#"id = "define_brush_selection_pro""#,
+    ] {
+        assert!(
+            src.contains(required),
+            "REGRESSION: Required feature `{required}` is missing from ToolRegistryV2.kt!"
+        );
+    }
+}
+
+#[test]
+fn test_v2952_art_filter_gallery_catalog_and_params() {
+    let eng = test_engine();
+    eng.new_document("art_gallery_params".into(), 96, 96).expect("new_doc");
+    // Paint a colorful gradient/stroke so filters have rich pixel content to transform
+    let pts_json = json!([[8.0, 16.0], [48.0, 48.0], [88.0, 80.0]]).to_string();
+    eng.apply_bezier_path_pro(pts_json, false, "stroke".into(), 22.0, "#E11D48".into())
+        .expect("seed stroke");
+
+    // 1. Verify upstream catalogue exposes all 6 categories and all 47 filters with non-empty params
+    let cat_json = eng.get_art_filter_gallery_catalog_json().expect("catalog json");
+    let cat: Value = serde_json::from_str(&cat_json).expect("valid json");
+    let cats = cat["categories"].as_array().expect("categories array");
+    let filters = cat["filters"].as_array().expect("filters array");
+    assert_eq!(cats.len(), 6, "must expose all 6 gallery categories");
+    assert_eq!(filters.len(), 47, "must expose all 47 gallery filters");
+    for f in filters {
+        assert!(!f["key"].as_str().unwrap_or("").is_empty());
+        assert!(f["command"].as_str().unwrap_or("").starts_with("filter.gallery."));
+        assert!(f["params"].as_str().unwrap_or("").starts_with('{'));
+    }
+
+    // 2. Single filter with Range + Choice params (Paint Daubs)
+    let before = eng.export_document_bytes("png".into()).expect("before png");
+    eng.apply_filter_pro(
+        "filter.gallery.paintDaubs".into(),
+        json!({"brushSize": 18, "sharpness": 12, "brushType": "sparkle"}).to_string(),
+    )
+    .expect("paintDaubs with custom params");
+    let after_daubs = eng.export_document_bytes("png".into()).expect("after daubs");
+    assert_ne!(before, after_daubs, "paintDaubs with params must modify pixels");
+
+    // 3. Single filter with Color + Range params (Neon Glow)
+    eng.apply_filter_pro(
+        "filter.gallery.neonGlow".into(),
+        json!({"glowSize": 12, "glowBrightness": 30, "glowColor": "#FF2D95"}).to_string(),
+    )
+    .expect("neonGlow with custom color");
+
+    // 4. Single filter with Bool + Choice + Range params (Texturizer)
+    eng.apply_filter_pro(
+        "filter.gallery.texturizer".into(),
+        json!({"texture": "brick", "scaling": 140, "relief": 25, "light": "topLeft", "invert": true}).to_string(),
+    )
+    .expect("texturizer with bool+choice+range");
+
+    // 5. Multi-effect stack via filter.filterGallery with per-effect custom params & colours
+    let stack_json = json!({
+        "effects": [
+            {
+                "filter": "coloredPencil",
+                "params": {"pencilWidth": 8, "strokePressure": 10, "paperBrightness": 30},
+                "visible": true
+            },
+            {
+                "filter": "halftonePattern",
+                "params": {"size": 3, "contrast": 20, "patternType": "circle", "foreground": "#1B365D", "background": "#F5EFE0"},
+                "visible": true
+            }
+        ]
+    })
+    .to_string();
+    eng.apply_filter_pro("filter.filterGallery".into(), stack_json)
+        .expect("multi-effect gallery stack with custom params");
+}
+
+#[test]
+fn test_v2953_render_lighting_and_ten_filter_studio_params() {
+    let eng = test_engine();
+    eng.new_document("render_and_10_filters".into(), 96, 96).expect("new_doc");
+    let pts_json = json!([[10.0, 20.0], [48.0, 50.0], [86.0, 76.0]]).to_string();
+    eng.apply_bezier_path_pro(pts_json, false, "stroke".into(), 20.0, "#2563EB".into())
+        .expect("seed stroke");
+
+    let cases: &[(&str, Value)] = &[
+        ("filter.render.lightingEffects", json!({
+            "lightType": "spot", "intensity": 80, "angle": 120, "elevation": 45,
+            "cone": 50, "hotspot": 55, "gloss": 15, "metallic": 10,
+            "exposure": 5, "ambience": 12, "texture": "luminance", "height": 40, "whiteIsHigh": true
+        })),
+        ("filter.render.relight", json!({
+            "angle": 60, "elevation": 35, "intensity": 55, "ambient": 50, "warmth": 20, "softness": 30
+        })),
+        ("filter.blurGallery.fieldBlur", json!({"blur": 12.0, "centerX": 0.5, "centerY": 0.5})),
+        ("filter.blurGallery.spinBlur", json!({"blurAngle": 20.0, "centerX": 0.5, "centerY": 0.5, "radiusX": 0.35, "radiusY": 0.35})),
+        ("filter.blurGallery.pathBlur", json!({"speed": 30.0, "taper": 15.0, "startX": 0.2, "startY": 0.5, "endX": 0.8, "endY": 0.5})),
+        ("filter.blur.shapeBlur", json!({"radius": 8.0, "shape": "hexagon"})),
+        ("filter.distort.zigZag", json!({"amount": 25.0, "ridges": 6, "style": "pondRipples"})),
+        ("filter.distort.shear", json!({"amount": 20.0, "undefinedAreas": "wrap"})),
+        ("filter.stylize.extrude", json!({"type": "blocks", "size": 16, "depth": 20, "depthMode": "random"})),
+        ("filter.stylize.traceContour", json!({"level": 128, "edge": "lower"})),
+        ("filter.stylize.tiles", json!({"count": 12, "maxOffset": 10, "fill": "background"})),
+        ("filter.stylize.diffuse", json!({"mode": "anisotropic"})),
+    ];
+
+    for (cmd_id, params) in cases {
+        eng.apply_filter_pro((*cmd_id).to_string(), params.to_string())
+            .unwrap_or_else(|e| panic!("{cmd_id} failed with params {params}: {e:?}"));
+    }
+}
+
+#[test]
+fn test_v2999_cast_shadow_and_portrait_support_u16_and_gray8() {
+    for (mode_cmd, expected_mode, expected_sample) in [
+        ("image.mode.bits16", photocraft_color::ColorMode::Rgb, photocraft_color::SampleType::U16),
+        ("image.mode.grayscale", photocraft_color::ColorMode::Grayscale, photocraft_color::SampleType::U8),
+    ] {
+        let eng = test_engine();
+        eng.new_document("FmtTest.png".into(), 96, 96).unwrap();
+        {
+            let mut g = eng.core.lock();
+            // Paint an opaque center subject so cast shadow + portrait have content
+            g.session
+                .edit("Paint Subject", |doc, _| {
+                    let Some(LayerContent::Raster(surf)) = doc.layers.last_mut().map(|l| &mut l.content) else {
+                        return Ok(());
+                    };
+                    let rect = Rect::new(20, 20, 76, 76);
+                    let pixels = vec![180u8; (rect.width() * rect.height() * 4) as usize];
+                    let patch = Surface::from_interleaved(PixelFormat::RGBA8, rect, &pixels);
+                    *surf = patch;
+                    Ok(())
+                })
+                .unwrap();
+            g.session.execute(mode_cmd, json!({})).unwrap();
+            apply_cast_shadow_on_session(&mut g.session, 35.0, 60.0, 4.0, 0.65, 2.0, "Zemin Gölgesi").unwrap();
+            let doc = g.session.active().unwrap().doc();
+            let sh_layer = doc
+                .layers
+                .iter()
+                .find(|l| l.name == "Zemin Gölgesi")
+                .expect("cast shadow layer must be created");
+            let sh_fmt = sh_layer.surface().expect("shadow must be raster").format();
+            assert_eq!(sh_fmt.mode, expected_mode, "cast shadow mode mismatch for {mode_cmd}");
+            assert_eq!(sh_fmt.sample, expected_sample, "cast shadow sample mismatch for {mode_cmd}");
+        }
+
+        eng.apply_face_portrait_pro(
+            vec![24.0, 24.0, 48.0, 48.0],
+            vec![36.0, 40.0, 60.0, 40.0, 48.0, 50.0, 40.0, 60.0, 56.0, 60.0],
+            50.0,
+            30.0,
+            25.0,
+            40.0,
+        )
+        .unwrap();
+
+        let g = eng.core.lock();
+        let doc = g.session.active().unwrap().doc();
+        let retouch = doc
+            .layers
+            .iter()
+            .find(|l| l.name == "Yüz Portre Rötuşu")
+            .expect("portrait retouch layer must be created");
+        let r_fmt = retouch.surface().expect("retouch must be raster").format();
+        assert_eq!(r_fmt.mode, expected_mode, "portrait mode mismatch for {mode_cmd}");
+        assert_eq!(r_fmt.sample, expected_sample, "portrait sample mismatch for {mode_cmd}");
+    }
+}
+
+#[test]
+fn test_v303_write_proxy_target_surface_no_double_alpha() {
+    let eng = test_engine();
+    eng.new_document("v303_no_double_alpha".into(), 32, 32).unwrap();
+    {
+        let mut g = eng.core.lock();
+        let bid = g.session.active().unwrap().doc().layers[0].id;
+        g.session.edit("fill half alpha", |doc, _| {
+            if let Some(l) = doc.layer_mut(bid) {
+                let mut px = vec![0u8; 32 * 32 * 4];
+                for c in px.chunks_exact_mut(4) {
+                    c[0] = 200; c[1] = 100; c[2] = 50; c[3] = 128;
+                }
+                let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 32, 32), &px));
+            }
+            Ok(())
+        }).unwrap();
+    }
+    eng.set_effect_target_all_layers(true).unwrap();
+    let mut g = eng.core.lock();
+    let active_id = g.session.active().unwrap().active_layer();
+    ensure_proxy_preview_locked(&mut g).unwrap();
+    let proxy = g.proxy_preview.as_mut().unwrap();
+    let px = vec![128u8; 32 * 32 * 4];
+    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+    let surf = Surface::from_interleaved(fmt, Rect::new(0, 0, 32, 32), &px);
+    write_proxy_target_surface(proxy, active_id, true, surf, "Composite Preview");
+    let pdoc = proxy.session.active().unwrap().doc();
+    assert_eq!(pdoc.layers.len(), 1, "write_proxy_target_surface(all_layers=true) must replace layers with 1 composite layer to prevent double-alpha");
+}
+
+#[test]
+fn test_v304_proxy_commit_parity_cast_shadow_light_wrap_and_cas() {
+    let eng = test_engine();
+    eng.new_document("v304_parity".into(), 64, 64).unwrap();
+    let bg_id = {
+        let mut g = eng.core.lock();
+        let bid = g.session.active().unwrap().doc().layers[0].id;
+        g.session.edit("fill bg", |doc, _| {
+            if let Some(l) = doc.layer_mut(bid) {
+                let mut px = vec![0u8; 64 * 64 * 4];
+                for y in 0..64 {
+                    for x in 0..64 {
+                        let o = (y * 64 + x) * 4;
+                        if x < 32 {
+                            px[o] = 0; px[o + 1] = 0; px[o + 2] = 255; px[o + 3] = 255;
+                        } else {
+                            px[o] = 255; px[o + 1] = 220; px[o + 2] = 40; px[o + 3] = 255;
+                        }
+                    }
+                }
+                let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+            }
+            Ok(())
+        }).unwrap();
+        bid
+    };
+    eng.add_layer("Top".into()).unwrap();
+    let top_id = {
+        let mut g = eng.core.lock();
+        let tid = g.session.active().unwrap().active_layer().unwrap();
+        g.session.edit("fill top cutout", |doc, _| {
+            if let Some(l) = doc.layer_mut(tid) {
+                let mut px = vec![0u8; 64 * 64 * 4];
+                for y in 16..40 {
+                    for x in 18..46 {
+                        let o = (y * 64 + x) * 4;
+                        if x < 32 {
+                            px[o] = 180; px[o + 1] = 40; px[o + 2] = 40; px[o + 3] = 255;
+                        } else {
+                            px[o] = 40; px[o + 1] = 180; px[o + 2] = 40; px[o + 3] = 255;
+                        }
+                    }
+                }
+                let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+            }
+            Ok(())
+        }).unwrap();
+        tid
+    };
+
+    eng.set_effect_target_all_layers(true).unwrap();
+
+    // 1. Cast Shadow: proxy & commit must BOTH affect only the single active layer (1 shadow layer created)
+    eng.update_proxy_cast_shadow_pro(20.0, 60.0, 2.0, 0.7, 0.0).unwrap();
+    let proxy_shadow_count = {
+        let g = eng.core.lock();
+        let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+        pdoc.layers.iter().filter(|l| l.name == "Zemin Gölgesi").count()
+    };
+    assert_eq!(proxy_shadow_count, 1, "cast_shadow proxy must create exactly 1 shadow layer even when all_layers=true");
+    eng.apply_cast_shadow_pro(20.0, 60.0, 2.0, 0.7, 0.0).unwrap();
+    let commit_shadow_count = {
+        let g = eng.core.lock();
+        let doc = g.session.active().unwrap().doc();
+        doc.layers.iter().filter(|l| l.name == "Zemin Gölgesi").count()
+    };
+    assert_eq!(commit_shadow_count, 1, "cast_shadow commit must create exactly 1 shadow layer");
+    eng.undo().unwrap();
+
+    // 2. Light Wrap: proxy & commit must BOTH leave bottom layer untouched
+    eng.update_proxy_light_wrap_pro(4.0, 0.8).unwrap();
+    let proxy_bg_px = {
+        let g = eng.core.lock();
+        let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+        pdoc.layer(bg_id).unwrap().surface().unwrap().rgba(4, 4)
+    };
+    assert!((proxy_bg_px[2] - 1.0).abs() < 0.02 && proxy_bg_px[0] < 0.02, "light_wrap proxy must not modify bottom layer, got {:?}", proxy_bg_px);
+    eng.apply_light_wrap_pro(4.0, 0.8).unwrap();
+    let commit_bg_px = {
+        let g = eng.core.lock();
+        let doc = g.session.active().unwrap().doc();
+        doc.layer(bg_id).unwrap().surface().unwrap().rgba(4, 4)
+    };
+    assert!((commit_bg_px[2] - 1.0).abs() < 0.02 && commit_bg_px[0] < 0.02, "light_wrap commit must not modify bottom layer, got {:?}", commit_bg_px);
+    eng.undo().unwrap();
+
+    // 3. Content-Aware Scale: proxy & commit must BOTH modify BOTH visible layers, and 1 undo reverts both
+    let read_layer_rgba = |doc: &Document, lid: LayerId| -> Vec<[f32; 4]> {
+        let mut buf = vec![[0.0f32; 4]; 64 * 64];
+        doc.layer(lid).unwrap().surface().unwrap().read_rgba_into(Rect::new(0, 0, 64, 64), &mut buf);
+        buf
+    };
+    let (orig_bg, orig_top) = {
+        let g = eng.core.lock();
+        let doc = g.session.active().unwrap().doc();
+        (read_layer_rgba(doc, bg_id), read_layer_rgba(doc, top_id))
+    };
+
+    eng.update_proxy_content_aware_scale(70.0, 100.0, 100.0, false).unwrap();
+    {
+        let g = eng.core.lock();
+        let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+        let p_bg = read_layer_rgba(pdoc, bg_id);
+        let p_top = read_layer_rgba(pdoc, top_id);
+        assert_ne!(p_bg, orig_bg, "CAS proxy with all_layers=true must modify bottom layer");
+        assert_ne!(p_top, orig_top, "CAS proxy with all_layers=true must modify top layer");
+    }
+
+    eng.apply_content_aware_scale(70.0, 100.0, 100.0, false).unwrap();
+    {
+        let g = eng.core.lock();
+        let doc = g.session.active().unwrap().doc();
+        assert_ne!(read_layer_rgba(doc, bg_id), orig_bg, "CAS commit with all_layers=true must modify bottom layer");
+        assert_ne!(read_layer_rgba(doc, top_id), orig_top, "CAS commit with all_layers=true must modify top layer");
+    }
+
+    eng.undo().unwrap();
+    {
+        let g = eng.core.lock();
+        let doc = g.session.active().unwrap().doc();
+        assert_eq!(read_layer_rgba(doc, bg_id), orig_bg, "single undo after all_layers CAS must restore bottom layer");
+        assert_eq!(read_layer_rgba(doc, top_id), orig_top, "single undo after all_layers CAS must restore top layer");
+    }
+}
+
+#[test]
+fn test_v306_face_portrait_parallel_and_proxy_preview() {
+    let eng = test_engine();
+    eng.new_document("v306_face_portrait".into(), 128, 128).unwrap();
+    eng.add_layer("PortraitLeaf".into()).unwrap();
+    let leaf_id = {
+        let mut g = eng.core.lock();
+        let lid = g.session.active().unwrap().active_layer().unwrap();
+        g.session.edit("fill portrait skin", |doc, _| {
+            if let Some(l) = doc.layer_mut(lid) {
+                let mut px = vec![0u8; 128 * 128 * 4];
+                for y in 0..128 {
+                    for x in 0..128 {
+                        let o = (y * 128 + x) * 4;
+                        let grain = ((x * 7 + y * 13) % 24) as u8;
+                        px[o] = 190u8.saturating_add(grain);
+                        px[o + 1] = 140u8.saturating_add(grain / 2);
+                        px[o + 2] = 110u8.saturating_add(grain / 2);
+                        px[o + 3] = 255;
+                    }
+                }
+                let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 128, 128), &px));
+            }
+            Ok(())
+        }).unwrap();
+        // Put PortraitLeaf inside a group so we also verify group-safe insertion
+        g.session.execute("layer.new.groupFromLayers", json!({ "name": "PortraitGroup" })).unwrap();
+        g.session.set_active_layer(Some(lid));
+        lid
+    };
+
+    let face_rect = vec![32.0f32, 24.0, 64.0, 80.0];
+    let landmarks = vec![
+        48.0f32, 50.0, // right eye
+        80.0, 50.0,    // left eye
+        64.0, 66.0,    // nose
+        52.0, 82.0,    // mouth right
+        76.0, 82.0,    // mouth left
+    ];
+
+    // 1) Live proxy preview creates "Yüz Portre Rötuşu" inside proxy.session
+    eng.begin_proxy_preview().unwrap();
+    eng.update_proxy_face_portrait_pro(
+        face_rect.clone(),
+        landmarks.clone(),
+        65.0,
+        40.0,
+        35.0,
+        30.0,
+    ).unwrap();
+    {
+        let g = eng.core.lock();
+        let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+        assert_eq!(
+            pdoc.layers.last().map(|l| l.name.as_str()),
+            Some("Yüz Portre Rötuşu"),
+            "Proxy face portrait must push 'Yüz Portre Rötuşu' to top of stack"
+        );
+    }
+
+    // 2) Resetting all 4 sliders to 0 clears the retouch layer from proxy.session
+    eng.update_proxy_face_portrait_pro(
+        face_rect.clone(),
+        landmarks.clone(),
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    ).unwrap();
+    {
+        let g = eng.core.lock();
+        let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+        let any_retouch = pdoc.layers.iter().any(|l| {
+            l.name == "Yüz Portre Rötuşu"
+                || matches!(&l.content, LayerContent::Group(grp) if grp.children.iter().any(|c| c.name == "Yüz Portre Rötuşu"))
+        });
+        assert!(!any_retouch, "Zeroing all portrait sliders must clean 'Yüz Portre Rötuşu' from proxy");
+    }
+
+    // 3) Commit apply_face_portrait_pro on grouped active layer succeeds and pushes to top of stack
+    {
+        let mut g = eng.core.lock();
+        g.session.set_active_layer(Some(leaf_id));
+    }
+    eng.apply_face_portrait_pro(face_rect, landmarks, 65.0, 40.0, 35.0, 30.0).unwrap();
+    {
+        let g = eng.core.lock();
+        let doc = g.session.active().unwrap().doc();
+        assert_eq!(
+            doc.layers.last().map(|l| l.name.as_str()),
+            Some("Yüz Portre Rötuşu"),
+            "'Yüz Portre Rötuşu' must be pushed to top of document stack"
+        );
+    }
+}
+
+#[test]
+fn test_v312_mirror_auto_flips_direction_across_half_axis() {
+    let eng = test_engine();
+    let w = 64usize;
+    let h = 32usize;
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for _y in 0..h {
+        for x in 0..w {
+            if x < w / 2 {
+                rgba.extend_from_slice(&[240, 20, 20, 255]); // red left half
+            } else {
+                rgba.extend_from_slice(&[20, 20, 240, 255]); // blue right half
+            }
+        }
+    }
+    // ratio = 0.49 (< 0.5): enine_auto automatically mirrors RightToLeft (large right blue -> small left)
+    eng.open_rgba_bytes("mirror_auto_49.png".into(), w as u32, h as u32, rgba.clone()).unwrap();
+    eng.apply_photo_mirror("enine_auto".into(), 0.49).unwrap();
+    let flat_49 = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+    };
+    let px_49_left = flat_49.px[16 * w + 8];
+    let px_49_right = flat_49.px[16 * w + 56];
+    assert!(px_49_left[2] > 0.7 && px_49_left[0] < 0.25, "at ratio=0.49 left pixel must flip to blue, got {:?}", px_49_left);
+    assert!(px_49_right[2] > 0.7 && px_49_right[0] < 0.25, "at ratio=0.49 right pixel must remain blue, got {:?}", px_49_right);
+
+    // ratio = 0.51 (>= 0.5): enine_auto automatically mirrors LeftToRight (large left red -> small right)
+    eng.open_rgba_bytes("mirror_auto_51.png".into(), w as u32, h as u32, rgba).unwrap();
+    eng.apply_photo_mirror("enine_auto".into(), 0.51).unwrap();
+    let flat_51 = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+    };
+    let px_51_left = flat_51.px[16 * w + 8];
+    let px_51_right = flat_51.px[16 * w + 56];
+    assert!(px_51_left[0] > 0.7 && px_51_left[2] < 0.25, "at ratio=0.51 left pixel must remain red, got {:?}", px_51_left);
+    assert!(px_51_right[0] > 0.7 && px_51_right[2] < 0.25, "at ratio=0.51 right pixel must flip to red, got {:?}", px_51_right);
+
+    // ratio = 0.25 on linear gradient: enine_auto must produce exact 1:1 reflection (src_x = 2*ax_f - x, zero stretch)
+    let gw = 100usize;
+    let gh = 16usize;
+    let mut grad = Vec::with_capacity(gw * gh * 4);
+    for _y in 0..gh {
+        for x in 0..gw {
+            let v = ((x as f32 / (gw - 1) as f32) * 255.0).round().clamp(0.0, 255.0) as u8;
+            grad.extend_from_slice(&[v, v, v, 255]);
+        }
+    }
+    eng.open_rgba_bytes("mirror_auto_1to1.png".into(), gw as u32, gh as u32, grad).unwrap();
+    eng.apply_photo_mirror("enine_auto".into(), 0.25).unwrap();
+    let flat_grad = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+    };
+    let ax_f = 0.25 * (gw - 1) as f32;
+    let ax = ax_f.round() as usize;
+    let row = 8 * gw;
+    for x in 0..ax {
+        let expected_src = (2.0 * ax_f - x as f32).clamp(0.0, (gw - 1) as f32);
+        let expected = expected_src / (gw - 1) as f32;
+        let actual = flat_grad.px[row + x][0];
+        assert!(
+            (actual - expected).abs() < 0.015,
+            "enine_auto at ratio=0.25 must be exact 1:1 reflection at x={x}: expected={expected}, actual={actual}"
+        );
+    }
+}
+
+#[test]
+fn test_v310_mirror_inverse_proportion_no_ping_pong_fold() {
+    let eng = test_engine();
+    let w = 100usize;
+    let h = 16usize;
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for _y in 0..h {
+        for x in 0..w {
+            let v = ((x as f32 / (w - 1) as f32) * 255.0).round().clamp(0.0, 255.0) as u8;
+            rgba.extend_from_slice(&[v, v, v, 255]);
+        }
+    }
+    eng.open_rgba_bytes("mirror_grad.png".into(), w as u32, h as u32, rgba).unwrap();
+    eng.apply_photo_mirror("enine_flip".into(), 0.25).unwrap();
+    let flat = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+    };
+    let ax = (0.25 * (w - 1) as f32).round() as usize;
+    let row = 8 * w;
+    let mut prev = flat.px[row + ax][0];
+    for x in (ax + 1)..w {
+        let cur = flat.px[row + x][0];
+        assert!(
+            cur <= prev + 0.015,
+            "right side must decrease monotonically without ping-pong fold: x={x}, prev={prev}, cur={cur}"
+        );
+        prev = cur;
+    }
+    let end_val = flat.px[row + w - 1][0];
+    assert!(end_val < 0.03, "at x=w-1 brightness must reach ~0.0, got {end_val}");
+}
+
+#[test]
+fn test_v313_mirror_explicit_direction_modes_ignore_half_axis_flip() {
+    let w = 64usize;
+    let h = 32usize;
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = (y * w + x) * 4;
+            if x < w / 2 {
+                rgba[idx..idx + 4].copy_from_slice(&[240, 20, 20, 255]); // red left half
+            } else {
+                rgba[idx..idx + 4].copy_from_slice(&[20, 20, 240, 255]); // blue right half
+            }
+        }
+    }
+
+    // Explicit left_to_right must mirror left -> right even when ratio < 0.5
+    let eng_lr = test_engine();
+    eng_lr
+        .open_rgba_bytes("mirror_lr.png".into(), w as u32, h as u32, rgba.clone())
+        .unwrap();
+    eng_lr.apply_photo_mirror("left_to_right".into(), 0.25).unwrap();
+    let flat_lr = {
+        let g = eng_lr.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+    };
+    let px_lr = flat_lr.px[16 * w + 56];
+    assert!(
+        px_lr[0] > 0.7 && px_lr[2] < 0.25,
+        "left_to_right at ratio=0.25 must mirror red into x=56, got {:?}",
+        px_lr
+    );
+
+    // Explicit right_to_left must mirror right -> left even when ratio >= 0.5
+    let eng_rl = test_engine();
+    eng_rl
+        .open_rgba_bytes("mirror_rl.png".into(), w as u32, h as u32, rgba)
+        .unwrap();
+    eng_rl.apply_photo_mirror("right_to_left".into(), 0.75).unwrap();
+    let flat_rl = {
+        let g = eng_rl.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+    };
+    let px_rl = flat_rl.px[16 * w + 8];
+    assert!(
+        px_rl[2] > 0.7 && px_rl[0] < 0.25,
+        "right_to_left at ratio=0.75 must mirror blue into x=8, got {:?}",
+        px_rl
+    );
+}

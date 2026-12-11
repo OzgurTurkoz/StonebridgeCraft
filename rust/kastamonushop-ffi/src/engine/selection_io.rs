@@ -6,47 +6,44 @@ use photocraft_geom::{Rect, Size};
 use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::{EngineCore, KastamonuEngine};
-use super::types::{DocumentInfo, EngineError, HistoryPanelData, HistorySnapshotItem, HistoryStateItem, SelectionBounds, StrokeSample};
-use super::helpers::{clear_live_sessions_on_doc_switch, collapse_history_since, downscale_rgba_bilinear, exact_layer_bounds_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_decode, ks_b64_encode, rollback_history_to, sync_color_blindness_gpu_locked, unlock_initial_background_layer};
+use super::types::{DocumentInfo, EngineError, HistogramData, HistoryPanelData, HistorySnapshotItem, HistoryStateItem, SampledColorInfo, SelectionBounds, StrokeSample};
+use super::helpers::{clear_live_sessions_on_doc_switch, collapse_history_since, commit_generated_doc_into_active, downscale_rgba_bilinear, exact_layer_bounds_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_decode, ks_b64_encode, rollback_history_to, sync_color_blindness_gpu_locked, unlock_initial_background_layer};
 use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked};
 
-pub(super) fn commit_generated_doc_into_active(
-    guard: &mut EngineCore,
-    orig_doc_count: usize,
-    generated_idx: usize,
-    history_label: &str,
-) -> Result<(), EngineError> {
-    let new_doc = guard
-        .session
-        .documents()
-        .get(generated_idx)
-        .map(|ds| (**ds.doc()).clone())
-        .ok_or_else(|| EngineError::CommandFailed {
-            detail: "Oluşturulan belge okunamadı".into(),
-        })?;
-    while guard.session.documents().len() > orig_doc_count {
-        let _ = guard.session.close(orig_doc_count);
+pub(super) fn path_to_svg_d(path: &photocraft_doc::Path) -> String {
+    use std::fmt::Write;
+    let mut d = String::new();
+    for sp in &path.subpaths {
+        if sp.knots.is_empty() {
+            continue;
+        }
+        let k0 = sp.knots[0];
+        let _ = write!(d, "M {:.2} {:.2}", k0.anchor.x, k0.anchor.y);
+        let n = sp.knots.len();
+        let seg_count = if sp.closed { n } else { n.saturating_sub(1) };
+        for i in 0..seg_count {
+            let a = sp.knots[i];
+            let b = sp.knots[(i + 1) % n];
+            let is_line = (a.out_ctrl.x - a.anchor.x).abs() < 0.01
+                && (a.out_ctrl.y - a.anchor.y).abs() < 0.01
+                && (b.in_ctrl.x - b.anchor.x).abs() < 0.01
+                && (b.in_ctrl.y - b.anchor.y).abs() < 0.01;
+            if is_line {
+                let _ = write!(d, " L {:.2} {:.2}", b.anchor.x, b.anchor.y);
+            } else {
+                let _ = write!(
+                    d,
+                    " C {:.2} {:.2}, {:.2} {:.2}, {:.2} {:.2}",
+                    a.out_ctrl.x, a.out_ctrl.y, b.in_ctrl.x, b.in_ctrl.y, b.anchor.x, b.anchor.y
+                );
+            }
+        }
+        if sp.closed {
+            d.push_str(" Z");
+        }
+        d.push(' ');
     }
-    if orig_doc_count > 0 {
-        let _ = guard.session.set_active(orig_doc_count - 1);
-        guard
-            .session
-            .edit(history_label, |doc, active| {
-                *doc = new_doc.clone();
-                *active = doc.layers.last().map(|l| l.id);
-                Ok(())
-            })
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        let top_id = guard
-            .session
-            .active()
-            .and_then(|ds| ds.doc().layers.last().map(|l| l.id));
-        guard.session.set_active_layer(top_id);
-    } else {
-        let idx = guard.session.add_document(new_doc, None);
-        guard.session.set_active(idx);
-    }
-    Ok(())
+    d.trim().to_string()
 }
 
 pub(super) fn build_gif_global_palette() -> Vec<u8> {
@@ -209,8 +206,688 @@ pub(super) fn encode_gif89a_frames(
     out
 }
 
+#[uniffi::export]
 impl KastamonuEngine {
-    pub(super) fn new_document_impl(&self, name: String, width: u32, height: u32) -> Result<DocumentInfo, EngineError> {
+    pub fn sample_color_hex(&self, x: f32, y: f32) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let out = guard
+            .session
+            .execute(
+                "document.sampleColor",
+                json!({ "x": x as f64, "y": y as f64, "size": 3 }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let arr = out
+            .as_array()
+            .filter(|a| a.len() >= 3)
+            .ok_or_else(|| EngineError::CommandFailed { detail: "Geçersiz renk örneği".into() })?;
+        let r = (arr[0].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+        let g = (arr[1].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+        let b = (arr[2].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+        Ok(format!("#{r:02X}{g:02X}{b:02X}"))
+    }
+
+    /// v2.3.0 Parça 2: Fast 64-bin RGB + Luma histogram & clipping readout.
+    /// Performance Rule #8/#9: Uses the <=1024px proxy when active, or stride-samples the document
+    /// without ever allocating a full 50MP flatten buffer.
+    pub fn get_active_histogram(&self) -> Result<HistogramData, EngineError> {
+        let mut guard = self.core.lock();
+        let mut r_bins = [0u32; 64];
+        let mut g_bins = [0u32; 64];
+        let mut b_bins = [0u32; 64];
+        let mut l_bins = [0u32; 64];
+        let mut total = 0u32;
+        let mut shadow_clip = 0u32;
+        let mut high_clip = 0u32;
+
+        // Prefer active proxy (already <=1024px), otherwise ensure lightweight proxy or flatten small doc
+        let doc = if let Some(ref p) = guard.proxy_preview {
+            p.session.active().map(|ds| Arc::clone(ds.doc()))
+        } else {
+            let need_proxy = guard.session.active().is_some_and(|ds| {
+                let sz = ds.doc().size;
+                sz.width.max(sz.height) > 1024
+            });
+            if need_proxy {
+                let _ = ensure_proxy_preview_locked(&mut guard);
+                guard.proxy_preview.as_ref().and_then(|p| p.session.active().map(|ds| Arc::clone(ds.doc())))
+            } else {
+                guard.session.active().map(|ds| Arc::clone(ds.doc()))
+            }
+        }.ok_or(EngineError::NoActiveDocument)?;
+
+        let flat = photocraft_compose::flatten(doc.as_ref());
+        let w = flat.rect.width().max(0) as usize;
+        let h = flat.rect.height().max(0) as usize;
+        let step = (((w * h) as f32 / 40_000.0).sqrt().ceil() as usize).max(1);
+        let mut y = 0usize;
+        while y < h {
+            let row = y * w;
+            let mut x = 0usize;
+            while x < w {
+                let px = flat.px[row + x];
+                if px[3] > 0.05 {
+                    let r = (px[0].clamp(0.0, 1.0) * 255.0).round() as u32;
+                    let g = (px[1].clamp(0.0, 1.0) * 255.0).round() as u32;
+                    let b = (px[2].clamp(0.0, 1.0) * 255.0).round() as u32;
+                    let l = ((0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2]).clamp(0.0, 1.0) * 255.0).round() as u32;
+                    r_bins[(r >> 2).min(63) as usize] += 1;
+                    g_bins[(g >> 2).min(63) as usize] += 1;
+                    b_bins[(b >> 2).min(63) as usize] += 1;
+                    l_bins[(l >> 2).min(63) as usize] += 1;
+                    if l <= 2 { shadow_clip += 1; }
+                    if l >= 253 { high_clip += 1; }
+                    total += 1;
+                }
+                x += step;
+            }
+            y += step;
+        }
+
+        let norm = |bins: &[u32; 64]| -> Vec<f32> {
+            let peak = bins.iter().copied().max().unwrap_or(1).max(1) as f32;
+            bins.iter().map(|&c| (c as f32 / peak).clamp(0.0, 1.0)).collect()
+        };
+        let denom = total.max(1) as f32;
+        Ok(HistogramData {
+            luma: norm(&l_bins),
+            red: norm(&r_bins),
+            green: norm(&g_bins),
+            blue: norm(&b_bins),
+            shadow_clip_pct: (shadow_clip as f32 * 100.0 / denom).clamp(0.0, 100.0),
+            highlight_clip_pct: (high_clip as f32 * 100.0 / denom).clamp(0.0, 100.0),
+        })
+    }
+
+    /// v2.3.0 Parça 2: Ultra-fast (<0.05ms) 5x5 pixel neighborhood sampler at normalized (0..1) coordinates.
+    /// Powers BOTH HSL Targeted Adjustment Tool (TAT) and Curves Black/Gray/White Eyedropper.
+    pub fn sample_color_at_norm(&self, nx: f32, ny: f32) -> Result<SampledColorInfo, EngineError> {
+        let guard = self.core.lock();
+        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        let dw = doc.size.width.max(1) as i32;
+        let dh = doc.size.height.max(1) as i32;
+        let cx = ((nx.clamp(0.0, 1.0) * (dw - 1) as f32).round() as i32).clamp(0, dw - 1);
+        let cy = ((ny.clamp(0.0, 1.0) * (dh - 1) as f32).round() as i32).clamp(0, dh - 1);
+        let x0 = (cx - 2).clamp(0, dw - 1);
+        let y0 = (cy - 2).clamp(0, dh - 1);
+        let x1 = (cx + 3).clamp(x0 + 1, dw);
+        let y1 = (cy + 3).clamp(y0 + 1, dh);
+
+        let mut sr = 0.0f32;
+        let mut sg = 0.0f32;
+        let mut sb = 0.0f32;
+        let mut cnt = 0.0f32;
+
+        if let Some((lid, _)) = find_primary_photo_raster_layer(doc, ds.active_layer()) {
+            if let Some(layer) = doc.layer(lid) {
+                if let LayerContent::Raster(surf) = &layer.content {
+                    let ch = (surf.channels() as usize).max(3);
+                    let data = surf.read_region(Rect { x0, y0, x1, y1 });
+                    let px_count = data.len() / ch;
+                    for i in 0..px_count {
+                        let base = i * ch;
+                        let a = if ch >= 4 { data[base + 3] } else { 1.0 };
+                        if a > 0.05 {
+                            sr += data[base].clamp(0.0, 1.0);
+                            sg += data[base + 1].clamp(0.0, 1.0);
+                            sb += data[base + 2].clamp(0.0, 1.0);
+                            cnt += 1.0;
+                        }
+                    }
+                }
+            }
+        }
+        let (rf, gf, bf) = if cnt > 0.0 { (sr / cnt, sg / cnt, sb / cnt) } else { (0.5, 0.5, 0.5) };
+        let r = (rf * 255.0).round().clamp(0.0, 255.0) as u8;
+        let g = (gf * 255.0).round().clamp(0.0, 255.0) as u8;
+        let b = (bf * 255.0).round().clamp(0.0, 255.0) as u8;
+        let luma = ((0.2126 * rf + 0.7152 * gf + 0.0722 * bf) * 255.0).round().clamp(0.0, 255.0) as u8;
+
+        // Map RGB -> Hue (0..360) -> 8 HSL bands: 0=Red,1=Orange,2=Yellow,3=Green,4=Cyan,5=Blue,6=Purple,7=Magenta
+        let max_c = rf.max(gf).max(bf);
+        let min_c = rf.min(gf).min(bf);
+        let delta = max_c - min_c;
+        let hue = if delta < 1e-4 {
+            0.0
+        } else if (max_c - rf).abs() < 1e-6 {
+            60.0 * (((gf - bf) / delta).rem_euclid(6.0))
+        } else if (max_c - gf).abs() < 1e-6 {
+            60.0 * (((bf - rf) / delta) + 2.0)
+        } else {
+            60.0 * (((rf - gf) / delta) + 4.0)
+        };
+        let hsl_band: u32 = if hue < 20.0 || hue >= 340.0 {
+            0 // Red
+        } else if hue < 45.0 {
+            1 // Orange
+        } else if hue < 75.0 {
+            2 // Yellow
+        } else if hue < 155.0 {
+            3 // Green
+        } else if hue < 200.0 {
+            4 // Cyan
+        } else if hue < 255.0 {
+            5 // Blue
+        } else if hue < 295.0 {
+            6 // Purple
+        } else {
+            7 // Magenta
+        };
+        Ok(SampledColorInfo { r, g, b, luma, hsl_band })
+    }
+
+    pub fn get_history_panel_data(&self) -> Result<HistoryPanelData, EngineError> {
+        let guard = self.core.lock();
+        Self::build_history_panel_data(&guard)
+    }
+
+    pub fn place_image_bytes(&self, file_name: String, bytes: Vec<u8>) -> Result<DocumentInfo, EngineError> {
+        let imported = photocraft_io::import(&file_name, &bytes)
+            .map_err(|e| EngineError::IoFailed { detail: e.to_string() })?;
+        let flat = photocraft_compose::flatten(&imported.document);
+        let src_w = imported.document.size.width.max(1);
+        let src_h = imported.document.size.height.max(1);
+
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.live_dab = None;
+        guard.live_adjustment = None;
+        guard.live_filter = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+
+        let (doc_w, doc_h, target_fmt) = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            (ds.doc().size.width.max(1), ds.doc().size.height.max(1), ds.doc().pixel_format())
+        };
+
+        let scale = (doc_w as f32 / src_w as f32).min(doc_h as f32 / src_h as f32).min(1.0);
+        let dst_w = ((src_w as f32 * scale).round() as u32).clamp(1, doc_w);
+        let dst_h = ((src_h as f32 * scale).round() as u32).clamp(1, doc_h);
+        let ox = ((doc_w.saturating_sub(dst_w)) / 2) as i32;
+        let oy = ((doc_h.saturating_sub(dst_h)) / 2) as i32;
+
+        let mut rgba = vec![0u8; (dst_w as usize) * (dst_h as usize) * 4];
+        for y in 0..dst_h {
+            let sy = (((y as f32 + 0.5) / scale) - 0.5).clamp(0.0, (src_h - 1) as f32) as usize;
+            for x in 0..dst_w {
+                let sx = (((x as f32 + 0.5) / scale) - 0.5).clamp(0.0, (src_w - 1) as f32) as usize;
+                let p = flat.px[sy * (src_w as usize) + sx];
+                let o = ((y as usize) * (dst_w as usize) + (x as usize)) * 4;
+                rgba[o] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[o + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[o + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[o + 3] = (p[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+        }
+        let rect = Rect::from_xywh(ox, oy, dst_w, dst_h);
+        let surf = Surface::from_interleaved(target_fmt, rect, &rgba);
+        let clean_name = std::path::Path::new(&file_name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Katman")
+            .to_string();
+
+        let mut new_id = None;
+        guard
+            .session
+            .edit("Katman Ekle", |doc, active| {
+                let layer = Layer::new(clean_name.clone(), LayerContent::Raster(surf.clone()));
+                let id = layer.id;
+                let insert_pos = active
+                    .and_then(|aid| doc.layers.iter().position(|l| l.id == aid).map(|i| i + 1))
+                    .unwrap_or(doc.layers.len());
+                doc.layers.insert(insert_pos.min(doc.layers.len()), layer);
+                *active = Some(id);
+                new_id = Some(id);
+                Ok(())
+            })
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Some(id) = new_id {
+            guard.session.set_active_layer(Some(id));
+        }
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn place_image_into_frame_pro(
+        &self,
+        rgba_bytes: Vec<u8>,
+        img_w: u32,
+        img_h: u32,
+        rect_x: i32,
+        rect_y: i32,
+        rect_w: i32,
+        rect_h: i32,
+        shape: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        if img_w == 0 || img_h == 0 || rgba_bytes.len() < (img_w as usize * img_h as usize * 4) {
+            return Err(EngineError::InvalidParams { detail: "Geçersiz görsel verisi".into() });
+        }
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+
+        // 1) Reuse active Frame layer (and its real x/y/w/h bounds) if selected, otherwise create new Frame
+        let existing_info = guard.session.execute("layer.frame.info", json!({})).ok();
+        let (frame_id, target_x, target_y, target_w, target_h) = if let Some(ref info_val) = existing_info {
+            let fid = info_val
+                .get("layer")
+                .and_then(Value::as_u64)
+                .or_else(|| guard.session.active().and_then(|ds| ds.active_layer().map(|l| l.0)))
+                .ok_or_else(|| EngineError::CommandFailed { detail: "Mevcut çerçeve katmanı okunamadı".into() })?;
+            let (fx, fy, fw, fh) = info_val
+                .get("frame")
+                .and_then(Value::as_array)
+                .filter(|arr| arr.len() >= 4)
+                .map(|arr| {
+                    let x = arr[0].as_i64().unwrap_or(rect_x as i64) as i32;
+                    let y = arr[1].as_i64().unwrap_or(rect_y as i64) as i32;
+                    let w = (arr[2].as_i64().unwrap_or(rect_w as i64) as i32).max(16);
+                    let h = (arr[3].as_i64().unwrap_or(rect_h as i64) as i32).max(16);
+                    (x, y, w, h)
+                })
+                .unwrap_or((rect_x, rect_y, rect_w.max(16), rect_h.max(16)));
+            (fid, fx, fy, fw, fh)
+        } else {
+            let shp = if shape == "ellipse" { "ellipse" } else { "rectangle" };
+            let rw = rect_w.max(16);
+            let rh = rect_h.max(16);
+            let res = guard
+                .session
+                .execute(
+                    "layer.new.frame",
+                    json!({
+                        "x": rect_x,
+                        "y": rect_y,
+                        "width": rw,
+                        "height": rh,
+                        "shape": shp
+                    }),
+                )
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            let fid = res
+                .get("layer")
+                .and_then(Value::as_u64)
+                .or_else(|| guard.session.active().and_then(|ds| ds.active_layer().map(|l| l.0)))
+                .ok_or_else(|| {
+                    rollback_history_to(&mut guard.session, before_past);
+                    EngineError::CommandFailed { detail: "Çerçeve katmanı oluşturulamadı".into() }
+                })?;
+            (fid, rect_x, rect_y, rw, rh)
+        };
+
+        // 2) Bilinear center-crop cover fit into (target_w x target_h)
+        let fw = target_w.max(16) as usize;
+        let fh = target_h.max(16) as usize;
+        let sw = img_w as usize;
+        let sh = img_h as usize;
+        let scale = (fw as f32 / sw as f32).max(fh as f32 / sh as f32);
+        let scaled_w = (sw as f32 * scale).max(1.0);
+        let scaled_h = (sh as f32 * scale).max(1.0);
+        let off_x = (scaled_w - fw as f32) * 0.5;
+        let off_y = (scaled_h - fh as f32) * 0.5;
+        let max_sx = (sw - 1) as f32;
+        let max_sy = (sh - 1) as f32;
+
+        let mut fit_u8 = vec![0u8; fw * fh * 4];
+        for y in 0..fh {
+            let fy = ((y as f32 + 0.5 + off_y) / scale - 0.5).clamp(0.0, max_sy);
+            let y0 = fy.floor() as usize;
+            let y1 = (y0 + 1).min(sh - 1);
+            let wy = fy - y0 as f32;
+            let wy0 = 1.0 - wy;
+            let row = y * fw;
+            let srow0 = y0 * sw;
+            let srow1 = y1 * sw;
+            for x in 0..fw {
+                let fx = ((x as f32 + 0.5 + off_x) / scale - 0.5).clamp(0.0, max_sx);
+                let x0 = fx.floor() as usize;
+                let x1 = (x0 + 1).min(sw - 1);
+                let wx = fx - x0 as f32;
+                let wx0 = 1.0 - wx;
+                let w00 = wx0 * wy0;
+                let w10 = wx * wy0;
+                let w01 = wx0 * wy;
+                let w11 = wx * wy;
+                let i00 = (srow0 + x0) * 4;
+                let i10 = (srow0 + x1) * 4;
+                let i01 = (srow1 + x0) * 4;
+                let i11 = (srow1 + x1) * 4;
+                let di = (row + x) * 4;
+                for c in 0..4 {
+                    let v = rgba_bytes[i00 + c] as f32 * w00
+                        + rgba_bytes[i10 + c] as f32 * w10
+                        + rgba_bytes[i01 + c] as f32 * w01
+                        + rgba_bytes[i11 + c] as f32 * w11;
+                    fit_u8[di + c] = v.round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+        let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+        let rect = Rect::new(target_x, target_y, target_x + fw as i32, target_y + fh as i32);
+        let surf = Surface::from_interleaved(fmt, rect, &fit_u8);
+
+        let mut src_layer_id: u64 = 0;
+        if let Err(e) = guard.session.edit("Çerçeve Görseli Hazırla", |doc, active| {
+            let l = Layer::new("Çerçeve İçeriği", LayerContent::Raster(surf.clone()));
+            src_layer_id = l.id.0;
+            doc.layers.push(l);
+            *active = Some(LayerId(frame_id));
+            Ok(())
+        }) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+
+        // 3) Place the raster layer inside the frame via upstream layer.frame.setContent
+        if let Err(e) = guard.session.execute(
+            "layer.frame.setContent",
+            json!({
+                "layer": frame_id,
+                "content": src_layer_id,
+                "copy": false
+            }),
+        ) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+
+        // Collapse layer.new.frame + edit + layer.frame.setContent into a single atomic Undo step
+        collapse_history_since(&mut guard.session, before_past, Some("Çerçeveye Fotoğraf Yerleştir"));
+
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn rename_tool_preset_pro(&self, name: String, new_name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute(
+                "tool.presets.edit",
+                json!({ "action": "rename", "preset": name.trim(), "name": new_name.trim() }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn delete_tool_preset_pro(&self, name: String) -> Result<String, EngineError> {
+        let mut guard = self.core.lock();
+        let val = guard
+            .session
+            .execute(
+                "tool.presets.edit",
+                json!({ "action": "delete", "preset": name.trim() }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(val.to_string())
+    }
+
+    pub fn open_document_bytes(&self, file_name: String, bytes: Vec<u8>) -> Result<DocumentInfo, EngineError> {
+        let imported = photocraft_io::import(&file_name, &bytes)
+            .map_err(|e| EngineError::IoFailed { detail: e.to_string() })?;
+        let mut doc = imported.document;
+        let lower_name = file_name.to_ascii_lowercase();
+        let is_project_file = lower_name.ends_with(".pcraft")
+            || lower_name.ends_with(".sbcp")
+            || lower_name.ends_with(".psd")
+            || lower_name.ends_with(".psb");
+        if !is_project_file && doc.layers.len() == 1 {
+            if let Some(bg) = doc.layers.first_mut() {
+                bg.locks = Default::default();
+            }
+        }
+        if doc.name.is_empty() {
+            doc.name = file_name;
+        }
+        let top_id = doc.layers.last().map(|l| l.id);
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.live_dab = None;
+        guard.live_adjustment = None;
+        guard.proxy_preview = None;
+        guard.live_liquify = None;
+        guard.live_filter = None;
+        while guard.session.close(0).is_some() {}
+        let idx = guard.session.add_document(doc, None);
+        guard.session.set_active(idx);
+        if let Some(tid) = top_id {
+            guard.session.set_active_layer(Some(tid));
+        }
+        guard.capture_original_snapshot();
+        sync_color_blindness_gpu_locked(&guard);
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// Fast zero-reencode path for Android hardware-decoded RGBA8 bitmaps.
+    /// Closes any previous document first so RAM never accumulates across opens.
+    pub fn open_rgba_bytes(
+        &self,
+        file_name: String,
+        width: u32,
+        height: u32,
+        rgba_bytes: Vec<u8>,
+    ) -> Result<DocumentInfo, EngineError> {
+        let w = width.max(1);
+        let h = height.max(1);
+        let expected = (w as usize).saturating_mul(h as usize).saturating_mul(4);
+        if rgba_bytes.len() < expected {
+            return Err(EngineError::InvalidParams {
+                detail: format!("RGBA buffer size mismatch: got {}, expected {}", rgba_bytes.len(), expected),
+            });
+        }
+        let rect = Rect::new(0, 0, w as i32, h as i32);
+        let surf = Surface::from_interleaved(PixelFormat::RGBA8, rect, &rgba_bytes[..expected]);
+        let mut doc = Document::new(file_name, Size::new(w, h), ColorMode::Rgb, SampleType::U8);
+        let bg = Layer::new("Background", LayerContent::Raster(surf));
+        let bg_id = bg.id;
+        doc.layers.push(bg);
+
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.live_dab = None;
+        guard.live_adjustment = None;
+        guard.proxy_preview = None;
+        guard.live_liquify = None;
+        guard.live_filter = None;
+        while guard.session.close(0).is_some() {}
+        let idx = guard.session.add_document(doc, None);
+        guard.session.set_active(idx);
+        guard.session.set_active_layer(Some(bg_id));
+        unlock_initial_background_layer(&mut guard.session);
+        guard.capture_original_snapshot();
+        sync_color_blindness_gpu_locked(&guard);
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn export_artboards_pdf_bytes(
+        &self,
+        include_bg: bool,
+        include_name: bool,
+    ) -> Result<Vec<u8>, EngineError> {
+        let mut guard = self.core.lock();
+        let tmp = std::env::temp_dir().join(format!(
+            "stonebridge_artboards_{}.pdf",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0)
+        ));
+        let path_str = tmp.to_string_lossy().to_string();
+        let res = guard.session.execute(
+            "file.export.artboardsToPdf",
+            json!({
+                "path": path_str,
+                "includeBackground": include_bg,
+                "includeName": include_name
+            }),
+        );
+        match res {
+            Ok(_) => {
+                let bytes = std::fs::read(&tmp)
+                    .map_err(|e| EngineError::IoFailed { detail: e.to_string() })?;
+                let _ = std::fs::remove_file(&tmp);
+                Ok(bytes)
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                Err(EngineError::CommandFailed { detail: e.to_string() })
+            }
+        }
+    }
+
+    pub fn export_document_svg_bytes(&self) -> Result<Vec<u8>, EngineError> {
+        use std::fmt::Write;
+        let guard = self.core.lock();
+        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        let w = doc.size.width.max(1);
+        let h = doc.size.height.max(1);
+        let mut defs = String::new();
+        let mut body = String::with_capacity(2048);
+        let mut grad_idx = 0usize;
+        let mut exported_count = 0usize;
+        for layer in doc.layers.iter() {
+            if !layer.visible {
+                continue;
+            }
+            if let LayerContent::Shape(ref shape) = layer.content {
+                let d = path_to_svg_d(&shape.path);
+                if d.is_empty() {
+                    continue;
+                }
+                let fill_attr = match &shape.fill {
+                    Some(photocraft_doc::Fill::Solid(c)) => {
+                        let [r, g, b, _] = c.to_rgba8();
+                        format!("#{r:02X}{g:02X}{b:02X}")
+                    }
+                    Some(photocraft_doc::Fill::Gradient { stops, angle, reverse, .. }) => {
+                        grad_idx += 1;
+                        let gid = format!("grad_{grad_idx}");
+                        let rad = angle.to_radians();
+                        let dx = rad.cos() * 0.5;
+                        let dy = -rad.sin() * 0.5;
+                        let (x1, y1, x2, y2) = if *reverse {
+                            ((0.5 + dx) * 100.0, (0.5 + dy) * 100.0, (0.5 - dx) * 100.0, (0.5 - dy) * 100.0)
+                        } else {
+                            ((0.5 - dx) * 100.0, (0.5 - dy) * 100.0, (0.5 + dx) * 100.0, (0.5 + dy) * 100.0)
+                        };
+                        let _ = writeln!(
+                            defs,
+                            r#"    <linearGradient id="{gid}" x1="{x1:.1}%" y1="{y1:.1}%" x2="{x2:.1}%" y2="{y2:.1}%">"#
+                        );
+                        for (pos, col) in stops {
+                            let [r, g, b, a] = col.to_rgba8();
+                            let pct = (pos.clamp(0.0, 1.0) * 100.0);
+                            let op = (a as f32) / 255.0;
+                            let _ = writeln!(
+                                defs,
+                                r##"      <stop offset="{pct:.1}%" stop-color="#{r:02X}{g:02X}{b:02X}" stop-opacity="{op:.3}" />"##
+                            );
+                        }
+                        let _ = writeln!(defs, "    </linearGradient>");
+                        format!("url(#{gid})")
+                    }
+                    Some(_) => "#3B82F6".to_string(),
+                    None => "none".to_string(),
+                };
+                let (stroke_attr, stroke_w) = match &shape.stroke {
+                    Some(st) if st.width > 0.0 => {
+                        let col = match &st.paint {
+                            photocraft_doc::Fill::Solid(c) => {
+                                let [r, g, b, _] = c.to_rgba8();
+                                format!("#{r:02X}{g:02X}{b:02X}")
+                            },
+                            _ => "#111827".to_string(),
+                        };
+                        (col, st.width)
+                    }
+                    _ => ("none".to_string(), 0.0),
+                };
+                let op = layer.opacity.clamp(0.0, 1.0);
+                let _ = writeln!(
+                    body,
+                    r#"  <path d="{d}" fill="{fill_attr}" stroke="{stroke_attr}" stroke-width="{stroke_w:.2}" opacity="{op:.3}" />"#
+                );
+                exported_count += 1;
+            }
+        }
+
+        if let Some(ref wp) = doc.work_path {
+            let d = path_to_svg_d(wp);
+            if !d.is_empty() {
+                let _ = writeln!(
+                    body,
+                    r##"  <path d="{d}" fill="none" stroke="#111827" stroke-width="2" />"##
+                );
+                exported_count += 1;
+            }
+        }
+        for np in &doc.paths {
+            let d = path_to_svg_d(&np.path);
+            if !d.is_empty() {
+                let _ = writeln!(
+                    body,
+                    r##"  <path d="{d}" fill="none" stroke="#111827" stroke-width="2" />"##
+                );
+                exported_count += 1;
+            }
+        }
+        let mut svg = String::with_capacity(body.len() + defs.len() + 256);
+        let _ = writeln!(svg, r#"<?xml version="1.0" encoding="UTF-8"?>"#);
+        let _ = writeln!(
+            svg,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">"#
+        );
+        if !defs.is_empty() {
+            svg.push_str("  <defs>
+");
+            svg.push_str(&defs);
+            svg.push_str("  </defs>
+");
+        }
+        svg.push_str(&body);
+        svg.push_str("</svg>\n");
+
+        if exported_count == 0 {
+            return Err(EngineError::CommandFailed {
+                detail: "SVG dışa aktarmak için belgede en az bir vektör şekil veya yol bulunmalıdır".into(),
+            });
+        }
+        Ok(svg.into_bytes())
+    }
+
+    pub fn list_open_documents_json(&self) -> Result<String, EngineError> {
+        let guard = self.core.lock();
+        let active_idx = guard.session.active_index();
+        let docs: Vec<Value> = guard
+            .session
+            .documents()
+            .iter()
+            .enumerate()
+            .map(|(i, tracked)| {
+                let d = tracked.doc();
+                json!({
+                    "index": i,
+                    "name": d.name,
+                    "width": d.size.width,
+                    "height": d.size.height,
+                    "layerCount": d.layers.len(),
+                    "dirty": tracked.is_dirty(),
+                    "isActive": active_idx == Some(i),
+                })
+            })
+            .collect();
+        Ok(json!({ "activeIndex": active_idx, "documents": docs }).to_string())
+    }
+
+    pub fn new_document(&self, name: String, width: u32, height: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.live_dab = None;
@@ -239,7 +916,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn export_document_bytes_impl(&self, format_ext: String) -> Result<Vec<u8>, EngineError> {
+    pub fn export_document_bytes(&self, format_ext: String) -> Result<Vec<u8>, EngineError> {
         let doc = {
             let guard = self.core.lock();
             guard.active_document().ok_or(EngineError::NoActiveDocument)?
@@ -250,7 +927,7 @@ impl KastamonuEngine {
         Ok(result.bytes)
     }
 
-    pub(super) fn resize_image_impl(&self, width: u32, height: u32, resample: String) -> Result<DocumentInfo, EngineError> {
+    pub fn resize_image(&self, width: u32, height: u32, resample: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.proxy_preview = None;
@@ -271,7 +948,7 @@ impl KastamonuEngine {
 
     /// Perspective Crop (`image.perspectiveCrop`): warps a 4-corner convex quad (TL, TR, BR, BL)
     /// into a flat upright rectangle in one undo step.
-    pub(super) fn perspective_crop_impl(
+    pub fn perspective_crop(
         &self,
         tl_x: f32,
         tl_y: f32,
@@ -308,7 +985,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn crop_canvas_impl(&self, x: i32, y: i32, width: i32, height: i32) -> Result<DocumentInfo, EngineError> {
+    pub fn crop_canvas(&self, x: i32, y: i32, width: i32, height: i32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.live_dab = None;
@@ -332,7 +1009,7 @@ impl KastamonuEngine {
     }
 
     /// 4-corner Perspective Crop (`image.perspectiveCrop`) rectifying a skewed quad onto an upright canvas.
-    pub(super) fn apply_perspective_crop_pro_impl(
+    pub fn apply_perspective_crop_pro(
         &self,
         corners_json: String,
         width: Option<u32>,
@@ -377,7 +1054,7 @@ impl KastamonuEngine {
     }
 
     /// Crop & Straighten Photos (`file.automate.cropAndStraightenPhotos`) — commits result as an Undoable step.
-    pub(super) fn crop_and_straighten_pro_impl(&self) -> Result<u32, EngineError> {
+    pub fn crop_and_straighten_pro(&self) -> Result<u32, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -406,7 +1083,7 @@ impl KastamonuEngine {
         Ok(photos.len() as u32)
     }
 
-    pub(super) fn export_animated_gif_bytes_impl(
+    pub fn export_animated_gif_bytes(
         &self,
         fps: f32,
         max_dim: u32,
@@ -469,7 +1146,7 @@ impl KastamonuEngine {
         Ok(encode_gif89a_frames(&frames_rgba, dw as u16, dh as u16, delay_cs, loop_forever))
     }
 
-    pub(super) fn paste_lorem_ipsum_pro_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn paste_lorem_ipsum_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -483,7 +1160,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn set_history_limit_impl(&self, max_states: u32) {
+    pub fn set_history_limit(&self, max_states: u32) {
         let mut guard = self.core.lock();
         let states = max_states.clamp(20, 250);
         let mem_mb = match states {
@@ -498,7 +1175,7 @@ impl KastamonuEngine {
         });
     }
 
-    pub(super) fn undo_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn undo(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.selection_generation = guard.selection_generation.wrapping_add(1);
@@ -516,7 +1193,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn redo_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn redo(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.selection_generation = guard.selection_generation.wrapping_add(1);
@@ -534,14 +1211,14 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn get_document_info_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn get_document_info(&self) -> Result<DocumentInfo, EngineError> {
         let guard = self.core.lock();
         self.info_from_locked(&guard)
     }
 
     /// Copies the active selection onto a brand-new independent layer (`layer.new.layerViaCopy`)
     /// so it can immediately be moved, scaled, rotated, or styled with `fx`!
-    pub(super) fn layer_via_copy_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn layer_via_copy(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         let has_sel = guard
@@ -582,7 +1259,7 @@ impl KastamonuEngine {
     }
 
     /// Softens active selection edges (`select.modify.feather`) for seamless cutouts and masks.
-    pub(super) fn feather_selection_impl(&self, radius: f32) -> Result<Option<SelectionBounds>, EngineError> {
+    pub fn feather_selection(&self, radius: f32) -> Result<Option<SelectionBounds>, EngineError> {
         let mut guard = self.core.lock();
         guard
             .session
@@ -598,7 +1275,7 @@ impl KastamonuEngine {
         Ok(b)
     }
 
-    pub(super) fn select_layer_impl(&self, layer_id: u64) -> Result<(), EngineError> {
+    pub fn select_layer(&self, layer_id: u64) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.session.set_active_layer(Some(LayerId(layer_id)));
         if guard.proxy_preview.is_some() {
@@ -608,7 +1285,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn get_selection_bounds_impl(&self) -> Option<SelectionBounds> {
+    pub fn get_selection_bounds(&self) -> Option<SelectionBounds> {
         let guard = self.core.lock();
         let doc = guard.active_document()?;
         let sel = doc.selection.as_ref()?;
@@ -625,7 +1302,7 @@ impl KastamonuEngine {
         }
     }
 
-    pub(super) fn select_rect_impl(
+    pub fn select_rect(
         &self,
         x: i32,
         y: i32,
@@ -663,7 +1340,7 @@ impl KastamonuEngine {
 
     /// Smart Object-Aware Wand: taps an object (`select.object` point mode) to detect its real
     /// boundary instead of raw RGB flood-fill, falling back to edge-aware `select.quick` if needed.
-    pub(super) fn select_object_at_point_impl(
+    pub fn select_object_at_point(
         &self,
         x: i32,
         y: i32,
@@ -711,7 +1388,7 @@ impl KastamonuEngine {
         Ok(b)
     }
 
-    pub(super) fn select_magic_wand_impl(
+    pub fn select_magic_wand(
         &self,
         x: i32,
         y: i32,
@@ -750,7 +1427,7 @@ impl KastamonuEngine {
     }
 
     /// One-tap automatic Subject selection (`select.subject`).
-    pub(super) fn select_subject_impl(&self) -> Result<Option<SelectionBounds>, EngineError> {
+    pub fn select_subject(&self) -> Result<Option<SelectionBounds>, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard
@@ -773,7 +1450,7 @@ impl KastamonuEngine {
         Ok(b)
     }
 
-    pub(super) fn select_inverse_impl(&self) -> Result<Option<SelectionBounds>, EngineError> {
+    pub fn select_inverse(&self) -> Result<Option<SelectionBounds>, EngineError> {
         let mut guard = self.core.lock();
         guard
             .session
@@ -789,7 +1466,7 @@ impl KastamonuEngine {
         Ok(b)
     }
 
-    pub(super) fn select_deselect_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn select_deselect(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         let _ = guard.session.execute("select.deselect", json!({}));
         guard.dismiss_compare();
@@ -797,7 +1474,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn clear_selection_pixels_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn clear_selection_pixels(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let (target_id, was_locked) = {
@@ -839,7 +1516,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn fill_selection_pixels_impl(&self, color_hex: String) -> Result<DocumentInfo, EngineError> {
+    pub fn fill_selection_pixels(&self, color_hex: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let (target_id, was_locked) = {
@@ -883,7 +1560,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn reveal_selection_mask_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn reveal_selection_mask(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         let target_id = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -902,7 +1579,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn copy_active_layer_style_impl(&self) -> Result<u32, EngineError> {
+    pub fn copy_active_layer_style(&self) -> Result<u32, EngineError> {
         let mut guard = self.core.lock();
         let cloned = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -924,7 +1601,7 @@ impl KastamonuEngine {
         Ok(count)
     }
 
-    pub(super) fn paste_layer_style_to_active_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn paste_layer_style_to_active(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
@@ -959,7 +1636,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn select_lasso_impl(
+    pub fn select_lasso(
         &self,
         points: Vec<StrokeSample>,
         mode: String,
@@ -987,7 +1664,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn select_magnetic_lasso_impl(
+    pub fn select_magnetic_lasso(
         &self,
         points: Vec<StrokeSample>,
         width: f32,
@@ -1019,7 +1696,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn select_sky_impl(
+    pub fn select_sky(
         &self,
         threshold: f32,
         softness: f32,
@@ -1044,7 +1721,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn select_color_range_impl(
+    pub fn select_color_range(
         &self,
         preset: String,
         color_hex: String,
@@ -1078,7 +1755,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn select_focus_area_impl(
+    pub fn select_focus_area(
         &self,
         range_pct: f32,
         noise_pct: f32,
@@ -1103,7 +1780,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn modify_selection_impl(&self, op: String, radius: f32) -> Result<DocumentInfo, EngineError> {
+    pub fn modify_selection(&self, op: String, radius: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let cmd = match op.as_str() {
@@ -1127,7 +1804,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn grow_or_similar_selection_impl(
+    pub fn grow_or_similar_selection(
         &self,
         similar: bool,
         tolerance: f32,
@@ -1150,7 +1827,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn update_proxy_select_sky_impl(
+    pub fn update_proxy_select_sky(
         &self,
         threshold: f32,
         softness: f32,
@@ -1182,7 +1859,7 @@ impl KastamonuEngine {
     }
 
     /// v2.0.1: Live coalesced proxy preview for Görsel Boyutlandır (Image Resize) before Uygula.
-    pub(super) fn update_proxy_image_resize_impl(
+    pub fn update_proxy_image_resize(
         &self,
         width: u32,
         height: u32,
@@ -1232,7 +1909,7 @@ impl KastamonuEngine {
     }
 
     /// v2.0.1: Live coalesced proxy preview for Seçimi Değiştir (Expand/Contract/Border/Smooth/Feather) before Uygula.
-    pub(super) fn update_proxy_modify_selection_impl(
+    pub fn update_proxy_modify_selection(
         &self,
         op: String,
         radius: f32,
@@ -1262,7 +1939,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn flatten_image_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn flatten_image(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.mask_view_mode = None;
@@ -1272,7 +1949,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn mask_hide_selection_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn mask_hide_selection(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.session.execute("layer.layerMask.hideSelection", json!({}))
@@ -1283,7 +1960,7 @@ impl KastamonuEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn update_proxy_refine_edge_impl(
+    pub fn update_proxy_refine_edge(
         &self,
         radius: f32,
         smart_radius: bool,
@@ -1385,7 +2062,7 @@ impl KastamonuEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn apply_refine_edge_pro_impl(
+    pub fn apply_refine_edge_pro(
         &self,
         radius: f32,
         smart_radius: bool,
@@ -1419,7 +2096,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn select_object_at_impl(
+    pub fn select_object_at(
         &self,
         x: f32,
         y: f32,
@@ -1442,7 +2119,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn select_object_rect_impl(
+    pub fn select_object_rect(
         &self,
         x: f32,
         y: f32,
@@ -1467,7 +2144,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn select_all_canvas_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn select_all_canvas(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.session.execute("select.all", json!({}))
@@ -1477,7 +2154,7 @@ impl KastamonuEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn update_proxy_transform_selection_impl(
+    pub fn update_proxy_transform_selection(
         &self,
         dx: f32,
         dy: f32,
@@ -1530,7 +2207,7 @@ impl KastamonuEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn apply_transform_selection_impl(
+    pub fn apply_transform_selection(
         &self,
         dx: f32,
         dy: f32,
@@ -1577,7 +2254,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn crop_canvas_with_angle_impl(&self, x: i32, y: i32, width: i32, height: i32, angle_deg: f32) -> Result<DocumentInfo, EngineError> {
+    pub fn crop_canvas_with_angle(&self, x: i32, y: i32, width: i32, height: i32, angle_deg: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -1596,7 +2273,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn canvas_size_pro_impl(&self, width: u32, height: u32, anchor: String, extension: String, color_hex: String) -> Result<DocumentInfo, EngineError> {
+    pub fn canvas_size_pro(&self, width: u32, height: u32, anchor: String, extension: String, color_hex: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -1616,7 +2293,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn trim_canvas_impl(&self, based_on: String) -> Result<DocumentInfo, EngineError> {
+    pub fn trim_canvas(&self, based_on: String) -> Result<DocumentInfo, EngineError> {
         let bo = match based_on.as_str() {
             "transparent" | "topLeft" | "bottomRight" => based_on.as_str(),
             _ => "transparent",
@@ -1632,7 +2309,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn rotate_canvas_arbitrary_impl(&self, angle_deg: f32) -> Result<DocumentInfo, EngineError> {
+    pub fn rotate_canvas_arbitrary(&self, angle_deg: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -1642,7 +2319,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn update_proxy_canvas_size_impl(
+    pub fn update_proxy_canvas_size(
         &self,
         width: u32,
         height: u32,
@@ -1675,7 +2352,7 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    pub(super) fn select_history_state_impl(&self, state_index: u32) -> Result<DocumentInfo, EngineError> {
+    pub fn select_history_state(&self, state_index: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -1686,7 +2363,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn create_history_snapshot_impl(&self, name: String) -> Result<HistoryPanelData, EngineError> {
+    pub fn create_history_snapshot(&self, name: String) -> Result<HistoryPanelData, EngineError> {
         let mut guard = self.core.lock();
         let p = if name.trim().is_empty() { json!({}) } else { json!({ "name": name.trim() }) };
         guard.session.execute("history.newSnapshot", p)
@@ -1694,7 +2371,7 @@ impl KastamonuEngine {
         Self::build_history_panel_data(&guard)
     }
 
-    pub(super) fn select_history_snapshot_impl(&self, snapshot_id: u64) -> Result<DocumentInfo, EngineError> {
+    pub fn select_history_snapshot(&self, snapshot_id: u64) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -1705,14 +2382,14 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn delete_history_snapshot_impl(&self, snapshot_id: u64) -> Result<HistoryPanelData, EngineError> {
+    pub fn delete_history_snapshot(&self, snapshot_id: u64) -> Result<HistoryPanelData, EngineError> {
         let mut guard = self.core.lock();
         guard.session.execute("history.deleteSnapshot", json!({ "snapshot": snapshot_id }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         Self::build_history_panel_data(&guard)
     }
 
-    pub(super) fn export_document_pro_impl(&self, format_ext: String, quality: u8, scale_pct: u32) -> Result<Vec<u8>, EngineError> {
+    pub fn export_document_pro(&self, format_ext: String, quality: u8, scale_pct: u32) -> Result<Vec<u8>, EngineError> {
         let doc = {
             let guard = self.core.lock();
             guard.active_document().ok_or(EngineError::NoActiveDocument)?
@@ -1740,12 +2417,12 @@ impl KastamonuEngine {
         Ok(result.bytes)
     }
 
-    pub(super) fn estimate_export_size_bytes_impl(&self, format_ext: String, quality: u8, scale_pct: u32) -> Result<u64, EngineError> {
+    pub fn estimate_export_size_bytes(&self, format_ext: String, quality: u8, scale_pct: u32) -> Result<u64, EngineError> {
         let bytes = self.export_document_pro(format_ext, quality, scale_pct)?;
         Ok(bytes.len() as u64)
     }
 
-    pub(super) fn export_layer_bytes_impl(
+    pub fn export_layer_bytes(
         &self,
         layer_id: u64,
         format_ext: String,
@@ -1849,7 +2526,7 @@ impl KastamonuEngine {
         Ok(res.bytes)
     }
 
-    pub(super) fn import_swatches_bytes_impl(&self, bytes: Vec<u8>, format: String) -> Result<String, EngineError> {
+    pub fn import_swatches_bytes(&self, bytes: Vec<u8>, format: String) -> Result<String, EngineError> {
         if bytes.is_empty() {
             return Err(EngineError::InvalidParams { detail: "Kartela dosyası boş".into() });
         }
@@ -1869,7 +2546,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn export_swatches_bytes_impl(&self, format: String, group: String) -> Result<Vec<u8>, EngineError> {
+    pub fn export_swatches_bytes(&self, format: String, group: String) -> Result<Vec<u8>, EngineError> {
         let mut guard = self.core.lock();
         let fmt = match format.trim().trim_start_matches('.').to_lowercase().as_str() {
             "ase" => "ase",
@@ -1893,7 +2570,7 @@ impl KastamonuEngine {
         ks_b64_decode(data_b64)
     }
 
-    pub(super) fn list_document_presets_json_impl(&self) -> Result<String, EngineError> {
+    pub fn list_document_presets_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -1902,7 +2579,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn save_document_preset_pro_impl(
+    pub fn save_document_preset_pro(
         &self,
         name: String,
         width: u32,
@@ -1932,7 +2609,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn delete_document_preset_pro_impl(&self, name: String) -> Result<String, EngineError> {
+    pub fn delete_document_preset_pro(&self, name: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -1941,7 +2618,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn import_gradient_grd_bytes_impl(&self, bytes: Vec<u8>, group_name: String) -> Result<String, EngineError> {
+    pub fn import_gradient_grd_bytes(&self, bytes: Vec<u8>, group_name: String) -> Result<String, EngineError> {
         if bytes.is_empty() {
             return Err(EngineError::InvalidParams { detail: ".grd degrade dosyası boş".into() });
         }
@@ -1961,7 +2638,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn import_pattern_pat_bytes_impl(&self, bytes: Vec<u8>) -> Result<String, EngineError> {
+    pub fn import_pattern_pat_bytes(&self, bytes: Vec<u8>) -> Result<String, EngineError> {
         if bytes.is_empty() {
             return Err(EngineError::InvalidParams { detail: ".pat desen dosyası boş".into() });
         }
@@ -1973,7 +2650,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn export_pattern_pat_bytes_impl(&self) -> Result<Vec<u8>, EngineError> {
+    pub fn export_pattern_pat_bytes(&self) -> Result<Vec<u8>, EngineError> {
         let guard = self.core.lock();
         let s = &guard.session;
         let mut pats: Vec<photocraft_doc::Pattern> = Vec::with_capacity(s.patterns.items.len());
@@ -2002,7 +2679,7 @@ impl KastamonuEngine {
         Ok(bytes)
     }
 
-    pub(super) fn actions_import_atn_bytes_impl(
+    pub fn actions_import_atn_bytes(
         &self,
         bytes: Vec<u8>,
         set_override: String,
@@ -2025,7 +2702,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn actions_export_atn_bytes_impl(&self, set_name: String) -> Result<Vec<u8>, EngineError> {
+    pub fn actions_export_atn_bytes(&self, set_name: String) -> Result<Vec<u8>, EngineError> {
         let mut guard = self.core.lock();
         let params = if set_name.trim().is_empty() {
             json!({})
@@ -2047,21 +2724,7 @@ impl KastamonuEngine {
         Ok(out)
     }
 
-    pub(super) fn save_style_preset_pro_impl(&self, name: String, group_name: String) -> Result<String, EngineError> {
-        let mut guard = self.core.lock();
-        let mut params = serde_json::Map::new();
-        params.insert("name".into(), json!(if name.trim().is_empty() { "Özel Stil" } else { name.trim() }));
-        if !group_name.trim().is_empty() {
-            params.insert("group".into(), json!(group_name.trim()));
-        }
-        let val = guard
-            .session
-            .execute("style.presets.new", Value::Object(params))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        Ok(val.to_string())
-    }
-
-    pub(super) fn switch_document_tab_pro_impl(&self, index: u32) -> Result<DocumentInfo, EngineError> {
+    pub fn switch_document_tab_pro(&self, index: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         let idx = index as usize;
         if idx >= guard.session.documents().len() {
@@ -2075,7 +2738,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn close_document_tab_pro_impl(&self, index: u32) -> Result<DocumentInfo, EngineError> {
+    pub fn close_document_tab_pro(&self, index: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         let count = guard.session.documents().len();
         if count <= 1 {
@@ -2099,7 +2762,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn new_document_tab_pro_impl(
+    pub fn new_document_tab_pro(
         &self,
         name: String,
         width: u32,
@@ -2152,7 +2815,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn list_export_presets_json_impl(&self) -> Result<String, EngineError> {
+    pub fn list_export_presets_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -2161,7 +2824,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn save_export_preset_pro_impl(
+    pub fn save_export_preset_pro(
         &self,
         name: String,
         format: String,
@@ -2203,7 +2866,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn rename_export_preset_pro_impl(&self, name: String, new_name: String) -> Result<String, EngineError> {
+    pub fn rename_export_preset_pro(&self, name: String, new_name: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -2215,7 +2878,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn delete_export_preset_pro_impl(&self, name: String) -> Result<String, EngineError> {
+    pub fn delete_export_preset_pro(&self, name: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -2224,7 +2887,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn list_recent_canvas_sizes_json_impl(&self) -> Result<String, EngineError> {
+    pub fn list_recent_canvas_sizes_json(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -2233,7 +2896,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn record_recent_canvas_size_pro_impl(
+    pub fn record_recent_canvas_size_pro(
         &self,
         width: u32,
         height: u32,
@@ -2264,7 +2927,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn rename_document_preset_pro_impl(&self, name: String, new_name: String) -> Result<String, EngineError> {
+    pub fn rename_document_preset_pro(&self, name: String, new_name: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let val = guard
             .session
@@ -2276,7 +2939,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn rename_history_snapshot_pro_impl(
+    pub fn rename_history_snapshot_pro(
         &self,
         snapshot_id: u64,
         new_name: String,
@@ -2296,7 +2959,7 @@ impl KastamonuEngine {
         Self::build_history_panel_data(&guard)
     }
 
-    pub(super) fn delete_history_state_pro_impl(&self, state_index: Option<u32>) -> Result<DocumentInfo, EngineError> {
+    pub fn delete_history_state_pro(&self, state_index: Option<u32>) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -2312,7 +2975,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn new_document_from_history_pro_impl(
+    pub fn new_document_from_history_pro(
         &self,
         state_index: Option<u32>,
         name: String,
@@ -2334,7 +2997,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn clear_history_states_pro_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn clear_history_states_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard
             .session
@@ -2343,7 +3006,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn float_selection_pro_impl(&self, copy: bool, dx: i32, dy: i32) -> Result<DocumentInfo, EngineError> {
+    pub fn float_selection_pro(&self, copy: bool, dx: i32, dy: i32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -2355,7 +3018,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn drop_floating_selection_pro_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn drop_floating_selection_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -2367,7 +3030,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn select_tool_preset_pro_impl(&self, preset_name: String) -> Result<String, EngineError> {
+    pub fn select_tool_preset_pro(&self, preset_name: String) -> Result<String, EngineError> {
         let nm = preset_name.trim();
         if nm.is_empty() {
             return Err(EngineError::InvalidParams { detail: "Araç şablonu adı boş olamaz".into() });
@@ -2380,7 +3043,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn save_tool_preset_pro_impl(&self, name: String, tool: String) -> Result<String, EngineError> {
+    pub fn save_tool_preset_pro(&self, name: String, tool: String) -> Result<String, EngineError> {
         let nm = name.trim();
         if nm.is_empty() {
             return Err(EngineError::InvalidParams { detail: "Araç şablonu adı boş olamaz".into() });
@@ -2398,7 +3061,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn save_variable_dataset_pro_impl(
+    pub fn save_variable_dataset_pro(
         &self,
         dataset_name: String,
         var_name: String,
@@ -2437,7 +3100,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn save_selection_as_channel_pro_impl(&self, name: String) -> Result<DocumentInfo, EngineError> {
+    pub fn save_selection_as_channel_pro(&self, name: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -2453,7 +3116,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn load_channel_as_selection_pro_impl(&self, channel_name: String, invert: bool) -> Result<DocumentInfo, EngineError> {
+    pub fn load_channel_as_selection_pro(&self, channel_name: String, invert: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -2465,7 +3128,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn save_gradient_preset_pro_impl(&self, name: String, stops_hex: Vec<String>) -> Result<String, EngineError> {
+    pub fn save_gradient_preset_pro(&self, name: String, stops_hex: Vec<String>) -> Result<String, EngineError> {
         if stops_hex.len() < 2 {
             return Err(EngineError::InvalidParams { detail: "Degrade için en az 2 renk durağı gerekli".into() });
         }
@@ -2489,7 +3152,7 @@ impl KastamonuEngine {
         Ok(val.to_string())
     }
 
-    pub(super) fn new_smart_object_via_copy_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn new_smart_object_via_copy(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
@@ -2502,7 +3165,7 @@ impl KastamonuEngine {
     }
 
     /// Restores the last deselected selection (`select.reselect`) in one tap.
-    pub(super) fn reselect_pro_impl(&self) -> Result<Option<SelectionBounds>, EngineError> {
+    pub fn reselect_pro(&self) -> Result<Option<SelectionBounds>, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.proxy_preview = None;
@@ -2521,7 +3184,7 @@ impl KastamonuEngine {
     }
 
     /// Loads composite image luminosity as a soft selection (`select.loadLuminosity`) for glow/highlight grading.
-    pub(super) fn load_luminosity_selection_pro_impl(&self) -> Result<Option<SelectionBounds>, EngineError> {
+    pub fn load_luminosity_selection_pro(&self) -> Result<Option<SelectionBounds>, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.proxy_preview = None;
@@ -2541,7 +3204,7 @@ impl KastamonuEngine {
 
     /// Cuts the active selection onto a new layer (`layer.new.layerViaCut`), respecting non-background layer locks
     /// and collapsing Background conversion + cut + deselect into a single Undo step.
-    pub(super) fn layer_via_cut_pro_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn layer_via_cut_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.proxy_preview = None;
@@ -2613,7 +3276,7 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub(super) fn export_patterns_pat_pro_impl(
+    pub fn export_patterns_pat_pro(
         &self,
         out_path: String,
         pattern_names: Vec<String>,
@@ -2634,7 +3297,7 @@ impl KastamonuEngine {
 
     /// Copies the merged visible composite (`edit.copyMerged`) and pastes it as a new layer (`edit.paste`)
     /// in a single Undo step, preserving all underlying layers untouched.
-    pub(super) fn copy_merged_to_new_layer_pro_impl(&self) -> Result<DocumentInfo, EngineError> {
+    pub fn copy_merged_to_new_layer_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.proxy_preview = None;
@@ -2666,7 +3329,7 @@ impl KastamonuEngine {
 
     /// Duplicates the active document into a new tab (`image.duplicate`) so the user can experiment
     /// without touching the original document.
-    pub(super) fn duplicate_document_pro_impl(
+    pub fn duplicate_document_pro(
         &self,
         name: String,
         merged_only: bool,
@@ -2697,7 +3360,7 @@ impl KastamonuEngine {
     }
 
     /// Purges undo/history RAM caches (`edit.purge.histories`) to reclaim mobile memory on large documents.
-    pub(super) fn purge_history_ram_pro_impl(&self) -> Result<String, EngineError> {
+    pub fn purge_history_ram_pro(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         guard.proxy_preview = None;
         guard.live_stroke = None;
@@ -2715,7 +3378,9 @@ impl KastamonuEngine {
             Ok("Geçmiş önbelleği temizlendi".to_string())
         }
     }
+}
 
+impl KastamonuEngine {
     pub(super) fn build_history_panel_data(guard: &EngineCore) -> Result<HistoryPanelData, EngineError> {
         let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
         let inspected = photocraft_engine::inspect::document(ds);
