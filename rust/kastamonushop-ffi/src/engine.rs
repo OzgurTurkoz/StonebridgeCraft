@@ -2573,10 +2573,33 @@ fn resolve_explicit_target_layer(doc: &Document, active: Option<LayerId>) -> Res
     }
 }
 
+fn is_layer_effectively_editable(layers: &[Layer], target: LayerId) -> Option<bool> {
+    fn walk(layers: &[Layer], target: LayerId, parent_blocked: bool) -> Option<bool> {
+        for l in layers {
+            let self_blocked = parent_blocked || !l.visible || l.locks.all || l.locks.pixels;
+            if l.id == target {
+                return Some(!self_blocked);
+            }
+            if let LayerContent::Group(grp) = &l.content {
+                if let Some(res) = walk(&grp.children, target, self_blocked) {
+                    return Some(res);
+                }
+            }
+        }
+        None
+    }
+    walk(layers, target, false)
+}
+
 fn find_primary_photo_raster_layer(doc: &Document, active: Option<LayerId>) -> Option<(LayerId, bool)> {
+    let bg_id = doc.background().map(|b| b.id);
     if let Some(aid) = active {
         let l = doc.layer(aid)?;
-        if !l.visible || l.locks.all {
+        let is_bg = bg_id == Some(l.id);
+        if !l.visible || l.locks.all || (!is_bg && l.locks.pixels) {
+            return None;
+        }
+        if !is_bg && is_layer_effectively_editable(&doc.layers, l.id) != Some(true) {
             return None;
         }
         if matches!(l.content, LayerContent::Raster(_)) {
@@ -2586,7 +2609,13 @@ fn find_primary_photo_raster_layer(doc: &Document, active: Option<LayerId>) -> O
     }
     doc.layers
         .iter()
-        .find(|l| l.visible && !l.locks.all && matches!(l.content, LayerContent::Raster(_)))
+        .find(|l| {
+            let is_bg = bg_id == Some(l.id);
+            l.visible
+                && !l.locks.all
+                && (is_bg || !l.locks.pixels)
+                && matches!(l.content, LayerContent::Raster(_))
+        })
         .map(|l| (l.id, l.locks.pixels))
 }
 
@@ -7112,7 +7141,7 @@ impl KastamonuEngine {
                         let l = doc.layer(aid).ok_or_else(|| EngineError::CommandFailed {
                             detail: "Seçili katman bulunamadı".into(),
                         })?;
-                        if !l.visible || l.locks.all || l.locks.pixels {
+                        if is_layer_effectively_editable(&doc.layers, aid) != Some(true) {
                             return Err(EngineError::CommandFailed {
                                 detail: "Seçili katman gizli veya kilitli — Sıvılaştırma uygulanamaz".into(),
                             });
@@ -7261,15 +7290,10 @@ impl KastamonuEngine {
         let Some(liq) = guard.live_liquify.as_mut() else {
             return Ok(());
         };
-        if !liq.all_layers {
-            let blocked = liq
-                .preview_doc
-                .layer(liq.target_layer_id)
-                .map(|l| !l.visible || l.locks.all || l.locks.pixels)
-                .unwrap_or(true);
-            if blocked {
-                return Ok(());
-            }
+        if !liq.all_layers
+            && is_layer_effectively_editable(&liq.preview_doc.layers, liq.target_layer_id) != Some(true)
+        {
+            return Ok(());
         }
         let mut st = LiquifyStroke::new(parse_liquify_tool(&tool), size.clamp(12.0, 600.0) as f64);
         st.pressure = pressure.clamp(5.0, 100.0) as f64;
@@ -7299,15 +7323,10 @@ impl KastamonuEngine {
         let Some(liq) = guard.live_liquify.as_mut() else {
             return Ok(());
         };
-        if !liq.all_layers {
-            let blocked = liq
-                .preview_doc
-                .layer(liq.target_layer_id)
-                .map(|l| !l.visible || l.locks.all || l.locks.pixels)
-                .unwrap_or(true);
-            if blocked {
-                return Ok(());
-            }
+        if !liq.all_layers
+            && is_layer_effectively_editable(&liq.preview_doc.layers, liq.target_layer_id) != Some(true)
+        {
+            return Ok(());
         }
         let pt = [x as f64, y as f64, 1.0];
         let prev = liq.last_point.unwrap_or(pt);
@@ -7345,15 +7364,10 @@ impl KastamonuEngine {
         let Some(liq) = guard.live_liquify.as_mut() else {
             return Ok(());
         };
-        if !liq.all_layers {
-            let blocked = liq
-                .preview_doc
-                .layer(liq.target_layer_id)
-                .map(|l| !l.visible || l.locks.all || l.locks.pixels)
-                .unwrap_or(true);
-            if blocked {
-                return Ok(());
-            }
+        if !liq.all_layers
+            && is_layer_effectively_editable(&liq.preview_doc.layers, liq.target_layer_id) != Some(true)
+        {
+            return Ok(());
         }
         let mut st = LiquifyStroke::new(parse_liquify_tool(&tool), size.clamp(12.0, 600.0) as f64);
         st.pressure = pressure.clamp(5.0, 100.0) as f64;
@@ -7491,6 +7505,19 @@ impl KastamonuEngine {
         };
         guard.dismiss_compare();
         if !liq.field.is_identity() {
+            if !liq.all_layers {
+                let editable = guard
+                    .session
+                    .active()
+                    .and_then(|ds| is_layer_effectively_editable(&ds.doc().layers, liq.target_layer_id))
+                    == Some(true);
+                if !editable {
+                    guard.live_liquify = Some(liq);
+                    return Err(EngineError::CommandFailed {
+                        detail: "Seçili katman gizli veya kilitli — Sıvılaştırma uygulanamaz".into(),
+                    });
+                }
+            }
             let field = liq.field;
             let prev_active = guard.session.active().and_then(|ds| ds.active_layer());
             let before_past = history_past_len(&guard.session);
@@ -28583,5 +28610,157 @@ LUT_3D_SIZE 2
             assert_eq!(pdoc.layers.iter().filter(|l| l.name == "Işık Sarma").count(), before_lw, "light_wrap proxy must not add layer for Adjustment layer");
         }
         assert!(eng.apply_light_wrap_pro(4.0, 0.8).is_err(), "apply_light_wrap_pro on Adjustment layer must return Err");
+    }
+
+    #[test]
+    fn test_v306_liquify_blocks_hidden_or_locked_layer_and_parent_group_on_stroke_and_commit() {
+        let eng = test_engine();
+        eng.new_document("v306_liq_parent_guard".into(), 64, 64).unwrap();
+        eng.add_layer("Leaf".into()).unwrap();
+        let (leaf_id, group_id) = {
+            let mut g = eng.core.lock();
+            let lid = g.session.active().unwrap().active_layer().unwrap();
+            g.session.edit("fill leaf pattern", |doc, _| {
+                if let Some(l) = doc.layer_mut(lid) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for y in 0..64 {
+                        for x in 0..64 {
+                            let o = (y * 64 + x) * 4;
+                            if x < 32 {
+                                px[o] = 240; px[o + 1] = 30; px[o + 2] = 30; px[o + 3] = 255;
+                            } else {
+                                px[o] = 30; px[o + 1] = 30; px[o + 2] = 240; px[o + 3] = 255;
+                            }
+                        }
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+                }
+                Ok(())
+            }).unwrap();
+            g.session.execute("layer.new.groupFromLayers", json!({ "name": "ParentGroup" })).unwrap();
+            let gid = g.session.active().unwrap().doc().layers.iter()
+                .find(|l| matches!(l.content, LayerContent::Group(_)))
+                .unwrap().id;
+            g.session.set_active_layer(Some(lid));
+            (lid, gid)
+        };
+
+        let read_leaf = |eng: &PhotoCraftEngine| -> Vec<[f32; 4]> {
+            let g = eng.core.lock();
+            let mut buf = vec![[0.0f32; 4]; 64 * 64];
+            g.session.active().unwrap().doc().layer(leaf_id).unwrap().surface().unwrap()
+                .read_rgba_into(Rect::new(0, 0, 64, 64), &mut buf);
+            buf
+        };
+        let orig_leaf = read_leaf(&eng);
+
+        // 1) Start liquify on grouped leaf and make 1 stroke
+        eng.set_effect_target_all_layers(false).unwrap();
+        eng.begin_liquify_session().unwrap();
+        eng.liquify_stroke_begin("forwardWarp".into(), 24.0, 80.0, 60.0, 20.0, 32.0).unwrap();
+        eng.liquify_stroke_move(44.0, 32.0).unwrap();
+        eng.liquify_stroke_end();
+        {
+            let g = eng.core.lock();
+            assert_eq!(g.live_liquify.as_ref().unwrap().undo_stack.len(), 1);
+        }
+
+        // 2) Hide parent group -> subsequent strokes must be ignored and commit must Err without modifying leaf
+        eng.set_layer_visibility(group_id.0, false).unwrap();
+        eng.liquify_stroke_begin("forwardWarp".into(), 24.0, 80.0, 60.0, 32.0, 20.0).unwrap();
+        eng.liquify_stroke_move(32.0, 44.0).unwrap();
+        eng.liquify_stroke_begin_pro("bloat".into(), 24.0, 80.0, 60.0, 80.0, 32.0, 32.0).unwrap();
+        {
+            let g = eng.core.lock();
+            assert_eq!(
+                g.live_liquify.as_ref().unwrap().undo_stack.len(),
+                1,
+                "Strokes must be ignored while parent group is hidden"
+            );
+        }
+        assert!(
+            eng.commit_liquify_session().is_err(),
+            "commit_liquify_session must fail when parent group is hidden"
+        );
+        assert_eq!(read_leaf(&eng), orig_leaf, "Leaf pixels must remain untouched after blocked commit");
+        {
+            let g = eng.core.lock();
+            assert!(g.live_liquify.is_some(), "Active liquify session must be preserved after blocked commit");
+        }
+
+        // 3) Unhide parent group, lock leaf layer -> strokes ignored & commit must Err
+        eng.set_layer_visibility(group_id.0, true).unwrap();
+        eng.set_layer_locked(leaf_id.0, true).unwrap();
+        eng.liquify_stroke_begin("forwardWarp".into(), 24.0, 80.0, 60.0, 16.0, 16.0).unwrap();
+        eng.liquify_stroke_move(48.0, 48.0).unwrap();
+        eng.liquify_stroke_begin_pro("pucker".into(), 24.0, 80.0, 60.0, 80.0, 32.0, 32.0).unwrap();
+        {
+            let g = eng.core.lock();
+            assert_eq!(
+                g.live_liquify.as_ref().unwrap().undo_stack.len(),
+                1,
+                "Strokes must be ignored while leaf layer is locked"
+            );
+        }
+        assert!(
+            eng.commit_liquify_session().is_err(),
+            "commit_liquify_session must fail when leaf layer is locked"
+        );
+        assert_eq!(read_leaf(&eng), orig_leaf, "Leaf pixels must remain untouched when leaf is locked");
+        eng.cancel_liquify_session();
+    }
+
+    #[test]
+    fn test_v306_content_aware_move_proxy_and_commit_reject_non_bg_pixel_locked_layer() {
+        let eng = test_engine();
+        eng.new_document("v306_cam_pixel_lock".into(), 64, 64).unwrap();
+        eng.add_layer("NonBgLayer".into()).unwrap();
+        let target_id = {
+            let mut g = eng.core.lock();
+            let tid = g.session.active().unwrap().active_layer().unwrap();
+            g.session.edit("fill non-bg raster", |doc, _| {
+                if let Some(l) = doc.layer_mut(tid) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for y in 0..64 {
+                        for x in 0..64 {
+                            let o = (y * 64 + x) * 4;
+                            px[o] = if x < 32 { 200 } else { 50 };
+                            px[o + 1] = 100;
+                            px[o + 2] = 150;
+                            px[o + 3] = 255;
+                        }
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(fmt, Rect::new(0, 0, 64, 64), &px));
+                    l.locks.all = false;
+                    l.locks.pixels = true;
+                }
+                Ok(())
+            }).unwrap();
+            tid
+        };
+
+        // Add a rectangular selection so content-aware move reaches the layer lock check
+        eng.select_rect(8, 8, 24, 24, false, "replace".into()).unwrap();
+
+        let read_target = |eng: &PhotoCraftEngine| -> Vec<[f32; 4]> {
+            let g = eng.core.lock();
+            let mut buf = vec![[0.0f32; 4]; 64 * 64];
+            g.session.active().unwrap().doc().layer(target_id).unwrap().surface().unwrap()
+                .read_rgba_into(Rect::new(0, 0, 64, 64), &mut buf);
+            buf
+        };
+        let orig = read_target(&eng);
+
+        assert!(
+            eng.update_proxy_content_aware_move(10.0, 0.0, "move".into(), 4, 4, 100.0, 100.0, 0.0, false).is_err(),
+            "update_proxy_content_aware_move must reject non-bg pixel-locked layer"
+        );
+        assert!(
+            eng.apply_content_aware_move(10.0, 0.0, "move".into(), 4, 4, 100.0, 100.0, 0.0, false).is_err(),
+            "apply_content_aware_move must reject non-bg pixel-locked layer"
+        );
+        assert_eq!(read_target(&eng), orig, "Non-bg pixel-locked layer pixels must remain unmodified");
     }
 }

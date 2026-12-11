@@ -895,6 +895,9 @@ val openDocLauncher = rememberLauncherForActivityResult(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
+        val isActiveLayerVisible = state.layers
+            .firstOrNull { it.id == state.docInfo?.activeLayerId }
+            ?.visible != false
         val directPreviewPair by vm.activeLayerPreview.collectAsState()
         val directHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
         var directSelectedLayerId by remember { mutableStateOf<ULong?>(null) }
@@ -1379,7 +1382,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
                 dragScaleXPct = directTotalScaleXPct,
                 dragScaleYPct = directTotalScaleYPct,
                 dragRotDeg = directTotalRotDeg,
-                dragPreviewBitmap = directPreviewPair?.second,
+                dragPreviewBitmap = if (isActiveLayerVisible) directPreviewPair?.second else null,
                 smartGuides = directSmartGuides,
                 showFloatingBar = !s.showToolPopover && !s.showLayers,
                 isTextLayer = directSelectedBounds.layerKind == "text",
@@ -1560,7 +1563,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
         // v2.9.14 60 FPS GPU Mesh Warp Preview + Interactive Grid Overlay
         if (s.activePanel == BottomPanel.MESH_WARP_PRO_EDIT) {
             val mwBmp = vm.activeLayerPreview.collectAsState().value?.second
-            if (mwBmp != null) {
+            if (mwBmp != null && isActiveLayerVisible) {
                 GpuMeshWarpPreviewOverlay(
                     canvasView = s.canvasViewRef,
                     cameraTick = s.cameraTick,
@@ -1589,7 +1592,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
         // v2.9.14 60 FPS GPU Free Distort Preview + Interactive 4-Corner Quad Overlay
         if (s.activePanel == BottomPanel.FREE_DISTORT_PRO_EDIT) {
             val fdBmp = vm.activeLayerPreview.collectAsState().value?.second
-            if (fdBmp != null) {
+            if (fdBmp != null && isActiveLayerVisible) {
                 GpuFreeDistortPreviewOverlay(
                     canvasView = s.canvasViewRef,
                     cameraTick = s.cameraTick,
@@ -3234,8 +3237,12 @@ val openDocLauncher = rememberLauncherForActivityResult(
                             val canvasRotDeg = Math.toDegrees(viewRef.getRotationRad().toDouble()).toFloat()
 
                             // 120 FPS GPU bitmap preview while dragging
+                            val editTextTargetId = s.textEditLayerId ?: state.docInfo?.activeLayerId
+                            val isTextTargetVisible = state.layers
+                                .firstOrNull { it.id == editTextTargetId }
+                                ?.visible != false
                             val bmp = liveTextBitmap
-                            if (textGestureActive && bmp != null) {
+                            if (textGestureActive && bmp != null && isTextTargetVisible) {
                                 withTransform({
                                     translate(left = tcx, top = tcy)
                                     rotate(degrees = s.textRotationDeg + canvasRotDeg + effRotDelta, pivot = Offset.Zero)
