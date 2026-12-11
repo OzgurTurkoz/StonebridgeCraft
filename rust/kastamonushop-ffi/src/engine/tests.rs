@@ -1,12 +1,16 @@
 use std::sync::Arc;
 use parking_lot::Mutex;
-use photocraft_doc::{Layer, LayerContent, LayerId};
+use photocraft_color::{ColorMode, PixelFormat, SampleType};
+use photocraft_doc::{Document, Layer, LayerContent, LayerId};
 use photocraft_geom::Rect;
+use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::{EngineCore, KastamonuEngine};
 use super::types::{CafSamplingStrokeInput, EngineError, PuppetPinPoint, StrokeSample, TextProExtras};
-use super::helpers::history_past_len;
-use super::proxy::{ensure_proxy_preview_sized_locked, write_proxy_target_surface};
+use super::helpers::{exact_layer_bounds_locked, flatten_to_surface, history_past_len};
+use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, write_proxy_target_surface};
+use super::layers::apply_cast_shadow_on_session;
+use super::text_vector::build_shape_params;
 
 
 fn test_engine() -> KastamonuEngine {

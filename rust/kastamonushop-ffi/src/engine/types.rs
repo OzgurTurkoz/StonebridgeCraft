@@ -259,7 +259,7 @@ pub struct TextProExtras {
 }
 
 impl Default for TextProExtras {
-    pub(super) fn default() -> Self {
+    fn default() -> Self {
         Self {
             rotation_deg: 0.0,
             opacity: 1.0,
