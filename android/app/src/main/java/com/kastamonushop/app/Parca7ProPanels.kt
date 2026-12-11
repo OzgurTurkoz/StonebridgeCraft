@@ -22,8 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kastamonushop.app.viewmodel.EditorUiState
-import com.kastamonushop.app.viewmodel.EditorViewModel
+import com.kastamonushop.app.viewmodel.*
 import java.util.Locale
 import kotlin.math.roundToInt
 

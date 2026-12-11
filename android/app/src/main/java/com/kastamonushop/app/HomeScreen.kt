@@ -45,7 +45,7 @@ import com.kastamonushop.app.data.ProjectDraftItem
 import com.kastamonushop.app.data.ProjectDraftStore
 import com.kastamonushop.app.data.QualityProfile
 import com.kastamonushop.app.data.SavedPhotoItem
-import com.kastamonushop.app.viewmodel.EditorViewModel
+import com.kastamonushop.app.viewmodel.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 

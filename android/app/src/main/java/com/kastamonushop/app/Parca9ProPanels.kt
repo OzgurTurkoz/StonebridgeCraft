@@ -31,8 +31,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kastamonushop.app.ui.canvas.VulkanCanvasView
-import com.kastamonushop.app.viewmodel.EditorUiState
-import com.kastamonushop.app.viewmodel.EditorViewModel
+import com.kastamonushop.app.viewmodel.*
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 

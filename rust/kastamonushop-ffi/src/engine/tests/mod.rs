@@ -2,7 +2,8 @@ mod filters_tests;
 mod layers_tests;
 mod draw_liquify_tests;
 mod text_vector_tests;
-mod io_selection_tests;
+mod selection_tests;
+mod document_io_tests;
 
 use std::sync::Arc;
 use parking_lot::Mutex;
