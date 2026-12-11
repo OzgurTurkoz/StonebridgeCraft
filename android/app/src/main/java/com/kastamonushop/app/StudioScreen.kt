@@ -482,7 +482,7 @@ fun StonebridgeStudioScreen(
                 if (s.activePanel == BottomPanel.SHAPE_EDIT) s.shapeRotDeg = 0f
                 vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
-            BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.LUT_IMPORT_EDIT -> {
+            BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.LUT_IMPORT_EDIT, BottomPanel.SHADOWS_HIGHLIGHTS_EDIT, BottomPanel.REPLACE_COLOR_EDIT, BottomPanel.MATCH_COLOR_EDIT -> {
                 s.curveOverlayExpanded = false; clearAdjustGpuPreviewOnly(); vm.endProxyPreview()
                 s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
@@ -589,7 +589,7 @@ fun StonebridgeStudioScreen(
     SideEffect { s.requestCloseActivePanelAction = { requestCloseActivePanel() } }
 
     BackHandler(enabled = true) {
-        if (s.showExportProDialog) {
+        if (s.showExportLutDialog) { s.showExportLutDialog = false } else if (s.showExportProDialog) {
             s.showExportProDialog = false
         } else if (s.showHistoryDrawer) {
             s.showHistoryDrawer = false
@@ -692,7 +692,7 @@ fun StonebridgeStudioScreen(
             s.activePanel == BottomPanel.FILTER_GALLERY_EDIT ||
             s.activePanel == BottomPanel.LIGHT_DISTORT_EDIT ||
             s.activePanel == BottomPanel.TEXT_EDIT ||
-            s.activePanel == BottomPanel.PUPPET_WARP_EDIT || s.activePanel == BottomPanel.BLEND_IF_EDIT || s.activePanel == BottomPanel.LENS_CORRECTION_EDIT || s.activePanel == BottomPanel.LUT_IMPORT_EDIT || s.activePanel == BottomPanel.CONTENT_AWARE_FILL_EDIT || s.activePanel == BottomPanel.CONTENT_AWARE_SCALE_EDIT || s.activePanel == BottomPanel.SELECT_COLOR_RANGE_EDIT || s.activePanel == BottomPanel.SELECT_SKY_EDIT || s.activePanel == BottomPanel.SELECT_FOCUS_AREA_EDIT ||
+            s.activePanel == BottomPanel.PUPPET_WARP_EDIT || s.activePanel == BottomPanel.BLEND_IF_EDIT || s.activePanel == BottomPanel.LENS_CORRECTION_EDIT || s.activePanel == BottomPanel.LUT_IMPORT_EDIT || s.activePanel == BottomPanel.SHADOWS_HIGHLIGHTS_EDIT || s.activePanel == BottomPanel.REPLACE_COLOR_EDIT || s.activePanel == BottomPanel.MATCH_COLOR_EDIT || s.activePanel == BottomPanel.CONTENT_AWARE_FILL_EDIT || s.activePanel == BottomPanel.CONTENT_AWARE_SCALE_EDIT || s.activePanel == BottomPanel.SELECT_COLOR_RANGE_EDIT || s.activePanel == BottomPanel.SELECT_SKY_EDIT || s.activePanel == BottomPanel.SELECT_FOCUS_AREA_EDIT ||
             s.activePanel == BottomPanel.LAYER_TRANSFORM ||
             s.activePanel == BottomPanel.LAYER_MASK_EDIT ||
             s.activePanel == BottomPanel.BW_PRO_EDIT ||
@@ -821,11 +821,13 @@ fun StonebridgeStudioScreen(
             }
         }
     }
-    val exportAtnLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri ->
-        if (uri != null) {
-            vm.actionsExportAtnToUri(context, uri, pendingAtnExportSet)
+    val exportAtnLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) vm.actionsExportAtnToUri(context, uri, pendingAtnExportSet)
+    }
+    val lutCubeExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null && s.pendingLutCubeText.isNotEmpty()) {
+            runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(s.pendingLutCubeText.toByteArray(Charsets.UTF_8)) } }
+            s.pendingLutCubeText = ""
         }
     }
 
@@ -1681,7 +1683,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
             onClearGpuPreview = { clearGpuPreview() },
             onPushMirrorProxyPreview = { mode, ratio -> pushMirrorProxyPreview(mode, ratio) },
             onPerformCloseActivePanel = { performCloseActivePanel() },
-            onExportDoc = { filename -> exportDocLauncher.launch(filename) }
+            onExportDoc = { filename -> exportDocLauncher.launch(filename) },
+            onLaunchLutCubeSave = { title -> lutCubeExportLauncher.launch("${title.trim().ifBlank { "StonebridgeCraft_LUT" }.replace(Regex("[^A-Za-z0-9_\\-]"), "_")}.cube") }
         )
 
         // Studio v2.0 Fixed 4+1 Bottom Dock & Focused Tool Host
@@ -1748,7 +1751,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
                         exportAtnLauncher.launch("StonebridgeCraft_eylemler.atn")
                     },
                     onImportAbrPro = { importAbrProLauncher.launch(arrayOf("*/*")) },
-                    onImportBrushImage = { importBrushImageLauncher.launch(buildDirectGalleryPickIntent(context)) }
+                    onImportBrushImage = { importBrushImageLauncher.launch(buildDirectGalleryPickIntent(context)) },
+                    onExportLutCube = { s.showExportLutDialog = true }
                 )
             }
             StudioBottomPanelHost(

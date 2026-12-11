@@ -26,7 +26,11 @@ import com.kastamonushop.app.viewmodel.selectAllCanvas
 import com.kastamonushop.app.viewmodel.selectSubject
 import com.kastamonushop.app.viewmodel.setColorBlindnessProofPro
 import com.kastamonushop.app.viewmodel.smartPortraitBlur
+import com.kastamonushop.app.viewmodel.applyDesaturate
+import com.kastamonushop.app.viewmodel.applyEqualize
 import com.kastamonushop.app.viewmodel.toggleInvert
+import com.kastamonushop.app.viewmodel.updateProxyMatchColor
+import com.kastamonushop.app.viewmodel.updateProxyShadowsHighlights
 import com.kastamonushop.app.viewmodel.toggleIsolateActiveLayerPro
 import com.kastamonushop.app.viewmodel.toggleQuickMaskMode
 import com.kastamonushop.app.viewmodel.toggleRuler
@@ -389,6 +393,90 @@ internal object ToolRegistryV2 {
             s.posterLevels = 6f; s.threshLevel = 128f; s.posterTouched = false
             vm.beginProxyPreview()
             s.activePanel = BottomPanel.POSTER_THRESH_LIVE
+        },
+        StudioToolSpec(
+            id = "shadows_highlights",
+            title = "Gölgeler / Aydınlıklar",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Ton & Işık",
+            icon = Icons.Default.Tonality,
+            keywords = listOf("gölge", "aydınlık", "shadows", "highlights", "ton", "kurtarma"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetShadowsHighlights()
+            vm.beginProxyPreview()
+            vm.updateProxyShadowsHighlights(
+                s.shShadowAmount, s.shShadowTone, s.shShadowRadius,
+                s.shHighlightAmount, s.shHighlightTone, s.shHighlightRadius,
+                s.shColor, s.shMidtone, s.shBlackClip, s.shWhiteClip
+            )
+            s.activePanel = BottomPanel.SHADOWS_HIGHLIGHTS_EDIT
+        },
+        StudioToolSpec(
+            id = "replace_color",
+            title = "Renk Değiştir",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Renk & LUT",
+            icon = Icons.Default.Colorize,
+            keywords = listOf("renk değiştir", "replace color", "fuzziness", "ton", "doygunluk"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetReplaceColor(state.colorHex)
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.REPLACE_COLOR_EDIT
+        },
+        StudioToolSpec(
+            id = "match_color",
+            title = "Renk Eşleştir",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Renk & LUT",
+            icon = Icons.Default.Compare,
+            keywords = listOf("renk eşleştir", "match color", "nötrleştir", "parlaklık", "uyum"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetMatchColor()
+            vm.beginProxyPreview()
+            vm.updateProxyMatchColor(s.mcSourceLayerId, s.mcLuminance, s.mcIntensity, s.mcFade, s.mcNeutralize)
+            s.activePanel = BottomPanel.MATCH_COLOR_EDIT
+        },
+        StudioToolSpec(
+            id = "equalize",
+            title = "Histogram Eşitle (Equalize)",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Gelişmiş & Matbaa",
+            icon = Icons.Default.Equalizer,
+            keywords = listOf("equalize", "histogram eşitle", "kontrast", "otomatik"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.applyEqualize(true)
+            s.activeWorkspaceV2 = null
+        },
+        StudioToolSpec(
+            id = "desaturate",
+            title = "Rengi Kaldır (Desaturate)",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Gelişmiş & Matbaa",
+            icon = Icons.Default.FilterBAndW,
+            keywords = listOf("desaturate", "rengi kaldır", "gri ton", "siyah beyaz"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.applyDesaturate()
+            s.activeWorkspaceV2 = null
+        },
+        StudioToolSpec(
+            id = "export_lut_cube",
+            title = "3D LUT (.cube) Dışa Aktar",
+            workspace = StudioWorkspace.LIGHT,
+            group = "Renk & LUT",
+            icon = Icons.Default.FileDownload,
+            keywords = listOf("lut dışa aktar", "export lut", "cube", "3d lut", "kaydet"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            s.showExportLutDialog = true
+            s.activeWorkspaceV2 = null
         },
         StudioToolSpec(
             id = "effect_menu",

@@ -19,6 +19,7 @@ import com.kastamonushop.app.viewmodel.applyBuiltinColorLookupPro
 import com.kastamonushop.app.viewmodel.applyCameraRawJson
 import com.kastamonushop.app.viewmodel.applyCinemaLook
 import com.kastamonushop.app.viewmodel.applyColorLookup
+import com.kastamonushop.app.viewmodel.applyDirectColorLookup
 import com.kastamonushop.app.viewmodel.applyGalleryFilter
 import com.kastamonushop.app.viewmodel.applyHslMixer
 import com.kastamonushop.app.viewmodel.applyLensCorrection
@@ -598,6 +599,9 @@ internal fun BottomPanelsLightColor(
                             selectedBuiltinLookId = lookId
                             vm.updateProxyBuiltinColorLookup(lookId, (s.lutOpacity / 100f).coerceIn(0f, 1f))
                         },
+                        applyDirect = s.lutApplyDirect,
+                        onApplyDirectChange = { s.lutApplyDirect = it },
+                        onExportCube = { ctx.actions.onExportLutCube() },
                         onPickFile = {
                             selectedBuiltinLookId = ""
                             ctx.actions.onImportLut()
@@ -612,7 +616,18 @@ internal fun BottomPanelsLightColor(
                         },
                         onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                         onApply = {
-                            if (selectedBuiltinLookId.isNotBlank()) {
+                            if (s.lutApplyDirect) {
+                                if (selectedBuiltinLookId.isNotBlank()) {
+                                    vm.applyDirectColorLookup(selectedBuiltinLookId, "", "") {
+                                        selectedBuiltinLookId = ""
+                                        vm.beginProxyPreview()
+                                    }
+                                } else if (s.lutText.isNotBlank()) {
+                                    vm.applyDirectColorLookup("", s.lutFileName, s.lutText) {
+                                        vm.beginProxyPreview()
+                                    }
+                                }
+                            } else if (selectedBuiltinLookId.isNotBlank()) {
                                 vm.applyBuiltinColorLookupPro(selectedBuiltinLookId, (s.lutOpacity / 100f).coerceIn(0f, 1f)) {
                                     selectedBuiltinLookId = ""
                                     vm.beginProxyPreview()
@@ -624,6 +639,23 @@ internal fun BottomPanelsLightColor(
                         }
                     )
                 }
+                BottomPanel.SHADOWS_HIGHLIGHTS_EDIT -> ShadowsHighlightsProPanel(
+                    vm = vm,
+                    s = s,
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
+                )
+                BottomPanel.REPLACE_COLOR_EDIT -> ReplaceColorProPanel(
+                    vm = vm,
+                    state = state,
+                    s = s,
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
+                )
+                BottomPanel.MATCH_COLOR_EDIT -> MatchColorProPanel(
+                    vm = vm,
+                    state = state,
+                    s = s,
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
+                )
             else -> Unit
         }
     }

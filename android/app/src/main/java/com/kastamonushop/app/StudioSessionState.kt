@@ -330,6 +330,49 @@ internal class StudioSessionState {
     var lutFileName by mutableStateOf("")
     var lutText by mutableStateOf("")
     var lutOpacity by mutableFloatStateOf(100f)
+    // v3.1.0 Phase 6: Direct LUT, .cube Export, Shadows/Highlights, Replace Color, Match Color
+    var lutApplyDirect by mutableStateOf(false)
+    var showExportLutDialog by mutableStateOf(false)
+    var pendingLutCubeText by mutableStateOf("")
+    var shShadowAmount by mutableFloatStateOf(35f)
+    var shShadowTone by mutableFloatStateOf(50f)
+    var shShadowRadius by mutableFloatStateOf(30f)
+    var shHighlightAmount by mutableFloatStateOf(0f)
+    var shHighlightTone by mutableFloatStateOf(50f)
+    var shHighlightRadius by mutableFloatStateOf(30f)
+    var shColor by mutableFloatStateOf(20f)
+    var shMidtone by mutableFloatStateOf(0f)
+    var shBlackClip by mutableFloatStateOf(0.01f)
+    var shWhiteClip by mutableFloatStateOf(0.01f)
+    var rcColorHex by mutableStateOf("#FF4040")
+    var rcFuzziness by mutableFloatStateOf(40f)
+    var rcHue by mutableFloatStateOf(0f)
+    var rcSaturation by mutableFloatStateOf(0f)
+    var rcLightness by mutableFloatStateOf(0f)
+    var rcLocalized by mutableStateOf(false)
+    var rcRange by mutableFloatStateOf(100f)
+    var rcSampleX by mutableFloatStateOf(-1f)
+    var rcSampleY by mutableFloatStateOf(-1f)
+    var mcSourceLayerId by mutableLongStateOf(-1L)
+    var mcLuminance by mutableFloatStateOf(100f)
+    var mcIntensity by mutableFloatStateOf(100f)
+    var mcFade by mutableFloatStateOf(0f)
+    var mcNeutralize by mutableStateOf(false)
+
+    fun resetShadowsHighlights() {
+        shShadowAmount = 35f; shShadowTone = 50f; shShadowRadius = 30f
+        shHighlightAmount = 0f; shHighlightTone = 50f; shHighlightRadius = 30f
+        shColor = 20f; shMidtone = 0f; shBlackClip = 0.01f; shWhiteClip = 0.01f
+    }
+
+    fun resetReplaceColor(hex: String = "#FF4040") {
+        rcColorHex = hex; rcFuzziness = 40f; rcHue = 0f; rcSaturation = 0f
+        rcLightness = 0f; rcLocalized = false; rcRange = 100f; rcSampleX = -1f; rcSampleY = -1f
+    }
+
+    fun resetMatchColor() {
+        mcSourceLayerId = -1L; mcLuminance = 100f; mcIntensity = 100f; mcFade = 0f; mcNeutralize = false
+    }
     // v1.6.0 Per-channel R/G/B Curves states
     var curveChannelIdx by mutableIntStateOf(0) // 0=RGB, 1=R, 2=G, 3=B
     var curveRedPts by mutableStateOf(listOf(0f, 0.25f, 0.50f, 0.75f, 1f))

@@ -52,7 +52,8 @@ internal class BottomPanelHostActions(
     val onImportAtn: () -> Unit = {},
     val onExportAtn: (String) -> Unit = {},
     val onImportAbrPro: () -> Unit = {},
-    val onImportBrushImage: () -> Unit = {}
+    val onImportBrushImage: () -> Unit = {},
+    val onExportLutCube: () -> Unit = {}
 )
 
 @Stable
@@ -141,6 +142,9 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.CINEMA_LOOK_EDIT,
                 BottomPanel.FILTER_GALLERY_EDIT,
                 BottomPanel.LIGHT_DISTORT_EDIT,
+                BottomPanel.SHADOWS_HIGHLIGHTS_EDIT,
+                BottomPanel.REPLACE_COLOR_EDIT,
+                BottomPanel.MATCH_COLOR_EDIT,
                 BottomPanel.BLUR_EDIT,
                 BottomPanel.SHARPEN_EDIT,
                 BottomPanel.MOTION_BLUR_EDIT,

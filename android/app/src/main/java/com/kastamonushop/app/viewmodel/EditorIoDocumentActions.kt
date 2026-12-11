@@ -2062,3 +2062,33 @@ fun EditorViewModel.refreshOpenDocuments() {
         _uiState.update { it.copy(openDocuments = docs) }
     }
 }
+
+fun EditorViewModel.exportColorLookupCube(
+    size: Int,
+    title: String,
+    scope: String,
+    onReady: (String) -> Unit,
+    onError: (String) -> Unit
+) {
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val cube = engine.exportColorLookupTableCube(
+                    size.coerceIn(2, 129).toUInt(),
+                    title,
+                    scope
+                )
+                _uiState.update { it.copy(isBusy = false) }
+                viewModelScope.launch(Dispatchers.Main) { onReady(cube) }
+            }.onFailure { err ->
+                val msg = translateEngineErrorTr(err)
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("3D LUT dışa aktarım hatası: $msg", 3000L)
+                viewModelScope.launch(Dispatchers.Main) { onError(msg) }
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}

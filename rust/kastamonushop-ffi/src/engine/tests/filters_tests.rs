@@ -1256,3 +1256,257 @@ fn test_v313_mirror_explicit_direction_modes_ignore_half_axis_flip() {
         px_rl
     );
 }
+
+// =========================================================================
+// Phase 6 (v3.1.0) Unit Tests: Shadows/Highlights, Replace/Match Color,
+// Equalize, Desaturate, Direct Color Lookup & 3D LUT (.cube) Export
+// =========================================================================
+
+#[test]
+fn shadows_highlights_lifts_dark_pixels_and_proxy_matches_commit() {
+    let w = 32usize;
+    let h = 32usize;
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = (y * w + x) * 4;
+            if x < w / 2 {
+                rgba[idx..idx + 4].copy_from_slice(&[28, 32, 36, 255]); // dark shadow half
+            } else {
+                rgba[idx..idx + 4].copy_from_slice(&[220, 224, 228, 255]); // bright highlight half
+            }
+        }
+    }
+    let eng = test_engine();
+    eng.open_rgba_bytes("sh.png".into(), w as u32, h as u32, rgba).unwrap();
+
+    // Verify live proxy updates without error
+    eng.update_proxy_shadows_highlights(75.0, 50.0, 20.0, 40.0, 50.0, 20.0, 10.0, 0.0, 0.01, 0.01)
+        .unwrap();
+    let proxy_dark_r = {
+        let g = eng.core.lock();
+        let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc().clone();
+        let flat = photocraft_compose::flatten(&pdoc);
+        flat.px[(flat.h / 2) * flat.w + 2][0]
+    };
+    assert!(proxy_dark_r > 0.16, "proxy shadows/highlights must lift dark pixels, got {proxy_dark_r}");
+
+    // Commit full-res and verify dark pixels lifted similarly
+    eng.apply_shadows_highlights(75.0, 50.0, 20.0, 40.0, 50.0, 20.0, 10.0, 0.0, 0.01, 0.01)
+        .unwrap();
+    let flat = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+    };
+    let dark_r = flat.px[16 * w + 4][0];
+    assert!(dark_r > 0.16, "commit shadows/highlights must lift dark pixels, got {dark_r}");
+    assert!(
+        (dark_r - proxy_dark_r).abs() < 0.15,
+        "proxy ({proxy_dark_r}) and commit ({dark_r}) should agree closely"
+    );
+}
+
+#[test]
+fn replace_color_shifts_target_hue_and_respects_localized_radius() {
+    let w = 64usize;
+    let h = 32usize;
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = (y * w + x) * 4;
+            // Pure red across entire canvas
+            rgba[idx..idx + 4].copy_from_slice(&[230, 30, 30, 255]);
+        }
+    }
+    let eng = test_engine();
+    eng.open_rgba_bytes("rc.png".into(), w as u32, h as u32, rgba).unwrap();
+    eng.update_proxy_replace_color("#e61e1e".into(), 60.0, 120.0, 0.0, 0.0, true, 20.0, 8.0, 16.0)
+        .unwrap();
+    eng.apply_replace_color("#e61e1e".into(), 60.0, 120.0, 0.0, 0.0, true, 20.0, 8.0, 16.0)
+        .unwrap();
+
+    let flat = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+    };
+    let near = flat.px[16 * w + 8];
+    let far = flat.px[16 * w + 60];
+    assert!(
+        near[1] > near[0],
+        "near sample point red shifted +120deg should become greenish, got {:?}",
+        near
+    );
+    assert!(
+        far[0] > far[1],
+        "far pixel outside localized cluster radius must remain reddish, got {:?}",
+        far
+    );
+}
+
+#[test]
+fn match_color_neutralizes_cast_and_transfers_from_source_layer() {
+    let w = 32usize;
+    let h = 32usize;
+    let mut red_rgba = vec![0u8; w * h * 4];
+    for i in 0..(w * h) {
+        red_rgba[i * 4..i * 4 + 4].copy_from_slice(&[210, 80, 60, 255]);
+    }
+    let eng = test_engine();
+    eng.open_rgba_bytes("mc.png".into(), w as u32, h as u32, red_rgba).unwrap();
+    let layers_before = eng.get_layers().unwrap();
+    let base_layer_id = layers_before[0].id;
+    // Add second solid blue raster layer as source, then select base (red) layer as target
+    eng.add_solid_color_layer("#325ADC".into()).unwrap();
+    let layers_after = eng.get_layers().unwrap();
+    let blue_layer_id = layers_after.iter().find(|l| l.id != base_layer_id).unwrap().id;
+    // Hide source layer so flatten reflects target layer, and select target layer
+    eng.set_layer_visibility(blue_layer_id, false).unwrap();
+    eng.select_layer(base_layer_id).unwrap();
+
+    eng.update_proxy_match_color(blue_layer_id as i64, 100.0, 100.0, 0.0, false).unwrap();
+    eng.apply_match_color(blue_layer_id as i64, 100.0, 100.0, 0.0, false).unwrap();
+
+    let flat = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+    };
+    let px = flat.px[16 * w + 16];
+    assert!(
+        px[2] > px[0],
+        "target red layer matched to blue source layer should shift blue > red, got {:?}",
+        px
+    );
+}
+
+#[test]
+fn equalize_expands_narrow_histogram_range_and_undo_restores() {
+    let w = 32usize;
+    let h = 32usize;
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let v = (110 + (x * 30 / w)) as u8; // narrow 110..140 range
+            let idx = (y * w + x) * 4;
+            rgba[idx..idx + 4].copy_from_slice(&[v, v, v, 255]);
+        }
+    }
+    let eng = test_engine();
+    eng.open_rgba_bytes("eq.png".into(), w as u32, h as u32, rgba).unwrap();
+    let before_left = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px[16 * w][0]
+    };
+
+    eng.apply_equalize(false).unwrap();
+    let (after_left, after_right) = {
+        let g = eng.core.lock();
+        let flat = photocraft_compose::flatten(g.active_document().unwrap().as_ref());
+        (flat.px[16 * w][0], flat.px[16 * w + w - 1][0])
+    };
+    assert!(
+        (after_right - after_left) > 0.5,
+        "equalize must expand narrow range dramatically: left={after_left}, right={after_right}"
+    );
+
+    eng.undo().unwrap();
+    let undone_left = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px[16 * w][0]
+    };
+    assert!(
+        (undone_left - before_left).abs() < 0.02,
+        "undo must restore original pixel: before={before_left}, undone={undone_left}"
+    );
+}
+
+#[test]
+fn desaturate_produces_hsl_neutral_gray() {
+    let w = 16usize;
+    let h = 16usize;
+    let mut rgba = vec![0u8; w * h * 4];
+    for i in 0..(w * h) {
+        rgba[i * 4..i * 4 + 4].copy_from_slice(&[240, 80, 40, 255]);
+    }
+    let eng = test_engine();
+    eng.open_rgba_bytes("desat.png".into(), w as u32, h as u32, rgba).unwrap();
+    eng.apply_desaturate().unwrap();
+    let flat = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+    };
+    let px = flat.px[8 * w + 8];
+    assert!(
+        (px[0] - px[1]).abs() < 0.015 && (px[1] - px[2]).abs() < 0.015,
+        "desaturate must produce neutral gray (R==G==B), got {:?}",
+        px
+    );
+}
+
+#[test]
+fn direct_color_lookup_applies_builtin_lut_with_single_undo() {
+    let w = 16usize;
+    let h = 16usize;
+    let mut rgba = vec![0u8; w * h * 4];
+    for i in 0..(w * h) {
+        rgba[i * 4..i * 4 + 4].copy_from_slice(&[180, 120, 70, 255]);
+    }
+    let eng = test_engine();
+    eng.open_rgba_bytes("dlut.png".into(), w as u32, h as u32, rgba).unwrap();
+    let list_json = eng.list_builtin_color_lookups_json().unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&list_json).unwrap();
+    let look_id = parsed
+        .get("luts")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first())
+        .and_then(|item| item.get("id").or_else(|| item.get("name")).and_then(|s| s.as_str()).or_else(|| item.as_str()))
+        .unwrap_or("CrispWarm")
+        .to_string();
+
+    let layers_before = eng.get_layers().unwrap().len();
+    let before_px = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px[8 * w + 8]
+    };
+    eng.apply_direct_color_lookup(look_id, String::new(), String::new()).unwrap();
+    let layers_after = eng.get_layers().unwrap().len();
+    assert_eq!(layers_before, layers_after, "direct colorLookup must not add an adjustment layer");
+
+    eng.undo().unwrap();
+    let undone_px = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px[8 * w + 8]
+    };
+    assert!(
+        (undone_px[0] - before_px[0]).abs() < 0.01
+            && (undone_px[1] - before_px[1]).abs() < 0.01
+            && (undone_px[2] - before_px[2]).abs() < 0.01,
+        "single undo must restore direct colorLookup"
+    );
+}
+
+#[test]
+fn export_color_lookup_table_cube_generates_valid_grid_header_and_entries() {
+    let w = 16usize;
+    let h = 16usize;
+    let rgba = vec![128u8; w * h * 4];
+    let eng = test_engine();
+    eng.open_rgba_bytes("cube.png".into(), w as u32, h as u32, rgba).unwrap();
+    // Add an adjustment layer so the LUT captures a non-identity color transform
+    let _ = eng.create_adjustment_layer_pro("brightnessContrast".into(), r#"{"brightness":15,"contrast":10}"#.into());
+    let cube = eng
+        .export_color_lookup_table_cube(17, "Phase6 Test LUT".into(), "all".into())
+        .unwrap();
+    assert!(cube.contains("LUT_3D_SIZE 17"), "cube must contain LUT_3D_SIZE 17 header");
+    let data_lines = cube
+        .lines()
+        .filter(|l| {
+            let t = l.trim();
+            !t.is_empty()
+                && !t.starts_with('#')
+                && !t.starts_with("TITLE")
+                && !t.starts_with("LUT_3D_SIZE")
+                && !t.starts_with("DOMAIN_")
+        })
+        .count();
+    assert_eq!(data_lines, 17 * 17 * 17, "expected 4913 RGB entries for size 17 cube");
+}

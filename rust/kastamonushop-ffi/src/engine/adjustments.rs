@@ -1641,4 +1641,345 @@ impl KastamonuEngine {
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
+
+    /// Phase 6: 60 FPS Live Proxy Preview for Shadows & Highlights (`image.adjustments.shadowsHighlights`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_proxy_shadows_highlights(
+        &self,
+        shadow_amount: f32,
+        shadow_tone: f32,
+        shadow_radius: f32,
+        highlight_amount: f32,
+        highlight_tone: f32,
+        highlight_radius: f32,
+        color: f32,
+        midtone: f32,
+        black_clip: f32,
+        white_clip: f32,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
+        guard.dismiss_compare();
+        ensure_proxy_preview_locked(&mut guard)?;
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            let scale = proxy.scale.clamp(0.01, 1.0);
+            let params = json!({
+                "shadowAmount": f64::from(shadow_amount.clamp(0.0, 100.0)),
+                "shadowTone": f64::from(shadow_tone.clamp(0.0, 100.0)),
+                "shadowRadius": f64::from((shadow_radius * scale).clamp(0.0, 2500.0)),
+                "highlightAmount": f64::from(highlight_amount.clamp(0.0, 100.0)),
+                "highlightTone": f64::from(highlight_tone.clamp(0.0, 100.0)),
+                "highlightRadius": f64::from((highlight_radius * scale).clamp(0.0, 2500.0)),
+                "color": f64::from(color.clamp(-100.0, 100.0)),
+                "midtone": f64::from(midtone.clamp(-100.0, 100.0)),
+                "blackClip": f64::from(black_clip.clamp(0.0, 50.0)),
+                "whiteClip": f64::from(white_clip.clamp(0.0, 50.0)),
+            });
+            let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+            let _ = execute_filter_cmd_with_target(
+                &mut ps,
+                all_layers,
+                "image.adjustments.shadowsHighlights",
+                params,
+                None,
+            );
+            proxy.session = ps;
+        }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    /// Phase 6: Commits Shadows & Highlights (`image.adjustments.shadowsHighlights`) at full resolution.
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_shadows_highlights(
+        &self,
+        shadow_amount: f32,
+        shadow_tone: f32,
+        shadow_radius: f32,
+        highlight_amount: f32,
+        highlight_tone: f32,
+        highlight_radius: f32,
+        color: f32,
+        midtone: f32,
+        black_clip: f32,
+        white_clip: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        let params = json!({
+            "shadowAmount": f64::from(shadow_amount.clamp(0.0, 100.0)),
+            "shadowTone": f64::from(shadow_tone.clamp(0.0, 100.0)),
+            "shadowRadius": f64::from(shadow_radius.clamp(0.0, 2500.0)),
+            "highlightAmount": f64::from(highlight_amount.clamp(0.0, 100.0)),
+            "highlightTone": f64::from(highlight_tone.clamp(0.0, 100.0)),
+            "highlightRadius": f64::from(highlight_radius.clamp(0.0, 2500.0)),
+            "color": f64::from(color.clamp(-100.0, 100.0)),
+            "midtone": f64::from(midtone.clamp(-100.0, 100.0)),
+            "blackClip": f64::from(black_clip.clamp(0.0, 50.0)),
+            "whiteClip": f64::from(white_clip.clamp(0.0, 50.0)),
+        });
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "image.adjustments.shadowsHighlights",
+            params,
+            Some("Gölgeler & Parlaklıklar"),
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// Phase 6: 60 FPS Live Proxy Preview for Replace Color (`image.adjustments.replaceColor`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_proxy_replace_color(
+        &self,
+        color_hex: String,
+        fuzziness: f32,
+        hue: f32,
+        saturation: f32,
+        lightness: f32,
+        localized: bool,
+        range: f32,
+        sample_x: f32,
+        sample_y: f32,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
+        guard.dismiss_compare();
+        ensure_proxy_preview_locked(&mut guard)?;
+        let hex = if color_hex.trim().starts_with('#') {
+            color_hex.trim().to_string()
+        } else {
+            format!("#{}", color_hex.trim())
+        };
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            let scale = proxy.scale.clamp(0.01, 1.0);
+            let use_localized = localized && sample_x >= 0.0 && sample_y >= 0.0;
+            let mut map = serde_json::Map::new();
+            map.insert("color".into(), json!(hex));
+            map.insert("fuzziness".into(), json!(f64::from(fuzziness.clamp(0.0, 200.0))));
+            map.insert("hue".into(), json!(f64::from(hue.clamp(-180.0, 180.0))));
+            map.insert("saturation".into(), json!(f64::from(saturation.clamp(-100.0, 100.0))));
+            map.insert("lightness".into(), json!(f64::from(lightness.clamp(-100.0, 100.0))));
+            map.insert("localized".into(), json!(use_localized));
+            if use_localized {
+                map.insert("range".into(), json!(f64::from(range.clamp(0.0, 100.0))));
+                map.insert("points".into(), json!([[f64::from(sample_x * scale), f64::from(sample_y * scale)]]));
+            }
+            let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+            let _ = execute_filter_cmd_with_target(
+                &mut ps,
+                all_layers,
+                "image.adjustments.replaceColor",
+                Value::Object(map),
+                None,
+            );
+            proxy.session = ps;
+        }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    /// Phase 6: Commits Replace Color (`image.adjustments.replaceColor`) at full resolution.
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_replace_color(
+        &self,
+        color_hex: String,
+        fuzziness: f32,
+        hue: f32,
+        saturation: f32,
+        lightness: f32,
+        localized: bool,
+        range: f32,
+        sample_x: f32,
+        sample_y: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        let hex = if color_hex.trim().starts_with('#') {
+            color_hex.trim().to_string()
+        } else {
+            format!("#{}", color_hex.trim())
+        };
+        let use_localized = localized && sample_x >= 0.0 && sample_y >= 0.0;
+        let mut map = serde_json::Map::new();
+        map.insert("color".into(), json!(hex));
+        map.insert("fuzziness".into(), json!(f64::from(fuzziness.clamp(0.0, 200.0))));
+        map.insert("hue".into(), json!(f64::from(hue.clamp(-180.0, 180.0))));
+        map.insert("saturation".into(), json!(f64::from(saturation.clamp(-100.0, 100.0))));
+        map.insert("lightness".into(), json!(f64::from(lightness.clamp(-100.0, 100.0))));
+        map.insert("localized".into(), json!(use_localized));
+        if use_localized {
+            map.insert("range".into(), json!(f64::from(range.clamp(0.0, 100.0))));
+            map.insert("points".into(), json!([[f64::from(sample_x), f64::from(sample_y)]]));
+        }
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "image.adjustments.replaceColor",
+            Value::Object(map),
+            Some("Renk Değiştir"),
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// Phase 6: 60 FPS Live Proxy Preview for Match Color (`image.adjustments.matchColor`).
+    pub fn update_proxy_match_color(
+        &self,
+        source_layer_id: i64,
+        luminance: f32,
+        intensity: f32,
+        fade: f32,
+        neutralize: bool,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
+        guard.dismiss_compare();
+        ensure_proxy_preview_locked(&mut guard)?;
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            let mut map = serde_json::Map::new();
+            map.insert("luminance".into(), json!(f64::from(luminance.clamp(1.0, 200.0))));
+            map.insert("intensity".into(), json!(f64::from(intensity.clamp(1.0, 200.0))));
+            map.insert("fade".into(), json!(f64::from(fade.clamp(0.0, 100.0))));
+            map.insert("neutralize".into(), json!(neutralize));
+            if source_layer_id >= 0 {
+                map.insert("source".into(), json!(0usize));
+                map.insert("sourceLayer".into(), json!(source_layer_id as u64));
+            }
+            let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+            let _ = execute_filter_cmd_with_target(
+                &mut ps,
+                all_layers,
+                "image.adjustments.matchColor",
+                Value::Object(map),
+                None,
+            );
+            proxy.session = ps;
+        }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    /// Phase 6: Commits Match Color (`image.adjustments.matchColor`) at full resolution.
+    pub fn apply_match_color(
+        &self,
+        source_layer_id: i64,
+        luminance: f32,
+        intensity: f32,
+        fade: f32,
+        neutralize: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        let doc_idx = guard.session.active_index().unwrap_or(0);
+        let mut map = serde_json::Map::new();
+        map.insert("luminance".into(), json!(f64::from(luminance.clamp(1.0, 200.0))));
+        map.insert("intensity".into(), json!(f64::from(intensity.clamp(1.0, 200.0))));
+        map.insert("fade".into(), json!(f64::from(fade.clamp(0.0, 100.0))));
+        map.insert("neutralize".into(), json!(neutralize));
+        if source_layer_id >= 0 {
+            map.insert("source".into(), json!(doc_idx));
+            map.insert("sourceLayer".into(), json!(source_layer_id as u64));
+        }
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "image.adjustments.matchColor",
+            Value::Object(map),
+            Some("Renk Eşleştir"),
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// Phase 6: One-tap Histogram Equalize (`image.adjustments.equalize`).
+    pub fn apply_equalize(&self, selected_area_only: bool) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "image.adjustments.equalize",
+            json!({ "selectedAreaOnly": selected_area_only }),
+            Some("Histogram Eşitle"),
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// Phase 6: One-tap HSL Desaturate (`image.adjustments.desaturate`).
+    pub fn apply_desaturate(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "image.adjustments.desaturate",
+            json!({}),
+            Some("Doygunluğu Kaldır"),
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// Phase 6: Direct destructive Color Lookup (`image.adjustments.colorLookup`) without adding an adjustment layer.
+    pub fn apply_direct_color_lookup(
+        &self,
+        look_id: String,
+        file_name: String,
+        lut_text: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let trimmed_id = look_id.trim();
+        let params = if !trimmed_id.is_empty() {
+            json!({ "lut": trimmed_id })
+        } else if !lut_text.trim().is_empty() {
+            let fname = if file_name.trim().is_empty() {
+                "custom.cube"
+            } else {
+                file_name.trim()
+            };
+            json!({
+                "data": lut_text,
+                "fileName": fname,
+                "lutFormat": "auto",
+            })
+        } else {
+            return Err(EngineError::InvalidParams {
+                detail: "Doğrudan LUT uygulamak için hazır LUT veya .cube verisi gerekli".into(),
+            });
+        };
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "image.adjustments.colorLookup",
+            params,
+            Some("Doğrudan 3D LUT"),
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
 }

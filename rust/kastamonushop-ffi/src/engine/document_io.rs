@@ -2115,6 +2115,44 @@ impl KastamonuEngine {
             Ok("Geçmiş önbelleği temizlendi".to_string())
         }
     }
+
+    /// Phase 6: Exports active document's adjustment stack as a 3D `.cube` LUT (`file.export.colorLookupTables`).
+    pub fn export_color_lookup_table_cube(
+        &self,
+        size: u32,
+        title: String,
+        scope: String,
+    ) -> Result<String, EngineError> {
+        if !(2..=129).contains(&size) {
+            return Err(EngineError::InvalidParams {
+                detail: format!("LUT ızgara boyutu 2..=129 aralığında olmalıdır (verilen: {size})"),
+            });
+        }
+        let scope_clean = if scope == "selected" { "selected" } else { "all" };
+        let title_clean = if title.trim().is_empty() {
+            "StonebridgeCraft LUT"
+        } else {
+            title.trim()
+        };
+        let mut guard = self.core.lock();
+        let out = guard
+            .session
+            .execute(
+                "file.export.colorLookupTables",
+                json!({
+                    "size": size,
+                    "title": title_clean,
+                    "scope": scope_clean,
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        out.get("cube")
+            .and_then(Value::as_str)
+            .map(ToString::to_string)
+            .ok_or_else(|| EngineError::CommandFailed {
+                detail: "3D LUT (.cube) çıktısı üretilemedi".into(),
+            })
+    }
 }
 
 impl KastamonuEngine {

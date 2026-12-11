@@ -1561,3 +1561,247 @@ fun EditorViewModel.applyHslMixer(h: List<Float>, s: List<Float>, l: List<Float>
         }
     }
 }
+
+// =========================================================================
+// Phase 6 (v3.1.0): Shadows/Highlights, Replace/Match Color, Equalize,
+// Desaturate & Direct Color Lookup
+// =========================================================================
+
+fun EditorViewModel.updateProxyShadowsHighlights(
+    shadowAmount: Float,
+    shadowTone: Float,
+    shadowRadius: Float,
+    highlightAmount: Float,
+    highlightTone: Float,
+    highlightRadius: Float,
+    color: Float,
+    midtone: Float,
+    blackClip: Float,
+    whiteClip: Float
+) {
+    launchLatestProxy(24L) {
+        runCatching {
+            engine.updateProxyShadowsHighlights(
+                shadowAmount, shadowTone, shadowRadius,
+                highlightAmount, highlightTone, highlightRadius,
+                color, midtone, blackClip, whiteClip
+            )
+            NativeSurfaceBridge.nativeRenderFrame()
+        }
+    }
+}
+
+fun EditorViewModel.applyShadowsHighlights(
+    shadowAmount: Float,
+    shadowTone: Float,
+    shadowRadius: Float,
+    highlightAmount: Float,
+    highlightTone: Float,
+    highlightRadius: Float,
+    color: Float,
+    midtone: Float,
+    blackClip: Float,
+    whiteClip: Float
+) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyShadowsHighlights(
+                    shadowAmount, shadowTone, shadowRadius,
+                    highlightAmount, highlightTone, highlightRadius,
+                    color, midtone, blackClip, whiteClip
+                )
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Gölgeler & Parlaklıklar uygulandı", 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Gölgeler/Parlaklıklar hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.updateProxyReplaceColor(
+    colorHex: String,
+    fuzziness: Float,
+    hue: Float,
+    saturation: Float,
+    lightness: Float,
+    localized: Boolean,
+    range: Float,
+    sampleX: Float,
+    sampleY: Float
+) {
+    launchLatestProxy(24L) {
+        runCatching {
+            engine.updateProxyReplaceColor(
+                colorHex, fuzziness, hue, saturation, lightness,
+                localized, range, sampleX, sampleY
+            )
+            NativeSurfaceBridge.nativeRenderFrame()
+        }
+    }
+}
+
+fun EditorViewModel.applyReplaceColor(
+    colorHex: String,
+    fuzziness: Float,
+    hue: Float,
+    saturation: Float,
+    lightness: Float,
+    localized: Boolean,
+    range: Float,
+    sampleX: Float,
+    sampleY: Float
+) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyReplaceColor(
+                    colorHex, fuzziness, hue, saturation, lightness,
+                    localized, range, sampleX, sampleY
+                )
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Renk Değiştir uygulandı", 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Renk Değiştir hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.updateProxyMatchColor(
+    sourceLayerId: Long,
+    luminance: Float,
+    intensity: Float,
+    fade: Float,
+    neutralize: Boolean
+) {
+    launchLatestProxy(24L) {
+        runCatching {
+            engine.updateProxyMatchColor(sourceLayerId, luminance, intensity, fade, neutralize)
+            NativeSurfaceBridge.nativeRenderFrame()
+        }
+    }
+}
+
+fun EditorViewModel.applyMatchColor(
+    sourceLayerId: Long,
+    luminance: Float,
+    intensity: Float,
+    fade: Float,
+    neutralize: Boolean
+) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyMatchColor(sourceLayerId, luminance, intensity, fade, neutralize)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Renk Eşleştir uygulandı", 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Renk Eşleştir hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.applyEqualize(selectedAreaOnly: Boolean = true) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyEqualize(selectedAreaOnly)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Histogram Eşitle uygulandı", 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Histogram Eşitle hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.applyDesaturate() {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyDesaturate()
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Doygunluk kaldırıldı", 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Doygunluk Kaldır hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.applyDirectColorLookup(
+    lookId: String,
+    fileName: String,
+    lutText: String,
+    onDone: () -> Unit = {}
+) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyDirectColorLookup(lookId, fileName, lutText)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Doğrudan 3D LUT uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Doğrudan LUT hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}

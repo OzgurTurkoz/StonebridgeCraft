@@ -273,6 +273,9 @@ internal fun CubeLutPanel(
     builtinLooks: List<Pair<String, String>> = emptyList(),
     selectedBuiltinLookId: String = "",
     onSelectBuiltinLook: (String) -> Unit = {},
+    applyDirect: Boolean = false,
+    onApplyDirectChange: (Boolean) -> Unit = {},
+    onExportCube: () -> Unit = {},
     onPickFile: () -> Unit,
     onOpacity: (Float) -> Unit,
     onClose: () -> Unit,
@@ -317,5 +320,30 @@ internal fun CubeLutPanel(
             }
         }
         CompactSliderRow("Yoğunluk", "%${opacityPct.roundToInt()}", opacityPct, 0f..100f, defaultValue = 100f, onChange = onOpacity)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ProPill(
+                    selected = !applyDirect,
+                    onClick = { onApplyDirectChange(false) },
+                    label = { Text("Ayar Katmanı", fontSize = 10.5.sp) }
+                )
+                ProPill(
+                    selected = applyDirect,
+                    onClick = { onApplyDirectChange(true) },
+                    label = { Text("Doğrudan Katmana", fontSize = 10.5.sp) }
+                )
+            }
+            OutlinedButton(
+                onClick = onExportCube,
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(".cube Dışa Aktar", fontSize = 11.sp)
+            }
+        }
     }
 }

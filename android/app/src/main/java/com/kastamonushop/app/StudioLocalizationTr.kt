@@ -131,4 +131,7 @@ internal fun panelDisplayNameTr(panel: BottomPanel): String = when (panel) {
     BottomPanel.FACE_PORTRAIT_PRO_EDIT -> "Yüz & Portre (AI)"
     BottomPanel.COLOR_SAMPLERS_PRO_EDIT -> "Renk İğneleri (Sampler)"
     BottomPanel.NOTES_VARS_CHANNELS_PRO_EDIT -> "Notlar, Değişkenler & Kanallar"
+    BottomPanel.SHADOWS_HIGHLIGHTS_EDIT -> "Gölgeler / Aydınlıklar"
+    BottomPanel.REPLACE_COLOR_EDIT -> "Renk Değiştir"
+    BottomPanel.MATCH_COLOR_EDIT -> "Renk Eşleştir"
 }

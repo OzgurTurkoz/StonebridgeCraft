@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+    ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+else
+    ROOT_DIR="$(pwd)"
+fi
+cd "$ROOT_DIR"
+
+FAIL=0
+
+check_zero_matches() {
+    local label="$1"
+    local output="$2"
+    if [[ -n "$output" ]]; then
+        echo "[FAIL] $label"
+        echo "$output"
+        FAIL=1
+    else
+        echo "[PASS] $label"
+    fi
+}
+
+check_max_lines() {
+    local file="$1"
+    local max="$2"
+    local count
+    count=$(wc -l < "$file" | tr -d ' ')
+    if (( count > max )); then
+        echo "[FAIL] $file has $count lines (limit: $max)"
+        FAIL=1
+    else
+        echo "[PASS] $file ($count <= $max lines)"
+    fi
+}
+
+echo "=== StonebridgeCraft Anti-Spaghetti Architecture Guard ==="
+
+# 1. Rust pure DAG: zero cross-domain imports in engine domain modules
+RUST_DOMAIN_IMPORTS=$(grep -En 'use super::(adjustments|brush_paint|document_io|filters|layers|selection|text_vector|warp_liquify)\b' \
+    rust/kastamonushop-ffi/src/engine/*.rs 2>/dev/null | grep -v 'engine/mod.rs:' || true)
+check_zero_matches "Rust DAG: 0 cross-domain imports in engine/*.rs" "$RUST_DOMAIN_IMPORTS"
+
+# 2. Kotlin ViewModel encapsulation: 0 wildcard imports & 0 @OptIn(InternalEditorVmApi) outside viewmodel/
+VM_WILDCARDS=$(grep -rn 'import com\.kastamonushop\.app\.viewmodel\.\*' \
+    android/app/src/main/java/ 2>/dev/null || true)
+check_zero_matches "Kotlin encapsulation: 0 viewmodel.* wildcard imports" "$VM_WILDCARDS"
+
+VM_OPTIN_LEAKS=$(grep -rn 'InternalEditorVmApi' \
+    android/app/src/main/java/ 2>/dev/null | grep -v '/viewmodel/' || true)
+check_zero_matches "Kotlin encapsulation: 0 @InternalEditorVmApi references outside viewmodel/" "$VM_OPTIN_LEAKS"
+
+# 3. Compose routers: 0 Boolean-returning @Composable functions in BottomPanels*.kt & StudioBottomPanelHost.kt
+BOOL_ROUTERS=$(python3 - << 'PY'
+import re, pathlib
+base = pathlib.Path("android/app/src/main/java/com/kastamonushop/app")
+files = sorted(base.glob("BottomPanels*.kt")) + [base / "StudioBottomPanelHost.kt"]
+hits = []
+pat = re.compile(r'@Composable\s+(?:internal\s+|private\s+|public\s+)?fun\s+\w+\s*\([^)]*\)\s*:\s*Boolean', re.S)
+for f in files:
+    if f.exists():
+        for m in pat.finditer(f.read_text()):
+            line = f.read_text()[:m.start()].count("\n") + 1
+            hits.append(f"{f}:{line}")
+print("\n".join(hits))
+PY
+)
+check_zero_matches "Compose routers: 0 Boolean-returning @Composable in BottomPanels*/StudioBottomPanelHost" "$BOOL_ROUTERS"
+
+# 4. Zero legacy Parca*ProPanels.kt files
+PARCA_FILES=$(find android/app/src/main/java/com/kastamonushop/app -maxdepth 1 -name 'Parca*ProPanels.kt' 2>/dev/null || true)
+check_zero_matches "Panel naming: 0 legacy Parca*ProPanels.kt files" "$PARCA_FILES"
+
+# 5. Anti-monolith line ceilings
+check_max_lines "android/app/src/main/java/com/kastamonushop/app/StudioScreen.kt" 1800
+check_max_lines "android/app/src/main/java/com/kastamonushop/app/StudioBottomPanelHost.kt" 450
+check_max_lines "android/app/src/main/java/com/kastamonushop/app/viewmodel/EditorViewModel.kt" 1000
+for rs in rust/kastamonushop-ffi/src/engine/*.rs; do
+    check_max_lines "$rs" 3500
+done
+
+if (( FAIL != 0 )); then
+    echo "=== Architecture Guard FAILED ==="
+    exit 1
+fi
+echo "=== Architecture Guard PASSED (100% clean) ==="

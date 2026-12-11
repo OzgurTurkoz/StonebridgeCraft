@@ -29,7 +29,8 @@ internal fun BoxScope.StudioDialogsAndSheets(
     onClearGpuPreview: () -> Unit,
     onPushMirrorProxyPreview: (MirrorModeOption, Float) -> Unit,
     onPerformCloseActivePanel: () -> Unit,
-    onExportDoc: (String) -> Unit
+    onExportDoc: (String) -> Unit,
+    onLaunchLutCubeSave: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
         // Exit Save Confirmation Dialog ("Bu fotoğrafı kaydetmek istiyor musun?")
@@ -190,6 +191,15 @@ internal fun BoxScope.StudioDialogsAndSheets(
                         action()
                     }) { Text("Onayla") }
                 }
+            )
+        }
+
+        if (s.showExportLutDialog) {
+            ExportLutCubeDialog(
+                vm = vm,
+                s = s,
+                onDismiss = { s.showExportLutDialog = false },
+                onLaunchSavePicker = onLaunchLutCubeSave
             )
         }
 }
