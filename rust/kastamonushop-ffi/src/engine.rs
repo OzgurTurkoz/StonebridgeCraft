@@ -28925,7 +28925,7 @@ LUT_3D_SIZE 2
     fn test_v308_create_shape_layer_with_rotation_is_single_undo_and_stays_vector() {
         let eng = test_engine();
         eng.new_document("v308_shape_rot".into(), 128, 128).expect("new doc");
-        let before_layers = eng.get_layers().len();
+        let before_layers = eng.get_layers().expect("layers before").len();
 
         let eng_unrot = test_engine();
         eng_unrot.new_document("v308_shape_unrot".into(), 128, 128).expect("new doc");
@@ -28962,14 +28962,14 @@ LUT_3D_SIZE 2
             )
             .expect("create rotated shape");
         assert!(info.can_undo);
-        assert_eq!(eng.get_layers().len(), before_layers + 1);
+        assert_eq!(eng.get_layers().expect("layers after").len(), before_layers + 1);
 
         // Must stay pure vector LayerContent::Shape (not rasterized!)
         {
             let guard = eng.core.lock();
             let ds = guard.session.active().expect("active doc");
             let active_id = ds.active_layer().expect("active layer");
-            let layer = ds.doc().find_layer(active_id).expect("find shape layer");
+            let layer = ds.doc().layer(active_id).expect("find shape layer");
             assert!(
                 matches!(layer.content, LayerContent::Shape(_)),
                 "Rotated vector shape must stay LayerContent::Shape, not rasterized"
@@ -28983,7 +28983,7 @@ LUT_3D_SIZE 2
         // Single undo must revert both shape creation and rotation atomically
         eng.undo().expect("single undo");
         assert_eq!(
-            eng.get_layers().len(),
+            eng.get_layers().expect("layers undo").len(),
             before_layers,
             "Single undo must completely remove the rotated shape layer"
         );
