@@ -1708,7 +1708,7 @@ val openDocLauncher = rememberLauncherForActivityResult(
             border = androidx.compose.foundation.BorderStroke(1.dp, StudioV2Colors.GlassBorder),
             tonalElevation = 10.dp
         ) {
-            val bottomPanelActions = remember(context) {
+            val bottomPanelActions = remember(context, vm, s, density) {
                 BottomPanelHostActions(
                     context = context,
                     dockScrollState = dockScrollState,

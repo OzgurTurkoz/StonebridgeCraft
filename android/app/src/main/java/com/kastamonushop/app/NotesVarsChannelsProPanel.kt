@@ -51,7 +51,7 @@ import kotlin.math.roundToInt
  * & Gelişmiş Kanallar / Çoklu Kanal / Baskı Trap (channel.*, image.mode.multichannel, image.trap)
  */
 @Composable
-internal fun Parca8NotesVarsChannelsPanel(
+internal fun NotesVarsChannelsProPanel(
     vm: EditorViewModel,
     state: EditorUiState,
     initialTab: Int,

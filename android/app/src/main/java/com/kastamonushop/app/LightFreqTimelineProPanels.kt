@@ -59,7 +59,7 @@ import kotlin.math.roundToInt
  *  4. Kare Animasyon Zaman Çizelgesi & Offline GIF Dışa Aktarma (timeline_cmds + GIF89a)
  */
 @Composable
-internal fun Parca12ExtendedPanelHost(
+internal fun LightFreqTimelinePanelHost(
     panel: BottomPanel,
     vm: EditorViewModel,
     state: EditorUiState,

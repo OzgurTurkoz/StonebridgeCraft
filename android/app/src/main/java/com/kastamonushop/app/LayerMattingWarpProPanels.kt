@@ -77,7 +77,7 @@ import kotlin.math.roundToInt
 
 // ==================== LAYER LABEL COLORS ====================
 
-internal val LAYER_LABEL_COLORS: List<Pair<String, Color>> = listOf(
+private val LAYER_LABEL_COLORS: List<Pair<String, Color>> = listOf(
     "none" to Color(0xFF4B5563),
     "red" to Color(0xFFEF4444),
     "orange" to Color(0xFFF97316),
@@ -351,7 +351,7 @@ internal fun LayerProControlsSection(
 // ==================== 2. LAYER MASK PRO PANEL ====================
 
 @Composable
-internal fun LayerMaskProPanel(
+private fun LayerMaskProPanel(
     layerName: String,
     hasMask: Boolean,
     maskEnabled: Boolean,
@@ -447,7 +447,7 @@ internal fun LayerMaskProPanel(
 // ==================== 3. LAYER MATTING PANEL ====================
 
 @Composable
-internal fun LayerMattingPanel(
+private fun LayerMattingPanel(
     radius: Float,
     amount: Float,
     onRadius: (Float) -> Unit,
@@ -485,7 +485,7 @@ internal fun LayerMattingPanel(
 // ==================== 4. TRANSFORM PRO PANEL (SKEW + PERSPECTIVE + 9-POINT PIVOT) ====================
 
 @Composable
-internal fun TransformProPanel(
+private fun TransformProPanel(
     title: String,
     dx: Float, onDx: (Float) -> Unit,
     dy: Float, onDy: (Float) -> Unit,
@@ -611,7 +611,7 @@ private val WARP_STYLES_TR = listOf(
 )
 
 @Composable
-internal fun WarpProPanel(
+private fun WarpProPanel(
     style: String, onStyle: (String) -> Unit,
     bend: Float, onBend: (Float) -> Unit,
     hDist: Float, onHDist: (Float) -> Unit,
@@ -665,7 +665,7 @@ internal fun WarpProPanel(
 // ==================== 6. REFINE EDGE PRO PANEL (SELECT & MASK) ====================
 
 @Composable
-internal fun RefineEdgeProPanel(
+private fun RefineEdgeProPanel(
     hasSelectionOrMask: Boolean,
     viewMode: String, onViewMode: (String) -> Unit,
     onQuickSelectSubject: () -> Unit,
@@ -780,7 +780,7 @@ internal fun RefineEdgeProPanel(
 // ==================== 7. EXTENDED PANEL HOST (KEEPS StudioBottomPanelHost UNDER JVM 64KB LIMIT) ====================
 
 @Composable
-internal fun Parca4ExtendedPanelHost(
+internal fun LayerMattingWarpPanelHost(
     panel: BottomPanel,
     vm: EditorViewModel,
     state: EditorUiState,

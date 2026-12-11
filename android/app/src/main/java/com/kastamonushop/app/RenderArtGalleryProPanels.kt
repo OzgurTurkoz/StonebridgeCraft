@@ -41,7 +41,7 @@ import kotlin.math.roundToInt
  * Isolated host for Parça 7 panels so StudioBottomPanelHost stays well below JVM 64KB bytecode limit.
  */
 @Composable
-internal fun Parca7ExtendedPanelHost(
+internal fun RenderArtGalleryPanelHost(
     panel: BottomPanel,
     vm: EditorViewModel,
     s: StudioSessionState
@@ -190,7 +190,7 @@ internal fun buildRenderProJson(s: StudioSessionState): String {
 }
 
 @Composable
-internal fun RenderLightingProPanel(
+private fun RenderLightingProPanel(
     vm: EditorViewModel,
     s: StudioSessionState,
     onClose: () -> Unit,
@@ -504,11 +504,8 @@ private val ART_GALLERY_ITEMS = listOf(
     ArtGalleryItem("filter.gallery.texturizer", "Dokulandırma", 5)
 )
 
-private fun parseGallerySwatchColor(hex: String): Color =
-    runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.White)
-
 @Composable
-internal fun ArtFilterGalleryProPanel(
+private fun ArtFilterGalleryProPanel(
     vm: EditorViewModel,
     s: StudioSessionState,
     onClose: () -> Unit,
@@ -962,7 +959,7 @@ internal fun ArtFilterGalleryProPanel(
                                                 modifier = Modifier
                                                     .size(24.dp)
                                                     .clip(CircleShape)
-                                                    .background(parseGallerySwatchColor(hex))
+                                                    .background(parseSafeColorHex(hex, Color.White))
                                                     .border(
                                                         width = if (isSel) 2.5.dp else 1.dp,
                                                         color = if (isSel) StudioV2Colors.Amber else Color(0x66FFFFFF),

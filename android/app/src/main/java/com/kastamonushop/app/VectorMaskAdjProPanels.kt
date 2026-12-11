@@ -40,7 +40,7 @@ import kotlin.math.roundToInt
  * Isolated host for Parça 6 panels so StudioBottomPanelHost stays well below JVM 64KB bytecode limit.
  */
 @Composable
-internal fun Parca6ExtendedPanelHost(
+internal fun VectorMaskAdjPanelHost(
     panel: BottomPanel,
     vm: EditorViewModel,
     state: EditorUiState,
@@ -124,7 +124,7 @@ internal fun Parca6ExtendedPanelHost(
 // 1. SHAPE BOOLEAN PRO PANEL (UNITE / SUBTRACT / INTERSECT / EXCLUDE)
 // =========================================================================
 @Composable
-internal fun ShapeBooleanProPanel(
+private fun ShapeBooleanProPanel(
     vm: EditorViewModel,
     state: EditorUiState,
     onClose: () -> Unit,
@@ -257,7 +257,7 @@ private fun buildAdjLayerProJson(s: StudioSessionState): String {
 }
 
 @Composable
-internal fun AdjustmentLayerProPanel(
+private fun AdjustmentLayerProPanel(
     vm: EditorViewModel,
     s: StudioSessionState,
     onClose: () -> Unit,
@@ -372,7 +372,7 @@ internal fun AdjustmentLayerProPanel(
 // 3. FRAME TOOL PRO PANEL (LIVE 512PX PROXY + CONVERT + FIT)
 // =========================================================================
 @Composable
-internal fun FrameToolProPanel(
+private fun FrameToolProPanel(
     vm: EditorViewModel,
     state: EditorUiState,
     s: StudioSessionState,
@@ -450,7 +450,7 @@ internal fun FrameToolProPanel(
 // 4. VECTOR MASK PRO PANEL (7 SHAPES, LIVE 512PX PROXY, INVERT, DELETE, RASTERIZE)
 // =========================================================================
 @Composable
-internal fun VectorMaskProPanel(
+private fun VectorMaskProPanel(
     vm: EditorViewModel,
     s: StudioSessionState,
     onClose: () -> Unit,

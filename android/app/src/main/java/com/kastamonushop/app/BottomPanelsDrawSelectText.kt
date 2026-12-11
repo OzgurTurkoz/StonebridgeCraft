@@ -306,7 +306,7 @@ internal fun BottomPanelsDrawSelectText(
                         s = s,
                         docW = docW,
                         studioFonts = studioFonts,
-                        onImportFont = { onImportFont() },
+                        onImportFont = { ctx.actions.onImportFont() },
                         onCreateSelection = {
                             vm.createTextSelectionMask(
                                 text = s.textDraft,
@@ -436,7 +436,7 @@ internal fun BottomPanelsDrawSelectText(
                         vm = vm,
                         state = state,
                         s = s,
-                        onImportGrd = onImportGrd,
+                        onImportGrd = ctx.actions.onImportGrd,
                         onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                         onCommitted = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null }
                     )

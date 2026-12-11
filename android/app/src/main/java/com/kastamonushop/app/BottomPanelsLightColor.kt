@@ -56,12 +56,12 @@ internal fun BottomPanelsLightColor(
                 BottomPanel.CAMERA_LIGHT_LIVE -> CameraRawProPanel(
                     s = s,
                     onPreview = { vm.updateProxyCameraRawJson(buildCameraRawProJson(s)) },
-                    onImportXmp = onImportXmp,
+                    onImportXmp = ctx.actions.onImportXmp,
                     onReset = {
                         resetCameraRawProState(s)
                         vm.resetProxyPreview()
                     },
-                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { ctx.actions.onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         vm.applyCameraRawJson(buildCameraRawProJson(s))
                         resetCameraRawProState(s)
@@ -79,7 +79,7 @@ internal fun BottomPanelsLightColor(
                         s.contrastVal = it
                         vm.updateProxyAdjustment("brightnessContrast", """{"brightness":${s.brightnessVal.roundToInt()},"contrast":${s.contrastVal.roundToInt()}}""")
                     },
-                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { ctx.actions.onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         if (s.brightnessVal.roundToInt() != 0 || s.contrastVal.roundToInt() != 0) {
                             vm.applyAdjustmentOnce("brightnessContrast", """{"brightness":${s.brightnessVal.roundToInt()},"contrast":${s.contrastVal.roundToInt()}}""", "Işık & Kontrast")
@@ -99,7 +99,7 @@ internal fun BottomPanelsLightColor(
                         s.hueVal = it
                         vm.updateProxyAdjustment("hueSaturation", """{"hue":${s.hueVal.roundToInt()},"saturation":${s.saturationVal.roundToInt()},"lightness":0}""")
                     },
-                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { ctx.actions.onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         if (s.saturationVal.roundToInt() != 0 || s.hueVal.roundToInt() != 0) {
                             vm.applyAdjustmentOnce("hueSaturation", """{"hue":${s.hueVal.roundToInt()},"saturation":${s.saturationVal.roundToInt()},"lightness":0}""", "Renk & Canlılık")
@@ -135,7 +135,7 @@ internal fun BottomPanelsLightColor(
                     onClose = {
                         s.requestCloseActivePanelAction?.invoke() ?: run {
                             vm.clearHistogram()
-                            onClearAdjustGpuPreviewOnly()
+                            ctx.actions.onClearAdjustGpuPreviewOnly()
                             s.activePanel = BottomPanel.DOCK
                             s.activeWorkspaceV2 = s.lastWorkspaceV2
                         }
@@ -164,7 +164,7 @@ internal fun BottomPanelsLightColor(
                             applyLabel = "Uygula",
                             onClose = {
                                 s.requestCloseActivePanelAction?.invoke() ?: run {
-                                    onClearAdjustGpuPreviewOnly()
+                                    ctx.actions.onClearAdjustGpuPreviewOnly()
                                     vm.endProxyPreview()
                                     s.activePanel = BottomPanel.DOCK
                                     s.activeWorkspaceV2 = s.lastWorkspaceV2
@@ -240,7 +240,7 @@ internal fun BottomPanelsLightColor(
                                     s.curveOverlayExpanded = false
                                     s.curveEyedropperMode = 0
                                     vm.clearHistogram()
-                                    onClearAdjustGpuPreviewOnly()
+                                    ctx.actions.onClearAdjustGpuPreviewOnly()
                                     vm.endProxyPreview()
                                     s.activePanel = BottomPanel.DOCK
                                     s.activeWorkspaceV2 = s.lastWorkspaceV2
@@ -347,7 +347,7 @@ internal fun BottomPanelsLightColor(
                 BottomPanel.BLUR_EDIT -> BlurEditPanel(
                     radius = s.blurRadiusVal,
                     onRadius = { s.blurRadiusVal = it; vm.updateProxyBlur(it) },
-                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { ctx.actions.onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         if (s.blurRadiusVal > 0.2f) {
                             vm.applyBlurFast(s.blurRadiusVal)
@@ -360,7 +360,7 @@ internal fun BottomPanelsLightColor(
                 BottomPanel.SHARPEN_EDIT -> SharpenEditPanel(
                     amount = s.sharpenAmountVal,
                     onAmount = { s.sharpenAmountVal = it; vm.updateProxySharpen(it) },
-                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { ctx.actions.onClearAdjustGpuPreviewOnly(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } },
                     onApply = {
                         if (s.sharpenAmountVal > 0.2f) {
                             vm.applySharpenFast(s.sharpenAmountVal)
@@ -600,7 +600,7 @@ internal fun BottomPanelsLightColor(
                         },
                         onPickFile = {
                             selectedBuiltinLookId = ""
-                            onImportLut()
+                            ctx.actions.onImportLut()
                         },
                         onOpacity = {
                             s.lutOpacity = it

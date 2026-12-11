@@ -293,7 +293,7 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
         }
 
         // Parça 8: Design Grid, Custom Guides & Live Pen Bezier Path Overlay
-        Parca8CanvasOverlays(
+        BrushPathCanvasOverlays(
             canvasView = s.canvasViewRef,
             cameraTick = s.cameraTick,
             docW = (state.docInfo?.width ?: 2048u).toFloat(),

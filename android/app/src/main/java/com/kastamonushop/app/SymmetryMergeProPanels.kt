@@ -44,7 +44,7 @@ import kotlin.math.sin
  * Isolated host for Parça 10 panels (Photomerge Panorama, Merge to HDR Pro, Auto Crop & Straighten, Symmetry & Mandala Pro).
  */
 @Composable
-internal fun Parca10ExtendedPanelHost(
+internal fun SymmetryMergePanelHost(
     panel: BottomPanel,
     vm: EditorViewModel,
     state: EditorUiState,

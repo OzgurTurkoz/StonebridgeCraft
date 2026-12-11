@@ -780,5 +780,6 @@ internal fun FloatingLoupeOverlay(
     }
 }
 
-
-
+internal fun parseSafeColorHex(hex: String, fallback: Color = Color.Gray): Color =
+    runCatching { Color(android.graphics.Color.parseColor(if (hex.startsWith("#")) hex else "#$hex")) }
+        .getOrDefault(fallback)

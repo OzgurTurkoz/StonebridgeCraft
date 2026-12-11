@@ -10,7 +10,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -67,41 +66,7 @@ internal class BottomPanelHostContext(
     val galleryThumbs: List<ImageBitmap>,
     val lightDistortThumbs: List<ImageBitmap>,
     val actions: BottomPanelHostActions
-) {
-    val context: Context get() = actions.context
-    val dockScrollState: ScrollState get() = actions.dockScrollState
-    val drawScrollState: ScrollState get() = actions.drawScrollState
-    val selectScrollState: ScrollState get() = actions.selectScrollState
-    val adjustScrollState: ScrollState get() = actions.adjustScrollState
-    val cropScrollState: ScrollState get() = actions.cropScrollState
-    val effectScrollState: ScrollState get() = actions.effectScrollState
-    val onImportFont get() = actions.onImportFont
-    val onImportXmp get() = actions.onImportXmp
-    val onImportLut get() = actions.onImportLut
-    val onImportAbr get() = actions.onImportAbr
-    val onPushCurveGpu get() = actions.onPushCurveGpu
-    val onPushMirrorProxyPreview get() = actions.onPushMirrorProxyPreview
-    val onFitToSafeArea get() = actions.onFitToSafeArea
-    val onClearGpuPreview get() = actions.onClearGpuPreview
-    val onClearAdjustGpuPreviewOnly get() = actions.onClearAdjustGpuPreviewOnly
-    val onPushGpuTransformPreview get() = actions.onPushGpuTransformPreview
-    val onPickVpPasteImage get() = actions.onPickVpPasteImage
-    val onPickPanoPhotos get() = actions.onPickPanoPhotos
-    val onPickHdrPhotos get() = actions.onPickHdrPhotos
-    val onExportGifRequest get() = actions.onExportGifRequest
-    val onExportArtboardsPdf get() = actions.onExportArtboardsPdf
-    val onExportSvg get() = actions.onExportSvg
-    val onPickFrameImage get() = actions.onPickFrameImage
-    val onImportSwatches get() = actions.onImportSwatches
-    val onExportSwatches get() = actions.onExportSwatches
-    val onImportGrd get() = actions.onImportGrd
-    val onImportPat get() = actions.onImportPat
-    val onExportPat get() = actions.onExportPat
-    val onImportAtn get() = actions.onImportAtn
-    val onExportAtn get() = actions.onExportAtn
-    val onImportAbrPro get() = actions.onImportAbrPro
-    val onImportBrushImage get() = actions.onImportBrushImage
-}
+)
 
 @Composable
 internal fun StudioBottomPanelHost(
@@ -250,7 +215,7 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.WARP_PRO_EDIT,
                 BottomPanel.REFINE_EDGE_EDIT,
                 BottomPanel.TRANSFORM_SELECTION_EDIT,
-                BottomPanel.LAYER_MATTING_EDIT -> Parca4ExtendedPanelHost(
+                BottomPanel.LAYER_MATTING_EDIT -> LayerMattingWarpPanelHost(
                     panel = panel,
                     vm = vm,
                     state = state,
@@ -260,7 +225,7 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.CANVAS_SIZE_EDIT,
                 BottomPanel.STROKE_PRO_EDIT,
                 BottomPanel.FADE_PRO_EDIT,
-                BottomPanel.FILTER_STUDIO_PRO_EDIT -> Parca5ExtendedPanelHost(
+                BottomPanel.FILTER_STUDIO_PRO_EDIT -> FilterCanvasPanelHost(
                     panel = panel,
                     vm = vm,
                     state = state,
@@ -269,7 +234,7 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.SHAPE_BOOLEAN_EDIT,
                 BottomPanel.ADJ_LAYER_PRO_EDIT,
                 BottomPanel.FRAME_PRO_EDIT,
-                BottomPanel.VECTOR_MASK_PRO_EDIT -> Parca6ExtendedPanelHost(
+                BottomPanel.VECTOR_MASK_PRO_EDIT -> VectorMaskAdjPanelHost(
                     panel = panel,
                     vm = vm,
                     state = state,
@@ -277,7 +242,7 @@ internal fun StudioBottomPanelHost(
                     onPickFrameImage = actions.onPickFrameImage
                 )
                 BottomPanel.REMOVE_BG_PRO_EDIT,
-                BottomPanel.VANISHING_POINT_EDIT -> Parca9ExtendedPanelHost(
+                BottomPanel.VANISHING_POINT_EDIT -> VanishingBgRemovePanelHost(
                     panel = panel,
                     vm = vm,
                     state = state,
@@ -287,7 +252,7 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.PHOTOMERGE_PRO_EDIT,
                 BottomPanel.HDR_PRO_EDIT,
                 BottomPanel.CROP_STRAIGHTEN_PRO_EDIT,
-                BottomPanel.SYMMETRY_PRO_EDIT -> Parca10ExtendedPanelHost(
+                BottomPanel.SYMMETRY_PRO_EDIT -> SymmetryMergePanelHost(
                     panel = panel,
                     vm = vm,
                     state = state,
@@ -299,7 +264,7 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.FREE_DISTORT_PRO_EDIT,
                 BottomPanel.COLOR_TO_ALPHA_PRO_EDIT,
                 BottomPanel.CAST_SHADOW_WRAP_PRO_EDIT,
-                BottomPanel.TILT_IRIS_PRO_EDIT -> Parca11ExtendedPanelHost(
+                BottomPanel.TILT_IRIS_PRO_EDIT -> WarpShadowTiltPanelHost(
                     panel = panel,
                     vm = vm,
                     state = state,
@@ -308,7 +273,7 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.LOCAL_LIGHT_MASK_PRO_EDIT,
                 BottomPanel.FREQ_SEP_PRO_EDIT,
                 BottomPanel.PATTERN_FILL_PRO_EDIT,
-                BottomPanel.TIMELINE_ANIM_PRO_EDIT -> Parca12ExtendedPanelHost(
+                BottomPanel.TIMELINE_ANIM_PRO_EDIT -> LightFreqTimelinePanelHost(
                     panel = panel,
                     vm = vm,
                     state = state,
@@ -320,7 +285,7 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.ARTBOARD_SLICE_PRO_EDIT,
                 BottomPanel.OPENTYPE_PRO_EDIT,
                 BottomPanel.VECTOR_NODE_PRO_EDIT,
-                BottomPanel.LOGO_GEOMETRY_PRO_EDIT -> Parca13ExtendedPanelHost(
+                BottomPanel.LOGO_GEOMETRY_PRO_EDIT -> VectorLogoArtboardPanelHost(
                     panel = panel,
                     vm = vm,
                     state = state,
@@ -331,7 +296,7 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.PALETTE_STUDIO_PRO_EDIT,
                 BottomPanel.BRUSH_DYNAMICS_PRO_EDIT,
                 BottomPanel.PEN_PATH_PRO_EDIT,
-                BottomPanel.ACTIONS_GRID_PRO_EDIT -> Parca8ExtendedPanelHost(
+                BottomPanel.ACTIONS_GRID_PRO_EDIT -> BrushHarmonyActionsPanelHost(
                     panel = panel,
                     vm = vm,
                     state = state,
@@ -342,7 +307,7 @@ internal fun StudioBottomPanelHost(
                     onImportBrushImage = actions.onImportBrushImage
                 )
                 BottomPanel.RENDER_STUDIO_PRO_EDIT,
-                BottomPanel.ART_GALLERY_PRO_EDIT -> Parca7ExtendedPanelHost(
+                BottomPanel.ART_GALLERY_PRO_EDIT -> RenderArtGalleryPanelHost(
                     panel = panel,
                     vm = vm,
                     s = s
@@ -364,7 +329,7 @@ internal fun StudioBottomPanelHost(
                     s = s,
                     onClose = { s.movingColorSamplerIdx = -1; s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 )
-                BottomPanel.NOTES_VARS_CHANNELS_PRO_EDIT -> Parca8NotesVarsChannelsPanel(
+                BottomPanel.NOTES_VARS_CHANNELS_PRO_EDIT -> NotesVarsChannelsProPanel(
                     vm = vm,
                     state = state,
                     initialTab = s.parca8Tab,

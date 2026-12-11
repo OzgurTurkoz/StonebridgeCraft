@@ -57,7 +57,7 @@ internal fun BottomPanelsTransformCrop(
                         IconButton(
                             onClick = {
                                 s.requestCloseActivePanelAction?.invoke() ?: run {
-                                    if (hasPendingTransform) onClearGpuPreview()
+                                    if (hasPendingTransform) ctx.actions.onClearGpuPreview()
                                     s.activePanel = BottomPanel.DOCK
                                 }
                             },
@@ -68,12 +68,12 @@ internal fun BottomPanelsTransformCrop(
                         Row(
                             modifier = Modifier
                                 .weight(1f)
-                                .horizontalScroll(cropScrollState),
+                                .horizontalScroll(ctx.actions.cropScrollState),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             SlimToolChip(Icons.Default.Crop, "Oran Kırp", false, onClick = {
-                                    if (hasPendingTransform) onClearGpuPreview()
+                                    if (hasPendingTransform) ctx.actions.onClearGpuPreview()
                                     s.canvasViewRef?.fitToDocument(0)
                                     s.cropScale = 0.90f
                                     s.cropFreeMode = false
@@ -89,7 +89,7 @@ internal fun BottomPanelsTransformCrop(
                                 }
                             )
                             SlimToolChip(Icons.Default.Transform, "Perspektif", false, onClick = {
-                                    if (hasPendingTransform) onClearGpuPreview()
+                                    if (hasPendingTransform) ctx.actions.onClearGpuPreview()
                                     s.canvasViewRef?.fitToDocument(0)
                                     s.pTl = Offset(0.12f, 0.12f)
                                     s.pTr = Offset(0.88f, 0.12f)
@@ -99,7 +99,7 @@ internal fun BottomPanelsTransformCrop(
                                 }
                             )
                             SlimToolChip(Icons.Default.PhotoSizeSelectLarge, "Boyut", false, onClick = {
-                                    if (hasPendingTransform) onClearGpuPreview()
+                                    if (hasPendingTransform) ctx.actions.onClearGpuPreview()
                                     val dw0 = state.docInfo?.width?.toInt() ?: 1080
                                     val dh0 = state.docInfo?.height?.toInt() ?: 1080
                                     s.resizeWidthText = dw0.toString()
@@ -111,7 +111,7 @@ internal fun BottomPanelsTransformCrop(
                                 }
                             )
                             SlimToolChip(Icons.Default.AspectRatio, "Akıllı Ölçek", false, onClick = {
-                                    if (hasPendingTransform) onClearGpuPreview()
+                                    if (hasPendingTransform) ctx.actions.onClearGpuPreview()
                                     s.casScaleX = 100f; s.casScaleY = 100f; s.casAmount = 100f; s.casProtectSkinTones = true
                                     vm.beginProxyPreview()
                                     s.activePanel = BottomPanel.CONTENT_AWARE_SCALE_EDIT
@@ -119,22 +119,22 @@ internal fun BottomPanelsTransformCrop(
                             )
                             SlimToolChip(Icons.AutoMirrored.Filled.RotateLeft, "90° Sol", false, onClick = {
                                     s.pendingQuarterTurns = (s.pendingQuarterTurns + 3) % 4
-                                    onPushGpuTransformPreview(s.pendingQuarterTurns, s.pendingFlipH, s.pendingFlipV)
+                                    ctx.actions.onPushGpuTransformPreview(s.pendingQuarterTurns, s.pendingFlipH, s.pendingFlipV)
                                 }
                             )
                             SlimToolChip(Icons.AutoMirrored.Filled.RotateRight, "90° Sağ", false, onClick = {
                                     s.pendingQuarterTurns = (s.pendingQuarterTurns + 1) % 4
-                                    onPushGpuTransformPreview(s.pendingQuarterTurns, s.pendingFlipH, s.pendingFlipV)
+                                    ctx.actions.onPushGpuTransformPreview(s.pendingQuarterTurns, s.pendingFlipH, s.pendingFlipV)
                                 }
                             )
                             SlimToolChip(Icons.Default.Flip, "Yatay", s.pendingFlipH, onClick = {
                                     s.pendingFlipH = !s.pendingFlipH
-                                    onPushGpuTransformPreview(s.pendingQuarterTurns, s.pendingFlipH, s.pendingFlipV)
+                                    ctx.actions.onPushGpuTransformPreview(s.pendingQuarterTurns, s.pendingFlipH, s.pendingFlipV)
                                 }
                             )
                             SlimToolChip(Icons.Default.SwapVert, "Dikey", s.pendingFlipV, onClick = {
                                     s.pendingFlipV = !s.pendingFlipV
-                                    onPushGpuTransformPreview(s.pendingQuarterTurns, s.pendingFlipH, s.pendingFlipV)
+                                    ctx.actions.onPushGpuTransformPreview(s.pendingQuarterTurns, s.pendingFlipH, s.pendingFlipV)
                                 }
                             )
                         }
@@ -196,7 +196,7 @@ internal fun BottomPanelsTransformCrop(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(effectScrollState),
+                                .horizontalScroll(ctx.actions.effectScrollState),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             ProPill(
@@ -465,7 +465,7 @@ internal fun BottomPanelsTransformCrop(
                             applyLabel = "Uygula",
                             onClose = {
                                 s.requestCloseActivePanelAction?.invoke() ?: run {
-                                    onClearGpuPreview()
+                                    ctx.actions.onClearGpuPreview()
                                     s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
                                 }
                             },
@@ -487,7 +487,7 @@ internal fun BottomPanelsTransformCrop(
                                 onClick = {
                                     s.selectedMirrorMode = MIRROR_MODES[0]
                                     s.panelHasUnsavedEdits = true
-                                    onPushMirrorProxyPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
+                                    ctx.actions.onPushMirrorProxyPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
                                 },
                                 label = { Text("Ayna (Enine)", fontSize = 11.sp) }
                             )
@@ -496,7 +496,7 @@ internal fun BottomPanelsTransformCrop(
                                 onClick = {
                                     s.selectedMirrorMode = MIRROR_MODES[2]
                                     s.panelHasUnsavedEdits = true
-                                    onPushMirrorProxyPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
+                                    ctx.actions.onPushMirrorProxyPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
                                 },
                                 label = { Text("Ayna (Boyuna)", fontSize = 11.sp) }
                             )
@@ -511,7 +511,7 @@ internal fun BottomPanelsTransformCrop(
                                         else -> MIRROR_MODES[2]
                                     }
                                     s.panelHasUnsavedEdits = true
-                                    onPushMirrorProxyPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
+                                    ctx.actions.onPushMirrorProxyPreview(s.selectedMirrorMode, s.mirrorAxisRatio)
                                 },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                 modifier = Modifier.height(32.dp)
@@ -530,7 +530,7 @@ internal fun BottomPanelsTransformCrop(
                         ) {
                             s.mirrorAxisRatio = it
                             s.panelHasUnsavedEdits = true
-                            onPushMirrorProxyPreview(s.selectedMirrorMode, it)
+                            ctx.actions.onPushMirrorProxyPreview(s.selectedMirrorMode, it)
                         }
                     }
                 }

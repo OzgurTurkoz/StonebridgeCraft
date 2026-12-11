@@ -74,7 +74,7 @@ import kotlin.math.roundToInt
  * Isolated host for Parça 8 panels so StudioBottomPanelHost stays well below JVM 64KB bytecode limit.
  */
 @Composable
-internal fun Parca8ExtendedPanelHost(
+internal fun BrushHarmonyActionsPanelHost(
     panel: BottomPanel,
     vm: EditorViewModel,
     state: EditorUiState,
@@ -105,10 +105,6 @@ internal fun Parca8ExtendedPanelHost(
         else -> Unit
     }
 }
-
-private fun parseSafeHex(hex: String): Color =
-    runCatching { Color(AndroidColor.parseColor(if (hex.startsWith("#")) hex else "#$hex")) }
-        .getOrDefault(Color.White)
 
 private fun computeColorHarmonies(baseHex: String, mode: Int): List<String> {
     val argb = runCatching { AndroidColor.parseColor(if (baseHex.startsWith("#")) baseHex else "#$baseHex") }
@@ -340,7 +336,7 @@ private fun PaletteHarmonyProPanel(
                                         modifier = Modifier
                                             .size(28.dp)
                                             .clip(CircleShape)
-                                            .background(parseSafeHex(hex))
+                                            .background(parseSafeColorHex(hex, Color.White))
                                             .border(1.dp, StudioDesignTokens.HairlineBorder, CircleShape)
                                     )
                                 }
@@ -404,7 +400,7 @@ private fun PaletteHarmonyProPanel(
                                     modifier = Modifier
                                         .size(24.dp)
                                         .clip(CircleShape)
-                                        .background(parseSafeHex(hex))
+                                        .background(parseSafeColorHex(hex, Color.White))
                                         .border(1.dp, StudioDesignTokens.HairlineBorder, CircleShape)
                                         .clickable {
                                             vm.updateBrush(colorHex = hex)
@@ -475,7 +471,7 @@ private fun PaletteSwatchTile(hex: String, selected: Boolean, onClick: () -> Uni
             modifier = Modifier
                 .size(38.dp)
                 .clip(RoundedCornerShape(StudioDesignTokens.RadiusSm))
-                .background(parseSafeHex(hex))
+                .background(parseSafeColorHex(hex, Color.White))
                 .border(
                     width = if (selected) 2.dp else 1.dp,
                     color = if (selected) StudioDesignTokens.Accent else StudioDesignTokens.HairlineBorder,
@@ -1365,7 +1361,7 @@ private fun ActionsAndGridProPanel(
 // 5. CANVAS OVERLAYS: DESIGN GRID, CUSTOM GUIDES & LIVE PEN BEZIER PATH
 // =========================================================================
 @Composable
-internal fun Parca8CanvasOverlays(
+internal fun BrushPathCanvasOverlays(
     canvasView: VulkanCanvasView?,
     cameraTick: Int,
     docW: Float,

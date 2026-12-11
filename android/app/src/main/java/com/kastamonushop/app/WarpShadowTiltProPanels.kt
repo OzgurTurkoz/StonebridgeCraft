@@ -62,7 +62,7 @@ import kotlin.math.sin
  * Zemin Gölgesi / Işık Sarma ve Tuval Tutamaçlı Tilt-Shift / İris Bulanıklığı).
  */
 @Composable
-internal fun Parca11ExtendedPanelHost(
+internal fun WarpShadowTiltPanelHost(
     panel: BottomPanel,
     vm: EditorViewModel,
     state: EditorUiState,

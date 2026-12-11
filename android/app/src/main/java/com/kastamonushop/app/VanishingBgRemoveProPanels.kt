@@ -44,7 +44,7 @@ import kotlin.math.roundToInt
  * Isolated host for Parça 9 panels so StudioBottomPanelHost stays well below JVM 64KB bytecode limit.
  */
 @Composable
-internal fun Parca9ExtendedPanelHost(
+internal fun VanishingBgRemovePanelHost(
     panel: BottomPanel,
     vm: EditorViewModel,
     state: EditorUiState,

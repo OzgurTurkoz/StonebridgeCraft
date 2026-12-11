@@ -53,10 +53,9 @@ import kotlin.math.roundToInt
  *  2. OpenType Logo Tipografisi & Yol Metni / Vektöre Çevirme
  *  3. Vektör Düğüm/Köşe Düzenleyici + Yol→Seçim + .svg Dışa Aktarma
  *  4. Logo Geometrisi: Dairesel Çoğaltma (2–24 parça) & Ofset Yol
- *  5. Tuvalde Sürüklenebilir Canlı Degrade Tutamaçları (GradientHandleOverlay)
  */
 @Composable
-internal fun Parca13ExtendedPanelHost(
+internal fun VectorLogoArtboardPanelHost(
     panel: BottomPanel,
     vm: EditorViewModel,
     state: EditorUiState,
@@ -482,7 +481,7 @@ private fun LogoGeometryProPanel(
 }
 
 // =============================================================================
-// 5. ON-CANVAS OVERLAYS: VectorNodeOverlay & GradientHandleOverlay
+// 5. ON-CANVAS OVERLAY: VectorNodeOverlay
 // =============================================================================
 @Composable
 internal fun VectorNodeOverlay(
@@ -619,82 +618,5 @@ internal fun VectorNodeOverlay(
                 style = Stroke(width = 2.5f)
             )
         }
-    }
-}
-
-@Composable
-internal fun GradientHandleOverlay(
-    canvasView: VulkanCanvasView?,
-    cameraTick: Int,
-    docW: Float,
-    docH: Float,
-    fromXNorm: Float,
-    fromYNorm: Float,
-    toXNorm: Float,
-    toYNorm: Float,
-    onHandlesChanged: (Float, Float, Float, Float) -> Unit
-) {
-    val curFx by rememberUpdatedState(fromXNorm)
-    val curFy by rememberUpdatedState(fromYNorm)
-    val curTx by rememberUpdatedState(toXNorm)
-    val curTy by rememberUpdatedState(toYNorm)
-
-    Canvas(
-        modifier = Modifier
-            .fillMaxSize()
-            .pointerInput(canvasView, docW, docH) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val cv = canvasView ?: return@awaitEachGesture
-                    val p0 = cv.docToScreen(curFx * docW, curFy * docH)
-                    val p1 = cv.docToScreen(curTx * docW, curTy * docH)
-                    val d0 = hypot(down.position.x - p0.first, down.position.y - p0.second)
-                    val d1 = hypot(down.position.x - p1.first, down.position.y - p1.second)
-                    val dragIdx = when {
-                        d0 <= 64f && d0 <= d1 -> 0
-                        d1 <= 64f -> 1
-                        else -> -1
-                    }
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val pressed = ev.changes.filter { it.pressed }
-                        if (pressed.isEmpty()) break
-                        if (pressed.size >= 2) {
-                            val zoom = ev.calculateZoom()
-                            val pan = ev.calculatePan()
-                            val centroid = ev.calculateCentroid(useCurrent = true)
-                            cv.applyExternalPinchPan(zoom, pan.x, pan.y, centroid.x, centroid.y)
-                            ev.changes.forEach { it.consume() }
-                        } else if (dragIdx >= 0) {
-                            val ch = pressed.first()
-                            val dp = cv.screenToDoc(ch.position.x, ch.position.y)
-                            val nx = (dp.first / docW.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                            val ny = (dp.second / docH.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                            if (dragIdx == 0) onHandlesChanged(nx, ny, curTx, curTy)
-                            else onHandlesChanged(curFx, curFy, nx, ny)
-                            ch.consume()
-                        }
-                    }
-                }
-            }
-    ) {
-        @Suppress("UNUSED_VARIABLE")
-        val tick = cameraTick
-        val cv = canvasView ?: return@Canvas
-        val p0 = cv.docToScreen(fromXNorm * docW, fromYNorm * docH)
-        val p1 = cv.docToScreen(toXNorm * docW, toYNorm * docH)
-        val s0 = Offset(p0.first, p0.second)
-        val s1 = Offset(p1.first, p1.second)
-        drawLine(
-            color = Color(0xEEFFFFFF),
-            start = s0,
-            end = s1,
-            strokeWidth = 3f,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
-        )
-        drawCircle(color = Color(0xFF3B82F6), radius = 15f, center = s0)
-        drawCircle(color = Color.White, radius = 15f, center = s0, style = Stroke(width = 3f))
-        drawCircle(color = Color(0xFFA855F7), radius = 15f, center = s1)
-        drawCircle(color = Color.White, radius = 15f, center = s1, style = Stroke(width = 3f))
     }
 }
