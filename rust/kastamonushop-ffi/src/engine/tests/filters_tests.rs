@@ -662,7 +662,7 @@ fn test_v2947_tool_registry_reachability_and_no_orphans() {
     for required in [
         "LIGHT_DISTORT_EDIT",
         "FILTER_GALLERY_EDIT",
-        "ART_GALLERY_PRO_EDIT",
+        "FILTER_GALLERY_PRO_EDIT",
         "RENDER_STUDIO_PRO_EDIT",
         "PATTERN_STAMP",
         "PERSPECTIVE_CROP_EDIT",
@@ -699,16 +699,16 @@ fn test_v2952_art_filter_gallery_catalog_and_params() {
         .expect("seed stroke");
 
     // 1. Verify upstream catalogue exposes all 6 categories and all 47 filters with non-empty params
-    let cat_json = eng.get_art_filter_gallery_catalog_json().expect("catalog json");
-    let cat: Value = serde_json::from_str(&cat_json).expect("valid json");
-    let cats = cat["categories"].as_array().expect("categories array");
-    let filters = cat["filters"].as_array().expect("filters array");
+    let filters = eng.get_filter_gallery_catalog();
+    let mut cats: Vec<String> = filters.iter().map(|f| f.category.clone()).collect();
+    cats.sort();
+    cats.dedup();
     assert_eq!(cats.len(), 6, "must expose all 6 gallery categories");
     assert_eq!(filters.len(), 47, "must expose all 47 gallery filters");
-    for f in filters {
-        assert!(!f["key"].as_str().unwrap_or("").is_empty());
-        assert!(f["command"].as_str().unwrap_or("").starts_with("filter.gallery."));
-        assert!(f["params"].as_str().unwrap_or("").starts_with('{'));
+    for f in &filters {
+        assert!(!f.key.is_empty());
+        assert!(f.command_id.starts_with("filter.gallery."));
+        assert!(!f.params.is_empty());
     }
 
     // 2. Single filter with Range + Choice params (Paint Daubs)

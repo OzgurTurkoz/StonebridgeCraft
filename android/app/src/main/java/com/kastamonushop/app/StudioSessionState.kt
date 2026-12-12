@@ -419,6 +419,8 @@ internal class StudioSessionState {
     var fgProCategory by mutableStateOf("Artistic")
     var fgProSelectedKey by mutableStateOf("original")
     var fgProParams by mutableStateOf<Map<String, Any>>(emptyMap())
+    var fgProStack by mutableStateOf<List<FilterGalleryStackEntry>>(emptyList())
+    var fgProSelectedStackIndex by mutableIntStateOf(-1)
 
     fun resetSmartBlur() {
         smartBlurRadius = 3f; smartBlurThreshold = 25f; smartBlurQuality = "medium"; smartBlurMode = "normal"
@@ -458,6 +460,8 @@ internal class StudioSessionState {
         fgProCategory = "Artistic"
         fgProSelectedKey = "original"
         fgProParams = emptyMap()
+        fgProStack = emptyList()
+        fgProSelectedStackIndex = -1
     }
     // v1.6.0 Per-channel R/G/B Curves states
     var curveChannelIdx by mutableIntStateOf(0) // 0=RGB, 1=R, 2=G, 3=B
@@ -1177,10 +1181,6 @@ internal class StudioSessionState {
     var renderOffsetXNorm by mutableFloatStateOf(0f)
     var renderOffsetYNorm by mutableFloatStateOf(0f)
     var renderScale by mutableFloatStateOf(1f)
-    var artGalleryTab by mutableIntStateOf(0)
-    var artGalleryStack by mutableStateOf<List<ArtGalleryStackItem>>(emptyList())
-    var artGallerySelectedStackIndex by mutableIntStateOf(-1)
-    var artGalleryParamValues by mutableStateOf<Map<String, Map<String, Any>>>(emptyMap())
     var removeBgRefine by mutableStateOf(true)
     var removeBgSampleAll by mutableStateOf(false)
     var perspCorners by mutableStateOf<List<Pair<Float, Float>>>(emptyList())
@@ -1237,7 +1237,6 @@ internal class StudioSessionState {
     var designGridDivisions by mutableIntStateOf(3)
     var customVGuides by mutableStateOf<List<Float>>(emptyList())
     var customHGuides by mutableStateOf<List<Float>>(emptyList())
-    var artGalleryCmd by mutableStateOf("none")
     var replaceSmartObjectPending by mutableStateOf(false)
 
     // ==================== v2.9.8 PARÇA 10: PHOTOMERGE, HDR PRO & SYMMETRY PRO ====================

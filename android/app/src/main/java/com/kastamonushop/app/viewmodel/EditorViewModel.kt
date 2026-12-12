@@ -372,6 +372,10 @@ class EditorViewModel : ViewModel() {
 
     val filterGalleryThumbs: StateFlow<Map<String, ImageBitmap>> = _filterGalleryThumbs.asStateFlow()
 
+    @InternalEditorVmApi internal val _filterGalleryThumbsLoading = MutableStateFlow(false)
+
+    val filterGalleryThumbsLoading: StateFlow<Boolean> = _filterGalleryThumbsLoading.asStateFlow()
+
     data class StudioFontOption(
         val family: String,
         val displayName: String,
@@ -431,6 +435,7 @@ class EditorViewModel : ViewModel() {
         _quickEffectThumbs.value = emptyMap()
         filterGalleryThumbsJob?.cancel()
         _filterGalleryThumbs.value = emptyMap()
+        _filterGalleryThumbsLoading.value = false
     }
 
     private val pendingLambdaProxy = AtomicReference<Pair<Long, () -> Unit>?>(null)
@@ -442,9 +447,6 @@ class EditorViewModel : ViewModel() {
     @InternalEditorVmApi internal data class Tuple4<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     @InternalEditorVmApi internal data class Quadruple(val a: Boolean, val b: Float, val c: Int, val d: Int)
-
-    @InternalEditorVmApi @Volatile
-    internal var cachedArtGalleryCatalog: Map<String, com.kastamonushop.app.ArtGalleryFilterMeta>? = null
 
     @InternalEditorVmApi internal var stampBrushSeq = 0
 

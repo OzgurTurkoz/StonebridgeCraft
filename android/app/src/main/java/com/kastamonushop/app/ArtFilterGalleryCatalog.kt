@@ -1,57 +1,89 @@
 package com.kastamonushop.app
 
+import org.json.JSONArray
 import org.json.JSONObject
+import uniffi.kastamonushop_ffi.GalleryFilterMeta
 import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Upstream PhotoCraft Filter Gallery (47 artistic filters) dynamic parameter schema,
- * Turkish localization dictionary, and JSON serializer.
+ * Single source of truth for Filter Gallery (47 artistic filters):
+ * Turkish category/filter/parameter/choice labels, color swatches,
+ * multi-effect stack entry model, and JSONObject-based serialization.
  */
-sealed class ArtGalleryParamSpec {
-    abstract val key: String
-    abstract val labelTr: String
-
-    data class Range(
-        override val key: String,
-        override val labelTr: String,
-        val min: Float,
-        val max: Float,
-        val default: Float
-    ) : ArtGalleryParamSpec()
-
-    data class Choice(
-        override val key: String,
-        override val labelTr: String,
-        val options: List<Pair<String, String>>
-    ) : ArtGalleryParamSpec()
-
-    data class Toggle(
-        override val key: String,
-        override val labelTr: String,
-        val default: Boolean = false
-    ) : ArtGalleryParamSpec()
-
-    data class ColorParam(
-        override val key: String,
-        override val labelTr: String,
-        val defaultHex: String
-    ) : ArtGalleryParamSpec()
-}
-
-data class ArtGalleryFilterMeta(
+data class FilterGalleryStackEntry(
     val key: String,
-    val cmdId: String,
-    val category: String,
-    val params: List<ArtGalleryParamSpec>,
-    val usesColours: Boolean
-)
-
-data class ArtGalleryStackItem(
-    val cmdId: String,
     val visible: Boolean = true,
     val params: Map<String, Any> = emptyMap()
 )
+
+internal val FILTER_GALLERY_CATEGORIES_TR = listOf(
+    "Artistic" to "Sanatsal",
+    "Brush Strokes" to "Fırça Darbeleri",
+    "Distort" to "Bozulma",
+    "Sketch" to "Eskiz",
+    "Stylize" to "Stilize",
+    "Texture" to "Doku"
+)
+
+internal val FILTER_GALLERY_NAMES_TR = mapOf(
+    // Artistic (15)
+    "coloredPencil" to "Renkli Kalem",
+    "cutout" to "Kesit",
+    "dryBrush" to "Kuru Fırça",
+    "filmGrain" to "Film Greni",
+    "fresco" to "Fresk",
+    "neonGlow" to "Neon Işıma",
+    "paintDaubs" to "Boya Darbesi",
+    "paletteKnife" to "Palet Bıçağı",
+    "plasticWrap" to "Plastik Kaplama",
+    "posterEdges" to "Poster Kenarı",
+    "roughPastels" to "Pastel",
+    "smudgeStick" to "Leke Çubuğu",
+    "sponge" to "Sünger",
+    "underpainting" to "Alt Boyama",
+    "watercolor" to "Suluboya",
+    // Brush Strokes (8)
+    "accentedEdges" to "Vurgulu Kenar",
+    "angledStrokes" to "Açılı Darbe",
+    "crosshatch" to "Çapraz Tarama",
+    "darkStrokes" to "Koyu Darbe",
+    "inkOutlines" to "Mürekkep Kontur",
+    "spatter" to "Sıçrama",
+    "sprayedStrokes" to "Sprey Darbesi",
+    "sumiE" to "Sumi-e",
+    // Distort (3)
+    "diffuseGlow" to "Yumuşak Işıma",
+    "glass" to "Cam",
+    "oceanRipple" to "Okyanus Dalgası",
+    // Sketch (14)
+    "basRelief" to "Alçak Kabartma",
+    "chalkCharcoal" to "Tebeşir & Kömür",
+    "charcoal" to "Karakalem",
+    "chrome" to "Krom",
+    "conteCrayon" to "Konté Pastel",
+    "graphicPen" to "Grafik Kalem",
+    "halftonePattern" to "Tram Deseni",
+    "notePaper" to "Not Kağıdı",
+    "photocopy" to "Fotokopi",
+    "plaster" to "Alçı",
+    "reticulation" to "Ağ Dokusu",
+    "stamp" to "Damga",
+    "tornEdges" to "Yırtık Kenar",
+    "waterPaper" to "Islak Kağıt",
+    // Stylize (1)
+    "glowingEdges" to "Parlayan Kenar",
+    // Texture (6)
+    "craquelure" to "Çatlak Boya",
+    "grain" to "Doku Greni",
+    "mosaicTiles" to "Mozaik Fayans",
+    "patchwork" to "Kırkyama",
+    "stainedGlass" to "Vitray",
+    "texturizer" to "Dokulandırma"
+)
+
+internal fun filterGalleryNameTr(key: String, fallback: String = key): String =
+    FILTER_GALLERY_NAMES_TR[key] ?: fallback
 
 internal val ART_GALLERY_GLOW_SWATCHES = listOf(
     "#009EFF", "#FF2D95", "#39FF14", "#FFD000", "#A855F7", "#FF5A36", "#FFFFFF"
@@ -93,7 +125,7 @@ internal fun artGalleryParamLabelTr(key: String): String = when (key) {
     "edgeBrightness" -> "Kenar Parlaklığı"
     "edgeFidelity" -> "Kenar Sadakati"
     "edgeIntensity" -> "Kenar Yoğunluğu"
-    "edgeSimplicity" -> "Kenar Sadeligi"
+    "edgeSimplicity" -> "Kenar Sadeliği"
     "edgeThickness" -> "Kenar Kalınlığı"
     "edgeWidth" -> "Kenar Genişliği"
     "fiberLength" -> "Lif Uzunluğu"
@@ -193,161 +225,78 @@ internal fun artGalleryChoiceLabelTr(value: String): String = when (value) {
     else -> value
 }
 
-/**
- * Parses upstream `params_doc()` notation (e.g. `{"pencilWidth":1..24=4,"texture":"canvas|brick","invert":bool,"glowColor":json}`).
- */
-internal fun parseArtGalleryParamsDoc(doc: String): List<ArtGalleryParamSpec> {
-    val inner = doc.trim().removePrefix("{").removeSuffix("}").trim()
-    if (inner.isEmpty()) return emptyList()
-    val out = mutableListOf<ArtGalleryParamSpec>()
-    for (part in inner.split(',')) {
-        val idx = part.indexOf(':')
-        if (idx <= 0) continue
-        val key = part.substring(0, idx).trim().trim('"')
-        val raw = part.substring(idx + 1).trim()
-        when {
-            raw.startsWith("\"") && raw.endsWith("\"") -> {
-                val opts = raw.trim('"').split('|').filter { it.isNotEmpty() }
-                if (opts.isNotEmpty()) {
-                    out.add(
-                        ArtGalleryParamSpec.Choice(
-                            key = key,
-                            labelTr = artGalleryParamLabelTr(key),
-                            options = opts.map { it to artGalleryChoiceLabelTr(it) }
-                        )
-                    )
-                }
-            }
-            raw == "bool" -> {
-                out.add(
-                    ArtGalleryParamSpec.Toggle(
-                        key = key,
-                        labelTr = artGalleryParamLabelTr(key),
-                        default = false
-                    )
-                )
-            }
-            raw == "json" -> {
-                val defHex = when (key) {
-                    "glowColor" -> "#009EFF"
-                    "foreground" -> "#000000"
-                    "background" -> "#FFFFFF"
-                    else -> "#FFFFFF"
-                }
-                out.add(
-                    ArtGalleryParamSpec.ColorParam(
-                        key = key,
-                        labelTr = artGalleryParamLabelTr(key),
-                        defaultHex = defHex
-                    )
-                )
-            }
-            raw.contains("..") && raw.contains("=") -> {
-                val eqIdx = raw.indexOf('=')
-                val rangeStr = raw.substring(0, eqIdx)
-                val defStr = raw.substring(eqIdx + 1)
-                val dotsIdx = rangeStr.indexOf("..")
-                if (dotsIdx > 0) {
-                    val lo = rangeStr.substring(0, dotsIdx).trim().toFloatOrNull() ?: 0f
-                    val hi = rangeStr.substring(dotsIdx + 2).trim().toFloatOrNull() ?: 100f
-                    val def = defStr.trim().toFloatOrNull() ?: lo
-                    out.add(
-                        ArtGalleryParamSpec.Range(
-                            key = key,
-                            labelTr = artGalleryParamLabelTr(key),
-                            min = lo,
-                            max = hi,
-                            default = def
-                        )
-                    )
-                }
-            }
-        }
-    }
-    return out
-}
-
-/**
- * Parses the JSON returned by `engine.getArtFilterGalleryCatalogJson()` into a map keyed by command ID (`filter.gallery.<key>`).
- */
-fun parseArtFilterGalleryCatalogJson(catalogJson: String): Map<String, ArtGalleryFilterMeta> {
-    if (catalogJson.isBlank()) return emptyMap()
-    val root = runCatching { JSONObject(catalogJson) }.getOrNull() ?: return emptyMap()
-    val arr = root.optJSONArray("filters") ?: return emptyMap()
-    val result = LinkedHashMap<String, ArtGalleryFilterMeta>(arr.length())
-    for (i in 0 until arr.length()) {
-        val obj = arr.optJSONObject(i) ?: continue
-        val key = obj.optString("key", "")
-        val cmdId = obj.optString("command", "")
-        if (key.isEmpty() || cmdId.isEmpty()) continue
-        val category = obj.optString("category", "")
-        val paramsDoc = obj.optString("params", "{}")
-        val usesColours = obj.optBoolean("usesColours", false)
-        val specs = parseArtGalleryParamsDoc(paramsDoc)
-        result[cmdId] = ArtGalleryFilterMeta(
-            key = key,
-            cmdId = cmdId,
-            category = category,
-            params = specs,
-            usesColours = usesColours
-        )
-    }
-    return result
-}
-
-fun defaultArtGalleryParamsFor(meta: ArtGalleryFilterMeta?): Map<String, Any> {
+internal fun defaultFilterGalleryParams(meta: GalleryFilterMeta?): Map<String, Any> {
     if (meta == null) return emptyMap()
     val map = LinkedHashMap<String, Any>()
     for (p in meta.params) {
-        when (p) {
-            is ArtGalleryParamSpec.Range -> map[p.key] = p.default
-            is ArtGalleryParamSpec.Choice -> map[p.key] = p.options.firstOrNull()?.first ?: ""
-            is ArtGalleryParamSpec.Toggle -> map[p.key] = p.default
-            is ArtGalleryParamSpec.ColorParam -> map[p.key] = p.defaultHex
+        when (p.kind) {
+            "range" -> map[p.key] = p.defaultVal
+            "choice" -> map[p.key] = p.choices.firstOrNull().orEmpty()
+            "bool" -> map[p.key] = p.defaultBool
         }
     }
+    if (meta.usesForeground) map["foreground"] = "#000000"
+    if (meta.usesBackground) map["background"] = "#FFFFFF"
+    if (meta.usesGlowColor) map["glowColor"] = "#009EFF"
     return map
 }
 
-fun serializeArtGalleryParamsJson(meta: ArtGalleryFilterMeta?, values: Map<String, Any>): String {
-    if (meta == null || meta.params.isEmpty()) return "{}"
-    val parts = mutableListOf<String>()
+internal fun serializeFilterGalleryParamsObject(
+    meta: GalleryFilterMeta?,
+    values: Map<String, Any>
+): JSONObject {
+    val obj = JSONObject()
+    if (meta == null) return obj
     for (p in meta.params) {
-        when (p) {
-            is ArtGalleryParamSpec.Range -> {
-                val raw = (values[p.key] as? Number)?.toFloat() ?: p.default
-                val clamped = raw.coerceIn(p.min, p.max).roundToInt()
-                parts.add(""""${p.key}":$clamped""")
+        when (p.kind) {
+            "range" -> {
+                val raw = (values[p.key] as? Number)?.toFloat() ?: p.defaultVal
+                val safe = if (raw.isFinite()) raw else p.defaultVal
+                obj.put(p.key, safe.coerceIn(p.minVal, p.maxVal).roundToInt())
             }
-            is ArtGalleryParamSpec.Choice -> {
-                val chosen = (values[p.key] as? String)?.takeIf { s -> p.options.any { it.first == s } }
-                    ?: p.options.firstOrNull()?.first
+            "choice" -> {
+                val chosen = (values[p.key] as? String)?.takeIf { it in p.choices }
+                    ?: p.choices.firstOrNull()
                     ?: continue
-                parts.add(""""${p.key}":"$chosen"""")
+                obj.put(p.key, chosen)
             }
-            is ArtGalleryParamSpec.Toggle -> {
-                val flag = (values[p.key] as? Boolean) ?: p.default
-                parts.add(""""${p.key}":$flag""")
-            }
-            is ArtGalleryParamSpec.ColorParam -> {
-                val hex = (values[p.key] as? String)?.takeIf { it.startsWith("#") && it.length == 7 }
-                    ?: p.defaultHex
-                parts.add(""""${p.key}":"${hex.uppercase(Locale.US)}"""")
+            "bool" -> {
+                val flag = (values[p.key] as? Boolean) ?: p.defaultBool
+                obj.put(p.key, flag)
             }
         }
     }
-    return "{${parts.joinToString(",")}}"
+    if (meta.usesForeground) {
+        val hex = (values["foreground"] as? String)?.takeIf { it.startsWith("#") && it.length == 7 } ?: "#000000"
+        obj.put("foreground", hex.uppercase(Locale.US))
+    }
+    if (meta.usesBackground) {
+        val hex = (values["background"] as? String)?.takeIf { it.startsWith("#") && it.length == 7 } ?: "#FFFFFF"
+        obj.put("background", hex.uppercase(Locale.US))
+    }
+    if (meta.usesGlowColor) {
+        val hex = (values["glowColor"] as? String)?.takeIf { it.startsWith("#") && it.length == 7 } ?: "#009EFF"
+        obj.put("glowColor", hex.uppercase(Locale.US))
+    }
+    return obj
 }
 
-fun buildArtGalleryStackJson(
-    stack: List<ArtGalleryStackItem>,
-    catalog: Map<String, ArtGalleryFilterMeta>
+internal fun serializeFilterGalleryParamsJson(
+    meta: GalleryFilterMeta?,
+    values: Map<String, Any>
+): String = serializeFilterGalleryParamsObject(meta, values).toString()
+
+internal fun buildFilterGalleryStackJson(
+    stack: List<FilterGalleryStackEntry>,
+    catalogByKey: Map<String, GalleryFilterMeta>
 ): String {
-    val entries = stack.joinToString(",") { item ->
-        val key = item.cmdId.removePrefix("filter.gallery.")
-        val meta = catalog[item.cmdId]
-        val paramsJson = serializeArtGalleryParamsJson(meta, item.params)
-        """{"filter":"$key","params":$paramsJson,"visible":${item.visible}}"""
+    val effects = JSONArray()
+    for (entry in stack) {
+        val item = JSONObject()
+        item.put("filter", entry.key)
+        item.put("params", serializeFilterGalleryParamsObject(catalogByKey[entry.key], entry.params))
+        item.put("visible", entry.visible)
+        effects.put(item)
     }
-    return """{"effects":[$entries]}"""
+    return JSONObject().put("effects", effects).toString()
 }

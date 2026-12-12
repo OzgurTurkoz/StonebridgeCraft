@@ -1,14 +1,14 @@
 use std::sync::Arc;
 use photocraft_color::{ColorMode, PixelFormat, SampleType};
-use photocraft_doc::{Document, Layer, LayerContent, LayerId};
+use photocraft_doc::{Layer, LayerContent, LayerId};
 use photocraft_engine::Session;
 use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
-use super::types::{DocumentInfo, EngineError, LayerBoundsEntry, LayerSummary, LayerThumbnail, SelectionBounds, SmartFilterItem, StrokeSample};
+use super::types::{DocumentInfo, EngineError, LayerBoundsEntry, LayerSummary, LayerThumbnail, SelectionBounds, StrokeSample};
 use super::helpers::{collapse_history_since, commit_generated_doc_into_active, exact_layer_bounds_locked, find_primary_photo_raster_layer, history_past_len, render_layer_thumbnail_from_region, rollback_history_to};
-use super::proxy::{apply_adjustment_clipping_if_single, ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, prepare_commit_target_for_adjustment, prepare_proxy_session_for_target, sync_layer_props_to_active_previews_locked};
+use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, prepare_proxy_session_for_target, sync_layer_props_to_active_previews_locked};
 
 pub(super) fn apply_radial_array_on_session(
     session: &mut Session,

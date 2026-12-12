@@ -230,30 +230,6 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    /// Returns the canonical upstream Filter Gallery catalogue JSON for all 47 artistic filters
-    /// directly from `photocraft_algo::GalleryFilter::ALL` (key, name, category, command, params, usesColours).
-    pub fn get_art_filter_gallery_catalog_json(&self) -> Result<String, EngineError> {
-        let filters: Vec<Value> = photocraft_algo::GalleryFilter::ALL
-            .iter()
-            .map(|f| {
-                json!({
-                    "key": f.key(),
-                    "name": f.name(),
-                    "category": f.category(),
-                    "command": f.command_id(),
-                    "params": f.params_doc(),
-                    "usesColours": f.uses_colours(),
-                })
-            })
-            .collect();
-        let catalog = json!({
-            "categories": photocraft_algo::GALLERY_CATEGORIES,
-            "filters": filters,
-        });
-        serde_json::to_string(&catalog)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })
-    }
-
     pub fn repeat_last_filter_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
@@ -1002,12 +978,16 @@ impl KastamonuEngine {
         base_session.add_document((*src_doc).clone(), None);
         base_session.set_active(0);
         if tw != rw || th != rh {
-            let _ = base_session.execute(
-                "image.imageSize",
-                json!({ "width": tw, "height": th, "resample": "bilinear" }),
-            );
+            base_session
+                .execute(
+                    "image.imageSize",
+                    json!({ "width": tw, "height": th, "resample": "bilinear" }),
+                )
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
-        let _ = base_session.execute("layer.flattenImage", json!({}));
+        base_session
+            .execute("layer.flattenImage", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let base_thumb_doc = base_session
             .active()
             .ok_or(EngineError::NoActiveDocument)?
@@ -1033,11 +1013,12 @@ impl KastamonuEngine {
             let mut ts = Session::new();
             ts.add_document((*base_thumb_doc).clone(), None);
             ts.set_active(0);
-            ts.execute(f.command_id(), json!({}))
-                .map_err(|e| EngineError::CommandFailed {
-                    detail: format!("{}: {e}", f.key()),
-                })?;
-            let _ = ts.execute("layer.flattenImage", json!({}));
+            if ts.execute(f.command_id(), json!({})).is_err() {
+                continue;
+            }
+            if ts.execute("layer.flattenImage", json!({})).is_err() {
+                continue;
+            }
             if let Some(ds) = ts.active() {
                 let (cw, ch, rgba) = extract_flattened_rgba8(ds.doc());
                 out.push(GalleryThumbEntry {
@@ -1330,7 +1311,11 @@ fn scale_gallery_params_for_proxy(
     params: &mut Value,
     scale: f32,
 ) {
-    let s = f64::from(scale.clamp(0.05, 1.0));
+    let s = if scale.is_finite() {
+        f64::from(scale.clamp(0.05, 1.0))
+    } else {
+        1.0
+    };
     if (s - 1.0).abs() < 1e-3 {
         return;
     }
@@ -1347,6 +1332,9 @@ fn scale_gallery_params_for_proxy(
         let Some(v) = map.get(prm.key).and_then(Value::as_f64) else {
             continue;
         };
+        if !v.is_finite() {
+            continue;
+        }
         let scaled = if v.abs() < 1e-6 {
             0.0
         } else {
@@ -1367,10 +1355,14 @@ fn extract_flattened_rgba8(doc: &photocraft_doc::Document) -> (u32, u32, Vec<u8>
                 for x in 0..cw {
                     let p = surf.rgba(x as i32, y as i32);
                     let idx = ((y as usize) * (cw as usize) + (x as usize)) * 4;
-                    rgba[idx] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
-                    rgba[idx + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
-                    rgba[idx + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
-                    rgba[idx + 3] = (p[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                    let to_u8 = |c: f32| -> u8 {
+                        let safe = if c.is_finite() { c.clamp(0.0, 1.0) } else { 0.0 };
+                        (safe * 255.0).round() as u8
+                    };
+                    rgba[idx] = to_u8(p[0]);
+                    rgba[idx + 1] = to_u8(p[1]);
+                    rgba[idx + 2] = to_u8(p[2]);
+                    rgba[idx + 3] = to_u8(p[3]);
                 }
             }
         }

@@ -318,8 +318,7 @@ internal fun StudioBottomPanelHost(
                     onImportAbr = actions.onImportAbrPro,
                     onImportBrushImage = actions.onImportBrushImage
                 )
-                BottomPanel.RENDER_STUDIO_PRO_EDIT,
-                BottomPanel.ART_GALLERY_PRO_EDIT -> RenderArtGalleryPanelHost(
+                BottomPanel.RENDER_STUDIO_PRO_EDIT -> RenderArtGalleryPanelHost(
                     panel = panel,
                     vm = vm,
                     s = s

@@ -1604,21 +1604,6 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.FILTER_GALLERY_EDIT
         },
         StudioToolSpec(
-            id = "art_gallery_pro",
-            title = "Sanat Galerisi (47)",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Filtre & Bulanıklık",
-            icon = Icons.Default.Palette,
-            keywords = listOf("sanat", "galeri", "kuru fırça", "film greni", "neon", "vitray", "mozaik", "eskiz", "kömür", "suluboya"),
-            pipeline = EnginePipeline.COALESCED_PROXY
-        ) {
-            vm.setTool(ActiveTool.NONE)
-            s.artGalleryTab = 0
-            if (s.artGalleryStack.isEmpty()) s.artGalleryCmd = "none"
-            s.artGallerySelectedStackIndex = -1
-            s.activePanel = BottomPanel.ART_GALLERY_PRO_EDIT
-        },
-        StudioToolSpec(
             id = "mirror_edit",
             title = "Ayna & Efektler",
             workspace = StudioWorkspace.STUDIO,

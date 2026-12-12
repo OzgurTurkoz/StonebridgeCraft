@@ -462,10 +462,6 @@ fun StonebridgeStudioScreen(
             BottomPanel.REMOVE_BG_PRO_EDIT, BottomPanel.VECTOR_MASK_PRO_EDIT, BottomPanel.COLOR_TO_ALPHA_PRO_EDIT -> {
                 vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.SELECT_MENU; s.activeWorkspaceV2 = null
             }
-            BottomPanel.ART_GALLERY_PRO_EDIT -> {
-                s.artGalleryStack = emptyList(); s.artGallerySelectedStackIndex = -1; s.artGalleryParamValues = emptyMap(); s.artGalleryCmd = "none"; vm.endProxyPreview()
-                s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
-            }
             BottomPanel.SELECT_MENU -> {
                 if (state.maskViewMode != "off") vm.setMaskViewMode("off")
                 vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null
@@ -522,7 +518,7 @@ fun StonebridgeStudioScreen(
             })
             BottomPanel.CONTENT_AWARE_FILL_EDIT -> s.cafStrokes.isNotEmpty() || s.panelHasUnsavedEdits
             BottomPanel.CONTENT_AWARE_SCALE_EDIT -> s.casProtectStrokes.isNotEmpty() || s.panelHasUnsavedEdits
-            BottomPanel.ART_GALLERY_PRO_EDIT -> s.artGalleryStack.isNotEmpty() || s.panelHasUnsavedEdits
+            BottomPanel.FILTER_GALLERY_PRO_EDIT -> s.fgProStack.isNotEmpty() || s.panelHasUnsavedEdits
             BottomPanel.FILTER_GALLERY_EDIT -> s.galleryKind != "none" || s.panelHasUnsavedEdits
             BottomPanel.LIGHT_DISTORT_EDIT -> s.ldKind != "none" || s.panelHasUnsavedEdits
             BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT, BottomPanel.AUTO_ENHANCE_MENU -> false
@@ -659,7 +655,6 @@ fun StonebridgeStudioScreen(
             s.activePanel == BottomPanel.FRAME_PRO_EDIT ||
             s.activePanel == BottomPanel.VECTOR_MASK_PRO_EDIT ||
             s.activePanel == BottomPanel.RENDER_STUDIO_PRO_EDIT ||
-            s.activePanel == BottomPanel.ART_GALLERY_PRO_EDIT ||
             s.activePanel == BottomPanel.HDR_PRO_EDIT ||
             s.activePanel == BottomPanel.MESH_WARP_PRO_EDIT ||
             s.activePanel == BottomPanel.FREE_DISTORT_PRO_EDIT ||

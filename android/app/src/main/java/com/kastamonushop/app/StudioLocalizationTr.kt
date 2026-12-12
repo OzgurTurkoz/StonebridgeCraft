@@ -103,7 +103,6 @@ internal fun panelDisplayNameTr(panel: BottomPanel): String = when (panel) {
     BottomPanel.FRAME_PRO_EDIT -> "Çerçeve Aracı (Frame)"
     BottomPanel.VECTOR_MASK_PRO_EDIT -> "Vektör Maske Pro"
     BottomPanel.RENDER_STUDIO_PRO_EDIT -> "Işık & Render Pro"
-    BottomPanel.ART_GALLERY_PRO_EDIT -> "Sanat Galerisi (47)"
     BottomPanel.PALETTE_STUDIO_PRO_EDIT -> "Renk Paleti & Uyum"
     BottomPanel.BRUSH_DYNAMICS_PRO_EDIT -> "Fırça Ayarları Pro"
     BottomPanel.PEN_PATH_PRO_EDIT -> "Vektör Kalem (Pen)"

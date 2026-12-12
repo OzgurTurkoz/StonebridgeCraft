@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use photocraft_doc::{Document, LayerContent, LayerId};
 use photocraft_engine::Session;
 use serde_json::{Value, json};
