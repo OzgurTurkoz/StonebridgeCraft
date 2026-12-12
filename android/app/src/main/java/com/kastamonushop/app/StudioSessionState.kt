@@ -404,7 +404,8 @@ internal class StudioSessionState {
     var awaCropFactor by mutableFloatStateOf(1f)
     var awaScale by mutableFloatStateOf(100f)
     var awaConstraintsXy by mutableStateOf<List<Float>>(emptyList())
-    var awaConstraintOrientation by mutableStateOf("free")
+    var awaActiveOrientation by mutableStateOf("horizontal")
+    var awaConstraintOrientations by mutableStateOf<List<String>>(emptyList())
     var mezzoVideoTab by mutableIntStateOf(0)
     var mezzotintType by mutableStateOf("fineDots")
     var mezzotintSeed by mutableIntStateOf(1)
@@ -432,7 +433,8 @@ internal class StudioSessionState {
 
     fun resetAdaptiveWideAngle() {
         awaModel = "auto"; awaFocalLength = 16f; awaCropFactor = 1f; awaScale = 100f
-        awaConstraintsXy = emptyList(); awaConstraintOrientation = "free"
+        awaConstraintsXy = emptyList(); awaConstraintOrientations = emptyList()
+        awaActiveOrientation = "horizontal"
     }
 
     fun resetMezzotintVideo(tab: Int = 0) {

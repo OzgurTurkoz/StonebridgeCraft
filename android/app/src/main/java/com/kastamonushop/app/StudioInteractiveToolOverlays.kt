@@ -45,6 +45,7 @@ import com.kastamonushop.app.viewmodel.onLiquifyStartPro
 import com.kastamonushop.app.viewmodel.refreshHistogram
 import com.kastamonushop.app.viewmodel.resetProxyPreview
 import com.kastamonushop.app.viewmodel.sampleColorAtNorm
+import com.kastamonushop.app.viewmodel.updateProxyAdaptiveWideAngle
 import com.kastamonushop.app.viewmodel.updateProxyReplaceColor
 import com.kastamonushop.app.viewmodel.updateProxyAdjustment
 import com.kastamonushop.app.viewmodel.updateProxyContentAwareFillPro
@@ -1285,6 +1286,102 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                 }
             }
         }
+        // v3.2.1 [P0-2]: Interactive Adaptive Wide Angle Constraint Line Overlay
+        if (s.activePanel == BottomPanel.ADAPTIVE_WIDE_ANGLE_EDIT) {
+            val cv = s.canvasViewRef
+            if (cv != null) {
+                var dragStartDoc by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+                var dragCurrentDoc by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(s.activePanel, cv) {
+                            detectDragGestures(
+                                onDragStart = { offset ->
+                                    val pt = cv.screenToDoc(offset.x, offset.y)
+                                    dragStartDoc = pt
+                                    dragCurrentDoc = pt
+                                },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    dragCurrentDoc = cv.screenToDoc(change.position.x, change.position.y)
+                                },
+                                onDragCancel = {
+                                    dragStartDoc = null
+                                    dragCurrentDoc = null
+                                },
+                                onDragEnd = {
+                                    val a = dragStartDoc
+                                    val b = dragCurrentDoc
+                                    dragStartDoc = null
+                                    dragCurrentDoc = null
+                                    if (a != null && b != null) {
+                                        val dist = hypot((b.first - a.first).toDouble(), (b.second - a.second).toDouble())
+                                        if (dist >= 8.0) {
+                                            val nextXy = s.awaConstraintsXy + listOf(a.first, a.second, b.first, b.second)
+                                            val nextOrient = s.awaConstraintOrientations + s.awaActiveOrientation
+                                            s.awaConstraintsXy = nextXy
+                                            s.awaConstraintOrientations = nextOrient
+                                            vm.updateProxyAdaptiveWideAngle(
+                                                s.awaModel, s.awaFocalLength, s.awaCropFactor, s.awaScale,
+                                                nextXy, nextOrient,
+                                                markDirty = true
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                ) {
+                    val _camTick = s.cameraTick
+                    val lineColorFor: (String) -> Color = { orient ->
+                        when (orient) {
+                            "horizontal" -> Color(0xFF60A5FA)
+                            "vertical" -> Color(0xFF34D399)
+                            else -> Color(0xFFFBBF24)
+                        }
+                    }
+                    val count = s.awaConstraintsXy.size / 4
+                    for (i in 0 until count) {
+                        val ax = s.awaConstraintsXy[i * 4]
+                        val ay = s.awaConstraintsXy[i * 4 + 1]
+                        val bx = s.awaConstraintsXy[i * 4 + 2]
+                        val by = s.awaConstraintsXy[i * 4 + 3]
+                        val orient = s.awaConstraintOrientations.getOrElse(i) { "free" }
+                        val col = lineColorFor(orient)
+                        val sa = cv.docToScreen(ax, ay)
+                        val sb = cv.docToScreen(bx, by)
+                        val pA = Offset(sa.first, sa.second)
+                        val pB = Offset(sb.first, sb.second)
+                        drawLine(Color(0x99000000), pA, pB, strokeWidth = 6f)
+                        drawLine(col, pA, pB, strokeWidth = 3f)
+                        drawCircle(Color(0xCC0F172A), radius = 9f, center = pA)
+                        drawCircle(col, radius = 6.5f, center = pA)
+                        drawCircle(Color(0xCC0F172A), radius = 9f, center = pB)
+                        drawCircle(col, radius = 6.5f, center = pB)
+                    }
+                    val liveA = dragStartDoc
+                    val liveB = dragCurrentDoc
+                    if (liveA != null && liveB != null) {
+                        val col = lineColorFor(s.awaActiveOrientation)
+                        val sa = cv.docToScreen(liveA.first, liveA.second)
+                        val sb = cv.docToScreen(liveB.first, liveB.second)
+                        val pA = Offset(sa.first, sa.second)
+                        val pB = Offset(sb.first, sb.second)
+                        drawLine(Color(0x99000000), pA, pB, strokeWidth = 6f)
+                        drawLine(
+                            col, pA, pB, strokeWidth = 3f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                        )
+                        drawCircle(Color.White, radius = 7f, center = pA)
+                        drawCircle(col, radius = 4.5f, center = pA)
+                        drawCircle(Color.White, radius = 7f, center = pB)
+                        drawCircle(col, radius = 4.5f, center = pB)
+                    }
+                }
+            }
+        }
+
         // v0.9.9.5 Floating Touch-Point Magnifier / Loupe (Fine Brush, Eyedropper, Clone Stamp, Perspective Crop)
         val lPos = s.loupeScreenPos
         val lBmp = loupeBitmap

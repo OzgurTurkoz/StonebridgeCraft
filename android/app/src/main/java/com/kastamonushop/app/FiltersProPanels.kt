@@ -20,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,10 +46,11 @@ import com.kastamonushop.app.viewmodel.applyMezzotint
 import com.kastamonushop.app.viewmodel.applyMorphFilter
 import com.kastamonushop.app.viewmodel.applyQuickFilterV2
 import com.kastamonushop.app.viewmodel.applySmartBlur
-import com.kastamonushop.app.viewmodel.resetProxyPreview
 import com.kastamonushop.app.viewmodel.updateProxyAdaptiveWideAngle
 import com.kastamonushop.app.viewmodel.updateProxyCustomKernel
+import com.kastamonushop.app.viewmodel.updateProxyDeInterlace
 import com.kastamonushop.app.viewmodel.updateProxyDisplace
+import com.kastamonushop.app.viewmodel.updateProxyHsbHsl
 import com.kastamonushop.app.viewmodel.updateProxyMezzotint
 import com.kastamonushop.app.viewmodel.updateProxyMorphFilter
 import com.kastamonushop.app.viewmodel.updateProxySmartBlur
@@ -120,11 +122,11 @@ internal fun SmartBlurProPanel(
         )
         FilterSliderRow(
             "Yarıçap", s.smartBlurRadius, 0.1f..50f, 3f,
-            String.format("%.1f px", s.smartBlurRadius)
+            String.format(java.util.Locale.US, "%.1f px", s.smartBlurRadius)
         ) { s.smartBlurRadius = it; pushProxy() }
         FilterSliderRow(
             "Eşik (Threshold)", s.smartBlurThreshold, 0.1f..100f, 25f,
-            String.format("%.1f", s.smartBlurThreshold)
+            String.format(java.util.Locale.US, "%.1f", s.smartBlurThreshold)
         ) { s.smartBlurThreshold = it; pushProxy() }
 
         Row(
@@ -210,7 +212,7 @@ internal fun MorphMinMaxProPanel(
         }
         FilterSliderRow(
             "Yarıçap", s.morphRadius, 0.2f..100f, 2f,
-            String.format("%.1f px", s.morphRadius)
+            String.format(java.util.Locale.US, "%.1f px", s.morphRadius)
         ) { s.morphRadius = it; pushProxy() }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -299,6 +301,8 @@ internal fun CustomKernelProPanel(
         vm.updateProxyCustomKernel(s.customKernel, s.customKernelScale, s.customKernelOffset, markDirty = markDirty)
     }
 
+    var presetVersion by remember { mutableIntStateOf(0) }
+
     LaunchedEffect(Unit) { pushProxy(markDirty = false) }
 
     Column(
@@ -332,6 +336,7 @@ internal fun CustomKernelProPanel(
                         s.customKernel = preset.kernel
                         s.customKernelScale = preset.scale
                         s.customKernelOffset = preset.offset
+                        presetVersion++
                         pushProxy()
                     },
                     label = { Text(preset.label, fontSize = 11.sp) }
@@ -346,11 +351,11 @@ internal fun CustomKernelProPanel(
                 ) {
                     for (col in 0 until 5) {
                         val idx = row * 5 + col
-                        val curVal = s.customKernel.getOrElse(idx) { 0f }
-                        var text by remember(idx, curVal) {
+                        var text by remember(idx, presetVersion) {
+                            val initVal = s.customKernel.getOrElse(idx) { 0f }
                             mutableStateOf(
-                                if (curVal == curVal.roundToInt().toFloat()) curVal.roundToInt().toString()
-                                else String.format("%.1f", curVal)
+                                if (initVal == initVal.roundToInt().toFloat()) initVal.roundToInt().toString()
+                                else String.format(java.util.Locale.US, "%.1f", initVal)
                             )
                         }
                         val isCenter = idx == 12
@@ -370,8 +375,9 @@ internal fun CustomKernelProPanel(
                             BasicTextField(
                                 value = text,
                                 onValueChange = { raw ->
-                                    text = raw.take(6)
-                                    val parsed = raw.replace(',', '.').toFloatOrNull()
+                                    val filtered = raw.filter { it in "-0123456789.," }.take(7)
+                                    text = filtered
+                                    val parsed = filtered.replace(',', '.').toFloatOrNull()
                                     if (parsed != null) {
                                         val next = s.customKernel.toMutableList()
                                         while (next.size < 25) next.add(0f)
@@ -381,7 +387,7 @@ internal fun CustomKernelProPanel(
                                     }
                                 },
                                 singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                                 cursorBrush = SolidColor(Color(0xFF93C5FD)),
                                 textStyle = TextStyle(
                                     color = Color(0xFFE8ECF5),
@@ -398,7 +404,7 @@ internal fun CustomKernelProPanel(
         }
         FilterSliderRow(
             "Ölçek (Bölen)", s.customKernelScale, 1f..50f, 1f,
-            String.format("%.1f", s.customKernelScale)
+            String.format(java.util.Locale.US, "%.1f", s.customKernelScale)
         ) { s.customKernelScale = it; pushProxy() }
         FilterSliderRow(
             "Ofset", s.customKernelOffset, -255f..255f, 0f,
@@ -464,7 +470,7 @@ internal fun DisplaceProPanel(
                 onClick = { s.displaceMapLayerId = -1L; pushProxy() },
                 label = { Text("Birleşik", fontSize = 11.sp) }
             )
-            state.layers.forEach { layer ->
+            state.layers.filter { !it.isGroup && it.visible }.forEach { layer ->
                 val lid = layer.id.toLong()
                 ProPill(
                     selected = s.displaceMapLayerId == lid,
@@ -490,7 +496,7 @@ internal fun DisplaceProPanel(
                 label = { Text("Döşe", fontSize = 11.sp) }
             )
             Text("Kenar:", color = Color(0xFF9EA6B8), fontSize = 11.sp)
-            listOf("repeat" to "Tekrar", "wrap" to "Sar", "transparent" to "Şeffaf").forEach { (id, lbl) ->
+            listOf("repeat" to "Tekrar", "wrap" to "Sar").forEach { (id, lbl) ->
                 ProPill(
                     selected = s.displaceUndefined == id,
                     onClick = { s.displaceUndefined = id; pushProxy() },
@@ -507,22 +513,19 @@ internal fun DisplaceProPanel(
 @Composable
 internal fun AdaptiveWideAngleProPanel(
     vm: EditorViewModel,
-    state: EditorUiState,
+    @Suppress("UNUSED_PARAMETER") state: EditorUiState,
     s: StudioSessionState,
     onClose: () -> Unit
 ) {
     fun pushProxy(markDirty: Boolean = true) {
         vm.updateProxyAdaptiveWideAngle(
             s.awaModel, s.awaFocalLength, s.awaCropFactor, s.awaScale,
-            s.awaConstraintsXy, s.awaConstraintOrientation,
+            s.awaConstraintsXy, s.awaConstraintOrientations,
             markDirty = markDirty
         )
     }
 
     LaunchedEffect(Unit) { pushProxy(markDirty = false) }
-
-    val docW = (state.docInfo?.width?.toFloat() ?: 1024f).coerceAtLeast(16f)
-    val docH = (state.docInfo?.height?.toFloat() ?: 1024f).coerceAtLeast(16f)
 
     Column(
         modifier = Modifier
@@ -532,13 +535,13 @@ internal fun AdaptiveWideAngleProPanel(
     ) {
         BottomEditorHeader(
             title = "Geniş Açı Düzeltme",
-            subtitle = "Balık gözü / geniş açı lens bükülmesini düzelt",
+            subtitle = "Tuvalde çizgi sürükleyerek kısıt ekle",
             applyLabel = "Uygula",
             onClose = onClose,
             onApply = {
                 vm.applyAdaptiveWideAngle(
                     s.awaModel, s.awaFocalLength, s.awaCropFactor, s.awaScale,
-                    s.awaConstraintsXy, s.awaConstraintOrientation
+                    s.awaConstraintsXy, s.awaConstraintOrientations
                 ) {
                     s.resetAdaptiveWideAngle()
                     s.activePanel = BottomPanel.DOCK
@@ -570,44 +573,45 @@ internal fun AdaptiveWideAngleProPanel(
         ) { s.awaFocalLength = it; pushProxy() }
         FilterSliderRow(
             "Kırpma Faktörü", s.awaCropFactor, 0.5f..4f, 1f,
-            String.format("%.2fx", s.awaCropFactor)
+            String.format(java.util.Locale.US, "%.2fx", s.awaCropFactor)
         ) { s.awaCropFactor = it; pushProxy() }
         FilterSliderRow(
             "Ölçek", s.awaScale, 50f..150f, 100f,
             "${s.awaScale.roundToInt()}%"
         ) { s.awaScale = it; pushProxy() }
 
+        Text(
+            "Tuvalde çizgi sürükleyerek kısıt ekle (${s.awaConstraintsXy.size / 4} çizgi)",
+            color = Color(0xFF9EA6B8),
+            fontSize = 11.sp
+        )
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Kısıt (${s.awaConstraintsXy.size / 4}):", color = Color(0xFF9EA6B8), fontSize = 11.sp)
+            Text("Çizgi Modu:", color = Color(0xFF9EA6B8), fontSize = 11.sp)
             listOf("free" to "Serbest", "horizontal" to "Yatay", "vertical" to "Dikey").forEach { (id, lbl) ->
                 ProPill(
-                    selected = s.awaConstraintOrientation == id,
-                    onClick = { s.awaConstraintOrientation = id; pushProxy() },
+                    selected = s.awaActiveOrientation == id,
+                    onClick = { s.awaActiveOrientation = id },
                     label = { Text(lbl, fontSize = 11.sp) }
                 )
             }
             OutlinedButton(
+                enabled = s.awaConstraintsXy.size >= 4,
                 onClick = {
-                    s.awaConstraintsXy = s.awaConstraintsXy + listOf(
-                        docW * 0.15f, docH * 0.25f, docW * 0.85f, docH * 0.25f
-                    )
-                    pushProxy()
+                    if (s.awaConstraintsXy.size >= 4) {
+                        s.awaConstraintsXy = s.awaConstraintsXy.dropLast(4)
+                        if (s.awaConstraintOrientations.isNotEmpty()) {
+                            s.awaConstraintOrientations = s.awaConstraintOrientations.dropLast(1)
+                        }
+                        pushProxy()
+                    }
                 }
-            ) { Text("+ Yatay", fontSize = 10.sp) }
-            OutlinedButton(
-                onClick = {
-                    s.awaConstraintsXy = s.awaConstraintsXy + listOf(
-                        docW * 0.25f, docH * 0.15f, docW * 0.25f, docH * 0.85f
-                    )
-                    pushProxy()
-                }
-            ) { Text("+ Dikey", fontSize = 10.sp) }
+            ) { Text("Son Çizgiyi Sil", fontSize = 10.sp) }
             TextButton(onClick = { s.resetAdaptiveWideAngle(); pushProxy() }) {
-                Text("Sıfırla", fontSize = 11.sp, color = Color(0xFFFFB74D))
+                Text("Temizle / Sıfırla", fontSize = 11.sp, color = Color(0xFFFFB74D))
             }
         }
     }
@@ -636,11 +640,19 @@ internal fun MezzotintVideoProPanel(
         vm.updateProxyMezzotint(s.mezzotintType, s.mezzotintSeed, markDirty = markDirty)
     }
 
+    fun pushHsbProxy(markDirty: Boolean = true) {
+        vm.updateProxyHsbHsl(s.hsbInputMode, s.hsbRowOrder, markDirty = markDirty)
+    }
+
+    fun pushDeinterlaceProxy(markDirty: Boolean = true) {
+        vm.updateProxyDeInterlace(s.deinterlaceEliminate, s.deinterlaceCreateBy, markDirty = markDirty)
+    }
+
     LaunchedEffect(s.mezzoVideoTab) {
-        if (s.mezzoVideoTab == 0) {
-            pushMezzotintProxy(markDirty = false)
-        } else {
-            vm.resetProxyPreview()
+        when (s.mezzoVideoTab) {
+            0 -> pushMezzotintProxy(markDirty = false)
+            1 -> pushHsbProxy(markDirty = false)
+            else -> pushDeinterlaceProxy(markDirty = false)
         }
     }
 
@@ -721,7 +733,7 @@ internal fun MezzotintVideoProPanel(
                     listOf("rgb" to "RGB", "hsb" to "HSB", "hsl" to "HSL").forEach { (id, lbl) ->
                         ProPill(
                             selected = s.hsbInputMode == id,
-                            onClick = { s.hsbInputMode = id },
+                            onClick = { s.hsbInputMode = id; pushHsbProxy() },
                             label = { Text(lbl, fontSize = 11.sp) }
                         )
                     }
@@ -735,7 +747,7 @@ internal fun MezzotintVideoProPanel(
                     listOf("rgb" to "RGB", "hsb" to "HSB", "hsl" to "HSL").forEach { (id, lbl) ->
                         ProPill(
                             selected = s.hsbRowOrder == id,
-                            onClick = { s.hsbRowOrder = id },
+                            onClick = { s.hsbRowOrder = id; pushHsbProxy() },
                             label = { Text(lbl, fontSize = 11.sp) }
                         )
                     }
@@ -750,12 +762,12 @@ internal fun MezzotintVideoProPanel(
                     Text("Kaldır:", color = Color(0xFF9EA6B8), fontSize = 11.sp)
                     ProPill(
                         selected = s.deinterlaceEliminate == "evenFields",
-                        onClick = { s.deinterlaceEliminate = "evenFields" },
+                        onClick = { s.deinterlaceEliminate = "evenFields"; pushDeinterlaceProxy() },
                         label = { Text("Çift Satırlar", fontSize = 11.sp) }
                     )
                     ProPill(
                         selected = s.deinterlaceEliminate == "oddFields",
-                        onClick = { s.deinterlaceEliminate = "oddFields" },
+                        onClick = { s.deinterlaceEliminate = "oddFields"; pushDeinterlaceProxy() },
                         label = { Text("Tek Satırlar", fontSize = 11.sp) }
                     )
                 }
@@ -767,19 +779,20 @@ internal fun MezzotintVideoProPanel(
                     Text("Oluştur:", color = Color(0xFF9EA6B8), fontSize = 11.sp)
                     ProPill(
                         selected = s.deinterlaceCreateBy == "interpolation",
-                        onClick = { s.deinterlaceCreateBy = "interpolation" },
+                        onClick = { s.deinterlaceCreateBy = "interpolation"; pushDeinterlaceProxy() },
                         label = { Text("Enterpolasyon", fontSize = 11.sp) }
                     )
                     ProPill(
                         selected = s.deinterlaceCreateBy == "duplication",
-                        onClick = { s.deinterlaceCreateBy = "duplication" },
+                        onClick = { s.deinterlaceCreateBy = "duplication"; pushDeinterlaceProxy() },
                         label = { Text("Çoğaltma", fontSize = 11.sp) }
                     )
                     OutlinedButton(
                         onClick = {
-                            vm.applyQuickFilterV2("filter.video.ntscColors", "NTSC Renkleri")
-                            s.activePanel = BottomPanel.DOCK
-                            s.activeWorkspaceV2 = s.lastWorkspaceV2
+                            vm.applyQuickFilterV2("filter.video.ntscColors", "NTSC Renkleri") {
+                                s.activePanel = BottomPanel.DOCK
+                                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                            }
                         }
                     ) { Text("NTSC Renkleri", fontSize = 10.sp) }
                 }

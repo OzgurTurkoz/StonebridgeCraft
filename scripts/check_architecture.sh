@@ -38,7 +38,7 @@ check_max_lines() {
 echo "=== StonebridgeCraft Anti-Spaghetti Architecture Guard ==="
 
 # 1. Rust pure DAG: zero cross-domain imports & zero swallowed filter errors in engine/*.rs
-RUST_DOMAIN_IMPORTS=$(grep -En 'use super::(adjustments|brush_paint|document_io|filters|layers|selection|text_vector|warp_liquify)\b' \
+RUST_DOMAIN_IMPORTS=$(grep -En 'use super::(adjustments|brush_paint|document_io|filters|filters_pro|layers|selection|text_vector|warp_liquify)\b' \
     rust/kastamonushop-ffi/src/engine/*.rs 2>/dev/null | grep -v 'engine/mod.rs:' || true)
 check_zero_matches "Rust DAG: 0 cross-domain imports in engine/*.rs" "$RUST_DOMAIN_IMPORTS"
 

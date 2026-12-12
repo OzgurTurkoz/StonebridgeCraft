@@ -2040,7 +2040,7 @@ fn adaptive_wide_angle_straightens_with_fisheye_and_constraint() {
         1.0,
         100.0,
         constraints.clone(),
-        "horizontal".into(),
+        vec!["horizontal".into()],
     ).unwrap();
     eng.apply_adaptive_wide_angle(
         "fisheye".into(),
@@ -2048,7 +2048,7 @@ fn adaptive_wide_angle_straightens_with_fisheye_and_constraint() {
         1.0,
         100.0,
         constraints,
-        "horizontal".into(),
+        vec!["horizontal".into()],
     ).unwrap();
     let after = {
         let g = eng.core.lock();
@@ -2093,7 +2093,8 @@ fn mezzotint_hsb_hsl_and_deinterlace_execute_cleanly() {
     assert_ne!(after_mezzo, orig, "mezzotint must modify pixels");
     eng.undo().unwrap();
 
-    // 2. HSB/HSL conversion (rgb -> hsl) + undo
+    // 2. HSB/HSL conversion (rgb -> hsl) proxy + commit + undo
+    eng.update_proxy_hsb_hsl("rgb".into(), "hsl".into()).unwrap();
     eng.apply_hsb_hsl("rgb".into(), "hsl".into()).unwrap();
     let after_hsl = {
         let g = eng.core.lock();
@@ -2102,7 +2103,8 @@ fn mezzotint_hsb_hsl_and_deinterlace_execute_cleanly() {
     assert_ne!(after_hsl, orig, "hsb/hsl rgb->hsl must modify pixels");
     eng.undo().unwrap();
 
-    // 3. Video De-Interlace (evenFields + interpolation) + undo
+    // 3. Video De-Interlace (evenFields + interpolation) proxy + commit + undo
+    eng.update_proxy_deinterlace("evenFields".into(), "interpolation".into()).unwrap();
     eng.apply_deinterlace("evenFields".into(), "interpolation".into()).unwrap();
     let after_deint = {
         let g = eng.core.lock();
@@ -2110,4 +2112,84 @@ fn mezzotint_hsb_hsl_and_deinterlace_execute_cleanly() {
     };
     assert_ne!(after_deint, orig, "deinterlace must smooth alternating scanlines");
     eng.undo().unwrap();
+}
+
+
+#[test]
+fn displace_all_fit_and_undefined_combinations_succeed() {
+    let eng = test_engine();
+    let w = 48usize;
+    let h = 48usize;
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let r = ((x * 5) % 256) as u8;
+            let g = ((y * 5) % 256) as u8;
+            rgba.extend_from_slice(&[r, g, 128, 255]);
+        }
+    }
+    eng.open_rgba_bytes("displace_combos.png".into(), w as u32, h as u32, rgba).unwrap();
+
+    for (fit, undef) in [
+        ("stretch", "repeat"),
+        ("stretch", "wrap"),
+        ("tile", "repeat"),
+        ("tile", "wrap"),
+        ("stretch", "transparent"), // invalid upstream choice must safely fall back to "repeat"
+    ] {
+        eng.update_proxy_displace(12.0, -8.0, fit.into(), undef.into(), -1)
+            .unwrap_or_else(|e| panic!("proxy displace ({fit},{undef}) failed: {e:?}"));
+        eng.apply_displace(12.0, -8.0, fit.into(), undef.into(), -1)
+            .unwrap_or_else(|e| panic!("apply displace ({fit},{undef}) failed: {e:?}"));
+        eng.undo().unwrap();
+    }
+}
+
+#[test]
+fn adaptive_wide_angle_mixed_horizontal_and_vertical_constraints() {
+    let eng = test_engine();
+    let w = 64usize;
+    let h = 64usize;
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let grid = (x % 8 == 0) || (y % 8 == 0);
+            if grid {
+                rgba.extend_from_slice(&[240, 240, 240, 255]);
+            } else {
+                rgba.extend_from_slice(&[20, 30, 45, 255]);
+            }
+        }
+    }
+    eng.open_rgba_bytes("wide_angle_mixed.png".into(), w as u32, h as u32, rgba).unwrap();
+    let before = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+    };
+    let constraints = vec![
+        8.0f32, 12.0, 56.0, 12.0, // horizontal near top
+        12.0f32, 8.0, 12.0, 56.0, // vertical near left
+    ];
+    let orients = vec!["horizontal".into(), "vertical".into()];
+    eng.update_proxy_adaptive_wide_angle(
+        "fisheye".into(),
+        16.0,
+        1.0,
+        100.0,
+        constraints.clone(),
+        orients.clone(),
+    ).unwrap();
+    eng.apply_adaptive_wide_angle(
+        "fisheye".into(),
+        16.0,
+        1.0,
+        100.0,
+        constraints,
+        orients,
+    ).unwrap();
+    let after = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+    };
+    assert_ne!(after, before, "mixed horizontal+vertical constraints must warp pixels cleanly");
 }

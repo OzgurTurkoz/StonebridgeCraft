@@ -1870,7 +1870,7 @@ fun EditorViewModel.convertForSmartFilters(onDone: () -> Unit = {}) {
     }
 }
 
-fun EditorViewModel.applyQuickFilterV2(filterId: String, labelTr: String) {
+fun EditorViewModel.applyQuickFilterV2(filterId: String, labelTr: String, onSuccess: () -> Unit = {}) {
     invalidateProxyQueue()
     dismissCompareOriginal()
     _uiState.update { it.copy(isBusy = true) }
@@ -1883,6 +1883,7 @@ fun EditorViewModel.applyQuickFilterV2(filterId: String, labelTr: String) {
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus("$labelTr uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("$labelTr hatası: ${translateEngineErrorTr(err)}", 2600L)
@@ -2086,13 +2087,13 @@ fun EditorViewModel.updateProxyAdaptiveWideAngle(
     cropFactor: Float,
     scalePct: Float,
     constraintsXy: List<Float>,
-    constraintOrientation: String,
+    constraintOrientations: List<String>,
     markDirty: Boolean = true
 ) {
     launchLatestProxy(32L, markDirty = markDirty) {
         runCatching {
             engine.updateProxyAdaptiveWideAngle(
-                model, focalLength, cropFactor, scalePct, constraintsXy, constraintOrientation
+                model, focalLength, cropFactor, scalePct, constraintsXy, constraintOrientations
             )
             NativeSurfaceBridge.nativeRenderFrame()
         }.onFailure { err ->
@@ -2107,7 +2108,7 @@ fun EditorViewModel.applyAdaptiveWideAngle(
     cropFactor: Float,
     scalePct: Float,
     constraintsXy: List<Float>,
-    constraintOrientation: String,
+    constraintOrientations: List<String>,
     onSuccess: () -> Unit = {}
 ) {
     invalidateProxyQueue()
@@ -2117,7 +2118,7 @@ fun EditorViewModel.applyAdaptiveWideAngle(
         try {
             runCatching {
                 val info = engine.applyAdaptiveWideAngle(
-                    model, focalLength, cropFactor, scalePct, constraintsXy, constraintOrientation
+                    model, focalLength, cropFactor, scalePct, constraintsXy, constraintOrientations
                 )
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
@@ -2178,6 +2179,21 @@ fun EditorViewModel.applyMezzotint(
     }
 }
 
+fun EditorViewModel.updateProxyHsbHsl(
+    inputMode: String,
+    rowOrder: String,
+    markDirty: Boolean = true
+) {
+    launchLatestProxy(24L, markDirty = markDirty) {
+        runCatching {
+            engine.updateProxyHsbHsl(inputMode, rowOrder)
+            NativeSurfaceBridge.nativeRenderFrame()
+        }.onFailure { err ->
+            showStatus(translateEngineErrorTr(err), 1800L)
+        }
+    }
+}
+
 fun EditorViewModel.applyHsbHsl(
     inputMode: String,
     rowOrder: String,
@@ -2202,6 +2218,21 @@ fun EditorViewModel.applyHsbHsl(
             }
         } finally {
             _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.updateProxyDeInterlace(
+    eliminate: String,
+    createBy: String,
+    markDirty: Boolean = true
+) {
+    launchLatestProxy(24L, markDirty = markDirty) {
+        runCatching {
+            engine.updateProxyDeinterlace(eliminate, createBy)
+            NativeSurfaceBridge.nativeRenderFrame()
+        }.onFailure { err ->
+            showStatus(translateEngineErrorTr(err), 1800L)
         }
     }
 }

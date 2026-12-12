@@ -5,6 +5,7 @@ mod helpers;
 mod proxy;
 mod adjustments;
 mod filters;
+mod filters_pro;
 mod brush_paint;
 mod warp_liquify;
 mod layers;
