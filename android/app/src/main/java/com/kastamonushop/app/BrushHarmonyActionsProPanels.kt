@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.kastamonushop.app.data.CustomBrushPreset
 import com.kastamonushop.app.data.MacroRecipe
 import com.kastamonushop.app.data.MacroStep
-import com.kastamonushop.app.data.Parca8Stores
+import com.kastamonushop.app.data.PresetLibraryStores
 import com.kastamonushop.app.data.SavedColorPalette
 import com.kastamonushop.app.ui.canvas.VulkanCanvasView
 import com.kastamonushop.app.viewmodel.ActiveTool
@@ -144,7 +144,7 @@ private fun PaletteHarmonyProPanel(
     var extracted by remember { mutableStateOf<List<String>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var harmonyMode by remember { mutableIntStateOf(0) }
-    var savedPalettes by remember { mutableStateOf(Parca8Stores.loadPalettes(ctx)) }
+    var savedPalettes by remember { mutableStateOf(PresetLibraryStores.loadPalettes(ctx)) }
     var showSaveDialog by remember { mutableStateOf(false) }
     var paletteNameDraft by remember { mutableStateOf("Marka Paletim") }
 
@@ -412,7 +412,7 @@ private fun PaletteHarmonyProPanel(
                         IconButton(
                             onClick = {
                                 val next = savedPalettes.filterNot { it.id == pal.id }
-                                Parca8Stores.savePalettes(ctx, next)
+                                PresetLibraryStores.savePalettes(ctx, next)
                                 savedPalettes = next
                             },
                             modifier = Modifier.size(30.dp)
@@ -446,7 +446,7 @@ private fun PaletteHarmonyProPanel(
                         colors = extracted.ifEmpty { harmonies }
                     )
                     val next = listOf(item) + savedPalettes
-                    Parca8Stores.savePalettes(ctx, next)
+                    PresetLibraryStores.savePalettes(ctx, next)
                     savedPalettes = next
                     showSaveDialog = false
                 }) { Text("Kaydet", color = StudioDesignTokens.Accent, fontWeight = FontWeight.Bold) }
@@ -663,7 +663,7 @@ private fun BrushDynamicsProPanel(
     onClose: () -> Unit
 ) {
     val ctx = LocalContext.current
-    var savedBrushes by remember { mutableStateOf(Parca8Stores.loadBrushes(ctx)) }
+    var savedBrushes by remember { mutableStateOf(PresetLibraryStores.loadBrushes(ctx)) }
     var showSaveDialog by remember { mutableStateOf(false) }
     var brushNameDraft by remember { mutableStateOf("Özel Fırçam") }
     var showDefineFromSelDialog by remember { mutableStateOf(false) }
@@ -914,7 +914,7 @@ private fun BrushDynamicsProPanel(
                             IconButton(
                                 onClick = {
                                     val next = savedBrushes.filterNot { it.id == b.id }
-                                    Parca8Stores.saveBrushes(ctx, next)
+                                    PresetLibraryStores.saveBrushes(ctx, next)
                                     savedBrushes = next
                                 },
                                 modifier = Modifier.size(44.dp)
@@ -1250,8 +1250,8 @@ private fun ActionsAndGridProPanel(
     onClose: () -> Unit
 ) {
     val ctx = LocalContext.current
-    var userMacros by remember { mutableStateOf(Parca8Stores.loadUserMacros(ctx)) }
-    val allMacros = remember(userMacros) { Parca8Stores.builtInMacros + userMacros }
+    var userMacros by remember { mutableStateOf(PresetLibraryStores.loadUserMacros(ctx)) }
+    val allMacros = remember(userMacros) { PresetLibraryStores.builtInMacros + userMacros }
 
     Column(
         modifier = Modifier

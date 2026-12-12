@@ -472,6 +472,17 @@ pub(super) fn execute_filter_cmd_with_target(
     params: Value,
     history_label: Option<&str>,
 ) -> Result<(), EngineError> {
+    execute_filter_cmd_with_target_and_fade(session, all_layers, cmd, params, None, history_label)
+}
+
+pub(super) fn execute_filter_cmd_with_target_and_fade(
+    session: &mut Session,
+    all_layers: bool,
+    cmd: &str,
+    params: Value,
+    fade_opacity_pct: Option<f32>,
+    history_label: Option<&str>,
+) -> Result<(), EngineError> {
     let before_past = history_past_len(session);
     if all_layers {
         let prev_active = session.active().and_then(|ds| ds.active_layer());
@@ -490,6 +501,13 @@ pub(super) fn execute_filter_cmd_with_target(
                 session.set_active_layer(prev_active);
                 return Err(e);
             }
+            if let Some(op) = fade_opacity_pct {
+                if let Err(e) = session.execute("edit.fade", json!({ "opacity": f64::from(op), "mode": "normal" })) {
+                    rollback_history_to(session, before_past);
+                    session.set_active_layer(prev_active);
+                    return Err(EngineError::CommandFailed { detail: e.to_string() });
+                }
+            }
         }
         session.set_active_layer(prev_active);
         collapse_history_since(session, before_past, history_label);
@@ -501,6 +519,12 @@ pub(super) fn execute_filter_cmd_with_target(
     };
     match execute_single_layer_filter_with_fallback(session, aid, cmd, params) {
         Ok(()) => {
+            if let Some(op) = fade_opacity_pct {
+                if let Err(e) = session.execute("edit.fade", json!({ "opacity": f64::from(op), "mode": "normal" })) {
+                    rollback_history_to(session, before_past);
+                    return Err(EngineError::CommandFailed { detail: e.to_string() });
+                }
+            }
             collapse_history_since(session, before_past, history_label);
             Ok(())
         }
@@ -681,7 +705,7 @@ impl KastamonuEngine {
             "clarity": clarity.clamp(-100.0, 100.0) as f64,
             "dehaze": dehaze.clamp(-100.0, 100.0) as f64
         });
-        let _ = execute_filter_cmd_with_target(&mut ps, all_layers, "filter.cameraRaw", params, None);
+        execute_filter_cmd_with_target(&mut ps, all_layers, "filter.cameraRaw", params, None)?;
         proxy.session = ps;
         guard.mark_full_dirty();
         Ok(())
@@ -1046,7 +1070,7 @@ impl KastamonuEngine {
             return Ok(());
         };
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-        let _ = execute_filter_cmd_with_target(&mut ps, all_layers, "filter.cameraRaw", params, None);
+        execute_filter_cmd_with_target(&mut ps, all_layers, "filter.cameraRaw", params, None)?;
         proxy.session = ps;
         guard.mark_full_dirty();
         Ok(())

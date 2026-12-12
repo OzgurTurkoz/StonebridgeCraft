@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.sp
 import com.kastamonushop.app.viewmodel.ActiveTool
 import com.kastamonushop.app.viewmodel.EditorUiState
 import com.kastamonushop.app.viewmodel.EditorViewModel
+import com.kastamonushop.app.viewmodel.applyEqualize
 import com.kastamonushop.app.viewmodel.quickSaveToGallery
 import com.kastamonushop.app.viewmodel.updateBrush
 import androidx.compose.foundation.layout.BoxScope
@@ -200,6 +201,27 @@ internal fun BoxScope.StudioDialogsAndSheets(
                 s = s,
                 onDismiss = { s.showExportLutDialog = false },
                 onLaunchSavePicker = onLaunchLutCubeSave
+            )
+        }
+
+        if (s.showEqualizeSelectionDialog) {
+            AlertDialog(
+                onDismissRequest = { s.showEqualizeSelectionDialog = false },
+                containerColor = StudioDesignTokens.Surface1,
+                title = { Text("Histogram Eşitle (Equalize)", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+                text = { Text("Aktif seçim tespit edildi. Histogram eşitleme nasıl uygulansın?", color = StudioDesignTokens.TextSecondary, fontSize = 13.sp) },
+                dismissButton = {
+                    TextButton(onClick = {
+                        s.showEqualizeSelectionDialog = false
+                        vm.applyEqualize(false)
+                    }) { Text("Seçime Göre Tüm Görsel") }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        s.showEqualizeSelectionDialog = false
+                        vm.applyEqualize(true)
+                    }) { Text("Yalnızca Seçili Alan") }
+                }
             )
         }
 }

@@ -577,7 +577,7 @@ impl KastamonuEngine {
         let all_layers = guard.effect_target_all_layers;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             let mut fresh = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-            let _ = execute_filter_cmd_with_target(&mut fresh, all_layers, "edit.transform.warp", params, None);
+            execute_filter_cmd_with_target(&mut fresh, all_layers, "edit.transform.warp", params, None)?;
             proxy.session = fresh;
         }
         guard.mark_full_dirty();
@@ -633,7 +633,7 @@ impl KastamonuEngine {
         let all_layers = guard.effect_target_all_layers;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             let mut fresh = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-            let _ = execute_filter_cmd_with_target(&mut fresh, all_layers, "edit.transform", params, None);
+            execute_filter_cmd_with_target(&mut fresh, all_layers, "edit.transform", params, None)?;
             proxy.session = fresh;
         }
         guard.mark_full_dirty();

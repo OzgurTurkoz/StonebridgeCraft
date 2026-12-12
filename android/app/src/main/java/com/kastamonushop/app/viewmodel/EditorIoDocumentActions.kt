@@ -2067,6 +2067,7 @@ fun EditorViewModel.exportColorLookupCube(
     size: Int,
     title: String,
     scope: String,
+    layerIds: List<ULong> = emptyList(),
     onReady: (String) -> Unit,
     onError: (String) -> Unit
 ) {
@@ -2077,7 +2078,8 @@ fun EditorViewModel.exportColorLookupCube(
                 val cube = engine.exportColorLookupTableCube(
                     size.coerceIn(2, 129).toUInt(),
                     title,
-                    scope
+                    scope,
+                    layerIds
                 )
                 _uiState.update { it.copy(isBusy = false) }
                 viewModelScope.launch(Dispatchers.Main) { onReady(cube) }
@@ -2089,6 +2091,29 @@ fun EditorViewModel.exportColorLookupCube(
             }
         } finally {
             _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.saveTextToUriAsync(
+    context: Context,
+    uri: Uri,
+    text: String,
+    successMessage: String,
+    errorPrefix: String
+) {
+    viewModelScope.launch(Dispatchers.IO) {
+        runCatching {
+            val os = context.contentResolver.openOutputStream(uri)
+                ?: throw IllegalStateException("Dosya yazma akışı açılamadı")
+            java.io.OutputStreamWriter(os, Charsets.UTF_8).use { writer ->
+                writer.write(text)
+                writer.flush()
+            }
+        }.onSuccess {
+            showStatus(successMessage, 2200L)
+        }.onFailure { err ->
+            showStatus("$errorPrefix: ${err.message ?: "bilinmeyen hata"}", 2800L)
         }
     }
 }

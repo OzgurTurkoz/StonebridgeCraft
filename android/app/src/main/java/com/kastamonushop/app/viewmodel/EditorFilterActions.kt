@@ -1587,6 +1587,8 @@ fun EditorViewModel.updateProxyShadowsHighlights(
                 color, midtone, blackClip, whiteClip
             )
             NativeSurfaceBridge.nativeRenderFrame()
+        }.onFailure { err ->
+            showStatus(translateEngineErrorTr(err), 1800L)
         }
     }
 }
@@ -1601,7 +1603,8 @@ fun EditorViewModel.applyShadowsHighlights(
     color: Float,
     midtone: Float,
     blackClip: Float,
-    whiteClip: Float
+    whiteClip: Float,
+    onSuccess: () -> Unit = {}
 ) {
     invalidateProxyQueue()
     dismissCompareOriginal()
@@ -1619,6 +1622,7 @@ fun EditorViewModel.applyShadowsHighlights(
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus("Gölgeler & Parlaklıklar uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Gölgeler/Parlaklıklar hatası: ${translateEngineErrorTr(err)}", 2600L)
@@ -1647,6 +1651,8 @@ fun EditorViewModel.updateProxyReplaceColor(
                 localized, range, sampleX, sampleY
             )
             NativeSurfaceBridge.nativeRenderFrame()
+        }.onFailure { err ->
+            showStatus(translateEngineErrorTr(err), 1800L)
         }
     }
 }
@@ -1660,7 +1666,8 @@ fun EditorViewModel.applyReplaceColor(
     localized: Boolean,
     range: Float,
     sampleX: Float,
-    sampleY: Float
+    sampleY: Float,
+    onSuccess: () -> Unit = {}
 ) {
     invalidateProxyQueue()
     dismissCompareOriginal()
@@ -1677,6 +1684,7 @@ fun EditorViewModel.applyReplaceColor(
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus("Renk Değiştir uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Renk Değiştir hatası: ${translateEngineErrorTr(err)}", 2600L)
@@ -1692,12 +1700,19 @@ fun EditorViewModel.updateProxyMatchColor(
     luminance: Float,
     intensity: Float,
     fade: Float,
-    neutralize: Boolean
+    neutralize: Boolean,
+    useSelectionInSource: Boolean = false,
+    useSelectionInTarget: Boolean = false
 ) {
     launchLatestProxy(24L) {
         runCatching {
-            engine.updateProxyMatchColor(sourceLayerId, luminance, intensity, fade, neutralize)
+            engine.updateProxyMatchColor(
+                sourceLayerId, luminance, intensity, fade, neutralize,
+                useSelectionInSource, useSelectionInTarget
+            )
             NativeSurfaceBridge.nativeRenderFrame()
+        }.onFailure { err ->
+            showStatus(translateEngineErrorTr(err), 1800L)
         }
     }
 }
@@ -1707,7 +1722,10 @@ fun EditorViewModel.applyMatchColor(
     luminance: Float,
     intensity: Float,
     fade: Float,
-    neutralize: Boolean
+    neutralize: Boolean,
+    useSelectionInSource: Boolean = false,
+    useSelectionInTarget: Boolean = false,
+    onSuccess: () -> Unit = {}
 ) {
     invalidateProxyQueue()
     dismissCompareOriginal()
@@ -1715,12 +1733,16 @@ fun EditorViewModel.applyMatchColor(
     paintExecutor.execute {
         try {
             runCatching {
-                val info = engine.applyMatchColor(sourceLayerId, luminance, intensity, fade, neutralize)
+                val info = engine.applyMatchColor(
+                    sourceLayerId, luminance, intensity, fade, neutralize,
+                    useSelectionInSource, useSelectionInTarget
+                )
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
                 showStatus("Renk Eşleştir uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Renk Eşleştir hatası: ${translateEngineErrorTr(err)}", 2600L)
@@ -1781,6 +1803,7 @@ fun EditorViewModel.applyDirectColorLookup(
     lookId: String,
     fileName: String,
     lutText: String,
+    opacityPct: Float = 100f,
     onDone: () -> Unit = {}
 ) {
     invalidateProxyQueue()
@@ -1789,7 +1812,7 @@ fun EditorViewModel.applyDirectColorLookup(
     paintExecutor.execute {
         try {
             runCatching {
-                val info = engine.applyDirectColorLookup(lookId, fileName, lutText)
+                val info = engine.applyDirectColorLookup(lookId, fileName, lutText, opacityPct)
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
@@ -1798,7 +1821,7 @@ fun EditorViewModel.applyDirectColorLookup(
                 viewModelScope.launch(Dispatchers.Main) { onDone() }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
-                showStatus("Doğrudan LUT hatası: ${translateEngineErrorTr(err)}", 2600L)
+                showStatus("Doğrudan 3D LUT hatası: ${translateEngineErrorTr(err)}", 2600L)
             }
         } finally {
             _uiState.update { it.copy(isBusy = false) }

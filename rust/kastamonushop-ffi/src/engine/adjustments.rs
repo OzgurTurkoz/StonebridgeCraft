@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{AutoLevelsResult, CameraRawPresetValues, DocumentInfo, EngineError, LayerThumbnail};
 use super::helpers::{clear_live_sessions_on_doc_switch, collapse_history_since, find_primary_photo_raster_layer, history_past_len, rgba_to_hex_str, rollback_history_to};
-use super::proxy::{apply_adjustment_clipping_if_single, ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, prepare_commit_target_for_adjustment, prepare_commit_targets_for_filter, prepare_proxy_session_for_target};
+use super::proxy::{apply_adjustment_clipping_if_single, ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, execute_filter_cmd_with_target_and_fade, prepare_commit_target_for_adjustment, prepare_commit_targets_for_filter, prepare_proxy_session_for_target};
 
 pub(super) fn run_hsl_mixer_on_doc(doc: &mut Document, target_id: LayerId, hsl_hue: &[f32], hsl_sat: &[f32], hsl_lum: &[f32]) {
     let mut h_adj = [0.0f32; 8];
@@ -390,7 +390,7 @@ impl KastamonuEngine {
         let all_layers = guard.effect_target_all_layers;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             let mut fresh = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-            let _ = execute_filter_cmd_with_target(&mut fresh, all_layers, "filter.other.colorToAlpha", params, None);
+            execute_filter_cmd_with_target(&mut fresh, all_layers, "filter.other.colorToAlpha", params, None)?;
             proxy.session = fresh;
         }
         guard.mark_full_dirty();
@@ -1677,13 +1677,13 @@ impl KastamonuEngine {
                 "whiteClip": f64::from(white_clip.clamp(0.0, 50.0)),
             });
             let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-            let _ = execute_filter_cmd_with_target(
+            execute_filter_cmd_with_target(
                 &mut ps,
                 all_layers,
                 "image.adjustments.shadowsHighlights",
                 params,
                 None,
-            );
+            )?;
             proxy.session = ps;
         }
         guard.mark_full_dirty();
@@ -1772,13 +1772,13 @@ impl KastamonuEngine {
                 map.insert("points".into(), json!([[f64::from(sample_x * scale), f64::from(sample_y * scale)]]));
             }
             let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-            let _ = execute_filter_cmd_with_target(
+            execute_filter_cmd_with_target(
                 &mut ps,
                 all_layers,
                 "image.adjustments.replaceColor",
                 Value::Object(map),
                 None,
-            );
+            )?;
             proxy.session = ps;
         }
         guard.mark_full_dirty();
@@ -1832,7 +1832,9 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    /// Phase 6: 60 FPS Live Proxy Preview for Match Color (`image.adjustments.matchColor`).
+    /// Phase 6 (v3.1.1): 60 FPS Live Proxy Preview for Match Color (`image.adjustments.matchColor`).
+    /// `source_layer_id`: `-1` = None (self/neutralize), `-2` = Merged Document, `>= 0` = specific LayerId.
+    #[allow(clippy::too_many_arguments)]
     pub fn update_proxy_match_color(
         &self,
         source_layer_id: i64,
@@ -1840,6 +1842,8 @@ impl KastamonuEngine {
         intensity: f32,
         fade: f32,
         neutralize: bool,
+        use_selection_in_source: bool,
+        use_selection_in_target: bool,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
@@ -1847,30 +1851,28 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let mut map = serde_json::Map::new();
-            map.insert("luminance".into(), json!(f64::from(luminance.clamp(1.0, 200.0))));
-            map.insert("intensity".into(), json!(f64::from(intensity.clamp(1.0, 200.0))));
-            map.insert("fade".into(), json!(f64::from(fade.clamp(0.0, 100.0))));
-            map.insert("neutralize".into(), json!(neutralize));
-            if source_layer_id >= 0 {
-                map.insert("source".into(), json!(0usize));
-                map.insert("sourceLayer".into(), json!(source_layer_id as u64));
-            }
             let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-            let _ = execute_filter_cmd_with_target(
+            run_match_color_with_target(
                 &mut ps,
                 all_layers,
-                "image.adjustments.matchColor",
-                Value::Object(map),
+                source_layer_id,
+                luminance,
+                intensity,
+                fade,
+                neutralize,
+                use_selection_in_source,
+                use_selection_in_target,
                 None,
-            );
+            )?;
             proxy.session = ps;
         }
         guard.mark_full_dirty();
         Ok(())
     }
 
-    /// Phase 6: Commits Match Color (`image.adjustments.matchColor`) at full resolution.
+    /// Phase 6 (v3.1.1): Commits Match Color (`image.adjustments.matchColor`) at full resolution
+    /// with isolated read-only source snapshot when `all_layers = true`.
+    #[allow(clippy::too_many_arguments)]
     pub fn apply_match_color(
         &self,
         source_layer_id: i64,
@@ -1878,27 +1880,24 @@ impl KastamonuEngine {
         intensity: f32,
         fade: f32,
         neutralize: bool,
+        use_selection_in_source: bool,
+        use_selection_in_target: bool,
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.proxy_preview = None;
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
-        let doc_idx = guard.session.active_index().unwrap_or(0);
-        let mut map = serde_json::Map::new();
-        map.insert("luminance".into(), json!(f64::from(luminance.clamp(1.0, 200.0))));
-        map.insert("intensity".into(), json!(f64::from(intensity.clamp(1.0, 200.0))));
-        map.insert("fade".into(), json!(f64::from(fade.clamp(0.0, 100.0))));
-        map.insert("neutralize".into(), json!(neutralize));
-        if source_layer_id >= 0 {
-            map.insert("source".into(), json!(doc_idx));
-            map.insert("sourceLayer".into(), json!(source_layer_id as u64));
-        }
-        execute_filter_cmd_with_target(
+        run_match_color_with_target(
             &mut guard.session,
             all_layers,
-            "image.adjustments.matchColor",
-            Value::Object(map),
+            source_layer_id,
+            luminance,
+            intensity,
+            fade,
+            neutralize,
+            use_selection_in_source,
+            use_selection_in_target,
             Some("Renk Eşleştir"),
         )?;
         guard.mark_full_dirty();
@@ -1941,13 +1940,16 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    /// Phase 6: Direct destructive Color Lookup (`image.adjustments.colorLookup`) without adding an adjustment layer.
+    /// Phase 6 (v3.1.1): Direct destructive Color Lookup (`image.adjustments.colorLookup`)
+    /// with full WYSIWYG `opacity_pct` parity via upstream `edit.fade` collapsed into a single Undo step.
     pub fn apply_direct_color_lookup(
         &self,
         look_id: String,
         file_name: String,
         lut_text: String,
+        opacity_pct: f32,
     ) -> Result<DocumentInfo, EngineError> {
+        let op = opacity_pct.clamp(0.0, 100.0);
         let trimmed_id = look_id.trim();
         let params = if !trimmed_id.is_empty() {
             json!({ "lut": trimmed_id })
@@ -1971,15 +1973,82 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.proxy_preview = None;
         guard.dismiss_compare();
+        if op <= 0.01 {
+            guard.mark_full_dirty();
+            return self.info_from_locked(&guard);
+        }
         let all_layers = guard.effect_target_all_layers;
-        execute_filter_cmd_with_target(
+        let fade_opt = if op < 99.9 { Some(op) } else { None };
+        execute_filter_cmd_with_target_and_fade(
             &mut guard.session,
             all_layers,
             "image.adjustments.colorLookup",
             params,
+            fade_opt,
             Some("Doğrudan 3D LUT"),
         )?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_match_color_with_target(
+    session: &mut Session,
+    all_layers: bool,
+    source_layer_id: i64,
+    luminance: f32,
+    intensity: f32,
+    fade: f32,
+    neutralize: bool,
+    use_selection_in_source: bool,
+    use_selection_in_target: bool,
+    history_label: Option<&str>,
+) -> Result<(), EngineError> {
+    let orig_idx = session.active_index().ok_or(EngineError::NoActiveDocument)?;
+    let mut map = serde_json::Map::new();
+    map.insert("luminance".into(), json!(f64::from(luminance.clamp(1.0, 200.0))));
+    map.insert("intensity".into(), json!(f64::from(intensity.clamp(1.0, 200.0))));
+    map.insert("fade".into(), json!(f64::from(fade.clamp(0.0, 100.0))));
+    map.insert("neutralize".into(), json!(neutralize));
+    map.insert("useSelectionInSource".into(), json!(use_selection_in_source));
+    map.insert("useSelectionInTarget".into(), json!(use_selection_in_target));
+
+    let needs_source = source_layer_id == -2 || source_layer_id >= 0;
+    if all_layers && needs_source {
+        let doc_clone = {
+            let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+            (**ds.doc()).clone()
+        };
+        let src_idx = session.add_document(doc_clone, None);
+        session.set_active(orig_idx);
+        map.insert("source".into(), json!(src_idx));
+        if source_layer_id >= 0 {
+            map.insert("sourceLayer".into(), json!(source_layer_id as u64));
+        }
+        let res = execute_filter_cmd_with_target(
+            session,
+            all_layers,
+            "image.adjustments.matchColor",
+            Value::Object(map),
+            history_label,
+        );
+        let _ = session.close(src_idx);
+        session.set_active(orig_idx);
+        return res;
+    }
+
+    if source_layer_id == -2 {
+        map.insert("source".into(), json!(orig_idx));
+    } else if source_layer_id >= 0 {
+        map.insert("source".into(), json!(orig_idx));
+        map.insert("sourceLayer".into(), json!(source_layer_id as u64));
+    }
+    execute_filter_cmd_with_target(
+        session,
+        all_layers,
+        "image.adjustments.matchColor",
+        Value::Object(map),
+        history_label,
+    )
 }

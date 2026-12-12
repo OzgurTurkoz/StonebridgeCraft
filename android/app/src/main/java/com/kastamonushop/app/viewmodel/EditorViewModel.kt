@@ -760,6 +760,7 @@ class EditorViewModel : ViewModel() {
      * trailing-debounce starvation during continuous finger drags.
      */
     @InternalEditorVmApi internal fun launchLatestProxy(@Suppress("UNUSED_PARAMETER") conflateMs: Long = 0L, block: () -> Unit) {
+        _uiState.update { it.copy(proxyEditTick = it.proxyEditTick + 1L) }
         lastLambdaProxyBlock = block
         lastReplayProxyJob = null
         val gen = proxyGeneration.get()

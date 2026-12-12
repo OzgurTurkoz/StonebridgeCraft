@@ -18,6 +18,9 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Architecture Guard
+        run: bash scripts/check_architecture.sh
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

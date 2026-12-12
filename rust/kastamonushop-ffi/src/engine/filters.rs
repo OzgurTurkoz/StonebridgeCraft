@@ -1295,13 +1295,13 @@ impl KastamonuEngine {
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let scaled_r = (radius.clamp(0.0, 80.0) * proxy.scale).clamp(0.0, 60.0);
         if scaled_r >= 0.5 {
-            let _ = execute_filter_cmd_with_target(
+            execute_filter_cmd_with_target(
                 &mut ps,
                 all_layers,
                 "filter.blur.gaussianBlur",
                 json!({ "radius": scaled_r as f64 }),
                 None,
-            );
+            )?;
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -1320,7 +1320,7 @@ impl KastamonuEngine {
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let amt = amount.clamp(0.0, 250.0);
         if amt >= 1.0 {
-            let _ = execute_filter_cmd_with_target(
+            execute_filter_cmd_with_target(
                 &mut ps,
                 all_layers,
                 "filter.sharpen.unsharpMask",
@@ -1330,7 +1330,7 @@ impl KastamonuEngine {
                     "threshold": 0
                 }),
                 None,
-            );
+            )?;
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -1355,7 +1355,7 @@ impl KastamonuEngine {
         };
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let params = build_cinema_look_params(&preset, intensity, vignette, grain);
-        let _ = execute_filter_cmd_with_target(&mut ps, all_layers, "filter.cameraRaw", params, None);
+        execute_filter_cmd_with_target(&mut ps, all_layers, "filter.cameraRaw", params, None)?;
         proxy.session = ps;
         guard.mark_full_dirty();
         Ok(())
@@ -1393,13 +1393,13 @@ impl KastamonuEngine {
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let scaled_dist = (distance.clamp(0.0, 200.0) * proxy.scale).round().clamp(0.0, 120.0);
         if scaled_dist >= 1.0 {
-            let _ = execute_filter_cmd_with_target(
+            execute_filter_cmd_with_target(
                 &mut ps,
                 all_layers,
                 "filter.blur.motionBlur",
                 json!({ "angle": angle.clamp(-180.0, 180.0) as f64, "distance": scaled_dist as f64 }),
                 None,
-            );
+            )?;
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -1441,13 +1441,13 @@ impl KastamonuEngine {
         let amt = amount.round().clamp(0.0, 100.0);
         if amt >= 1.0 {
             let m = if method == "spin" { "spin" } else { "zoom" };
-            let _ = execute_filter_cmd_with_target(
+            execute_filter_cmd_with_target(
                 &mut ps,
                 all_layers,
                 "filter.blur.radialBlur",
                 json!({ "amount": amt as i64, "method": m, "quality": "draft", "centerX": 0.5, "centerY": 0.5 }),
                 None,
-            );
+            )?;
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -1677,7 +1677,7 @@ impl KastamonuEngine {
         };
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         if let Some((cmd, params)) = build_gallery_filter_cmd(&kind, amount, detail, proxy.scale) {
-            let _ = execute_filter_cmd_with_target(&mut ps, all_layers, cmd, params, None);
+            execute_filter_cmd_with_target(&mut ps, all_layers, cmd, params, None)?;
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -1788,7 +1788,7 @@ impl KastamonuEngine {
         };
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         if let Some((cmd, params)) = build_light_distort_cmd(&kind, amount, detail, param_x, param_y, &variant, proxy.scale) {
-            let _ = execute_filter_cmd_with_target(&mut ps, all_layers, cmd, params, None);
+            execute_filter_cmd_with_target(&mut ps, all_layers, cmd, params, None)?;
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -1879,7 +1879,7 @@ impl KastamonuEngine {
         let all_layers = guard.effect_target_all_layers;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             let mut fresh = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-            let _ = execute_filter_cmd_with_target(&mut fresh, all_layers, "filter.vanishingPoint", params, None);
+            execute_filter_cmd_with_target(&mut fresh, all_layers, "filter.vanishingPoint", params, None)?;
             proxy.session = fresh;
         }
         guard.mark_full_dirty();
@@ -2124,7 +2124,7 @@ impl KastamonuEngine {
             return Ok(());
         };
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-        let _ = execute_filter_cmd_with_target(
+        execute_filter_cmd_with_target(
             &mut ps,
             all_layers,
             "filter.lensCorrection",
@@ -2137,7 +2137,7 @@ impl KastamonuEngine {
                 "horizontal": horizontal.clamp(-100.0, 100.0) as f64
             }),
             None,
-        );
+        )?;
         proxy.session = ps;
         guard.mark_full_dirty();
         Ok(())

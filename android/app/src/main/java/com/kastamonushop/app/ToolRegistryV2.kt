@@ -439,7 +439,7 @@ internal object ToolRegistryV2 {
             vm.setTool(ActiveTool.NONE)
             s.resetMatchColor()
             vm.beginProxyPreview()
-            vm.updateProxyMatchColor(s.mcSourceLayerId, s.mcLuminance, s.mcIntensity, s.mcFade, s.mcNeutralize)
+            vm.updateProxyMatchColor(s.mcSourceLayerId, s.mcLuminance, s.mcIntensity, s.mcFade, s.mcNeutralize, s.mcUseSelectionInSource, s.mcUseSelectionInTarget)
             s.activePanel = BottomPanel.MATCH_COLOR_EDIT
         },
         StudioToolSpec(
@@ -451,7 +451,11 @@ internal object ToolRegistryV2 {
             keywords = listOf("equalize", "histogram eşitle", "kontrast", "otomatik"),
             pipeline = EnginePipeline.INSTANT_OP
         ) {
-            vm.applyEqualize(true)
+            if (state.docInfo?.hasSelection == true) {
+                s.showEqualizeSelectionDialog = true
+            } else {
+                vm.applyEqualize(true)
+            }
             s.activeWorkspaceV2 = null
         },
         StudioToolSpec(
@@ -524,7 +528,7 @@ internal object ToolRegistryV2 {
             pipeline = EnginePipeline.INSTANT_OP
         ) {
             vm.setTool(ActiveTool.NONE)
-            s.parca8Tab = 2
+            s.presetLibraryTab = 2
             s.activePanel = BottomPanel.NOTES_VARS_CHANNELS_PRO_EDIT
         },
         StudioToolSpec(
@@ -1968,7 +1972,7 @@ internal object ToolRegistryV2 {
             pipeline = EnginePipeline.INSTANT_OP
         ) {
             vm.setTool(ActiveTool.NONE)
-            s.parca8Tab = 0
+            s.presetLibraryTab = 0
             s.activePanel = BottomPanel.NOTES_VARS_CHANNELS_PRO_EDIT
         },
         StudioToolSpec(
@@ -1981,7 +1985,7 @@ internal object ToolRegistryV2 {
             pipeline = EnginePipeline.INSTANT_OP
         ) {
             vm.setTool(ActiveTool.NONE)
-            s.parca8Tab = 1
+            s.presetLibraryTab = 1
             s.activePanel = BottomPanel.NOTES_VARS_CHANNELS_PRO_EDIT
         },
         StudioToolSpec(

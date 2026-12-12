@@ -336,8 +336,8 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.NOTES_VARS_CHANNELS_PRO_EDIT -> NotesVarsChannelsProPanel(
                     vm = vm,
                     state = state,
-                    initialTab = s.parca8Tab,
-                    onTabChange = { s.parca8Tab = it },
+                    initialTab = s.presetLibraryTab,
+                    onTabChange = { s.presetLibraryTab = it },
                     onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
                 )
                 else -> Unit

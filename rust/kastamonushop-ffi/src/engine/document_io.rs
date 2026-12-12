@@ -2116,12 +2116,14 @@ impl KastamonuEngine {
         }
     }
 
-    /// Phase 6: Exports active document's adjustment stack as a 3D `.cube` LUT (`file.export.colorLookupTables`).
+    /// Phase 6 (v3.1.1): Exports active document's adjustment stack as a 3D `.cube` LUT (`file.export.colorLookupTables`).
+    /// When `layer_ids` is non-empty, passes `"layers"` and omits `"scope"` per upstream `export.rs:389`.
     pub fn export_color_lookup_table_cube(
         &self,
         size: u32,
         title: String,
         scope: String,
+        layer_ids: Vec<u64>,
     ) -> Result<String, EngineError> {
         if !(2..=129).contains(&size) {
             return Err(EngineError::InvalidParams {
@@ -2134,17 +2136,23 @@ impl KastamonuEngine {
         } else {
             title.trim()
         };
+        let params = if !layer_ids.is_empty() {
+            json!({
+                "size": size,
+                "title": title_clean,
+                "layers": layer_ids,
+            })
+        } else {
+            json!({
+                "size": size,
+                "title": title_clean,
+                "scope": scope_clean,
+            })
+        };
         let mut guard = self.core.lock();
         let out = guard
             .session
-            .execute(
-                "file.export.colorLookupTables",
-                json!({
-                    "size": size,
-                    "title": title_clean,
-                    "scope": scope_clean,
-                }),
-            )
+            .execute("file.export.colorLookupTables", params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         out.get("cube")
             .and_then(Value::as_str)

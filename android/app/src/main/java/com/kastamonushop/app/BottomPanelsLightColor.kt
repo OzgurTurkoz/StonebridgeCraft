@@ -618,12 +618,12 @@ internal fun BottomPanelsLightColor(
                         onApply = {
                             if (s.lutApplyDirect) {
                                 if (selectedBuiltinLookId.isNotBlank()) {
-                                    vm.applyDirectColorLookup(selectedBuiltinLookId, "", "") {
+                                    vm.applyDirectColorLookup(selectedBuiltinLookId, "", "", opacityPct = s.lutOpacity) {
                                         selectedBuiltinLookId = ""
                                         vm.beginProxyPreview()
                                     }
                                 } else if (s.lutText.isNotBlank()) {
-                                    vm.applyDirectColorLookup("", s.lutFileName, s.lutText) {
+                                    vm.applyDirectColorLookup("", s.lutFileName, s.lutText, opacityPct = s.lutOpacity) {
                                         vm.beginProxyPreview()
                                     }
                                 }

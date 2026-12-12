@@ -37,7 +37,7 @@ data class MacroRecipe(
     val steps: List<MacroStep>
 )
 
-object Parca8Stores {
+object PresetLibraryStores {
     private const val PREFS = "stonebridge_parca8_stores"
     private const val KEY_BRUSHES = "custom_brushes_json"
     private const val KEY_PALETTES = "saved_palettes_json"

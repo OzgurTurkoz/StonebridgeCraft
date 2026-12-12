@@ -358,6 +358,9 @@ internal class StudioSessionState {
     var mcIntensity by mutableFloatStateOf(100f)
     var mcFade by mutableFloatStateOf(0f)
     var mcNeutralize by mutableStateOf(false)
+    var mcUseSelectionInSource by mutableStateOf(false)
+    var mcUseSelectionInTarget by mutableStateOf(false)
+    var showEqualizeSelectionDialog by mutableStateOf(false)
 
     fun resetShadowsHighlights() {
         shShadowAmount = 35f; shShadowTone = 50f; shShadowRadius = 30f
@@ -372,6 +375,7 @@ internal class StudioSessionState {
 
     fun resetMatchColor() {
         mcSourceLayerId = -1L; mcLuminance = 100f; mcIntensity = 100f; mcFade = 0f; mcNeutralize = false
+        mcUseSelectionInSource = false; mcUseSelectionInTarget = false
     }
     // v1.6.0 Per-channel R/G/B Curves states
     var curveChannelIdx by mutableIntStateOf(0) // 0=RGB, 1=R, 2=G, 3=B
@@ -409,7 +413,7 @@ internal class StudioSessionState {
     var customShapePreset by mutableStateOf("")
     var customShapeGroup by mutableStateOf("")
     var customShapeKeepAspect by mutableStateOf(true)
-    var parca8Tab by mutableIntStateOf(0)
+    var presetLibraryTab by mutableIntStateOf(0)
     var panelHasUnsavedEdits by mutableStateOf(false)
     var pendingExitPanelConfirm by mutableStateOf<BottomPanel?>(null)
     var confirmDestructiveAction by mutableStateOf<Pair<String, () -> Unit>?>(null)

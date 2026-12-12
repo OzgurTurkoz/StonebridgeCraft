@@ -1364,8 +1364,8 @@ fn match_color_neutralizes_cast_and_transfers_from_source_layer() {
     // Select target base layer while source blue layer stays visible for Lab stats
     eng.select_layer(base_layer_id).unwrap();
 
-    eng.update_proxy_match_color(blue_layer_id as i64, 100.0, 100.0, 0.0, false).unwrap();
-    eng.apply_match_color(blue_layer_id as i64, 100.0, 100.0, 0.0, false).unwrap();
+    eng.update_proxy_match_color(blue_layer_id as i64, 100.0, 100.0, 0.0, false, false, false).unwrap();
+    eng.apply_match_color(blue_layer_id as i64, 100.0, 100.0, 0.0, false, false, false).unwrap();
     // Hide source layer so flatten reflects the modified target layer
     eng.set_layer_visibility(blue_layer_id, false).unwrap();
 
@@ -1470,7 +1470,7 @@ fn direct_color_lookup_applies_builtin_lut_with_single_undo() {
         let g = eng.core.lock();
         photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px[8 * w + 8]
     };
-    eng.apply_direct_color_lookup(look_id, String::new(), String::new()).unwrap();
+    eng.apply_direct_color_lookup(look_id, String::new(), String::new(), 100.0).unwrap();
     let layers_after = eng.get_layers().unwrap().len();
     assert_eq!(layers_before, layers_after, "direct colorLookup must not add an adjustment layer");
 
@@ -1497,7 +1497,7 @@ fn export_color_lookup_table_cube_generates_valid_grid_header_and_entries() {
     // Add an adjustment layer so the LUT captures a non-identity color transform
     let _ = eng.create_adjustment_layer_pro("brightnessContrast".into(), r#"{"brightness":15,"contrast":10}"#.into());
     let cube = eng
-        .export_color_lookup_table_cube(17, "Phase6 Test LUT".into(), "all".into())
+        .export_color_lookup_table_cube(17, "Phase6 Test LUT".into(), "all".into(), Vec::new())
         .unwrap();
     assert!(cube.contains("LUT_3D_SIZE 17"), "cube must contain LUT_3D_SIZE 17 header");
     let data_lines = cube
@@ -1512,4 +1512,105 @@ fn export_color_lookup_table_cube_generates_valid_grid_header_and_entries() {
         })
         .count();
     assert_eq!(data_lines, 17 * 17 * 17, "expected 4913 RGB entries for size 17 cube");
+}
+
+
+#[test]
+fn direct_color_lookup_respects_opacity_pct_parity() {
+    let w = 16usize;
+    let h = 16usize;
+    let mut rgba = vec![0u8; w * h * 4];
+    for i in 0..(w * h) {
+        rgba[i * 4..i * 4 + 4].copy_from_slice(&[180, 120, 70, 255]);
+    }
+    let eng_full = test_engine();
+    eng_full.open_rgba_bytes("lut_full.png".into(), w as u32, h as u32, rgba.clone()).unwrap();
+    let orig = {
+        let g = eng_full.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px[8 * w + 8]
+    };
+    eng_full.apply_direct_color_lookup("tealOrange".into(), String::new(), String::new(), 100.0).unwrap();
+    let full = {
+        let g = eng_full.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px[8 * w + 8]
+    };
+
+    let eng_half = test_engine();
+    eng_half.open_rgba_bytes("lut_half.png".into(), w as u32, h as u32, rgba).unwrap();
+    eng_half.apply_direct_color_lookup("tealOrange".into(), String::new(), String::new(), 50.0).unwrap();
+    let half = {
+        let g = eng_half.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px[8 * w + 8]
+    };
+
+    let tol = 2.0 / 255.0;
+    for ch in 0..3 {
+        let expected = 0.5 * (orig[ch] + full[ch]);
+        assert!(
+            (half[ch] - expected).abs() <= tol,
+            "channel {ch}: expected midpoint {expected:.4}, got {:.4} (orig={:.4}, full={:.4})",
+            half[ch],
+            orig[ch],
+            full[ch]
+        );
+    }
+    eng_half.undo().unwrap();
+    let undone = {
+        let g = eng_half.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px[8 * w + 8]
+    };
+    for ch in 0..3 {
+        assert!((undone[ch] - orig[ch]).abs() <= tol, "single undo must restore direct LUT with opacity");
+    }
+}
+
+#[test]
+fn match_color_all_layers_preserves_source_layer_across_loop() {
+    let w = 24usize;
+    let h = 24usize;
+    let mut blue_rgba = vec![0u8; w * h * 4];
+    for i in 0..(w * h) {
+        blue_rgba[i * 4..i * 4 + 4].copy_from_slice(&[40, 90, 220, 255]);
+    }
+    let eng = test_engine();
+    eng.open_rgba_bytes("mc_all.png".into(), w as u32, h as u32, blue_rgba).unwrap();
+    let layer1_blue = eng.get_layers().unwrap()[0].id;
+
+    eng.add_solid_color_layer("#DC4038".into()).unwrap();
+    let layer2_red = eng.get_layers().unwrap().into_iter().find(|l| l.id != layer1_blue).unwrap().id;
+    eng.add_solid_color_layer("#38C850".into()).unwrap();
+    let layer3_green = eng
+        .get_layers()
+        .unwrap()
+        .into_iter()
+        .find(|l| l.id != layer1_blue && l.id != layer2_red)
+        .unwrap()
+        .id;
+
+    eng.set_effect_target_all_layers(true).unwrap();
+    eng.apply_match_color(layer1_blue as i64, 100.0, 100.0, 0.0, false, false, false).unwrap();
+
+    eng.set_layer_visibility(layer1_blue, false).unwrap();
+    eng.set_layer_visibility(layer3_green, false).unwrap();
+    let px2 = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px[12 * w + 12]
+    };
+    assert!(
+        px2[2] > px2[0],
+        "layer 2 (red) matched to isolated blue source layer should have B > R, got {:?}",
+        px2
+    );
+
+    eng.set_layer_visibility(layer2_red, false).unwrap();
+    eng.set_layer_visibility(layer3_green, true).unwrap();
+    let px3 = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px[12 * w + 12]
+    };
+    assert!(
+        px3[2] > px3[1],
+        "layer 3 (green) matched to isolated blue source layer should have B > G, got {:?}",
+        px3
+    );
 }

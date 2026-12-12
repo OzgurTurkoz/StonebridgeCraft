@@ -2,8 +2,6 @@ package com.kastamonushop.app
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -203,61 +201,6 @@ fun StonebridgeStudioScreen(
     // v1.1.0 HSL 8-Channel Mixer, Paint Bucket & Posterize/Threshold state
     // v1.2.0 Filter Gallery (Artistic & Pixelate) state — starts cleanly on 'none' (Orijinal)
     val studioFonts by vm.studioFonts.collectAsState()
-    val importFontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            vm.importCustomFont(context, uri) { newFam ->
-                s.textFontFamily = newFam
-            }
-        }
-    }
-    val importXmpLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            vm.importXmpPreset(context, uri) { p ->
-                s.camExposureVal = p.exposure; s.camContrastVal = p.contrast
-                s.camHighlightsVal = p.highlights; s.camShadowsVal = p.shadows
-                s.camWhitesVal = p.whites; s.camBlacksVal = p.blacks
-                s.camTempVal = p.temperature; s.camTintVal = p.tint
-                s.camVibranceVal = p.vibrance; s.camSatVal = p.saturation
-                s.camTextureVal = p.texture; s.camClarityVal = p.clarity
-                s.camDehazeVal = p.dehaze; s.camSharpenVal = p.sharpenAmount
-                s.camNoiseLumVal = p.noiseLuminance; s.camNoiseColVal = p.noiseColor
-                s.camGradeShadowHue = p.gradeShadowHue; s.camGradeShadowSat = p.gradeShadowSat
-                s.camGradeMidHue = p.gradeMidHue; s.camGradeMidSat = p.gradeMidSat
-                s.camGradeHighHue = p.gradeHighHue; s.camGradeHighSat = p.gradeHighSat
-                s.camCalRedHue = p.calRedHue; s.camCalRedSat = p.calRedSat
-                s.camCalGreenHue = p.calGreenHue; s.camCalGreenSat = p.calGreenSat
-                s.camCalBlueHue = p.calBlueHue; s.camCalBlueSat = p.calBlueSat
-                s.camVignetteVal = p.vignetteAmount; s.camGrainVal = p.grainAmount
-                vm.updateProxyCameraRawJson(buildCameraRawProJson(s))
-            }
-        }
-    }
-    val importLutLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            vm.importCubeLutFile(context, uri) { name, text ->
-                s.lutFileName = name
-                s.lutText = text
-                vm.updateProxyColorLookup(name, text, s.lutOpacity)
-            }
-        }
-    }
-    val importAbrLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            vm.importBrushAbrFromUri(context, uri) { s.brushPresetsRefreshTick++ }
-        }
-    }
-    val panoMultiPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-        if (uris.isNotEmpty()) {
-            s.panoUris = uris
-        }
-    }
-    val hdrMultiPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-        if (uris.isNotEmpty()) {
-            s.hdrUris = uris
-        }
-    }
-
-
     // 60 FPS GPU Mirror Effect state (zero CPU lag!)
 
     // 60 FPS GPU Rotate/Flip preview state inside Kırp & Çevir
@@ -282,6 +225,7 @@ fun StonebridgeStudioScreen(
             BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT -> 300f
             BottomPanel.LIGHT_LIVE, BottomPanel.COLOR_LIVE, BottomPanel.LEVELS_LIVE, BottomPanel.COLOR_BAL_LIVE -> 250f
             BottomPanel.BLUR_EDIT, BottomPanel.SHARPEN_EDIT, BottomPanel.MIRROR_EDIT, BottomPanel.LAYER_TRANSFORM, BottomPanel.LAYER_FX_EDIT -> 250f
+            BottomPanel.SHADOWS_HIGHLIGHTS_EDIT, BottomPanel.REPLACE_COLOR_EDIT, BottomPanel.MATCH_COLOR_EDIT, BottomPanel.LUT_IMPORT_EDIT -> 260f
             BottomPanel.PERSPECTIVE_CROP_EDIT, BottomPanel.CROP_RATIO_EDIT, BottomPanel.TEXT_EDIT -> 220f
             else -> 190f
         }
@@ -422,6 +366,9 @@ fun StonebridgeStudioScreen(
             BottomPanel.CHANNEL_MIXER_EDIT,
             BottomPanel.GRADIENT_MAP_EDIT,
             BottomPanel.PHOTO_FILTER_EDIT,
+            BottomPanel.SHADOWS_HIGHLIGHTS_EDIT,
+            BottomPanel.REPLACE_COLOR_EDIT,
+            BottomPanel.MATCH_COLOR_EDIT,
             BottomPanel.TILT_IRIS_PRO_EDIT -> vm.replayLastProxyPreview()
             else -> Unit
         }
@@ -738,187 +685,8 @@ fun StonebridgeStudioScreen(
         }
     }
 
-        val artboardPdfExportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/pdf")
-    ) { uri ->
-        if (uri != null) {
-            vm.exportArtboardsPdfToUri(context, uri, s.abPdfIncludeBg, s.abPdfIncludeName)
-        }
-    }
-
-    val svgExportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("image/svg+xml")
-    ) { uri ->
-        if (uri != null) {
-            vm.exportDocumentSvgToUri(context, uri)
-        }
-    }
-
-    val exportSingleLayerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("image/png")
-    ) { uri ->
-        val lid = s.exportLayerTargetId
-        s.exportLayerTargetId = null
-        if (uri != null && lid != null) {
-            vm.exportLayerToUri(context, uri, lid, "png")
-        }
-    }
-
-    val importSwatchesLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            vm.importSwatchesFromUri(context, uri) { s.swatchRefreshTick++ }
-        }
-    }
-
-    val exportSwatchesLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri ->
-        if (uri != null) {
-            vm.exportSwatchesToUri(context, uri, "aco", "")
-        }
-    }
-
-    val importGrdLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            vm.importGradientGrdFromUri(context, uri) {
-                s.gradRefreshTick++
-            }
-        }
-    }
-
-    val importPatLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            vm.importPatternPatFromUri(context, uri) {
-                vm.listPatternsAsync { items ->
-                    s.patList = items
-                    if (items.isNotEmpty() && s.patSelectedId.isBlank()) s.patSelectedId = items.first().first
-                }
-            }
-        }
-    }
-
-    val exportPatLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri ->
-        if (uri != null) {
-            vm.exportPatternPatToUri(context, uri)
-        }
-    }
-
-    var pendingAtnExportSet by remember { mutableStateOf("") }
-    val importAtnLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            vm.actionsImportAtnFromUri(context, uri) {
-                s.actionsRefreshTick++
-            }
-        }
-    }
-    val exportAtnLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri != null) vm.actionsExportAtnToUri(context, uri, pendingAtnExportSet)
-    }
-    val lutCubeExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri != null && s.pendingLutCubeText.isNotEmpty()) {
-            runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(s.pendingLutCubeText.toByteArray(Charsets.UTF_8)) } }
-            s.pendingLutCubeText = ""
-        }
-    }
-
-    val importAbrProLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            vm.importBrushAbrFromUri(context, uri) { s.brushPresetsRefreshTick++ }
-        }
-    }
-    val importBrushImageLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        val uri = if (res.resultCode == Activity.RESULT_OK) res.data?.data else null
-        if (uri != null) {
-            vm.importBrushImageFromUri(context, uri) { s.brushPresetsRefreshTick++ }
-        }
-    }
     var lastColorSamplerMoveMs by remember { mutableLongStateOf(0L) }
-
-    val frameImagePickerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        val uri = if (res.resultCode == Activity.RESULT_OK) res.data?.data else null
-        if (uri != null) {
-            val dw = (state.docInfo?.width?.toInt() ?: 2048).coerceAtLeast(16)
-            val dh = (state.docInfo?.height?.toInt() ?: 2048).coerceAtLeast(16)
-            val fw = (dw * s.frameNormW).toInt().coerceIn(16, dw)
-            val fh = (dh * s.frameNormH).toInt().coerceIn(16, dh)
-            val fx = ((dw * s.frameNormCx) - fw * 0.5f).toInt().coerceIn(0, (dw - fw).coerceAtLeast(0))
-            val fy = ((dh * s.frameNormCy) - fh * 0.5f).toInt().coerceIn(0, (dh - fh).coerceAtLeast(0))
-            vm.placeImageUriIntoFramePro(context, uri, fx, fy, fw, fh, s.frameShape) {
-                s.activePanel = BottomPanel.DOCK
-                s.activeWorkspaceV2 = null
-            }
-        }
-    }
-
-    val gifExportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("image/gif")
-    ) { uri ->
-        if (uri != null) {
-            vm.exportAnimatedGifToUri(
-                context = context,
-                uri = uri,
-                fps = s.tlFps,
-                maxDim = s.tlExportMaxDim,
-                loopForever = s.tlLoop,
-                useLayersAsFrames = s.tlUseLayersAsFrames
-            )
-        }
-    }
-
-val openDocLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            dismissLivePanelIfActive()
-            vm.openDocumentFromUri(context.contentResolver, uri, asLayer = s.openAsLayer)
-        }
-    }
-
-    val imageChooserLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        val uri = if (res.resultCode == Activity.RESULT_OK) res.data?.data else null
-        if (uri != null) {
-            if (s.activePanel == BottomPanel.VANISHING_POINT_EDIT) {
-                vm.endProxyPreview()
-                vm.openDocumentFromUri(context.contentResolver, uri, asLayer = true)
-                s.openAsLayer = false
-            } else {
-                dismissLivePanelIfActive()
-                vm.openDocumentFromUri(context.contentResolver, uri, asLayer = s.openAsLayer)
-                s.openAsLayer = false
-            }
-        }
-    }
-
-    val exportDocLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("*/*")
-    ) { uri ->
-        if (uri != null) {
-            if (s.pendingExportFromPro) {
-                s.pendingExportFromPro = false
-                vm.exportDocumentProToUri(context, uri, s.exportProFormat, s.exportProQuality, s.exportProScalePct)
-            } else {
-                vm.exportDocumentToUri(context, uri, s.pendingExportFormat)
-            }
-        }
-    }
+    val launchers = rememberStudioActivityLaunchers(context, vm, state, s) { dismissLivePanelIfActive() }
 
     // Keep latest mirror state accessible to VulkanCanvasView touch callbacks
     val currentPanelState by rememberUpdatedState(s.activePanel)
@@ -1660,9 +1428,9 @@ val openDocLauncher = rememberLauncherForActivityResult(
             topDrawerOffset = topDrawerOffset,
             onDismissLivePanelIfActive = { dismissLivePanelIfActive() },
             onFitToSafeArea = { turns, panel -> fitToSafeArea(turns, panel) },
-            onExportDoc = { filename -> exportDocLauncher.launch(filename) },
-            onPickGalleryImage = { imageChooserLauncher.launch(buildDirectGalleryPickIntent(context)) },
-            onOpenDocument = { openDocLauncher.launch(arrayOf("*/*")) }
+            onExportDoc = { filename -> launchers.exportDocLauncher.launch(filename) },
+            onPickGalleryImage = { launchers.imageChooserLauncher.launch(buildDirectGalleryPickIntent(context)) },
+            onOpenDocument = { launchers.openDocLauncher.launch(arrayOf("*/*")) }
         )
 
         StudioLayerDrawer(
@@ -1671,8 +1439,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
             s = s,
             layerThumbs = layerThumbs,
             topDrawerOffset = topDrawerOffset,
-            onExportSingleLayer = { filename -> exportSingleLayerLauncher.launch(filename) },
-            onPickReplaceSmartObjectImage = { imageChooserLauncher.launch(buildDirectGalleryPickIntent(context)) }
+            onExportSingleLayer = { filename -> launchers.exportSingleLayerLauncher.launch(filename) },
+            onPickReplaceSmartObjectImage = { launchers.imageChooserLauncher.launch(buildDirectGalleryPickIntent(context)) }
         )
 
         StudioDialogsAndSheets(
@@ -1683,8 +1451,8 @@ val openDocLauncher = rememberLauncherForActivityResult(
             onClearGpuPreview = { clearGpuPreview() },
             onPushMirrorProxyPreview = { mode, ratio -> pushMirrorProxyPreview(mode, ratio) },
             onPerformCloseActivePanel = { performCloseActivePanel() },
-            onExportDoc = { filename -> exportDocLauncher.launch(filename) },
-            onLaunchLutCubeSave = { title -> lutCubeExportLauncher.launch("${title.trim().ifBlank { "StonebridgeCraft_LUT" }.replace(Regex("[^A-Za-z0-9_\\-]"), "_")}.cube") }
+            onExportDoc = { filename -> launchers.exportDocLauncher.launch(filename) },
+            onLaunchLutCubeSave = { title -> launchers.lutCubeExportLauncher.launch("${title.trim().ifBlank { "StonebridgeCraft_LUT" }.replace(Regex("[^A-Za-z0-9_\\-]"), "_")}.cube") }
         )
 
         // Studio v2.0 Fixed 4+1 Bottom Dock & Focused Tool Host
@@ -1720,10 +1488,10 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     adjustScrollState = adjustScrollState,
                     cropScrollState = cropScrollState,
                     effectScrollState = effectScrollState,
-                    onImportFont = { importFontLauncher.launch(arrayOf("*/*")) },
-                    onImportXmp = { importXmpLauncher.launch(arrayOf("*/*")) },
-                    onImportLut = { importLutLauncher.launch(arrayOf("*/*")) },
-                    onImportAbr = { importAbrLauncher.launch(arrayOf("*/*")) },
+                    onImportFont = { launchers.importFontLauncher.launch(arrayOf("*/*")) },
+                    onImportXmp = { launchers.importXmpLauncher.launch(arrayOf("*/*")) },
+                    onImportLut = { launchers.importLutLauncher.launch(arrayOf("*/*")) },
+                    onImportAbr = { launchers.importAbrLauncher.launch(arrayOf("*/*")) },
                     onPushCurveGpu = { y0, y1, y2, y3, y4 -> pushCurveGpu(y0, y1, y2, y3, y4) },
                     onPushMirrorProxyPreview = { mode, ratio -> pushMirrorProxyPreview(mode, ratio) },
                     onFitToSafeArea = { turns, panel -> fitToSafeArea(turns, panel) },
@@ -1732,26 +1500,23 @@ val openDocLauncher = rememberLauncherForActivityResult(
                     onPushGpuTransformPreview = { turns, fh, fv -> pushGpuTransformPreview(turns, fh, fv) },
                     onPickVpPasteImage = {
                         s.openAsLayer = true
-                        imageChooserLauncher.launch(buildDirectGalleryPickIntent(context))
+                        launchers.imageChooserLauncher.launch(buildDirectGalleryPickIntent(context))
                     },
-                    onPickPanoPhotos = { panoMultiPickerLauncher.launch("image/*") },
-                    onPickHdrPhotos = { hdrMultiPickerLauncher.launch("image/*") },
-                    onExportGifRequest = { gifExportLauncher.launch("StonebridgeCraft_anim.gif") },
-                    onExportArtboardsPdf = { artboardPdfExportLauncher.launch("StonebridgeCraft_artboards.pdf") },
-                    onExportSvg = { svgExportLauncher.launch("StonebridgeCraft_vector.svg") },
-                    onPickFrameImage = { frameImagePickerLauncher.launch(buildDirectGalleryPickIntent(context)) },
-                    onImportSwatches = { importSwatchesLauncher.launch(arrayOf("*/*")) },
-                    onExportSwatches = { exportSwatchesLauncher.launch("StonebridgeCraft_kartela.aco") },
-                    onImportGrd = { importGrdLauncher.launch(arrayOf("*/*")) },
-                    onImportPat = { importPatLauncher.launch(arrayOf("*/*")) },
-                    onExportPat = { exportPatLauncher.launch("StonebridgeCraft_desenler.pat") },
-                    onImportAtn = { importAtnLauncher.launch(arrayOf("*/*")) },
-                    onExportAtn = { setName ->
-                        pendingAtnExportSet = setName
-                        exportAtnLauncher.launch("StonebridgeCraft_eylemler.atn")
-                    },
-                    onImportAbrPro = { importAbrProLauncher.launch(arrayOf("*/*")) },
-                    onImportBrushImage = { importBrushImageLauncher.launch(buildDirectGalleryPickIntent(context)) },
+                    onPickPanoPhotos = { launchers.panoMultiPickerLauncher.launch("image/*") },
+                    onPickHdrPhotos = { launchers.hdrMultiPickerLauncher.launch("image/*") },
+                    onExportGifRequest = { launchers.gifExportLauncher.launch("StonebridgeCraft_anim.gif") },
+                    onExportArtboardsPdf = { launchers.artboardPdfExportLauncher.launch("StonebridgeCraft_artboards.pdf") },
+                    onExportSvg = { launchers.svgExportLauncher.launch("StonebridgeCraft_vector.svg") },
+                    onPickFrameImage = { launchers.frameImagePickerLauncher.launch(buildDirectGalleryPickIntent(context)) },
+                    onImportSwatches = { launchers.importSwatchesLauncher.launch(arrayOf("*/*")) },
+                    onExportSwatches = { launchers.exportSwatchesLauncher.launch("StonebridgeCraft_kartela.aco") },
+                    onImportGrd = { launchers.importGrdLauncher.launch(arrayOf("*/*")) },
+                    onImportPat = { launchers.importPatLauncher.launch(arrayOf("*/*")) },
+                    onExportPat = { launchers.exportPatLauncher.launch("StonebridgeCraft_desenler.pat") },
+                    onImportAtn = { launchers.importAtnLauncher.launch(arrayOf("*/*")) },
+                    onExportAtn = { setName -> launchers.launchExportAtn(setName) },
+                    onImportAbrPro = { launchers.importAbrProLauncher.launch(arrayOf("*/*")) },
+                    onImportBrushImage = { launchers.importBrushImageLauncher.launch(buildDirectGalleryPickIntent(context)) },
                     onExportLutCube = { s.showExportLutDialog = true }
                 )
             }

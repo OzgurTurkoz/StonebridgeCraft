@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.*
@@ -44,6 +45,7 @@ import com.kastamonushop.app.viewmodel.onLiquifyStartPro
 import com.kastamonushop.app.viewmodel.refreshHistogram
 import com.kastamonushop.app.viewmodel.resetProxyPreview
 import com.kastamonushop.app.viewmodel.sampleColorAtNorm
+import com.kastamonushop.app.viewmodel.updateProxyReplaceColor
 import com.kastamonushop.app.viewmodel.updateProxyAdjustment
 import com.kastamonushop.app.viewmodel.updateProxyContentAwareFillPro
 import com.kastamonushop.app.viewmodel.updateProxyContentAwareScalePro
@@ -658,6 +660,54 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                                 style = Stroke(width = 2.5f)
                             )
                             drawCircle(color = Color.White, radius = 5f, center = pt)
+                        }
+                    }
+                }
+            }
+        }
+        // v3.1.1 Phase 6 (P0-4): Replace Color on-canvas tap sampling + localized cluster crosshair
+        if (s.activePanel == BottomPanel.REPLACE_COLOR_EDIT && !s.singleFingerPanMode) {
+            val view = s.canvasViewRef
+            val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
+            val docH = (state.docInfo?.height?.toInt() ?: 2048).toFloat()
+            if (view != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(docW, docH, s.rcFuzziness, s.rcHue, s.rcSaturation, s.rcLightness, s.rcLocalized, s.rcRange) {
+                            detectTapGestures { pos ->
+                                val (dx, dy) = view.screenToDoc(pos.x, pos.y)
+                                val cx = dx.coerceIn(0f, docW)
+                                val cy = dy.coerceIn(0f, docH)
+                                s.rcSampleX = cx
+                                s.rcSampleY = cy
+                                vm.sampleColorAtNorm((cx / docW).coerceIn(0f, 1f), (cy / docH).coerceIn(0f, 1f)) { info ->
+                                    val hex = String.format(
+                                        java.util.Locale.US,
+                                        "#%02X%02X%02X",
+                                        info.r.toInt() and 0xFF,
+                                        info.g.toInt() and 0xFF,
+                                        info.b.toInt() and 0xFF
+                                    )
+                                    s.rcColorHex = hex
+                                    vm.updateProxyReplaceColor(
+                                        hex, s.rcFuzziness, s.rcHue, s.rcSaturation, s.rcLightness,
+                                        s.rcLocalized, s.rcRange, cx, cy
+                                    )
+                                }
+                            }
+                        }
+                ) {
+                    if (s.rcLocalized && s.rcSampleX >= 0f && s.rcSampleY >= 0f) {
+                        val (sx, sy) = view.docToScreen(s.rcSampleX, s.rcSampleY)
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val center = Offset(sx, sy)
+                            drawCircle(color = Color.Black.copy(alpha = 0.65f), radius = 14f, center = center, style = Stroke(width = 3.5f))
+                            drawCircle(color = Color.White, radius = 14f, center = center, style = Stroke(width = 1.8f))
+                            drawLine(Color.White, Offset(sx - 20f, sy), Offset(sx - 6f, sy), strokeWidth = 2f)
+                            drawLine(Color.White, Offset(sx + 6f, sy), Offset(sx + 20f, sy), strokeWidth = 2f)
+                            drawLine(Color.White, Offset(sx, sy - 20f), Offset(sx, sy - 6f), strokeWidth = 2f)
+                            drawLine(Color.White, Offset(sx, sy + 6f), Offset(sx, sy + 20f), strokeWidth = 2f)
                         }
                     }
                 }

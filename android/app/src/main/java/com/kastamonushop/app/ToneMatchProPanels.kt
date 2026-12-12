@@ -22,6 +22,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -89,6 +90,8 @@ internal fun ShadowsHighlightsProPanel(
         )
     }
 
+    LaunchedEffect(Unit) { pushProxy() }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -105,10 +108,11 @@ internal fun ShadowsHighlightsProPanel(
                     s.shShadowAmount, s.shShadowTone, s.shShadowRadius,
                     s.shHighlightAmount, s.shHighlightTone, s.shHighlightRadius,
                     s.shColor, s.shMidtone, s.shBlackClip, s.shWhiteClip
-                )
-                s.resetShadowsHighlights()
-                s.activePanel = BottomPanel.DOCK
-                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                ) {
+                    s.resetShadowsHighlights()
+                    s.activePanel = BottomPanel.DOCK
+                    s.activeWorkspaceV2 = s.lastWorkspaceV2
+                }
             }
         )
         Row(
@@ -193,17 +197,18 @@ internal fun ReplaceColorProPanel(
     ) {
         BottomEditorHeader(
             title = "Renk Değiştir",
-            subtitle = "Hedef rengi HSL ile hassas dönüştür",
+            subtitle = "Tuvale dokunarak renk ve merkez seç",
             applyLabel = "Uygula",
             onClose = onClose,
             onApply = {
                 vm.applyReplaceColor(
                     s.rcColorHex, s.rcFuzziness, s.rcHue, s.rcSaturation, s.rcLightness,
                     s.rcLocalized, s.rcRange, s.rcSampleX, s.rcSampleY
-                )
-                s.resetReplaceColor(state.colorHex)
-                s.activePanel = BottomPanel.DOCK
-                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                ) {
+                    s.resetReplaceColor(state.colorHex)
+                    s.activePanel = BottomPanel.DOCK
+                    s.activeWorkspaceV2 = s.lastWorkspaceV2
+                }
             }
         )
         Row(
@@ -219,6 +224,13 @@ internal fun ReplaceColorProPanel(
                     .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.7f)), RoundedCornerShape(8.dp))
             )
             Text(s.rcColorHex.uppercase(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            if (s.rcSampleX >= 0f && s.rcSampleY >= 0f) {
+                Text(
+                    "(${s.rcSampleX.roundToInt()}, ${s.rcSampleY.roundToInt()})",
+                    color = Color(0xFF93C5FD),
+                    fontSize = 10.sp
+                )
+            }
             OutlinedButton(
                 onClick = {
                     s.rcColorHex = state.colorHex
@@ -284,7 +296,8 @@ internal fun MatchColorProPanel(
 ) {
     fun pushProxy() {
         vm.updateProxyMatchColor(
-            s.mcSourceLayerId, s.mcLuminance, s.mcIntensity, s.mcFade, s.mcNeutralize
+            s.mcSourceLayerId, s.mcLuminance, s.mcIntensity, s.mcFade, s.mcNeutralize,
+            s.mcUseSelectionInSource, s.mcUseSelectionInTarget
         )
     }
 
@@ -301,11 +314,13 @@ internal fun MatchColorProPanel(
             onClose = onClose,
             onApply = {
                 vm.applyMatchColor(
-                    s.mcSourceLayerId, s.mcLuminance, s.mcIntensity, s.mcFade, s.mcNeutralize
-                )
-                s.resetMatchColor()
-                s.activePanel = BottomPanel.DOCK
-                s.activeWorkspaceV2 = s.lastWorkspaceV2
+                    s.mcSourceLayerId, s.mcLuminance, s.mcIntensity, s.mcFade, s.mcNeutralize,
+                    s.mcUseSelectionInSource, s.mcUseSelectionInTarget
+                ) {
+                    s.resetMatchColor()
+                    s.activePanel = BottomPanel.DOCK
+                    s.activeWorkspaceV2 = s.lastWorkspaceV2
+                }
             }
         )
         Row(
@@ -316,9 +331,14 @@ internal fun MatchColorProPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             ProPill(
-                selected = s.mcSourceLayerId < 0L,
+                selected = s.mcSourceLayerId == -1L,
                 onClick = { s.mcSourceLayerId = -1L; pushProxy() },
                 label = { Text("Kendi / Nötrle", fontSize = 11.sp) }
+            )
+            ProPill(
+                selected = s.mcSourceLayerId == -2L,
+                onClick = { s.mcSourceLayerId = -2L; pushProxy() },
+                label = { Text("Birleşik Belge", fontSize = 11.sp) }
             )
             state.layers.filter { !it.isGroup && it.visible }.forEach { layer ->
                 val lid = layer.id.toLong()
@@ -359,6 +379,30 @@ internal fun MatchColorProPanel(
                     pushProxy()
                 }
             )
+        }
+        if (state.docInfo?.hasSelection == true) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Kaynakta Seçimi Kullan", color = Color(0xFFD8DCE8), fontSize = 11.sp)
+                Switch(
+                    checked = s.mcUseSelectionInSource,
+                    onCheckedChange = { s.mcUseSelectionInSource = it; pushProxy() }
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Hedefte Seçimi Kullan", color = Color(0xFFD8DCE8), fontSize = 11.sp)
+                Switch(
+                    checked = s.mcUseSelectionInTarget,
+                    onCheckedChange = { s.mcUseSelectionInTarget = it; pushProxy() }
+                )
+            }
         }
     }
 }
