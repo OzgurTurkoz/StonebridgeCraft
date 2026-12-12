@@ -380,7 +380,7 @@ internal fun MatchColorProPanel(
                 }
             )
         }
-        if (state.docInfo?.hasSelection == true) {
+        if (state.selectionBounds != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

@@ -451,7 +451,7 @@ internal object ToolRegistryV2 {
             keywords = listOf("equalize", "histogram eşitle", "kontrast", "otomatik"),
             pipeline = EnginePipeline.INSTANT_OP
         ) {
-            if (state.docInfo?.hasSelection == true) {
+            if (state.selectionBounds != null) {
                 s.showEqualizeSelectionDialog = true
             } else {
                 vm.applyEqualize(true)
