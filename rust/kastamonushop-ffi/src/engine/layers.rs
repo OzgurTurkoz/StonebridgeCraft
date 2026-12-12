@@ -1389,41 +1389,143 @@ impl KastamonuEngine {
     }
 
     pub fn merge_layer_down(&self) -> Result<Vec<LayerSummary>, EngineError> {
-        let mut guard = self.core.lock();
-        guard.live_stroke = None;
-        // Bake active layer styles (fx) on both the active layer and the layer directly beneath it
-        // before merging down so Drop Shadow / Glow / Stroke / Gradient Overlay never vanish on merge.
-        let pair_to_bake: Vec<LayerId> = guard
-            .session
-            .active()
-            .map(|ds| {
-                let doc = ds.doc();
-                let mut out = Vec::new();
-                if let Some(aid) = ds.active_layer() {
-                    if let Some(idx) = doc.layers.iter().position(|l| l.id == aid) {
-                        if (doc.layers[idx].effects.enabled && !doc.layers[idx].effects.items.is_empty()) {
-                            out.push(aid);
-                        }
-                        if idx > 0 && (doc.layers[idx - 1].effects.enabled && !doc.layers[idx - 1].effects.items.is_empty()) {
-                            out.push(doc.layers[idx - 1].id);
-                        }
+        fn find_siblings_and_index<'a>(layers: &'a [Layer], target: LayerId) -> Option<(&'a [Layer], usize)> {
+            if let Some(idx) = layers.iter().position(|l| l.id == target) {
+                return Some((layers, idx));
+            }
+            for layer in layers {
+                if let LayerContent::Group(grp) = &layer.content {
+                    if let Some(found) = find_siblings_and_index(&grp.children, target) {
+                        return Some(found);
                     }
                 }
-                out
-            })
-            .unwrap_or_default();
-        let orig_active = guard.session.active().and_then(|ds| ds.active_layer());
-        for lid in pair_to_bake {
-            guard.session.set_active_layer(Some(lid));
-            guard.session.execute("layer.rasterize.layerStyle", json!({})).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            }
+            None
         }
-        if let Some(aid) = orig_active {
-            guard.session.set_active_layer(Some(aid));
+
+        enum MergePlan {
+            ChainToBase {
+                base_id: LayerId,
+                base_has_fx: bool,
+                chain_ids: Vec<LayerId>,
+            },
+            Single {
+                orig_active: LayerId,
+                pair_to_bake: Vec<LayerId>,
+            },
         }
-        guard
-            .session
-            .execute("layer.mergeDown", json!({}))
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+
+        let plan = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let aid = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
+                detail: "no active layer".into(),
+            })?;
+            let doc = ds.doc();
+            let (siblings, idx) = find_siblings_and_index(&doc.layers, aid).ok_or_else(|| {
+                EngineError::CommandFailed {
+                    detail: "no active layer".into(),
+                }
+            })?;
+            if idx == 0 {
+                return Err(EngineError::CommandFailed {
+                    detail: "no layer below to merge into".into(),
+                });
+            }
+
+            let lower = &siblings[idx - 1];
+            let upper = &siblings[idx];
+            let lower_is_adj = matches!(lower.content, LayerContent::Adjustment(_));
+            let upper_is_adj = matches!(upper.content, LayerContent::Adjustment(_));
+
+            if lower_is_adj && upper_is_adj {
+                let base_idx = (0..idx)
+                    .rev()
+                    .find(|&i| !matches!(siblings[i].content, LayerContent::Adjustment(_)))
+                    .ok_or_else(|| EngineError::CommandFailed {
+                        detail: "adjustment_requires_pixel_base_below".into(),
+                    })?;
+                let base_id = siblings[base_idx].id;
+                let base_has_fx =
+                    siblings[base_idx].effects.enabled && !siblings[base_idx].effects.items.is_empty();
+                let chain_ids = (base_idx + 1..=idx).map(|i| siblings[i].id).collect();
+                MergePlan::ChainToBase {
+                    base_id,
+                    base_has_fx,
+                    chain_ids,
+                }
+            } else if lower_is_adj && !upper_is_adj {
+                return Err(EngineError::CommandFailed {
+                    detail: "cannot_merge_pixel_into_adjustment".into(),
+                });
+            } else {
+                let mut pair_to_bake = Vec::new();
+                if upper.effects.enabled && !upper.effects.items.is_empty() {
+                    pair_to_bake.push(aid);
+                }
+                if lower.effects.enabled && !lower.effects.items.is_empty() {
+                    pair_to_bake.push(lower.id);
+                }
+                MergePlan::Single {
+                    orig_active: aid,
+                    pair_to_bake,
+                }
+            }
+        };
+
+        let before_past = history_past_len(&guard.session);
+        match plan {
+            MergePlan::ChainToBase {
+                base_id,
+                base_has_fx,
+                chain_ids,
+            } => {
+                if base_has_fx {
+                    guard.session.set_active_layer(Some(base_id));
+                    if let Err(e) = guard.session.execute("layer.rasterize.layerStyle", json!({})) {
+                        rollback_history_to(&mut guard.session, before_past);
+                        return Err(EngineError::CommandFailed { detail: e.to_string() });
+                    }
+                }
+                for adj_id in chain_ids {
+                    guard.session.set_active_layer(Some(adj_id));
+                    if let Err(e) = guard.session.execute("layer.mergeDown", json!({})) {
+                        rollback_history_to(&mut guard.session, before_past);
+                        return Err(EngineError::CommandFailed { detail: e.to_string() });
+                    }
+                }
+                collapse_history_since(
+                    &mut guard.session,
+                    before_past,
+                    Some("Alt Katmanla Birleştir"),
+                );
+            }
+            MergePlan::Single {
+                orig_active,
+                pair_to_bake,
+            } => {
+                for lid in pair_to_bake {
+                    guard.session.set_active_layer(Some(lid));
+                    if let Err(e) = guard.session.execute("layer.rasterize.layerStyle", json!({})) {
+                        rollback_history_to(&mut guard.session, before_past);
+                        return Err(EngineError::CommandFailed { detail: e.to_string() });
+                    }
+                }
+                guard.session.set_active_layer(Some(orig_active));
+                if let Err(e) = guard.session.execute("layer.mergeDown", json!({})) {
+                    rollback_history_to(&mut guard.session, before_past);
+                    return Err(EngineError::CommandFailed { detail: e.to_string() });
+                }
+                collapse_history_since(
+                    &mut guard.session,
+                    before_past,
+                    Some("Alt Katmanla Birleştir"),
+                );
+            }
+        }
+
         guard.mark_full_dirty();
         drop(guard);
         self.get_layers()

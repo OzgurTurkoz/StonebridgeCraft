@@ -626,6 +626,7 @@ fun EditorViewModel.mergeLayerDown() {
             val info = engine.getDocumentInfo()
             _uiState.update { it.copy(docInfo = info, layers = layers) }
             NativeSurfaceBridge.nativeRenderFrame()
+            refreshLayerThumbnails()
             showStatus("Alt katmanla birleştirildi", 1600L)
         }.onFailure { err -> showStatus("Birleştirilemedi: ${translateEngineErrorTr(err)}", 2600L) }
     }

@@ -234,8 +234,19 @@ internal fun BoxScope.StudioLayerDrawer(
                                 IconButton(onClick = { vm.duplicateActiveLayer() }, modifier = Modifier.size(44.dp)) {
                                     Icon(Icons.Default.ContentCopy, contentDescription = "Çoğalt", tint = Color.White, modifier = Modifier.size(17.dp))
                                 }
-                                IconButton(onClick = { vm.mergeLayerDown() }, modifier = Modifier.size(44.dp)) {
-                                    Icon(Icons.Default.MergeType, contentDescription = "Birleştir", tint = Color.White, modifier = Modifier.size(18.dp))
+                                val activeIdx = state.layers.indexOfFirst { it.isActive }
+                                val canMergeDown = activeIdx in 0 until state.layers.lastIndex
+                                IconButton(
+                                    onClick = { vm.mergeLayerDown() },
+                                    enabled = canMergeDown,
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.MergeType,
+                                        contentDescription = "Birleştir",
+                                        tint = if (canMergeDown) Color.White else Color.White.copy(alpha = 0.35f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
 

@@ -859,6 +859,12 @@ class EditorViewModel : ViewModel() {
                 "Aktif katman veya seçili alan boş. Çözüm: İçeriği olan bir katman seçin ya da önce tuvale bir şey çizin."
             "no active document" in lo || "no document" in lo ->
                 "Açık bir proje bulunamadı. Çözüm: Ana ekrandan yeni bir tuval açın veya galeriden fotoğraf yükleyin."
+            "no layer below" in lo ->
+                "Altta birleştirilecek katman yok. Çözüm: Üstteki bir katmanı seçip tekrar deneyin."
+            "adjustment_requires_pixel_base_below" in lo ->
+                "Ayarlama katmanlarını birleştirmek için altlarında bir görüntü katmanı gerekir."
+            "cannot_merge_pixel_into_adjustment" in lo ->
+                "Bu katman doğrudan ayarlama katmanıyla birleştirilemez. Önce alttaki ayarlama katmanını görüntüye birleştirin."
             "no active layer" in lo || "no layer" in lo ->
                 "Aktif katman seçili değil. Çözüm: Üstteki Katmanlar düğmesinden düzenlemek istediğiniz katmana dokunun."
             "transparent" in lo || "alpha" in lo || "opaque" in lo ->

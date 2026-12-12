@@ -1517,3 +1517,143 @@ fn test_v310_mirror_respects_single_vs_all_layers_in_proxy_and_commit() {
     let br_all = flat_all.px[24 * w + 48];
     assert!(br_all[2] > 0.7 && br_all[0] < 0.3, "all-layers commit must mirror background to blue, got {:?}", br_all);
 }
+
+#[test]
+fn test_v324_merge_down_adjustment_chain_preserves_exact_pixels_and_single_undo() {
+    let eng = test_engine();
+    eng.new_document("adj_chain".into(), 64, 64).expect("new_document");
+    let w = 64usize;
+    let h = 64usize;
+    let bg_id = eng.get_layers().expect("layers")[0].id;
+    {
+        let mut g = eng.core.lock();
+        g.session.edit("fill_pattern", |doc, _| {
+            if let Some(l) = doc.layer_mut(LayerId(bg_id)) {
+                if let LayerContent::Raster(surf) = &mut l.content {
+                    let rect = Rect::new(0, 0, w as i32, h as i32);
+                    let mut buf = vec![0.0f32; w * h * 4];
+                    for y in 0..h {
+                        for x in 0..w {
+                            let idx = (y * w + x) * 4;
+                            buf[idx] = x as f32 / (w - 1) as f32;
+                            buf[idx + 1] = y as f32 / (h - 1) as f32;
+                            buf[idx + 2] = 0.25 + 0.5 * (((x + y) % 16) as f32 / 15.0);
+                            buf[idx + 3] = 1.0;
+                        }
+                    }
+                    surf.write_region_par(rect, &buf);
+                }
+            }
+            Ok(())
+        }).expect("fill_pattern");
+    }
+    let raw_bg = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().expect("doc").as_ref()).px.clone()
+    };
+
+    eng.apply_adjustment_once(
+        "curves".into(),
+        r#"{"points":[[0,0],[64,32],[128,168],[192,224],[255,255]]}"#.into(),
+    )
+    .expect("curves adjustment");
+    eng.apply_adjustment_once(
+        "levels".into(),
+        r#"{"inBlack":18,"gamma":1.25,"inWhite":225,"outBlack":12,"outWhite":242}"#.into(),
+    )
+    .expect("levels adjustment");
+
+    assert_eq!(eng.get_layers().expect("layers").len(), 3);
+    let before = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().expect("doc").as_ref()).px.clone()
+    };
+    let max_adj_delta = before
+        .iter()
+        .zip(raw_bg.iter())
+        .flat_map(|(a, b)| (0..3).map(move |c| (a[c] - b[c]).abs()))
+        .fold(0.0f32, f32::max);
+    assert!(
+        max_adj_delta > 0.05,
+        "adjustments must visibly modify pixels before merge, delta={}",
+        max_adj_delta
+    );
+
+    let merged = eng.merge_layer_down().expect("chain-to-base merge_layer_down");
+    assert_eq!(merged.len(), 1, "all adjustments must bake cleanly into base layer");
+
+    let after = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().expect("doc").as_ref()).px.clone()
+    };
+    assert_eq!(after.len(), before.len());
+    let max_diff = after
+        .iter()
+        .zip(before.iter())
+        .flat_map(|(a, b)| (0..4).map(move |c| (a[c] - b[c]).abs()))
+        .fold(0.0f32, f32::max);
+    assert!(
+        max_diff <= (1.0 / 255.0) + 1e-4,
+        "merged pixels must match pre-merge composite (max_diff={})",
+        max_diff
+    );
+
+    eng.undo().expect("single undo");
+    assert_eq!(
+        eng.get_layers().expect("layers after undo").len(),
+        3,
+        "single undo must restore all 3 layers"
+    );
+}
+
+#[test]
+fn test_v324_merge_down_only_adjustments_without_pixel_base_fails_safely() {
+    let eng = test_engine();
+    eng.new_document("only_adj".into(), 64, 64).expect("new_document");
+    eng.apply_adjustment_once(
+        "curves".into(),
+        r#"{"points":[[0,0],[128,160],[255,255]]}"#.into(),
+    )
+    .expect("curves");
+    eng.apply_adjustment_once(
+        "levels".into(),
+        r#"{"inBlack":10,"gamma":1.1,"inWhite":240,"outBlack":0,"outWhite":255}"#.into(),
+    )
+    .expect("levels");
+    {
+        let mut g = eng.core.lock();
+        g.session.edit("remove_bg", |doc, _| {
+            doc.layers.remove(0);
+            Ok(())
+        })
+        .expect("remove bg");
+    }
+    assert_eq!(eng.get_layers().expect("layers").len(), 2);
+    let err = eng.merge_layer_down().expect_err("must reject adjustment-only stack");
+    let msg = format!("{:?}", err);
+    assert!(
+        msg.contains("adjustment_requires_pixel_base_below"),
+        "unexpected error: {}",
+        msg
+    );
+    assert_eq!(
+        eng.get_layers().expect("layers unchanged").len(),
+        2,
+        "no layer may be deleted on error"
+    );
+}
+
+#[test]
+fn test_v324_merge_down_bottom_layer_returns_no_layer_below() {
+    let eng = test_engine();
+    eng.new_document("bottom_only".into(), 64, 64).expect("new_document");
+    assert_eq!(eng.get_layers().expect("layers").len(), 1);
+    let err = eng.merge_layer_down().expect_err("must fail on bottom layer");
+    let msg = format!("{:?}", err);
+    assert!(
+        msg.contains("no layer below"),
+        "expected 'no layer below', got: {}",
+        msg
+    );
+    assert_eq!(eng.get_layers().expect("layers unchanged").len(), 1);
+}
