@@ -1295,13 +1295,20 @@ impl KastamonuEngine {
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let scaled_r = (radius.clamp(0.0, 80.0) * proxy.scale).clamp(0.0, 60.0);
         if scaled_r >= 0.5 {
-            execute_filter_cmd_with_target(
+            if let Err(err) = execute_filter_cmd_with_target(
                 &mut ps,
                 all_layers,
                 "filter.blur.gaussianBlur",
                 json!({ "radius": scaled_r as f64 }),
                 None,
-            )?;
+            ) {
+                proxy.session = ps;
+                guard.mark_full_dirty();
+                if matches!(&err, EngineError::CommandFailed { detail } if detail.contains("gizli")) {
+                    return Ok(());
+                }
+                return Err(err);
+            }
         }
         proxy.session = ps;
         guard.mark_full_dirty();

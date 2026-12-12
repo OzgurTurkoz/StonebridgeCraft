@@ -1576,9 +1576,11 @@ fn match_color_all_layers_preserves_source_layer_across_loop() {
     eng.open_rgba_bytes("mc_all.png".into(), w as u32, h as u32, blue_rgba).unwrap();
     let layer1_blue = eng.get_layers().unwrap()[0].id;
 
-    eng.add_solid_color_layer("#DC4038".into()).unwrap();
+    eng.add_layer("Red".into()).unwrap();
+    eng.core.lock().session.execute("edit.fill", json!({"contents": "color", "color": "#DC4038"})).unwrap();
     let layer2_red = eng.get_layers().unwrap().into_iter().find(|l| l.id != layer1_blue).unwrap().id;
-    eng.add_solid_color_layer("#38C850".into()).unwrap();
+    eng.add_layer("Green".into()).unwrap();
+    eng.core.lock().session.execute("edit.fill", json!({"contents": "color", "color": "#38C850"})).unwrap();
     let layer3_green = eng
         .get_layers()
         .unwrap()
