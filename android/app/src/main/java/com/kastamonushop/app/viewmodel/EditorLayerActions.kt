@@ -761,6 +761,7 @@ fun EditorViewModel.newBlankCanvas(width: Int = 2048, height: Int = 2048, title:
                     fitCameraSignal = it.fitCameraSignal + 1
                 )
             }
+            invalidateFilterThumbCache()
         }.onFailure { err -> showStatus(translateEngineErrorTr(err), 3000L) }
     }
 }

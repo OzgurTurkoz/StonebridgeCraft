@@ -863,6 +863,8 @@ internal fun QuickEffectsProPanel(
             onApply = {
                 if (s.quickEffectSelectedId == "original") {
                     vm.endProxyPreview()
+                    s.panelHasUnsavedEdits = false
+                    s.resetQuickEffects()
                     s.activePanel = BottomPanel.DOCK
                     s.activeWorkspaceV2 = s.lastWorkspaceV2
                 } else {
@@ -904,6 +906,9 @@ internal fun QuickEffectsProPanel(
                         .clickable {
                             s.quickEffectSelectedId = id
                             s.quickEffectSelectedLabel = lbl
+                            if (id == "original") {
+                                s.panelHasUnsavedEdits = false
+                            }
                             vm.updateProxyQuickFilterV2(id, markDirty = id != "original")
                         },
                     horizontalAlignment = Alignment.CenterHorizontally

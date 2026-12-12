@@ -1876,6 +1876,7 @@ fun EditorViewModel.openPcraftFile(file: File) {
                         fitCameraSignal = it.fitCameraSignal + 1
                     )
                 }
+                invalidateFilterThumbCache()
             }.onFailure { err ->
                 showStatus("Proje açılamadı: ${translateEngineErrorTr(err)}", 3200L)
             }
@@ -1958,6 +1959,7 @@ fun EditorViewModel.openSavedPhoto(item: SavedPhotoItem) {
                         fitCameraSignal = it.fitCameraSignal + 1
                     )
                 }
+                invalidateFilterThumbCache()
                 showStatus("Açıldı: ${item.displayName}", 2000L)
             }.onFailure { err ->
                 showStatus("Açma hatası: ${translateEngineErrorTr(err)}", 4500L)
@@ -2044,6 +2046,7 @@ fun EditorViewModel.openDocumentFromUri(resolver: ContentResolver, uri: Uri, asL
                     fitCameraSignal = if (asLayer) it.fitCameraSignal else it.fitCameraSignal + 1
                 )
             }
+            invalidateFilterThumbCache()
             val suffix = if (downscaledNote) " · bellek koruması" else ""
             showStatus("Açıldı: ${info.name} (${info.width}×${info.height}$suffix)", 2400L)
         }.onFailure { err ->

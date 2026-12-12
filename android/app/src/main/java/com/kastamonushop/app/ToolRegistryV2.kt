@@ -28,7 +28,6 @@ import com.kastamonushop.app.viewmodel.setColorBlindnessProofPro
 import com.kastamonushop.app.viewmodel.smartPortraitBlur
 import com.kastamonushop.app.viewmodel.applyDesaturate
 import com.kastamonushop.app.viewmodel.applyEqualize
-import com.kastamonushop.app.viewmodel.loadQuickEffectThumbs
 import com.kastamonushop.app.viewmodel.convertForSmartFilters
 import com.kastamonushop.app.viewmodel.toggleInvert
 import com.kastamonushop.app.viewmodel.updateProxyMatchColor
@@ -2187,7 +2186,6 @@ internal object ToolRegistryV2 {
             vm.setTool(ActiveTool.NONE)
             s.resetQuickEffects()
             vm.beginProxyPreview()
-            vm.loadQuickEffectThumbs()
             s.activePanel = BottomPanel.QUICK_EFFECTS_EDIT
         }
     )

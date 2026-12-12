@@ -357,6 +357,8 @@ class EditorViewModel : ViewModel() {
 
     @InternalEditorVmApi internal val _quickEffectThumbs = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
 
+    @InternalEditorVmApi internal var quickEffectThumbsJob: Job? = null
+
     val quickEffectThumbs: StateFlow<Map<String, ImageBitmap>> = _quickEffectThumbs.asStateFlow()
 
     data class StudioFontOption(
@@ -405,6 +407,17 @@ class EditorViewModel : ViewModel() {
 
     @InternalEditorVmApi internal val filterThumbCache = object : LinkedHashMap<String, ImageBitmap>(48, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean = size > 48
+    }
+
+    @InternalEditorVmApi internal val filterThumbRevision = java.util.concurrent.atomic.AtomicLong(0L)
+
+    @InternalEditorVmApi internal fun invalidateFilterThumbCache() {
+        filterThumbRevision.incrementAndGet()
+        synchronized(filterThumbCache) {
+            filterThumbCache.clear()
+        }
+        quickEffectThumbsJob?.cancel()
+        _quickEffectThumbs.value = emptyMap()
     }
 
     private val pendingLambdaProxy = AtomicReference<Pair<Long, () -> Unit>?>(null)
@@ -466,10 +479,16 @@ class EditorViewModel : ViewModel() {
 
     fun setLayersDrawerOpen(open: Boolean) {
         layersDrawerOpen = open
-        if (open) refreshLayerThumbnails(force = false)
+        if (open) refreshLayerThumbnails(force = false, invalidateFilterThumbs = false)
     }
 
-    fun refreshLayerThumbnails(force: Boolean = false) {
+    fun refreshLayerThumbnails(
+        force: Boolean = false,
+        invalidateFilterThumbs: Boolean = true
+    ) {
+        if (invalidateFilterThumbs) {
+            invalidateFilterThumbCache()
+        }
         if (!force && !layersDrawerOpen) return
         if (!thumbRefreshScheduled.compareAndSet(false, true)) return
         paintExecutor.execute {

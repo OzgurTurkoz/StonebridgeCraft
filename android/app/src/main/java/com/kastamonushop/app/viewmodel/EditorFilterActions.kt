@@ -10,6 +10,7 @@ import com.kastamonushop.app.bridge.NativeSurfaceBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.ImageBitmap
 import uniffi.kastamonushop_ffi.AutoLevelsResult
@@ -268,7 +269,8 @@ fun EditorViewModel.computeAutoLevels(onResult: (AutoLevelsResult) -> Unit) {
 
 suspend fun EditorViewModel.loadFilterProThumbnail(cmdId: String, paramsJson: String = "{}"): ImageBitmap? {
     val doc = _uiState.value.docInfo ?: return null
-    val key = "${doc.name}_${doc.width}x${doc.height}_${doc.layerCount}_${cmdId}_${paramsJson}"
+    val rev = filterThumbRevision.get()
+    val key = "${rev}_${doc.name}_${doc.width}x${doc.height}_${doc.layerCount}_${cmdId}_${paramsJson}"
     synchronized(filterThumbCache) {
         filterThumbCache[key]?.let { return it }
     }
@@ -288,8 +290,10 @@ suspend fun EditorViewModel.loadFilterProThumbnail(cmdId: String, paramsJson: St
                 pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
             }
             val bmp = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
-            synchronized(filterThumbCache) {
-                filterThumbCache[key] = bmp
+            if (filterThumbRevision.get() == rev) {
+                synchronized(filterThumbCache) {
+                    filterThumbCache[key] = bmp
+                }
             }
             bmp
         }.getOrNull()
@@ -884,6 +888,7 @@ fun EditorViewModel.commitLiveAdjustment(labelTr: String) {
             val layers = engine.getLayers()
             _uiState.update { it.copy(docInfo = info, layers = layers) }
             NativeSurfaceBridge.nativeRenderFrame()
+            invalidateFilterThumbCache()
             showStatus("$labelTr uygulandı", 2000L)
         }.onFailure { err -> showStatus(translateEngineErrorTr(err), 3000L) }
     }
@@ -931,6 +936,7 @@ fun EditorViewModel.commitLiveFilter(labelTr: String) {
             val layers = engine.getLayers()
             _uiState.update { it.copy(docInfo = info, layers = layers) }
             NativeSurfaceBridge.nativeRenderFrame()
+            invalidateFilterThumbCache()
             showStatus("$labelTr uygulandı", 2000L)
         }.onFailure { err ->
             showStatus("$labelTr hatası: ${translateEngineErrorTr(err)}", 3500L)
@@ -1885,15 +1891,18 @@ private val QUICK_EFFECT_THUMB_IDS = listOf(
 )
 
 fun EditorViewModel.loadQuickEffectThumbs() {
-    viewModelScope.launch(Dispatchers.Default) {
+    quickEffectThumbsJob?.cancel()
+    quickEffectThumbsJob = viewModelScope.launch(Dispatchers.Default) {
         val out = LinkedHashMap<String, ImageBitmap>(QUICK_EFFECT_THUMB_IDS.size)
         for (cmdId in QUICK_EFFECT_THUMB_IDS) {
+            ensureActive()
             val bmp = loadFilterProThumbnail(cmdId, "{}")
+            ensureActive()
             if (bmp != null) {
                 out[cmdId] = bmp
+                _quickEffectThumbs.value = LinkedHashMap(out)
             }
         }
-        _quickEffectThumbs.value = out
     }
 }
 
