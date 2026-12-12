@@ -1,15 +1,21 @@
 package com.kastamonushop.app
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -19,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -53,6 +61,8 @@ import com.kastamonushop.app.viewmodel.updateProxyDisplace
 import com.kastamonushop.app.viewmodel.updateProxyHsbHsl
 import com.kastamonushop.app.viewmodel.updateProxyMezzotint
 import com.kastamonushop.app.viewmodel.updateProxyMorphFilter
+import com.kastamonushop.app.viewmodel.loadQuickEffectThumbs
+import com.kastamonushop.app.viewmodel.updateProxyQuickFilterV2
 import com.kastamonushop.app.viewmodel.updateProxySmartBlur
 import kotlin.math.roundToInt
 
@@ -795,6 +805,141 @@ internal fun MezzotintVideoProPanel(
                             }
                         }
                     ) { Text("NTSC Renkleri", fontSize = 10.sp) }
+                }
+            }
+        }
+    }
+}
+
+private val QUICK_EFFECTS_SHARPEN_BLUR = listOf(
+    "filter.sharpen.sharpen" to "Keskinleştir",
+    "filter.sharpen.sharpenMore" to "Daha Keskin",
+    "filter.sharpen.sharpenEdges" to "Kenar Keskin",
+    "filter.blur.blur" to "Bulanıklaştır",
+    "filter.blur.blurMore" to "Daha Bulanık",
+    "filter.blur.average" to "Ortalama"
+)
+
+private val QUICK_EFFECTS_STYLIZE_VIDEO = listOf(
+    "filter.pixelate.facet" to "Faset",
+    "filter.pixelate.fragment" to "Parçala",
+    "filter.noise.despeckle" to "Leke Gider",
+    "filter.video.ntscColors" to "NTSC"
+)
+
+@Composable
+internal fun QuickEffectsProPanel(
+    vm: EditorViewModel,
+    s: StudioSessionState,
+    onClose: () -> Unit
+) {
+    var categoryTab by remember { mutableIntStateOf(0) }
+    val thumbs by vm.quickEffectThumbs.collectAsState()
+
+    LaunchedEffect(Unit) {
+        vm.loadQuickEffectThumbs()
+    }
+
+    val visibleItems = remember(categoryTab) {
+        val base = listOf("original" to "Orijinal")
+        when (categoryTab) {
+            1 -> base + QUICK_EFFECTS_SHARPEN_BLUR
+            2 -> base + QUICK_EFFECTS_STYLIZE_VIDEO
+            else -> base + QUICK_EFFECTS_SHARPEN_BLUR + QUICK_EFFECTS_STYLIZE_VIDEO
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        BottomEditorHeader(
+            title = "Hızlı Efektler",
+            subtitle = "Keskinleştir, Bulanıklaştır, Faset, Parçala, Leke Gider, NTSC",
+            applyLabel = "Uygula",
+            onClose = onClose,
+            onApply = {
+                if (s.quickEffectSelectedId == "original") {
+                    vm.endProxyPreview()
+                    s.activePanel = BottomPanel.DOCK
+                    s.activeWorkspaceV2 = s.lastWorkspaceV2
+                } else {
+                    vm.applyQuickFilterV2(s.quickEffectSelectedId, s.quickEffectSelectedLabel) {
+                        s.resetQuickEffects()
+                        s.activePanel = BottomPanel.DOCK
+                        s.activeWorkspaceV2 = s.lastWorkspaceV2
+                    }
+                }
+            }
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(
+                0 to "Tümü",
+                1 to "Keskin & Bulanık",
+                2 to "Stilize & Video"
+            ).forEach { (idx, lbl) ->
+                ProPill(
+                    selected = categoryTab == idx,
+                    onClick = { categoryTab = idx },
+                    label = { Text(lbl, fontSize = 11.sp) }
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            visibleItems.forEach { (id, lbl) ->
+                val isSel = s.quickEffectSelectedId == id
+                val selGold = Color(0xFFF5B700)
+                Column(
+                    modifier = Modifier
+                        .width(64.dp)
+                        .clickable {
+                            s.quickEffectSelectedId = id
+                            s.quickEffectSelectedLabel = lbl
+                            vm.updateProxyQuickFilterV2(id, markDirty = id != "original")
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF2A2C36))
+                            .border(
+                                width = if (isSel) 2.dp else 1.dp,
+                                color = if (isSel) selGold else Color(0xFF3E4150),
+                                shape = RoundedCornerShape(10.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val bmp = thumbs[id]
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = lbl,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(lbl.take(2), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = lbl,
+                        color = if (isSel) selGold else Color(0xFFD0D4E0),
+                        fontSize = 10.sp,
+                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
+                    )
                 }
             }
         }

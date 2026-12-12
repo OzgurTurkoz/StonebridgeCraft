@@ -413,6 +413,8 @@ internal class StudioSessionState {
     var hsbRowOrder by mutableStateOf("hsl")
     var deinterlaceEliminate by mutableStateOf("evenFields")
     var deinterlaceCreateBy by mutableStateOf("interpolation")
+    var quickEffectSelectedId by mutableStateOf("original")
+    var quickEffectSelectedLabel by mutableStateOf("Orijinal")
 
     fun resetSmartBlur() {
         smartBlurRadius = 3f; smartBlurThreshold = 25f; smartBlurQuality = "medium"; smartBlurMode = "normal"
@@ -441,6 +443,11 @@ internal class StudioSessionState {
         mezzoVideoTab = tab; mezzotintType = "fineDots"; mezzotintSeed = 1
         hsbInputMode = "rgb"; hsbRowOrder = "hsl"
         deinterlaceEliminate = "evenFields"; deinterlaceCreateBy = "interpolation"
+    }
+
+    fun resetQuickEffects() {
+        quickEffectSelectedId = "original"
+        quickEffectSelectedLabel = "Orijinal"
     }
     // v1.6.0 Per-channel R/G/B Curves states
     var curveChannelIdx by mutableIntStateOf(0) // 0=RGB, 1=R, 2=G, 3=B

@@ -1295,43 +1295,49 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(s.activePanel, cv) {
-                            detectDragGestures(
-                                onDragStart = { offset ->
-                                    val pt = cv.screenToDoc(offset.x, offset.y)
-                                    dragStartDoc = pt
-                                    dragCurrentDoc = pt
-                                },
-                                onDrag = { change, _ ->
-                                    change.consume()
-                                    dragCurrentDoc = cv.screenToDoc(change.position.x, change.position.y)
-                                },
-                                onDragCancel = {
-                                    dragStartDoc = null
-                                    dragCurrentDoc = null
-                                },
-                                onDragEnd = {
-                                    val a = dragStartDoc
-                                    val b = dragCurrentDoc
-                                    dragStartDoc = null
-                                    dragCurrentDoc = null
-                                    if (a != null && b != null) {
-                                        val dist = hypot((b.first - a.first).toDouble(), (b.second - a.second).toDouble())
-                                        if (dist >= 8.0) {
-                                            val nextXy = s.awaConstraintsXy + listOf(a.first, a.second, b.first, b.second)
-                                            val nextOrient = s.awaConstraintOrientations + s.awaActiveOrientation
-                                            s.awaConstraintsXy = nextXy
-                                            s.awaConstraintOrientations = nextOrient
-                                            vm.updateProxyAdaptiveWideAngle(
-                                                s.awaModel, s.awaFocalLength, s.awaCropFactor, s.awaScale,
-                                                nextXy, nextOrient,
-                                                markDirty = true
-                                            )
+                        .then(
+                            if (!s.singleFingerPanMode) {
+                                Modifier.pointerInput(s.activePanel, cv) {
+                                    detectDragGestures(
+                                        onDragStart = { offset ->
+                                            val pt = cv.screenToDoc(offset.x, offset.y)
+                                            dragStartDoc = pt
+                                            dragCurrentDoc = pt
+                                        },
+                                        onDrag = { change, _ ->
+                                            change.consume()
+                                            dragCurrentDoc = cv.screenToDoc(change.position.x, change.position.y)
+                                        },
+                                        onDragCancel = {
+                                            dragStartDoc = null
+                                            dragCurrentDoc = null
+                                        },
+                                        onDragEnd = {
+                                            val a = dragStartDoc
+                                            val b = dragCurrentDoc
+                                            dragStartDoc = null
+                                            dragCurrentDoc = null
+                                            if (a != null && b != null) {
+                                                val dist = hypot((b.first - a.first).toDouble(), (b.second - a.second).toDouble())
+                                                if (dist >= 8.0) {
+                                                    val nextXy = s.awaConstraintsXy + listOf(a.first, a.second, b.first, b.second)
+                                                    val nextOrient = s.awaConstraintOrientations + s.awaActiveOrientation
+                                                    s.awaConstraintsXy = nextXy
+                                                    s.awaConstraintOrientations = nextOrient
+                                                    vm.updateProxyAdaptiveWideAngle(
+                                                        s.awaModel, s.awaFocalLength, s.awaCropFactor, s.awaScale,
+                                                        nextXy, nextOrient,
+                                                        markDirty = true
+                                                    )
+                                                }
+                                            }
                                         }
-                                    }
+                                    )
                                 }
-                            )
-                        }
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     val _camTick = s.cameraTick
                     val lineColorFor: (String) -> Color = { orient ->

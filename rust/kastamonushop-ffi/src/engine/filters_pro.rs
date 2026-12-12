@@ -466,24 +466,37 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub fn apply_quick_filter_v2(&self, filter_id: String) -> Result<DocumentInfo, EngineError> {
-        let label = match filter_id.as_str() {
-            "filter.blur.average" => "Ortalama Bulanıklık",
-            "filter.blur.blur" => "Bulanıklaştır",
-            "filter.blur.blurMore" => "Daha Fazla Bulanıklaştır",
-            "filter.sharpen.sharpen" => "Keskinleştir",
-            "filter.sharpen.sharpenMore" => "Daha Fazla Keskinleştir",
-            "filter.sharpen.sharpenEdges" => "Kenarları Keskinleştir",
-            "filter.pixelate.facet" => "Faset",
-            "filter.pixelate.fragment" => "Parçala",
-            "filter.noise.despeckle" => "Leke Gider",
-            "filter.video.ntscColors" => "NTSC Renkleri",
-            _ => {
-                return Err(EngineError::InvalidParams {
-                    detail: format!("Desteklenmeyen hızlı filtre: {filter_id}"),
-                });
-            }
+    pub fn update_proxy_quick_filter_v2(&self, filter_id: String) -> Result<(), EngineError> {
+        let trimmed = filter_id.trim();
+        let is_original = trimmed.is_empty() || trimmed == "original";
+        if !is_original && quick_filter_v2_label(trimmed).is_none() {
+            return Err(EngineError::InvalidParams {
+                detail: format!("Desteklenmeyen hızlı filtre: {filter_id}"),
+            });
+        }
+        let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
+        guard.dismiss_compare();
+        ensure_proxy_preview_locked(&mut guard)?;
+        let Some(proxy) = guard.proxy_preview.as_mut() else {
+            return Ok(());
         };
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        if !is_original {
+            execute_filter_cmd_with_target(&mut ps, all_layers, trimmed, json!({}), None)?;
+        }
+        proxy.session = ps;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_quick_filter_v2(&self, filter_id: String) -> Result<DocumentInfo, EngineError> {
+        let label = quick_filter_v2_label(filter_id.as_str()).ok_or_else(|| {
+            EngineError::InvalidParams {
+                detail: format!("Desteklenmeyen hızlı filtre: {filter_id}"),
+            }
+        })?;
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.proxy_preview = None;
@@ -1049,5 +1062,21 @@ fn normalize_mezzotint_type(raw: &str) -> &'static str {
         "mediumStrokes" => "mediumStrokes",
         "longStrokes" => "longStrokes",
         _ => "fineDots",
+    }
+}
+
+fn quick_filter_v2_label(filter_id: &str) -> Option<&'static str> {
+    match filter_id {
+        "filter.blur.average" => Some("Ortalama Bulanıklık"),
+        "filter.blur.blur" => Some("Bulanıklaştır"),
+        "filter.blur.blurMore" => Some("Daha Fazla Bulanıklaştır"),
+        "filter.sharpen.sharpen" => Some("Keskinleştir"),
+        "filter.sharpen.sharpenMore" => Some("Daha Fazla Keskinleştir"),
+        "filter.sharpen.sharpenEdges" => Some("Kenarları Keskinleştir"),
+        "filter.pixelate.facet" => Some("Faset"),
+        "filter.pixelate.fragment" => Some("Parçala"),
+        "filter.noise.despeckle" => Some("Leke Gider"),
+        "filter.video.ntscColors" => Some("NTSC Renkleri"),
+        _ => None,
     }
 }

@@ -28,7 +28,7 @@ import com.kastamonushop.app.viewmodel.setColorBlindnessProofPro
 import com.kastamonushop.app.viewmodel.smartPortraitBlur
 import com.kastamonushop.app.viewmodel.applyDesaturate
 import com.kastamonushop.app.viewmodel.applyEqualize
-import com.kastamonushop.app.viewmodel.applyQuickFilterV2
+import com.kastamonushop.app.viewmodel.loadQuickEffectThumbs
 import com.kastamonushop.app.viewmodel.convertForSmartFilters
 import com.kastamonushop.app.viewmodel.toggleInvert
 import com.kastamonushop.app.viewmodel.updateProxyMatchColor
@@ -2171,114 +2171,24 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.MEZZOTINT_VIDEO_EDIT
         },
         StudioToolSpec(
-            id = "quick_filter_average",
-            title = "Ortalama Bulanıklık",
+            id = "quick_effects_strip",
+            title = "Hızlı Efektler",
             workspace = StudioWorkspace.STUDIO,
             group = "Filtre & Bulanıklık",
-            icon = Icons.Default.BlurLinear,
-            keywords = listOf("ortalama", "average", "bulanık", "tek renk"),
-            pipeline = EnginePipeline.INSTANT_OP
+            icon = Icons.Default.AutoFixHigh,
+            keywords = listOf(
+                "hızlı", "efekt", "keskinleştir", "sharpen", "daha keskin", "kenar keskin",
+                "bulanık", "bulanıklaştır", "blur", "daha bulanık", "ortalama", "average",
+                "faset", "facet", "parçala", "fragment", "leke", "leke gider", "despeckle",
+                "ntsc", "video", "yayın"
+            ),
+            pipeline = EnginePipeline.COALESCED_PROXY
         ) {
-            vm.applyQuickFilterV2("filter.blur.average", "Ortalama Bulanıklık")
-        },
-        StudioToolSpec(
-            id = "quick_filter_blur",
-            title = "Hızlı Bulanıklaştır",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Filtre & Bulanıklık",
-            icon = Icons.Default.BlurCircular,
-            keywords = listOf("bulanıklaştır", "blur", "hafif yumuşat"),
-            pipeline = EnginePipeline.INSTANT_OP
-        ) {
-            vm.applyQuickFilterV2("filter.blur.blur", "Bulanıklaştır")
-        },
-        StudioToolSpec(
-            id = "quick_filter_blur_more",
-            title = "Daha Fazla Bulanıklaştır",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Filtre & Bulanıklık",
-            icon = Icons.Default.BlurOn,
-            keywords = listOf("daha fazla bulanıklaştır", "blur more", "güçlü yumuşat"),
-            pipeline = EnginePipeline.INSTANT_OP
-        ) {
-            vm.applyQuickFilterV2("filter.blur.blurMore", "Daha Fazla Bulanıklaştır")
-        },
-        StudioToolSpec(
-            id = "quick_filter_sharpen",
-            title = "Hızlı Keskinleştir",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Filtre & Bulanıklık",
-            icon = Icons.Default.Details,
-            keywords = listOf("keskinleştir", "sharpen", "netleştir"),
-            pipeline = EnginePipeline.INSTANT_OP
-        ) {
-            vm.applyQuickFilterV2("filter.sharpen.sharpen", "Keskinleştir")
-        },
-        StudioToolSpec(
-            id = "quick_filter_sharpen_more",
-            title = "Daha Fazla Keskinleştir",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Filtre & Bulanıklık",
-            icon = Icons.Default.Details,
-            keywords = listOf("daha fazla keskinleştir", "sharpen more", "güçlü netleştir"),
-            pipeline = EnginePipeline.INSTANT_OP
-        ) {
-            vm.applyQuickFilterV2("filter.sharpen.sharpenMore", "Daha Fazla Keskinleştir")
-        },
-        StudioToolSpec(
-            id = "quick_filter_sharpen_edges",
-            title = "Kenarları Keskinleştir",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Filtre & Bulanıklık",
-            icon = Icons.Default.FilterCenterFocus,
-            keywords = listOf("kenarları keskinleştir", "sharpen edges", "kontur netleştir"),
-            pipeline = EnginePipeline.INSTANT_OP
-        ) {
-            vm.applyQuickFilterV2("filter.sharpen.sharpenEdges", "Kenarları Keskinleştir")
-        },
-        StudioToolSpec(
-            id = "quick_filter_facet",
-            title = "Faset (Facet)",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Filtre & Bulanıklık",
-            icon = Icons.Default.Hexagon,
-            keywords = listOf("faset", "facet", "kristal", "boya", "piksel"),
-            pipeline = EnginePipeline.INSTANT_OP
-        ) {
-            vm.applyQuickFilterV2("filter.pixelate.facet", "Faset")
-        },
-        StudioToolSpec(
-            id = "quick_filter_fragment",
-            title = "Parçala (Fragment)",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Filtre & Bulanıklık",
-            icon = Icons.Default.BrokenImage,
-            keywords = listOf("parçala", "fragment", "çift görüntü", "piksel"),
-            pipeline = EnginePipeline.INSTANT_OP
-        ) {
-            vm.applyQuickFilterV2("filter.pixelate.fragment", "Parçala")
-        },
-        StudioToolSpec(
-            id = "quick_filter_despeckle",
-            title = "Leke Gider (Despeckle)",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Filtre & Bulanıklık",
-            icon = Icons.Default.CleaningServices,
-            keywords = listOf("leke gider", "despeckle", "gürültü", "noise"),
-            pipeline = EnginePipeline.INSTANT_OP
-        ) {
-            vm.applyQuickFilterV2("filter.noise.despeckle", "Leke Gider")
-        },
-        StudioToolSpec(
-            id = "quick_filter_ntsc",
-            title = "NTSC Renkleri",
-            workspace = StudioWorkspace.STUDIO,
-            group = "Filtre & Bulanıklık",
-            icon = Icons.Default.Tv,
-            keywords = listOf("ntsc", "video", "yayın", "renk gamı"),
-            pipeline = EnginePipeline.INSTANT_OP
-        ) {
-            vm.applyQuickFilterV2("filter.video.ntscColors", "NTSC Renkleri")
+            vm.setTool(ActiveTool.NONE)
+            s.resetQuickEffects()
+            vm.beginProxyPreview()
+            vm.loadQuickEffectThumbs()
+            s.activePanel = BottomPanel.QUICK_EFFECTS_EDIT
         }
     )
 

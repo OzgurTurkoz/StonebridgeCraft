@@ -156,7 +156,8 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.CUSTOM_KERNEL_EDIT,
                 BottomPanel.DISPLACE_EDIT,
                 BottomPanel.ADAPTIVE_WIDE_ANGLE_EDIT,
-                BottomPanel.MEZZOTINT_VIDEO_EDIT -> BottomPanelsLightColor(panel, ctx)
+                BottomPanel.MEZZOTINT_VIDEO_EDIT,
+                BottomPanel.QUICK_EFFECTS_EDIT -> BottomPanelsLightColor(panel, ctx)
 
                 BottomPanel.CROP_MENU,
                 BottomPanel.CROP_RATIO_EDIT,

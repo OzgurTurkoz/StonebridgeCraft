@@ -1870,6 +1870,47 @@ fun EditorViewModel.convertForSmartFilters(onDone: () -> Unit = {}) {
     }
 }
 
+private val QUICK_EFFECT_THUMB_IDS = listOf(
+    "original",
+    "filter.sharpen.sharpen",
+    "filter.sharpen.sharpenMore",
+    "filter.sharpen.sharpenEdges",
+    "filter.blur.blur",
+    "filter.blur.blurMore",
+    "filter.blur.average",
+    "filter.pixelate.facet",
+    "filter.pixelate.fragment",
+    "filter.noise.despeckle",
+    "filter.video.ntscColors"
+)
+
+fun EditorViewModel.loadQuickEffectThumbs() {
+    viewModelScope.launch(Dispatchers.Default) {
+        val out = LinkedHashMap<String, ImageBitmap>(QUICK_EFFECT_THUMB_IDS.size)
+        for (cmdId in QUICK_EFFECT_THUMB_IDS) {
+            val bmp = loadFilterProThumbnail(cmdId, "{}")
+            if (bmp != null) {
+                out[cmdId] = bmp
+            }
+        }
+        _quickEffectThumbs.value = out
+    }
+}
+
+fun EditorViewModel.updateProxyQuickFilterV2(
+    filterId: String,
+    markDirty: Boolean = true
+) {
+    launchLatestProxy(24L, markDirty = markDirty) {
+        runCatching {
+            engine.updateProxyQuickFilterV2(filterId)
+            NativeSurfaceBridge.nativeRenderFrame()
+        }.onFailure { err ->
+            showStatus(translateEngineErrorTr(err), 1800L)
+        }
+    }
+}
+
 fun EditorViewModel.applyQuickFilterV2(filterId: String, labelTr: String, onSuccess: () -> Unit = {}) {
     invalidateProxyQueue()
     dismissCompareOriginal()

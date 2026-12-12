@@ -7,6 +7,7 @@ use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::super::{EngineCore, KastamonuEngine};
+use super::super::types::EngineError;
 use super::super::proxy::{ensure_proxy_preview_locked, write_proxy_target_surface};
 use super::super::filters::apply_cast_shadow_on_session;
 
@@ -2192,4 +2193,47 @@ fn adaptive_wide_angle_mixed_horizontal_and_vertical_constraints() {
         photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
     };
     assert_ne!(after, before, "mixed horizontal+vertical constraints must warp pixels cleanly");
+}
+
+#[test]
+fn quick_filter_v2_proxy_preview_and_original_reset() {
+    let eng = test_engine();
+    let w = 64usize;
+    let h = 64usize;
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let r = (((x * 13 + y * 7) % 256) as u8).saturating_add(if (x ^ y) % 5 == 0 { 40 } else { 0 });
+            let g = ((y * 11 + (x % 9) * 19) % 256) as u8;
+            let b = ((x * 3 + y * 17) % 256) as u8;
+            rgba.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    eng.open_rgba_bytes("quick_proxy.png".into(), w as u32, h as u32, rgba).unwrap();
+    eng.begin_proxy_preview().unwrap();
+    let proxy_before = {
+        let g = eng.core.lock();
+        let doc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+        photocraft_compose::flatten(doc.as_ref()).px.clone()
+    };
+
+    eng.update_proxy_quick_filter_v2("filter.pixelate.facet".into()).unwrap();
+    let proxy_facet = {
+        let g = eng.core.lock();
+        let doc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+        photocraft_compose::flatten(doc.as_ref()).px.clone()
+    };
+    assert_ne!(proxy_facet, proxy_before, "facet proxy preview must alter pixels");
+
+    eng.update_proxy_quick_filter_v2("original".into()).unwrap();
+    let proxy_reset = {
+        let g = eng.core.lock();
+        let doc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+        photocraft_compose::flatten(doc.as_ref()).px.clone()
+    };
+    assert_eq!(proxy_reset, proxy_before, "original reset must restore untouched proxy pixels");
+
+    let err = eng.update_proxy_quick_filter_v2("filter.unknown.nope".into());
+    assert!(matches!(err, Err(EngineError::InvalidParams { .. })), "invalid id must return InvalidParams");
+    eng.end_proxy_preview();
 }

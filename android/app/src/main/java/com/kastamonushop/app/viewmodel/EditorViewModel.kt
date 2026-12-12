@@ -355,6 +355,10 @@ class EditorViewModel : ViewModel() {
 
     val lightDistortThumbs: StateFlow<List<ImageBitmap>> = _lightDistortThumbs.asStateFlow()
 
+    @InternalEditorVmApi internal val _quickEffectThumbs = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+
+    val quickEffectThumbs: StateFlow<Map<String, ImageBitmap>> = _quickEffectThumbs.asStateFlow()
+
     data class StudioFontOption(
         val family: String,
         val displayName: String,
