@@ -198,6 +198,7 @@ internal fun BoxScope.StudioDialogsAndSheets(
         if (s.showExportLutDialog) {
             ExportLutCubeDialog(
                 vm = vm,
+                state = state,
                 s = s,
                 onDismiss = { s.showExportLutDialog = false },
                 onLaunchSavePicker = onLaunchLutCubeSave

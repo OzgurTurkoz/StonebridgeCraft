@@ -353,6 +353,10 @@ internal class StudioSessionState {
     var rcRange by mutableFloatStateOf(100f)
     var rcSampleX by mutableFloatStateOf(-1f)
     var rcSampleY by mutableFloatStateOf(-1f)
+    var rcSampleMode by mutableIntStateOf(0) // 0 = Tekli, 1 = + Ekle, 2 = - Çıkar
+    var rcAddPoints by mutableStateOf<List<Pair<Float, Float>>>(emptyList())
+    var rcSubtractPoints by mutableStateOf<List<Pair<Float, Float>>>(emptyList())
+    var rcSampleOrder by mutableStateOf<List<String>>(emptyList())
     var mcSourceLayerId by mutableLongStateOf(-1L)
     var mcLuminance by mutableFloatStateOf(100f)
     var mcIntensity by mutableFloatStateOf(100f)
@@ -371,6 +375,7 @@ internal class StudioSessionState {
     fun resetReplaceColor(hex: String = "#FF4040") {
         rcColorHex = hex; rcFuzziness = 40f; rcHue = 0f; rcSaturation = 0f
         rcLightness = 0f; rcLocalized = false; rcRange = 100f; rcSampleX = -1f; rcSampleY = -1f
+        rcSampleMode = 0; rcAddPoints = emptyList(); rcSubtractPoints = emptyList(); rcSampleOrder = emptyList()
     }
 
     fun resetMatchColor() {

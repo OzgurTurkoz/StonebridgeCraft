@@ -1577,9 +1577,10 @@ fun EditorViewModel.updateProxyShadowsHighlights(
     color: Float,
     midtone: Float,
     blackClip: Float,
-    whiteClip: Float
+    whiteClip: Float,
+    markDirty: Boolean = true
 ) {
-    launchLatestProxy(24L) {
+    launchLatestProxy(24L, markDirty = markDirty) {
         runCatching {
             engine.updateProxyShadowsHighlights(
                 shadowAmount, shadowTone, shadowRadius,
@@ -1642,13 +1643,17 @@ fun EditorViewModel.updateProxyReplaceColor(
     localized: Boolean,
     range: Float,
     sampleX: Float,
-    sampleY: Float
+    sampleY: Float,
+    addPointsXy: List<Float> = emptyList(),
+    subtractPointsXy: List<Float> = emptyList(),
+    sampleOrder: List<String> = emptyList()
 ) {
     launchLatestProxy(24L) {
         runCatching {
             engine.updateProxyReplaceColor(
                 colorHex, fuzziness, hue, saturation, lightness,
-                localized, range, sampleX, sampleY
+                localized, range, sampleX, sampleY,
+                addPointsXy, subtractPointsXy, sampleOrder
             )
             NativeSurfaceBridge.nativeRenderFrame()
         }.onFailure { err ->
@@ -1667,6 +1672,9 @@ fun EditorViewModel.applyReplaceColor(
     range: Float,
     sampleX: Float,
     sampleY: Float,
+    addPointsXy: List<Float> = emptyList(),
+    subtractPointsXy: List<Float> = emptyList(),
+    sampleOrder: List<String> = emptyList(),
     onSuccess: () -> Unit = {}
 ) {
     invalidateProxyQueue()
@@ -1677,7 +1685,8 @@ fun EditorViewModel.applyReplaceColor(
             runCatching {
                 val info = engine.applyReplaceColor(
                     colorHex, fuzziness, hue, saturation, lightness,
-                    localized, range, sampleX, sampleY
+                    localized, range, sampleX, sampleY,
+                    addPointsXy, subtractPointsXy, sampleOrder
                 )
                 val layers = engine.getLayers()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }

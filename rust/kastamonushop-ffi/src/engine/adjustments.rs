@@ -1733,7 +1733,8 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    /// Phase 6: 60 FPS Live Proxy Preview for Replace Color (`image.adjustments.replaceColor`).
+    /// Phase 6 (v3.1.2): 60 FPS Live Proxy Preview for Replace Color (`image.adjustments.replaceColor`)
+    /// with multi-sample `points`, `subtractPoints`, and `order` support.
     #[allow(clippy::too_many_arguments)]
     pub fn update_proxy_replace_color(
         &self,
@@ -1746,37 +1747,38 @@ impl KastamonuEngine {
         range: f32,
         sample_x: f32,
         sample_y: f32,
+        add_points_xy: Vec<f32>,
+        subtract_points_xy: Vec<f32>,
+        sample_order: Vec<String>,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
-        let hex = if color_hex.trim().starts_with('#') {
-            color_hex.trim().to_string()
-        } else {
-            format!("#{}", color_hex.trim())
-        };
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             let scale = proxy.scale.clamp(0.01, 1.0);
-            let use_localized = localized && sample_x >= 0.0 && sample_y >= 0.0;
-            let mut map = serde_json::Map::new();
-            map.insert("color".into(), json!(hex));
-            map.insert("fuzziness".into(), json!(f64::from(fuzziness.clamp(0.0, 200.0))));
-            map.insert("hue".into(), json!(f64::from(hue.clamp(-180.0, 180.0))));
-            map.insert("saturation".into(), json!(f64::from(saturation.clamp(-100.0, 100.0))));
-            map.insert("lightness".into(), json!(f64::from(lightness.clamp(-100.0, 100.0))));
-            map.insert("localized".into(), json!(use_localized));
-            if use_localized {
-                map.insert("range".into(), json!(f64::from(range.clamp(0.0, 100.0))));
-                map.insert("points".into(), json!([[f64::from(sample_x * scale), f64::from(sample_y * scale)]]));
-            }
+            let params = build_replace_color_params(
+                &color_hex,
+                fuzziness,
+                hue,
+                saturation,
+                lightness,
+                localized,
+                range,
+                sample_x,
+                sample_y,
+                &add_points_xy,
+                &subtract_points_xy,
+                &sample_order,
+                scale,
+            );
             let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
             execute_filter_cmd_with_target(
                 &mut ps,
                 all_layers,
                 "image.adjustments.replaceColor",
-                Value::Object(map),
+                params,
                 None,
             )?;
             proxy.session = ps;
@@ -1785,7 +1787,8 @@ impl KastamonuEngine {
         Ok(())
     }
 
-    /// Phase 6: Commits Replace Color (`image.adjustments.replaceColor`) at full resolution.
+    /// Phase 6 (v3.1.2): Commits Replace Color (`image.adjustments.replaceColor`) at full resolution
+    /// with multi-sample `points`, `subtractPoints`, and `order` support.
     #[allow(clippy::too_many_arguments)]
     pub fn apply_replace_color(
         &self,
@@ -1798,34 +1801,35 @@ impl KastamonuEngine {
         range: f32,
         sample_x: f32,
         sample_y: f32,
+        add_points_xy: Vec<f32>,
+        subtract_points_xy: Vec<f32>,
+        sample_order: Vec<String>,
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.proxy_preview = None;
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
-        let hex = if color_hex.trim().starts_with('#') {
-            color_hex.trim().to_string()
-        } else {
-            format!("#{}", color_hex.trim())
-        };
-        let use_localized = localized && sample_x >= 0.0 && sample_y >= 0.0;
-        let mut map = serde_json::Map::new();
-        map.insert("color".into(), json!(hex));
-        map.insert("fuzziness".into(), json!(f64::from(fuzziness.clamp(0.0, 200.0))));
-        map.insert("hue".into(), json!(f64::from(hue.clamp(-180.0, 180.0))));
-        map.insert("saturation".into(), json!(f64::from(saturation.clamp(-100.0, 100.0))));
-        map.insert("lightness".into(), json!(f64::from(lightness.clamp(-100.0, 100.0))));
-        map.insert("localized".into(), json!(use_localized));
-        if use_localized {
-            map.insert("range".into(), json!(f64::from(range.clamp(0.0, 100.0))));
-            map.insert("points".into(), json!([[f64::from(sample_x), f64::from(sample_y)]]));
-        }
+        let params = build_replace_color_params(
+            &color_hex,
+            fuzziness,
+            hue,
+            saturation,
+            lightness,
+            localized,
+            range,
+            sample_x,
+            sample_y,
+            &add_points_xy,
+            &subtract_points_xy,
+            &sample_order,
+            1.0,
+        );
         execute_filter_cmd_with_target(
             &mut guard.session,
             all_layers,
             "image.adjustments.replaceColor",
-            Value::Object(map),
+            params,
             Some("Renk Değiştir"),
         )?;
         guard.mark_full_dirty();
@@ -2051,4 +2055,71 @@ fn run_match_color_with_target(
         Value::Object(map),
         history_label,
     )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_replace_color_params(
+    color_hex: &str,
+    fuzziness: f32,
+    hue: f32,
+    saturation: f32,
+    lightness: f32,
+    localized: bool,
+    range: f32,
+    sample_x: f32,
+    sample_y: f32,
+    add_points_xy: &[f32],
+    subtract_points_xy: &[f32],
+    sample_order: &[String],
+    scale: f32,
+) -> Value {
+    let hex = if color_hex.trim().starts_with('#') {
+        color_hex.trim().to_string()
+    } else {
+        format!("#{}", color_hex.trim())
+    };
+    let add_pts: Vec<[f64; 2]> = add_points_xy
+        .chunks_exact(2)
+        .map(|c| [f64::from(c[0] * scale), f64::from(c[1] * scale)])
+        .collect();
+    let sub_pts: Vec<[f64; 2]> = subtract_points_xy
+        .chunks_exact(2)
+        .map(|c| [f64::from(c[0] * scale), f64::from(c[1] * scale)])
+        .collect();
+    let has_multi = !add_pts.is_empty() || !sub_pts.is_empty();
+    let use_localized = if has_multi {
+        localized && !add_pts.is_empty()
+    } else {
+        localized && sample_x >= 0.0 && sample_y >= 0.0
+    };
+
+    let mut map = serde_json::Map::new();
+    map.insert("color".into(), json!(hex));
+    map.insert("fuzziness".into(), json!(f64::from(fuzziness.clamp(0.0, 200.0))));
+    map.insert("hue".into(), json!(f64::from(hue.clamp(-180.0, 180.0))));
+    map.insert("saturation".into(), json!(f64::from(saturation.clamp(-100.0, 100.0))));
+    map.insert("lightness".into(), json!(f64::from(lightness.clamp(-100.0, 100.0))));
+    map.insert("localized".into(), json!(use_localized));
+    if use_localized {
+        map.insert("range".into(), json!(f64::from(range.clamp(0.0, 100.0))));
+    }
+    if has_multi {
+        if !add_pts.is_empty() {
+            map.insert("points".into(), json!(add_pts));
+        }
+        if !sub_pts.is_empty() {
+            map.insert("subtractPoints".into(), json!(sub_pts));
+        }
+        let plus_count = sample_order.iter().filter(|s| s.as_str() == "+").count();
+        let minus_count = sample_order.iter().filter(|s| s.as_str() == "-").count();
+        if sample_order.len() == add_pts.len() + sub_pts.len()
+            && plus_count == add_pts.len()
+            && minus_count == sub_pts.len()
+        {
+            map.insert("order".into(), json!(sample_order));
+        }
+    } else if use_localized {
+        map.insert("points".into(), json!([[f64::from(sample_x * scale), f64::from(sample_y * scale)]]));
+    }
+    Value::Object(map)
 }

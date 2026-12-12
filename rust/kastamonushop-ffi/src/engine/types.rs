@@ -58,6 +58,7 @@ pub struct LayerSummary {
     pub mask_feather: f32,
     pub is_smart_object: bool,
     pub smart_filters_enabled: bool,
+    pub is_adjustment: bool,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]

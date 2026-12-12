@@ -665,7 +665,7 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                 }
             }
         }
-        // v3.1.1 Phase 6 (P0-4): Replace Color on-canvas tap sampling + localized cluster crosshair
+        // v3.1.2 Phase 6 (P0-4 + P2-1): Replace Color single & multi-sample (+/-) tap sampling + canvas markers
         if (s.activePanel == BottomPanel.REPLACE_COLOR_EDIT && !s.singleFingerPanMode) {
             val view = s.canvasViewRef
             val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
@@ -674,40 +674,118 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(docW, docH, s.rcFuzziness, s.rcHue, s.rcSaturation, s.rcLightness, s.rcLocalized, s.rcRange) {
+                        .pointerInput(
+                            docW, docH,
+                            s.rcFuzziness, s.rcHue, s.rcSaturation, s.rcLightness,
+                            s.rcLocalized, s.rcRange, s.rcSampleMode,
+                            s.rcAddPoints, s.rcSubtractPoints, s.rcSampleOrder
+                        ) {
                             detectTapGestures { pos ->
                                 val (dx, dy) = view.screenToDoc(pos.x, pos.y)
                                 val cx = dx.coerceIn(0f, docW)
                                 val cy = dy.coerceIn(0f, docH)
-                                s.rcSampleX = cx
-                                s.rcSampleY = cy
-                                vm.sampleColorAtNorm((cx / docW).coerceIn(0f, 1f), (cy / docH).coerceIn(0f, 1f)) { info ->
-                                    val hex = String.format(
-                                        java.util.Locale.US,
-                                        "#%02X%02X%02X",
-                                        info.r.toInt() and 0xFF,
-                                        info.g.toInt() and 0xFF,
-                                        info.b.toInt() and 0xFF
-                                    )
-                                    s.rcColorHex = hex
-                                    vm.updateProxyReplaceColor(
-                                        hex, s.rcFuzziness, s.rcHue, s.rcSaturation, s.rcLightness,
-                                        s.rcLocalized, s.rcRange, cx, cy
-                                    )
+                                when (s.rcSampleMode) {
+                                    1 -> {
+                                        val newAdd = s.rcAddPoints + (cx to cy)
+                                        val newOrder = s.rcSampleOrder + "+"
+                                        s.rcAddPoints = newAdd
+                                        s.rcSampleOrder = newOrder
+                                        s.rcSampleX = cx
+                                        s.rcSampleY = cy
+                                        val addFlat = newAdd.flatMap { listOf(it.first, it.second) }
+                                        val subFlat = s.rcSubtractPoints.flatMap { listOf(it.first, it.second) }
+                                        if (newAdd.size == 1) {
+                                            vm.sampleColorAtNorm((cx / docW).coerceIn(0f, 1f), (cy / docH).coerceIn(0f, 1f)) { info ->
+                                                val hex = String.format(
+                                                    java.util.Locale.US,
+                                                    "#%02X%02X%02X",
+                                                    info.r.toInt() and 0xFF,
+                                                    info.g.toInt() and 0xFF,
+                                                    info.b.toInt() and 0xFF
+                                                )
+                                                s.rcColorHex = hex
+                                                vm.updateProxyReplaceColor(
+                                                    hex, s.rcFuzziness, s.rcHue, s.rcSaturation, s.rcLightness,
+                                                    s.rcLocalized, s.rcRange, cx, cy,
+                                                    addFlat, subFlat, newOrder
+                                                )
+                                            }
+                                        } else {
+                                            vm.updateProxyReplaceColor(
+                                                s.rcColorHex, s.rcFuzziness, s.rcHue, s.rcSaturation, s.rcLightness,
+                                                s.rcLocalized, s.rcRange, cx, cy,
+                                                addFlat, subFlat, newOrder
+                                            )
+                                        }
+                                    }
+                                    2 -> {
+                                        val newSub = s.rcSubtractPoints + (cx to cy)
+                                        val newOrder = s.rcSampleOrder + "-"
+                                        s.rcSubtractPoints = newSub
+                                        s.rcSampleOrder = newOrder
+                                        val addFlat = s.rcAddPoints.flatMap { listOf(it.first, it.second) }
+                                        val subFlat = newSub.flatMap { listOf(it.first, it.second) }
+                                        vm.updateProxyReplaceColor(
+                                            s.rcColorHex, s.rcFuzziness, s.rcHue, s.rcSaturation, s.rcLightness,
+                                            s.rcLocalized, s.rcRange, s.rcSampleX, s.rcSampleY,
+                                            addFlat, subFlat, newOrder
+                                        )
+                                    }
+                                    else -> {
+                                        s.rcAddPoints = emptyList()
+                                        s.rcSubtractPoints = emptyList()
+                                        s.rcSampleOrder = emptyList()
+                                        s.rcSampleX = cx
+                                        s.rcSampleY = cy
+                                        vm.sampleColorAtNorm((cx / docW).coerceIn(0f, 1f), (cy / docH).coerceIn(0f, 1f)) { info ->
+                                            val hex = String.format(
+                                                java.util.Locale.US,
+                                                "#%02X%02X%02X",
+                                                info.r.toInt() and 0xFF,
+                                                info.g.toInt() and 0xFF,
+                                                info.b.toInt() and 0xFF
+                                            )
+                                            s.rcColorHex = hex
+                                            vm.updateProxyReplaceColor(
+                                                hex, s.rcFuzziness, s.rcHue, s.rcSaturation, s.rcLightness,
+                                                s.rcLocalized, s.rcRange, cx, cy,
+                                                emptyList(), emptyList(), emptyList()
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                 ) {
-                    if (s.rcLocalized && s.rcSampleX >= 0f && s.rcSampleY >= 0f) {
-                        val (sx, sy) = view.docToScreen(s.rcSampleX, s.rcSampleY)
+                    val hasMarkers = s.rcAddPoints.isNotEmpty() || s.rcSubtractPoints.isNotEmpty()
+                    val showSingleCrosshair = s.rcLocalized && !hasMarkers && s.rcSampleX >= 0f && s.rcSampleY >= 0f
+                    if (showSingleCrosshair || hasMarkers) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            val center = Offset(sx, sy)
-                            drawCircle(color = Color.Black.copy(alpha = 0.65f), radius = 14f, center = center, style = Stroke(width = 3.5f))
-                            drawCircle(color = Color.White, radius = 14f, center = center, style = Stroke(width = 1.8f))
-                            drawLine(Color.White, Offset(sx - 20f, sy), Offset(sx - 6f, sy), strokeWidth = 2f)
-                            drawLine(Color.White, Offset(sx + 6f, sy), Offset(sx + 20f, sy), strokeWidth = 2f)
-                            drawLine(Color.White, Offset(sx, sy - 20f), Offset(sx, sy - 6f), strokeWidth = 2f)
-                            drawLine(Color.White, Offset(sx, sy + 6f), Offset(sx, sy + 20f), strokeWidth = 2f)
+                            if (showSingleCrosshair) {
+                                val (sx, sy) = view.docToScreen(s.rcSampleX, s.rcSampleY)
+                                val center = Offset(sx, sy)
+                                drawCircle(color = Color.Black.copy(alpha = 0.65f), radius = 14f, center = center, style = Stroke(width = 3.5f))
+                                drawCircle(color = Color.White, radius = 14f, center = center, style = Stroke(width = 1.8f))
+                                drawLine(Color.White, Offset(sx - 20f, sy), Offset(sx - 6f, sy), strokeWidth = 2f)
+                                drawLine(Color.White, Offset(sx + 6f, sy), Offset(sx + 20f, sy), strokeWidth = 2f)
+                                drawLine(Color.White, Offset(sx, sy - 20f), Offset(sx, sy - 6f), strokeWidth = 2f)
+                                drawLine(Color.White, Offset(sx, sy + 6f), Offset(sx, sy + 20f), strokeWidth = 2f)
+                            }
+                            s.rcAddPoints.forEach { (px, py) ->
+                                val (sx, sy) = view.docToScreen(px, py)
+                                val c = Offset(sx, sy)
+                                drawCircle(color = Color(0xFF22C55E), radius = 10f, center = c)
+                                drawCircle(color = Color.White, radius = 10f, center = c, style = Stroke(width = 2f))
+                                drawLine(Color.White, Offset(sx - 5f, sy), Offset(sx + 5f, sy), strokeWidth = 2f)
+                                drawLine(Color.White, Offset(sx, sy - 5f), Offset(sx, sy + 5f), strokeWidth = 2f)
+                            }
+                            s.rcSubtractPoints.forEach { (px, py) ->
+                                val (sx, sy) = view.docToScreen(px, py)
+                                val c = Offset(sx, sy)
+                                drawCircle(color = Color(0xFFEF4444), radius = 10f, center = c)
+                                drawCircle(color = Color.White, radius = 10f, center = c, style = Stroke(width = 2f))
+                                drawLine(Color.White, Offset(sx - 5f, sy), Offset(sx + 5f, sy), strokeWidth = 2f)
+                            }
                         }
                     }
                 }

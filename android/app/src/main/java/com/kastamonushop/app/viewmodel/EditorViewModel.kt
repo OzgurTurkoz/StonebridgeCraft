@@ -759,8 +759,14 @@ class EditorViewModel : ViewModel() {
      * intermediate drag events into a single pending slot while busy — eliminating
      * trailing-debounce starvation during continuous finger drags.
      */
-    @InternalEditorVmApi internal fun launchLatestProxy(@Suppress("UNUSED_PARAMETER") conflateMs: Long = 0L, block: () -> Unit) {
-        _uiState.update { it.copy(proxyEditTick = it.proxyEditTick + 1L) }
+    @InternalEditorVmApi internal fun launchLatestProxy(
+        @Suppress("UNUSED_PARAMETER") conflateMs: Long = 0L,
+        markDirty: Boolean = true,
+        block: () -> Unit
+    ) {
+        if (markDirty) {
+            _uiState.update { it.copy(proxyEditTick = it.proxyEditTick + 1L) }
+        }
         lastLambdaProxyBlock = block
         lastReplayProxyJob = null
         val gen = proxyGeneration.get()

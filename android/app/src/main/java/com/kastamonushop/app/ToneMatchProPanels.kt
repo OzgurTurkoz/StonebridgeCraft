@@ -82,15 +82,16 @@ internal fun ShadowsHighlightsProPanel(
 ) {
     var tab by remember { mutableIntStateOf(0) } // 0: Gölgeler, 1: Parlaklıklar, 2: İnce Ayar
 
-    fun pushProxy() {
+    fun pushProxy(markDirty: Boolean = true) {
         vm.updateProxyShadowsHighlights(
             s.shShadowAmount, s.shShadowTone, s.shShadowRadius,
             s.shHighlightAmount, s.shHighlightTone, s.shHighlightRadius,
-            s.shColor, s.shMidtone, s.shBlackClip, s.shWhiteClip
+            s.shColor, s.shMidtone, s.shBlackClip, s.shWhiteClip,
+            markDirty = markDirty
         )
     }
 
-    LaunchedEffect(Unit) { pushProxy() }
+    LaunchedEffect(Unit) { pushProxy(markDirty = false) }
 
     Column(
         modifier = Modifier
@@ -180,10 +181,14 @@ internal fun ReplaceColorProPanel(
     s: StudioSessionState,
     onClose: () -> Unit
 ) {
+    fun flattenPts(pts: List<Pair<Float, Float>>): List<Float> =
+        pts.flatMap { listOf(it.first, it.second) }
+
     fun pushProxy() {
         vm.updateProxyReplaceColor(
             s.rcColorHex, s.rcFuzziness, s.rcHue, s.rcSaturation, s.rcLightness,
-            s.rcLocalized, s.rcRange, s.rcSampleX, s.rcSampleY
+            s.rcLocalized, s.rcRange, s.rcSampleX, s.rcSampleY,
+            flattenPts(s.rcAddPoints), flattenPts(s.rcSubtractPoints), s.rcSampleOrder
         )
     }
 
@@ -197,13 +202,14 @@ internal fun ReplaceColorProPanel(
     ) {
         BottomEditorHeader(
             title = "Renk Değiştir",
-            subtitle = "Tuvale dokunarak renk ve merkez seç",
+            subtitle = "Tuvale dokunarak tekli veya çoklu (+/-) örnek seç",
             applyLabel = "Uygula",
             onClose = onClose,
             onApply = {
                 vm.applyReplaceColor(
                     s.rcColorHex, s.rcFuzziness, s.rcHue, s.rcSaturation, s.rcLightness,
-                    s.rcLocalized, s.rcRange, s.rcSampleX, s.rcSampleY
+                    s.rcLocalized, s.rcRange, s.rcSampleX, s.rcSampleY,
+                    flattenPts(s.rcAddPoints), flattenPts(s.rcSubtractPoints), s.rcSampleOrder
                 ) {
                     s.resetReplaceColor(state.colorHex)
                     s.activePanel = BottomPanel.DOCK
@@ -211,6 +217,35 @@ internal fun ReplaceColorProPanel(
                 }
             }
         )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ProPill(selected = s.rcSampleMode == 0, onClick = { s.rcSampleMode = 0 }, label = { Text("Tekli", fontSize = 11.sp) })
+            ProPill(selected = s.rcSampleMode == 1, onClick = { s.rcSampleMode = 1 }, label = { Text("+ Ekle", fontSize = 11.sp) })
+            ProPill(selected = s.rcSampleMode == 2, onClick = { s.rcSampleMode = 2 }, label = { Text("- Çıkar", fontSize = 11.sp) })
+            if (s.rcAddPoints.isNotEmpty() || s.rcSubtractPoints.isNotEmpty()) {
+                Text(
+                    "+${s.rcAddPoints.size} / -${s.rcSubtractPoints.size}",
+                    color = Color(0xFF93C5FD),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                TextButton(
+                    onClick = {
+                        s.rcAddPoints = emptyList()
+                        s.rcSubtractPoints = emptyList()
+                        s.rcSampleOrder = emptyList()
+                        pushProxy()
+                    }
+                ) {
+                    Text("Örnekleri Temizle", fontSize = 11.sp, color = Color(0xFFFCA5A5))
+                }
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -410,6 +445,7 @@ internal fun MatchColorProPanel(
 @Composable
 internal fun ExportLutCubeDialog(
     vm: EditorViewModel,
+    state: EditorUiState,
     s: StudioSessionState,
     onDismiss: () -> Unit,
     onLaunchSavePicker: (String) -> Unit
@@ -418,6 +454,10 @@ internal fun ExportLutCubeDialog(
     var scope by remember { mutableStateOf("all") }
     var title by remember { mutableStateOf("StonebridgeCraft_LUT") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    val topAdjustments = remember(state.layers) {
+        state.layers.filter { it.visible && it.isAdjustment && !it.isGroup && it.depth == 0u }
+    }
+    var selectedIds by remember { mutableStateOf(setOf<ULong>()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -437,6 +477,33 @@ internal fun ExportLutCubeDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ProPill(selected = scope == "all", onClick = { scope = "all" }, label = { Text("Tüm Görünür Yığın", fontSize = 11.sp) })
                     ProPill(selected = scope == "selected", onClick = { scope = "selected" }, label = { Text("Seçili Ayarlar", fontSize = 11.sp) })
+                }
+                if (scope == "selected") {
+                    if (topAdjustments.isEmpty()) {
+                        Text(
+                            "Görünür üst-düzey ayarlama katmanı yok (aktif seçim kullanılır).",
+                            color = Color(0xFF9CA3AF),
+                            fontSize = 11.sp
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            topAdjustments.forEach { adj ->
+                                val picked = adj.id in selectedIds
+                                ProPill(
+                                    selected = picked,
+                                    onClick = {
+                                        selectedIds = if (picked) selectedIds - adj.id else selectedIds + adj.id
+                                    },
+                                    label = { Text(adj.name.take(16), fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
                 }
                 OutlinedTextField(
                     value = title,
@@ -461,6 +528,7 @@ internal fun ExportLutCubeDialog(
                         size = gridSize,
                         title = title,
                         scope = scope,
+                        layerIds = if (scope == "selected") selectedIds.toList() else emptyList(),
                         onReady = { cubeText ->
                             s.pendingLutCubeText = cubeText
                             s.showExportLutDialog = false

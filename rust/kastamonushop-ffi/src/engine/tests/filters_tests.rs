@@ -1322,9 +1322,15 @@ fn replace_color_shifts_target_hue_and_respects_localized_radius() {
     }
     let eng = test_engine();
     eng.open_rgba_bytes("rc.png".into(), w as u32, h as u32, rgba).unwrap();
-    eng.update_proxy_replace_color("#e61e1e".into(), 60.0, 120.0, 0.0, 0.0, true, 20.0, 8.0, 16.0)
+    eng.update_proxy_replace_color(
+        "#e61e1e".into(), 60.0, 120.0, 0.0, 0.0, true, 20.0, 8.0, 16.0,
+        Vec::new(), Vec::new(), Vec::new(),
+    )
         .unwrap();
-    eng.apply_replace_color("#e61e1e".into(), 60.0, 120.0, 0.0, 0.0, true, 20.0, 8.0, 16.0)
+    eng.apply_replace_color(
+        "#e61e1e".into(), 60.0, 120.0, 0.0, 0.0, true, 20.0, 8.0, 16.0,
+        Vec::new(), Vec::new(), Vec::new(),
+    )
         .unwrap();
 
     let flat = {
@@ -1614,5 +1620,133 @@ fn match_color_all_layers_preserves_source_layer_across_loop() {
         px3[2] > px3[1],
         "layer 3 (green) matched to isolated blue source layer should have B > G, got {:?}",
         px3
+    );
+}
+
+#[test]
+fn export_color_lookup_table_cube_supports_explicit_layer_ids() {
+    let w = 16usize;
+    let h = 16usize;
+    let rgba = vec![128u8; w * h * 4];
+    let eng = test_engine();
+    eng.open_rgba_bytes("cube_explicit.png".into(), w as u32, h as u32, rgba).unwrap();
+    eng.create_adjustment_layer_pro("brightnessContrast".into(), r#"{"brightness":20,"contrast":10}"#.into())
+        .unwrap();
+    eng.create_adjustment_layer_pro("hueSaturation".into(), r#"{"hue":15,"saturation":20,"lightness":0}"#.into())
+        .unwrap();
+    let adj_ids: Vec<u64> = eng
+        .get_layers()
+        .unwrap()
+        .into_iter()
+        .filter(|l| l.visible && l.is_adjustment && !l.is_group && l.depth == 0)
+        .map(|l| l.id)
+        .collect();
+    assert!(adj_ids.len() >= 2, "expected 2 visible top-level adjustment layers, got {:?}", adj_ids);
+    let cube = eng
+        .export_color_lookup_table_cube(17, "SingleAdj".into(), "selected".into(), vec![adj_ids[0]])
+        .unwrap();
+    assert!(cube.contains("LUT_3D_SIZE 17"), "cube must contain LUT_3D_SIZE 17 header");
+    let data_lines = cube
+        .lines()
+        .filter(|l| {
+            let t = l.trim();
+            !t.is_empty()
+                && !t.starts_with('#')
+                && !t.starts_with("TITLE")
+                && !t.starts_with("LUT_3D_SIZE")
+                && !t.starts_with("DOMAIN_")
+        })
+        .count();
+    assert_eq!(data_lines, 17 * 17 * 17, "expected 4913 RGB entries for size 17 cube");
+}
+
+#[test]
+fn replace_color_multi_sample_add_and_subtract_points() {
+    // Follows upstream LabRange::subtract semantics (adjust_cmds/tests.rs):
+    // Adding dark grey (0.25) and light grey (0.75) spans the Lab box across both;
+    // subtracting mid grey (0.65) inside the box pulls the light edge onto 0.65,
+    // so dark grey is replaced while light grey (beyond the new edge) and blue are preserved.
+    let w = 48usize;
+    let h = 16usize;
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = (y * w + x) * 4;
+            let px = if x < 12 {
+                [64, 64, 64, 255] // dark grey (~0.25)
+            } else if x < 24 {
+                [166, 166, 166, 255] // mid grey (~0.65, subtracted)
+            } else if x < 36 {
+                [192, 192, 192, 255] // light grey (~0.75, excluded by subtract)
+            } else {
+                [30, 60, 230, 255] // blue (never sampled)
+            };
+            rgba[idx..idx + 4].copy_from_slice(&px);
+        }
+    }
+    let eng = test_engine();
+    eng.open_rgba_bytes("rc_multi.png".into(), w as u32, h as u32, rgba).unwrap();
+    let before = {
+        let g = eng.core.lock();
+        let flat = photocraft_compose::flatten(g.active_document().unwrap().as_ref());
+        (flat.px[8 * w + 6], flat.px[8 * w + 30], flat.px[8 * w + 42])
+    };
+    let add_xy = vec![6.0f32, 8.0, 30.0, 8.0];
+    let sub_xy = vec![18.0f32, 8.0];
+    let order = vec!["+".to_string(), "+".to_string(), "-".to_string()];
+    eng.update_proxy_replace_color(
+        "#404040".into(),
+        20.0,
+        0.0,
+        0.0,
+        -50.0,
+        false,
+        100.0,
+        -1.0,
+        -1.0,
+        add_xy.clone(),
+        sub_xy.clone(),
+        order.clone(),
+    )
+    .unwrap();
+    eng.apply_replace_color(
+        "#404040".into(),
+        20.0,
+        0.0,
+        0.0,
+        -50.0,
+        false,
+        100.0,
+        -1.0,
+        -1.0,
+        add_xy,
+        sub_xy,
+        order,
+    )
+    .unwrap();
+    let flat = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+    };
+    let dark_after = flat.px[8 * w + 6];
+    let light_after = flat.px[8 * w + 30];
+    let blue_after = flat.px[8 * w + 42];
+    assert!(
+        (dark_after[0] - before.0[0]).abs() > 0.08,
+        "dark grey band should be darkened by lightness -50, before {:?} after {:?}",
+        before.0,
+        dark_after
+    );
+    assert!(
+        (light_after[0] - before.1[0]).abs() < 0.02,
+        "light grey band excluded by subtractPoints must be preserved, before {:?} after {:?}",
+        before.1,
+        light_after
+    );
+    assert!(
+        (blue_after[2] - before.2[2]).abs() < 0.02 && (blue_after[0] - before.2[0]).abs() < 0.02,
+        "blue band must be preserved, before {:?} after {:?}",
+        before.2,
+        blue_after
     );
 }

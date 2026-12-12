@@ -1317,6 +1317,7 @@ impl KastamonuEngine {
                     LayerContent::Smart(sm) => sm.filters_enabled,
                     _ => false,
                 },
+                is_adjustment: matches!(layer.content, LayerContent::Adjustment(_)),
             });
         }
         Ok(layers)
