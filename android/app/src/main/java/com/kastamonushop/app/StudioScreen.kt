@@ -222,10 +222,10 @@ fun StonebridgeStudioScreen(
             BottomPanel.DOCK -> 112f
             BottomPanel.CURVES_LIVE -> 150f
             BottomPanel.DRAW_MENU -> 280f
-            BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT -> 300f
+            BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.CUSTOM_KERNEL_EDIT -> 300f
             BottomPanel.LIGHT_LIVE, BottomPanel.COLOR_LIVE, BottomPanel.LEVELS_LIVE, BottomPanel.COLOR_BAL_LIVE -> 250f
             BottomPanel.BLUR_EDIT, BottomPanel.SHARPEN_EDIT, BottomPanel.MIRROR_EDIT, BottomPanel.LAYER_TRANSFORM, BottomPanel.LAYER_FX_EDIT -> 250f
-            BottomPanel.SHADOWS_HIGHLIGHTS_EDIT, BottomPanel.REPLACE_COLOR_EDIT, BottomPanel.MATCH_COLOR_EDIT, BottomPanel.LUT_IMPORT_EDIT -> 260f
+            BottomPanel.SHADOWS_HIGHLIGHTS_EDIT, BottomPanel.REPLACE_COLOR_EDIT, BottomPanel.MATCH_COLOR_EDIT, BottomPanel.LUT_IMPORT_EDIT, BottomPanel.SMART_BLUR_EDIT, BottomPanel.MORPH_MIN_MAX_EDIT, BottomPanel.DISPLACE_EDIT, BottomPanel.ADAPTIVE_WIDE_ANGLE_EDIT, BottomPanel.MEZZOTINT_VIDEO_EDIT -> 260f
             BottomPanel.PERSPECTIVE_CROP_EDIT, BottomPanel.CROP_RATIO_EDIT, BottomPanel.TEXT_EDIT -> 220f
             else -> 190f
         }
@@ -368,7 +368,7 @@ fun StonebridgeStudioScreen(
             BottomPanel.PHOTO_FILTER_EDIT,
             BottomPanel.SHADOWS_HIGHLIGHTS_EDIT,
             BottomPanel.REPLACE_COLOR_EDIT,
-            BottomPanel.MATCH_COLOR_EDIT,
+            BottomPanel.MATCH_COLOR_EDIT, BottomPanel.SMART_BLUR_EDIT, BottomPanel.MORPH_MIN_MAX_EDIT, BottomPanel.CUSTOM_KERNEL_EDIT, BottomPanel.DISPLACE_EDIT, BottomPanel.ADAPTIVE_WIDE_ANGLE_EDIT, BottomPanel.MEZZOTINT_VIDEO_EDIT,
             BottomPanel.TILT_IRIS_PRO_EDIT -> vm.replayLastProxyPreview()
             else -> Unit
         }
@@ -429,7 +429,7 @@ fun StonebridgeStudioScreen(
                 if (s.activePanel == BottomPanel.SHAPE_EDIT) s.shapeRotDeg = 0f
                 vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
-            BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.LUT_IMPORT_EDIT, BottomPanel.SHADOWS_HIGHLIGHTS_EDIT, BottomPanel.REPLACE_COLOR_EDIT, BottomPanel.MATCH_COLOR_EDIT -> {
+            BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.LUT_IMPORT_EDIT, BottomPanel.SHADOWS_HIGHLIGHTS_EDIT, BottomPanel.REPLACE_COLOR_EDIT, BottomPanel.MATCH_COLOR_EDIT, BottomPanel.SMART_BLUR_EDIT, BottomPanel.MORPH_MIN_MAX_EDIT, BottomPanel.CUSTOM_KERNEL_EDIT, BottomPanel.DISPLACE_EDIT, BottomPanel.ADAPTIVE_WIDE_ANGLE_EDIT, BottomPanel.MEZZOTINT_VIDEO_EDIT -> {
                 s.curveOverlayExpanded = false; clearAdjustGpuPreviewOnly(); vm.endProxyPreview()
                 s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
@@ -639,7 +639,7 @@ fun StonebridgeStudioScreen(
             s.activePanel == BottomPanel.FILTER_GALLERY_EDIT ||
             s.activePanel == BottomPanel.LIGHT_DISTORT_EDIT ||
             s.activePanel == BottomPanel.TEXT_EDIT ||
-            s.activePanel == BottomPanel.PUPPET_WARP_EDIT || s.activePanel == BottomPanel.BLEND_IF_EDIT || s.activePanel == BottomPanel.LENS_CORRECTION_EDIT || s.activePanel == BottomPanel.LUT_IMPORT_EDIT || s.activePanel == BottomPanel.SHADOWS_HIGHLIGHTS_EDIT || s.activePanel == BottomPanel.REPLACE_COLOR_EDIT || s.activePanel == BottomPanel.MATCH_COLOR_EDIT || s.activePanel == BottomPanel.CONTENT_AWARE_FILL_EDIT || s.activePanel == BottomPanel.CONTENT_AWARE_SCALE_EDIT || s.activePanel == BottomPanel.SELECT_COLOR_RANGE_EDIT || s.activePanel == BottomPanel.SELECT_SKY_EDIT || s.activePanel == BottomPanel.SELECT_FOCUS_AREA_EDIT ||
+            s.activePanel == BottomPanel.PUPPET_WARP_EDIT || s.activePanel == BottomPanel.BLEND_IF_EDIT || s.activePanel == BottomPanel.LENS_CORRECTION_EDIT || s.activePanel == BottomPanel.LUT_IMPORT_EDIT || s.activePanel == BottomPanel.SHADOWS_HIGHLIGHTS_EDIT || s.activePanel == BottomPanel.REPLACE_COLOR_EDIT || s.activePanel == BottomPanel.MATCH_COLOR_EDIT || s.activePanel == BottomPanel.SMART_BLUR_EDIT || s.activePanel == BottomPanel.MORPH_MIN_MAX_EDIT || s.activePanel == BottomPanel.CUSTOM_KERNEL_EDIT || s.activePanel == BottomPanel.DISPLACE_EDIT || s.activePanel == BottomPanel.ADAPTIVE_WIDE_ANGLE_EDIT || s.activePanel == BottomPanel.MEZZOTINT_VIDEO_EDIT || s.activePanel == BottomPanel.CONTENT_AWARE_FILL_EDIT || s.activePanel == BottomPanel.CONTENT_AWARE_SCALE_EDIT || s.activePanel == BottomPanel.SELECT_COLOR_RANGE_EDIT || s.activePanel == BottomPanel.SELECT_SKY_EDIT || s.activePanel == BottomPanel.SELECT_FOCUS_AREA_EDIT ||
             s.activePanel == BottomPanel.LAYER_TRANSFORM ||
             s.activePanel == BottomPanel.LAYER_MASK_EDIT ||
             s.activePanel == BottomPanel.BW_PRO_EDIT ||

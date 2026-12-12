@@ -28,6 +28,8 @@ import com.kastamonushop.app.viewmodel.setColorBlindnessProofPro
 import com.kastamonushop.app.viewmodel.smartPortraitBlur
 import com.kastamonushop.app.viewmodel.applyDesaturate
 import com.kastamonushop.app.viewmodel.applyEqualize
+import com.kastamonushop.app.viewmodel.applyQuickFilterV2
+import com.kastamonushop.app.viewmodel.convertForSmartFilters
 import com.kastamonushop.app.viewmodel.toggleInvert
 import com.kastamonushop.app.viewmodel.updateProxyMatchColor
 import com.kastamonushop.app.viewmodel.updateProxyShadowsHighlights
@@ -2026,6 +2028,257 @@ internal object ToolRegistryV2 {
             s.confirmDestructiveAction = "Geçmiş önbelleğini temizleyip RAM boşaltmak istiyor musunuz? Önceki Geri Al adımları silinir." to {
                 vm.purgeHistoryRamPro()
             }
+        },
+        // =========================================================================
+        // Phase 7 (v3.2.0): Smart Filters, Core Blur/Sharpen, Morph, Custom 5x5,
+        // Displace, Adaptive Wide Angle, Mezzotint, HSB/HSL, Video & Quick Filters
+        // =========================================================================
+        StudioToolSpec(
+            id = "convert_for_smart_filters",
+            title = "Akıllı Filtrelere Dönüştür",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.AutoFixHigh,
+            keywords = listOf("akıllı filtre", "smart filters", "smart object", "tahribatsız", "dönüştür"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.convertForSmartFilters()
+        },
+        StudioToolSpec(
+            id = "smart_blur_pro",
+            title = "Akıllı Bulanıklık",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.BlurOn,
+            keywords = listOf("akıllı bulanıklık", "smart blur", "kenar koruma", "yumuşat"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetSmartBlur()
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.SMART_BLUR_EDIT
+        },
+        StudioToolSpec(
+            id = "morph_minimum_pro",
+            title = "Minimum (Aşındır)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.Compress,
+            keywords = listOf("minimum", "aşındır", "erode", "morfoloji", "daralt"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetMorphFilter("minimum")
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.MORPH_MIN_MAX_EDIT
+        },
+        StudioToolSpec(
+            id = "morph_maximum_pro",
+            title = "Maksimum (Genişlet)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.Expand,
+            keywords = listOf("maksimum", "maximum", "genişlet", "dilate", "morfoloji"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetMorphFilter("maximum")
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.MORPH_MIN_MAX_EDIT
+        },
+        StudioToolSpec(
+            id = "custom_kernel_5x5",
+            title = "Özel 5×5 Çekirdek",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.GridOn,
+            keywords = listOf("özel", "custom", "konvolüsyon", "çekirdek", "kernel", "matris", "5x5"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetCustomKernel()
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.CUSTOM_KERNEL_EDIT
+        },
+        StudioToolSpec(
+            id = "displace_filter_pro",
+            title = "Yer Değiştir (Displace)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.Waves,
+            keywords = listOf("yer değiştir", "displace", "harita", "bozma", "distort"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetDisplace()
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.DISPLACE_EDIT
+        },
+        StudioToolSpec(
+            id = "adaptive_wide_angle",
+            title = "Geniş Açı Düzeltme",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.PanoramaWideAngle,
+            keywords = listOf("geniş açı", "adaptive wide angle", "balık gözü", "fisheye", "lens", "perspektif"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetAdaptiveWideAngle()
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.ADAPTIVE_WIDE_ANGLE_EDIT
+        },
+        StudioToolSpec(
+            id = "mezzotint_pro",
+            title = "Mezzotint",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.Grain,
+            keywords = listOf("mezzotint", "nokta", "gravür", "piksel", "doku"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetMezzotintVideo(tab = 0)
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.MEZZOTINT_VIDEO_EDIT
+        },
+        StudioToolSpec(
+            id = "hsb_hsl_filter",
+            title = "HSB / HSL Dönüşüm",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.Palette,
+            keywords = listOf("hsb", "hsl", "rgb", "renk uzayı", "dönüşüm"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetMezzotintVideo(tab = 1)
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.MEZZOTINT_VIDEO_EDIT
+        },
+        StudioToolSpec(
+            id = "video_deinterlace",
+            title = "Taramayı Kaldır (De-Interlace)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.ViewStream,
+            keywords = listOf("deinterlace", "tarama", "video", "satır", "alan"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetMezzotintVideo(tab = 2)
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.MEZZOTINT_VIDEO_EDIT
+        },
+        StudioToolSpec(
+            id = "quick_filter_average",
+            title = "Ortalama Bulanıklık",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.BlurLinear,
+            keywords = listOf("ortalama", "average", "bulanık", "tek renk"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.applyQuickFilterV2("filter.blur.average", "Ortalama Bulanıklık")
+        },
+        StudioToolSpec(
+            id = "quick_filter_blur",
+            title = "Hızlı Bulanıklaştır",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.BlurCircular,
+            keywords = listOf("bulanıklaştır", "blur", "hafif yumuşat"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.applyQuickFilterV2("filter.blur.blur", "Bulanıklaştır")
+        },
+        StudioToolSpec(
+            id = "quick_filter_blur_more",
+            title = "Daha Fazla Bulanıklaştır",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.BlurOn,
+            keywords = listOf("daha fazla bulanıklaştır", "blur more", "güçlü yumuşat"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.applyQuickFilterV2("filter.blur.blurMore", "Daha Fazla Bulanıklaştır")
+        },
+        StudioToolSpec(
+            id = "quick_filter_sharpen",
+            title = "Hızlı Keskinleştir",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.Details,
+            keywords = listOf("keskinleştir", "sharpen", "netleştir"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.applyQuickFilterV2("filter.sharpen.sharpen", "Keskinleştir")
+        },
+        StudioToolSpec(
+            id = "quick_filter_sharpen_more",
+            title = "Daha Fazla Keskinleştir",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.Details,
+            keywords = listOf("daha fazla keskinleştir", "sharpen more", "güçlü netleştir"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.applyQuickFilterV2("filter.sharpen.sharpenMore", "Daha Fazla Keskinleştir")
+        },
+        StudioToolSpec(
+            id = "quick_filter_sharpen_edges",
+            title = "Kenarları Keskinleştir",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.FilterCenterFocus,
+            keywords = listOf("kenarları keskinleştir", "sharpen edges", "kontur netleştir"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.applyQuickFilterV2("filter.sharpen.sharpenEdges", "Kenarları Keskinleştir")
+        },
+        StudioToolSpec(
+            id = "quick_filter_facet",
+            title = "Faset (Facet)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.Hexagon,
+            keywords = listOf("faset", "facet", "kristal", "boya", "piksel"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.applyQuickFilterV2("filter.pixelate.facet", "Faset")
+        },
+        StudioToolSpec(
+            id = "quick_filter_fragment",
+            title = "Parçala (Fragment)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.BrokenImage,
+            keywords = listOf("parçala", "fragment", "çift görüntü", "piksel"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.applyQuickFilterV2("filter.pixelate.fragment", "Parçala")
+        },
+        StudioToolSpec(
+            id = "quick_filter_despeckle",
+            title = "Leke Gider (Despeckle)",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.CleaningServices,
+            keywords = listOf("leke gider", "despeckle", "gürültü", "noise"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.applyQuickFilterV2("filter.noise.despeckle", "Leke Gider")
+        },
+        StudioToolSpec(
+            id = "quick_filter_ntsc",
+            title = "NTSC Renkleri",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.Tv,
+            keywords = listOf("ntsc", "video", "yayın", "renk gamı"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.applyQuickFilterV2("filter.video.ntscColors", "NTSC Renkleri")
         }
     )
 

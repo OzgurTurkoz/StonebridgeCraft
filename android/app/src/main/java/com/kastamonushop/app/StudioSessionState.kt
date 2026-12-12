@@ -382,6 +382,64 @@ internal class StudioSessionState {
         mcSourceLayerId = -1L; mcLuminance = 100f; mcIntensity = 100f; mcFade = 0f; mcNeutralize = false
         mcUseSelectionInSource = false; mcUseSelectionInTarget = false
     }
+
+    // Phase 7 (v3.2.0): Smart Blur, Morph Min/Max, Custom 5x5, Displace, Adaptive Wide Angle, Mezzotint/HSB-HSL/Video
+    var smartBlurRadius by mutableFloatStateOf(3f)
+    var smartBlurThreshold by mutableFloatStateOf(25f)
+    var smartBlurQuality by mutableStateOf("medium")
+    var smartBlurMode by mutableStateOf("normal")
+    var morphKind by mutableStateOf("minimum")
+    var morphRadius by mutableFloatStateOf(2f)
+    var morphPreserve by mutableStateOf("roundness")
+    var customKernel by mutableStateOf(List(25) { if (it == 12) 1f else 0f })
+    var customKernelScale by mutableFloatStateOf(1f)
+    var customKernelOffset by mutableFloatStateOf(0f)
+    var displaceH by mutableFloatStateOf(10f)
+    var displaceV by mutableFloatStateOf(10f)
+    var displaceFit by mutableStateOf("stretch")
+    var displaceUndefined by mutableStateOf("repeat")
+    var displaceMapLayerId by mutableLongStateOf(-1L)
+    var awaModel by mutableStateOf("auto")
+    var awaFocalLength by mutableFloatStateOf(16f)
+    var awaCropFactor by mutableFloatStateOf(1f)
+    var awaScale by mutableFloatStateOf(100f)
+    var awaConstraintsXy by mutableStateOf<List<Float>>(emptyList())
+    var awaConstraintOrientation by mutableStateOf("free")
+    var mezzoVideoTab by mutableIntStateOf(0)
+    var mezzotintType by mutableStateOf("fineDots")
+    var mezzotintSeed by mutableIntStateOf(1)
+    var hsbInputMode by mutableStateOf("rgb")
+    var hsbRowOrder by mutableStateOf("hsl")
+    var deinterlaceEliminate by mutableStateOf("evenFields")
+    var deinterlaceCreateBy by mutableStateOf("interpolation")
+
+    fun resetSmartBlur() {
+        smartBlurRadius = 3f; smartBlurThreshold = 25f; smartBlurQuality = "medium"; smartBlurMode = "normal"
+    }
+
+    fun resetMorphFilter(kind: String = "minimum") {
+        morphKind = kind; morphRadius = 2f; morphPreserve = "roundness"
+    }
+
+    fun resetCustomKernel() {
+        customKernel = List(25) { if (it == 12) 1f else 0f }
+        customKernelScale = 1f; customKernelOffset = 0f
+    }
+
+    fun resetDisplace() {
+        displaceH = 10f; displaceV = 10f; displaceFit = "stretch"; displaceUndefined = "repeat"; displaceMapLayerId = -1L
+    }
+
+    fun resetAdaptiveWideAngle() {
+        awaModel = "auto"; awaFocalLength = 16f; awaCropFactor = 1f; awaScale = 100f
+        awaConstraintsXy = emptyList(); awaConstraintOrientation = "free"
+    }
+
+    fun resetMezzotintVideo(tab: Int = 0) {
+        mezzoVideoTab = tab; mezzotintType = "fineDots"; mezzotintSeed = 1
+        hsbInputMode = "rgb"; hsbRowOrder = "hsl"
+        deinterlaceEliminate = "evenFields"; deinterlaceCreateBy = "interpolation"
+    }
     // v1.6.0 Per-channel R/G/B Curves states
     var curveChannelIdx by mutableIntStateOf(0) // 0=RGB, 1=R, 2=G, 3=B
     var curveRedPts by mutableStateOf(listOf(0f, 0.25f, 0.50f, 0.75f, 1f))

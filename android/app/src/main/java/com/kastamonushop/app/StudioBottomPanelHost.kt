@@ -150,7 +150,13 @@ internal fun StudioBottomPanelHost(
                 BottomPanel.MOTION_BLUR_EDIT,
                 BottomPanel.RADIAL_BLUR_EDIT,
                 BottomPanel.LENS_CORRECTION_EDIT,
-                BottomPanel.LUT_IMPORT_EDIT -> BottomPanelsLightColor(panel, ctx)
+                BottomPanel.LUT_IMPORT_EDIT,
+                BottomPanel.SMART_BLUR_EDIT,
+                BottomPanel.MORPH_MIN_MAX_EDIT,
+                BottomPanel.CUSTOM_KERNEL_EDIT,
+                BottomPanel.DISPLACE_EDIT,
+                BottomPanel.ADAPTIVE_WIDE_ANGLE_EDIT,
+                BottomPanel.MEZZOTINT_VIDEO_EDIT -> BottomPanelsLightColor(panel, ctx)
 
                 BottomPanel.CROP_MENU,
                 BottomPanel.CROP_RATIO_EDIT,

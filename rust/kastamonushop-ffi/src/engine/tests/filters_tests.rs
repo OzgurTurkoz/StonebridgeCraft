@@ -1750,3 +1750,354 @@ fn replace_color_multi_sample_add_and_subtract_points() {
         blue_after
     );
 }
+
+
+// =========================================================================
+// Phase 7 (v3.2.0) Unit Tests (8 tests)
+// =========================================================================
+
+#[test]
+fn convert_for_smart_filters_turns_raster_into_smart_object() {
+    let eng = test_engine();
+    eng.new_document("smart_conv.png".into(), 64, 64).unwrap();
+    let before = eng.get_layers().unwrap();
+    assert!(!before.last().unwrap().is_smart_object);
+    eng.convert_for_smart_filters().unwrap();
+    let after = eng.get_layers().unwrap();
+    assert!(
+        after.iter().any(|l| l.is_smart_object),
+        "convert_for_smart_filters must turn active raster layer into a Smart Object"
+    );
+    eng.undo().unwrap();
+    let undone = eng.get_layers().unwrap();
+    assert!(
+        undone.iter().all(|l| !l.is_smart_object),
+        "single undo must restore raster layer"
+    );
+}
+
+#[test]
+fn quick_filters_v2_average_facet_fragment_despeckle_ntsc_apply_and_undo() {
+    let eng = test_engine();
+    let w = 64usize;
+    let h = 64usize;
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let r = if (x + y) % 2 == 0 { 255u8 } else { 20u8 };
+            let g = if x < w / 2 { 10u8 } else { 230u8 };
+            let b = if y < h / 2 { 240u8 } else { 30u8 };
+            rgba.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    eng.open_rgba_bytes("quick_v2.png".into(), w as u32, h as u32, rgba).unwrap();
+    let orig = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+    };
+
+    for cmd in [
+        "filter.blur.average",
+        "filter.blur.blur",
+        "filter.blur.blurMore",
+        "filter.sharpen.sharpen",
+        "filter.sharpen.sharpenMore",
+        "filter.sharpen.sharpenEdges",
+        "filter.pixelate.facet",
+        "filter.pixelate.fragment",
+        "filter.noise.despeckle",
+        "filter.video.ntscColors",
+    ] {
+        eng.apply_quick_filter_v2(cmd.to_string())
+            .unwrap_or_else(|e| panic!("{cmd} failed: {e:?}"));
+        let after = {
+            let g = eng.core.lock();
+            photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+        };
+        assert_ne!(after, orig, "{cmd} must modify pixels");
+        eng.undo().unwrap();
+        let restored = {
+            let g = eng.core.lock();
+            photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+        };
+        assert_eq!(restored, orig, "{cmd} must undo cleanly in 1 step");
+    }
+
+    assert!(eng.apply_quick_filter_v2("filter.unknown.nope".into()).is_err());
+}
+
+#[test]
+fn smart_blur_preserves_strong_edge_and_smooths_flat_region() {
+    let eng = test_engine();
+    let w = 64usize;
+    let h = 64usize;
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            if x < 32 {
+                // Slight noise around 40 in flat dark region
+                let v = if (x + y) % 2 == 0 { 34u8 } else { 46u8 };
+                rgba.extend_from_slice(&[v, v, v, 255]);
+            } else {
+                // Bright right half creating a strong vertical edge at x = 32
+                rgba.extend_from_slice(&[235, 235, 235, 255]);
+            }
+        }
+    }
+    eng.open_rgba_bytes("smart_blur.png".into(), w as u32, h as u32, rgba).unwrap();
+    eng.update_proxy_smart_blur(4.0, 25.0, "medium".into(), "normal".into()).unwrap();
+    eng.apply_smart_blur(4.0, 25.0, "high".into(), "normal".into()).unwrap();
+
+    let flat = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+    };
+    let left_a = flat.px[32 * w + 10][0];
+    let left_b = flat.px[32 * w + 11][0];
+    let edge_l = flat.px[32 * w + 31][0];
+    let edge_r = flat.px[32 * w + 32][0];
+    assert!((left_a - left_b).abs() < 0.02, "flat noisy region must be smoothed: {left_a} vs {left_b}");
+    assert!(edge_r - edge_l > 0.5, "strong edge at x=32 must be preserved: {edge_l} -> {edge_r}");
+}
+
+#[test]
+fn morph_minimum_and_maximum_erode_and_dilate_bright_square() {
+    let eng = test_engine();
+    let w = 64usize;
+    let h = 64usize;
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            if (20..44).contains(&x) && (20..44).contains(&y) {
+                rgba.extend_from_slice(&[255, 255, 255, 255]);
+            } else {
+                rgba.extend_from_slice(&[0, 0, 0, 255]);
+            }
+        }
+    }
+    eng.open_rgba_bytes("morph.png".into(), w as u32, h as u32, rgba).unwrap();
+    let count_bright = |e: &KastamonuEngine| -> usize {
+        let g = e.core.lock();
+        let flat = photocraft_compose::flatten(g.active_document().unwrap().as_ref());
+        flat.px.iter().filter(|p| p[0] > 0.5).count()
+    };
+    let orig_count = count_bright(&eng);
+
+    eng.update_proxy_morph_filter("minimum".into(), 3.0, "roundness".into()).unwrap();
+    eng.apply_morph_filter("minimum".into(), 3.0, "roundness".into()).unwrap();
+    let min_count = count_bright(&eng);
+    assert!(min_count < orig_count, "Minimum must erode bright square: {min_count} < {orig_count}");
+
+    eng.undo().unwrap();
+    eng.update_proxy_morph_filter("maximum".into(), 3.0, "squareness".into()).unwrap();
+    eng.apply_morph_filter("maximum".into(), 3.0, "squareness".into()).unwrap();
+    let max_count = count_bright(&eng);
+    assert!(max_count > orig_count, "Maximum must dilate bright square: {max_count} > {orig_count}");
+}
+
+#[test]
+fn custom_5x5_kernel_applies_identity_and_blur_with_scale_offset() {
+    let eng = test_engine();
+    let w = 32usize;
+    let h = 32usize;
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let v = if x == 16 && y == 16 { 240u8 } else { 40u8 };
+            rgba.extend_from_slice(&[v, v, v, 255]);
+        }
+    }
+    eng.open_rgba_bytes("custom5x5.png".into(), w as u32, h as u32, rgba).unwrap();
+    let orig = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+    };
+
+    // Identity (all zeros -> normalized center=1.0)
+    eng.apply_custom_kernel(vec![0.0; 25], 1.0, 0.0).unwrap();
+    let after_id = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+    };
+    assert!((after_id[16 * w + 16][0] - orig[16 * w + 16][0]).abs() < 0.01);
+
+    // 3x3 box blur inside 5x5 kernel with scale=9, offset=10
+    let mut blur_k = vec![0.0f32; 25];
+    for r in 1..=3 {
+        for c in 1..=3 {
+            blur_k[r * 5 + c] = 1.0;
+        }
+    }
+    eng.update_proxy_custom_kernel(blur_k.clone(), 9.0, 10.0).unwrap();
+    eng.apply_custom_kernel(blur_k, 9.0, 10.0).unwrap();
+    let after_blur = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+    };
+    assert!(
+        after_blur[16 * w + 16][0] < orig[16 * w + 16][0] - 0.3,
+        "box blur kernel must attenuate bright center impulse"
+    );
+    assert!(
+        after_blur[4 * w + 4][0] > orig[4 * w + 4][0] + 0.02,
+        "positive offset (+10) must brighten flat background"
+    );
+}
+
+#[test]
+fn displace_shifts_pixels_and_all_layers_preserves_map_layer() {
+    let eng = test_engine();
+    let w = 64usize;
+    let h = 64usize;
+    let mut bg = Vec::with_capacity(w * h * 4);
+    for _y in 0..h {
+        for x in 0..w {
+            if x < 32 {
+                bg.extend_from_slice(&[240, 30, 30, 255]);
+            } else {
+                bg.extend_from_slice(&[30, 30, 240, 255]);
+            }
+        }
+    }
+    eng.open_rgba_bytes("displace_base.png".into(), w as u32, h as u32, bg).unwrap();
+    eng.add_layer("DispMap".into()).unwrap();
+    let map_id = {
+        let mut g = eng.core.lock();
+        let lid = g.session.active().unwrap().active_layer().unwrap();
+        g.session.edit("fill white displacement map", |doc, _| {
+            if let Some(l) = doc.layer_mut(lid) {
+                let mut px = vec![0u8; w * h * 4];
+                for c in px.chunks_exact_mut(4) {
+                    c[0] = 255; c[1] = 255; c[2] = 255; c[3] = 255;
+                }
+                l.content = LayerContent::Raster(Surface::from_interleaved(
+                    PixelFormat::new(ColorMode::Rgb, SampleType::U8, true),
+                    Rect::new(0, 0, w as i32, h as i32),
+                    &px,
+                ));
+            }
+            Ok(())
+        }).unwrap();
+        lid
+    };
+
+    // Enable all_layers so Displace clones a temporary read-only map document and cleans it up
+    eng.set_effect_target_all_layers(true).unwrap();
+    let docs_before = eng.core.lock().session.documents().len();
+    eng.update_proxy_displace(20.0, 0.0, "stretch".into(), "repeat".into(), map_id.0 as i64).unwrap();
+    eng.apply_displace(20.0, 0.0, "stretch".into(), "repeat".into(), map_id.0 as i64).unwrap();
+    let docs_after = eng.core.lock().session.documents().len();
+    assert_eq!(docs_after, docs_before, "temp read-only map document must be closed after all_layers displace");
+
+    // Verify bottom layer shifted across x=32 boundary
+    let bg_id = eng.get_layers().unwrap()[0].id;
+    let px_shifted = {
+        let g = eng.core.lock();
+        g.session.active().unwrap().doc().layer(LayerId(bg_id)).unwrap().surface().unwrap().rgba(26, 32)
+    };
+    assert!(
+        px_shifted[2] > 0.6 || px_shifted[0] < 0.5,
+        "white map (1.0) with horizontal=20 must shift blue pixels into x=26, got {:?}",
+        px_shifted
+    );
+}
+
+#[test]
+fn adaptive_wide_angle_straightens_with_fisheye_and_constraint() {
+    let eng = test_engine();
+    let w = 64usize;
+    let h = 64usize;
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let grid = (x % 8 == 0) || (y % 8 == 0);
+            if grid {
+                rgba.extend_from_slice(&[240, 240, 240, 255]);
+            } else {
+                rgba.extend_from_slice(&[20, 30, 45, 255]);
+            }
+        }
+    }
+    eng.open_rgba_bytes("wide_angle.png".into(), w as u32, h as u32, rgba).unwrap();
+    let before = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+    };
+    let constraints = vec![8.0f32, 32.0, 56.0, 32.0];
+    eng.update_proxy_adaptive_wide_angle(
+        "fisheye".into(),
+        16.0,
+        1.0,
+        100.0,
+        constraints.clone(),
+        "horizontal".into(),
+    ).unwrap();
+    eng.apply_adaptive_wide_angle(
+        "fisheye".into(),
+        16.0,
+        1.0,
+        100.0,
+        constraints,
+        "horizontal".into(),
+    ).unwrap();
+    let after = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+    };
+    assert_ne!(after, before, "adaptive wide angle must transform pixels");
+    eng.undo().unwrap();
+    let undone = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+    };
+    assert_eq!(undone, before, "single undo must restore pre-wide-angle image");
+}
+
+#[test]
+fn mezzotint_hsb_hsl_and_deinterlace_execute_cleanly() {
+    let eng = test_engine();
+    let w = 64usize;
+    let h = 64usize;
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let r = ((x * 4) % 256) as u8;
+            let g = ((y * 4) % 256) as u8;
+            let b = if y % 2 == 0 { 220u8 } else { 20u8 };
+            rgba.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    eng.open_rgba_bytes("mezzo_hsb_deint.png".into(), w as u32, h as u32, rgba).unwrap();
+    let orig = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+    };
+
+    // 1. Mezzotint proxy + commit + undo
+    eng.update_proxy_mezzotint("grainyDots".into(), 42).unwrap();
+    eng.apply_mezzotint("grainyDots".into(), 42).unwrap();
+    let after_mezzo = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+    };
+    assert_ne!(after_mezzo, orig, "mezzotint must modify pixels");
+    eng.undo().unwrap();
+
+    // 2. HSB/HSL conversion (rgb -> hsl) + undo
+    eng.apply_hsb_hsl("rgb".into(), "hsl".into()).unwrap();
+    let after_hsl = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+    };
+    assert_ne!(after_hsl, orig, "hsb/hsl rgb->hsl must modify pixels");
+    eng.undo().unwrap();
+
+    // 3. Video De-Interlace (evenFields + interpolation) + undo
+    eng.apply_deinterlace("evenFields".into(), "interpolation".into()).unwrap();
+    let after_deint = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+    };
+    assert_ne!(after_deint, orig, "deinterlace must smooth alternating scanlines");
+    eng.undo().unwrap();
+}

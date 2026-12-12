@@ -2730,4 +2730,567 @@ impl KastamonuEngine {
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
+
+    // =========================================================================
+    // Phase 7 (v3.2.0): Smart Filters Conversion, Quick Filters v2, Smart Blur,
+    // Morph Min/Max, Custom 5x5 Kernel, Displace, Adaptive Wide Angle,
+    // Mezzotint, HSB/HSL & Video De-Interlace
+    // =========================================================================
+
+    pub fn convert_for_smart_filters(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        guard
+            .session
+            .execute("filter.convertForSmartFilters", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn apply_quick_filter_v2(&self, filter_id: String) -> Result<DocumentInfo, EngineError> {
+        let label = match filter_id.as_str() {
+            "filter.blur.average" => "Ortalama Bulanıklık",
+            "filter.blur.blur" => "Bulanıklaştır",
+            "filter.blur.blurMore" => "Daha Fazla Bulanıklaştır",
+            "filter.sharpen.sharpen" => "Keskinleştir",
+            "filter.sharpen.sharpenMore" => "Daha Fazla Keskinleştir",
+            "filter.sharpen.sharpenEdges" => "Kenarları Keskinleştir",
+            "filter.pixelate.facet" => "Faset",
+            "filter.pixelate.fragment" => "Parçala",
+            "filter.noise.despeckle" => "Leke Gider",
+            "filter.video.ntscColors" => "NTSC Renkleri",
+            _ => {
+                return Err(EngineError::InvalidParams {
+                    detail: format!("Desteklenmeyen hızlı filtre: {filter_id}"),
+                });
+            }
+        };
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        execute_filter_cmd_with_target(&mut guard.session, all_layers, &filter_id, json!({}), Some(label))?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_smart_blur(
+        &self,
+        radius: f32,
+        threshold: f32,
+        quality: String,
+        mode: String,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
+        guard.dismiss_compare();
+        ensure_proxy_preview_locked(&mut guard)?;
+        let Some(proxy) = guard.proxy_preview.as_mut() else {
+            return Ok(());
+        };
+        let scaled_r = (radius.clamp(0.1, 100.0) * proxy.scale).clamp(0.1, 100.0);
+        let params = build_smart_blur_params(scaled_r, threshold, &quality, &mode);
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        execute_filter_cmd_with_target(&mut ps, all_layers, "filter.blur.smartBlur", params, None)?;
+        proxy.session = ps;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_smart_blur(
+        &self,
+        radius: f32,
+        threshold: f32,
+        quality: String,
+        mode: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        let params = build_smart_blur_params(radius, threshold, &quality, &mode);
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "filter.blur.smartBlur",
+            params,
+            Some("Akıllı Bulanıklık"),
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_morph_filter(
+        &self,
+        kind: String,
+        radius: f32,
+        preserve: String,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
+        guard.dismiss_compare();
+        ensure_proxy_preview_locked(&mut guard)?;
+        let Some(proxy) = guard.proxy_preview.as_mut() else {
+            return Ok(());
+        };
+        let cmd = if kind == "maximum" { "filter.other.maximum" } else { "filter.other.minimum" };
+        let pres = if preserve == "squareness" { "squareness" } else { "roundness" };
+        let scaled_r = (radius.clamp(0.2, 500.0) * proxy.scale).clamp(0.2, 500.0);
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        execute_filter_cmd_with_target(
+            &mut ps,
+            all_layers,
+            cmd,
+            json!({ "radius": f64::from(scaled_r), "preserve": pres }),
+            None,
+        )?;
+        proxy.session = ps;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_morph_filter(
+        &self,
+        kind: String,
+        radius: f32,
+        preserve: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        let (cmd, label) = if kind == "maximum" {
+            ("filter.other.maximum", "Maksimum (Genişlet)")
+        } else {
+            ("filter.other.minimum", "Minimum (Aşındır)")
+        };
+        let pres = if preserve == "squareness" { "squareness" } else { "roundness" };
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            cmd,
+            json!({ "radius": f64::from(radius.clamp(0.2, 500.0)), "preserve": pres }),
+            Some(label),
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_custom_kernel(
+        &self,
+        kernel: Vec<f32>,
+        scale: f32,
+        offset: f32,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
+        guard.dismiss_compare();
+        ensure_proxy_preview_locked(&mut guard)?;
+        let Some(proxy) = guard.proxy_preview.as_mut() else {
+            return Ok(());
+        };
+        let params = build_custom_kernel_params(&kernel, scale, offset);
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        execute_filter_cmd_with_target(&mut ps, all_layers, "filter.other.custom", params, None)?;
+        proxy.session = ps;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_custom_kernel(
+        &self,
+        kernel: Vec<f32>,
+        scale: f32,
+        offset: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        let params = build_custom_kernel_params(&kernel, scale, offset);
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "filter.other.custom",
+            params,
+            Some("Özel 5×5 Çekirdek"),
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_displace(
+        &self,
+        horizontal: f32,
+        vertical: f32,
+        fit: String,
+        undefined_areas: String,
+        map_layer_id: i64,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
+        guard.dismiss_compare();
+        ensure_proxy_preview_locked(&mut guard)?;
+        let Some(proxy) = guard.proxy_preview.as_mut() else {
+            return Ok(());
+        };
+        let h_scaled = (horizontal.clamp(-999.0, 999.0) * proxy.scale).clamp(-999.0, 999.0);
+        let v_scaled = (vertical.clamp(-999.0, 999.0) * proxy.scale).clamp(-999.0, 999.0);
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        run_displace_with_target(
+            &mut ps,
+            all_layers,
+            h_scaled,
+            v_scaled,
+            &fit,
+            &undefined_areas,
+            map_layer_id,
+            None,
+        )?;
+        proxy.session = ps;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_displace(
+        &self,
+        horizontal: f32,
+        vertical: f32,
+        fit: String,
+        undefined_areas: String,
+        map_layer_id: i64,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        run_displace_with_target(
+            &mut guard.session,
+            all_layers,
+            horizontal,
+            vertical,
+            &fit,
+            &undefined_areas,
+            map_layer_id,
+            Some("Yer Değiştir (Displace)"),
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_adaptive_wide_angle(
+        &self,
+        model: String,
+        focal_length: f32,
+        crop_factor: f32,
+        scale_pct: f32,
+        constraints_xy: Vec<f32>,
+        constraint_orientation: String,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
+        guard.dismiss_compare();
+        ensure_proxy_preview_locked(&mut guard)?;
+        let Some(proxy) = guard.proxy_preview.as_mut() else {
+            return Ok(());
+        };
+        let params = build_adaptive_wide_angle_params(
+            &model,
+            focal_length,
+            crop_factor,
+            scale_pct,
+            &constraints_xy,
+            &constraint_orientation,
+            proxy.scale,
+        );
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        execute_filter_cmd_with_target(&mut ps, all_layers, "filter.adaptiveWideAngle", params, None)?;
+        proxy.session = ps;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_adaptive_wide_angle(
+        &self,
+        model: String,
+        focal_length: f32,
+        crop_factor: f32,
+        scale_pct: f32,
+        constraints_xy: Vec<f32>,
+        constraint_orientation: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        let params = build_adaptive_wide_angle_params(
+            &model,
+            focal_length,
+            crop_factor,
+            scale_pct,
+            &constraints_xy,
+            &constraint_orientation,
+            1.0,
+        );
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "filter.adaptiveWideAngle",
+            params,
+            Some("Geniş Açı Düzeltme"),
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn update_proxy_mezzotint(&self, mezzotint_type: String, seed: u32) -> Result<(), EngineError> {
+        let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
+        guard.dismiss_compare();
+        ensure_proxy_preview_locked(&mut guard)?;
+        let Some(proxy) = guard.proxy_preview.as_mut() else {
+            return Ok(());
+        };
+        let ty = normalize_mezzotint_type(&mezzotint_type);
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        execute_filter_cmd_with_target(
+            &mut ps,
+            all_layers,
+            "filter.pixelate.mezzotint",
+            json!({ "type": ty, "seed": seed }),
+            None,
+        )?;
+        proxy.session = ps;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_mezzotint(&self, mezzotint_type: String, seed: u32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        let ty = normalize_mezzotint_type(&mezzotint_type);
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "filter.pixelate.mezzotint",
+            json!({ "type": ty, "seed": seed }),
+            Some("Mezzotint"),
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn apply_hsb_hsl(&self, input_mode: String, row_order: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        let in_m = match input_mode.as_str() {
+            "hsb" => "hsb",
+            "hsl" => "hsl",
+            _ => "rgb",
+        };
+        let out_m = match row_order.as_str() {
+            "hsb" => "hsb",
+            "hsl" => "hsl",
+            _ => "rgb",
+        };
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "filter.other.hsbHsl",
+            json!({ "inputMode": in_m, "rowOrder": out_m }),
+            Some("HSB / HSL Dönüşüm"),
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn apply_deinterlace(&self, eliminate: String, create_by: String) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        let elim = if eliminate == "oddFields" { "oddFields" } else { "evenFields" };
+        let cby = if create_by == "duplication" { "duplication" } else { "interpolation" };
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            "filter.video.deInterlace",
+            json!({ "eliminate": elim, "createBy": cby }),
+            Some("Taramayı Kaldır (De-Interlace)"),
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+}
+
+fn build_smart_blur_params(radius: f32, threshold: f32, quality: &str, mode: &str) -> Value {
+    let q = match quality {
+        "low" => "low",
+        "high" => "high",
+        _ => "medium",
+    };
+    let m = match mode {
+        "edgeOnly" => "edgeOnly",
+        "overlayEdge" => "overlayEdge",
+        _ => "normal",
+    };
+    json!({
+        "radius": f64::from(radius.clamp(0.1, 100.0)),
+        "threshold": f64::from(threshold.clamp(0.1, 100.0)),
+        "quality": q,
+        "mode": m
+    })
+}
+
+fn build_custom_kernel_params(kernel: &[f32], scale: f32, offset: f32) -> Value {
+    let mut k = vec![0.0_f64; 25];
+    for (i, &v) in kernel.iter().take(25).enumerate() {
+        if v.is_finite() {
+            k[i] = f64::from(v.clamp(-999.0, 999.0));
+        }
+    }
+    if k.iter().all(|v| v.abs() < 1e-6) {
+        k[12] = 1.0;
+    }
+    let sc = if scale.is_finite() { scale.clamp(1.0, 9999.0) } else { 1.0 };
+    let off = if offset.is_finite() { offset.clamp(-9999.0, 9999.0) } else { 0.0 };
+    json!({ "kernel": k, "scale": f64::from(sc), "offset": f64::from(off) })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_displace_with_target(
+    session: &mut Session,
+    all_layers: bool,
+    horizontal: f32,
+    vertical: f32,
+    fit: &str,
+    undefined_areas: &str,
+    map_layer_id: i64,
+    history_label: Option<&str>,
+) -> Result<(), EngineError> {
+    let orig_idx = session.active_index().ok_or(EngineError::NoActiveDocument)?;
+    let fit_s = if fit == "tile" { "tile" } else { "stretch" };
+    let undef_s = match undefined_areas {
+        "wrap" => "wrap",
+        "transparent" => "transparent",
+        _ => "repeat",
+    };
+    let mut map = serde_json::Map::new();
+    map.insert("horizontal".into(), json!(f64::from(horizontal.clamp(-999.0, 999.0))));
+    map.insert("vertical".into(), json!(f64::from(vertical.clamp(-999.0, 999.0))));
+    map.insert("fit".into(), json!(fit_s));
+    map.insert("undefinedAreas".into(), json!(undef_s));
+
+    if all_layers {
+        let doc_clone = {
+            let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+            (**ds.doc()).clone()
+        };
+        let src_idx = session.add_document(doc_clone, None);
+        session.set_active(orig_idx);
+        map.insert("mapDocument".into(), json!(src_idx));
+        if map_layer_id >= 0 {
+            map.insert("mapLayer".into(), json!(map_layer_id as u64));
+        }
+        let res = execute_filter_cmd_with_target(
+            session,
+            all_layers,
+            "filter.distort.displace",
+            Value::Object(map),
+            history_label,
+        );
+        let _ = session.close(src_idx);
+        session.set_active(orig_idx);
+        return res;
+    }
+
+    map.insert("mapDocument".into(), json!(orig_idx));
+    if map_layer_id >= 0 {
+        map.insert("mapLayer".into(), json!(map_layer_id as u64));
+    }
+    execute_filter_cmd_with_target(
+        session,
+        all_layers,
+        "filter.distort.displace",
+        Value::Object(map),
+        history_label,
+    )
+}
+
+fn build_adaptive_wide_angle_params(
+    model: &str,
+    focal_length: f32,
+    crop_factor: f32,
+    scale_pct: f32,
+    constraints_xy: &[f32],
+    constraint_orientation: &str,
+    coord_scale: f32,
+) -> Value {
+    let model_s = match model {
+        "fisheye" => "fisheye",
+        "perspective" => "perspective",
+        "fullSpherical" => "fullSpherical",
+        _ => "auto",
+    };
+    let orient_s = match constraint_orientation {
+        "horizontal" => "horizontal",
+        "vertical" => "vertical",
+        _ => "free",
+    };
+    let cs = f64::from(coord_scale.max(0.01));
+    let constraints: Vec<Value> = constraints_xy
+        .chunks_exact(4)
+        .map(|c| {
+            json!({
+                "a": [f64::from(c[0]) * cs, f64::from(c[1]) * cs],
+                "b": [f64::from(c[2]) * cs, f64::from(c[3]) * cs],
+                "orientation": orient_s
+            })
+        })
+        .collect();
+    json!({
+        "model": model_s,
+        "focalLength": f64::from(focal_length.clamp(0.0, 200.0)),
+        "cropFactor": f64::from(crop_factor.clamp(0.1, 10.0)),
+        "scale": f64::from(scale_pct.clamp(50.0, 150.0)),
+        "constraints": constraints
+    })
+}
+
+fn normalize_mezzotint_type(raw: &str) -> &'static str {
+    match raw {
+        "fineDots" => "fineDots",
+        "mediumDots" => "mediumDots",
+        "grainyDots" => "grainyDots",
+        "coarseDots" => "coarseDots",
+        "shortLines" => "shortLines",
+        "mediumLines" => "mediumLines",
+        "longLines" => "longLines",
+        "shortStrokes" => "shortStrokes",
+        "mediumStrokes" => "mediumStrokes",
+        "longStrokes" => "longStrokes",
+        _ => "fineDots",
+    }
 }
