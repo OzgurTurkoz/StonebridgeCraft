@@ -187,6 +187,7 @@ internal enum class BottomPanel {
     ADAPTIVE_WIDE_ANGLE_EDIT,
     MEZZOTINT_VIDEO_EDIT,
     QUICK_EFFECTS_EDIT,
+    FILTER_GALLERY_PRO_EDIT,
 }
 
 internal data class BlendModeOption(

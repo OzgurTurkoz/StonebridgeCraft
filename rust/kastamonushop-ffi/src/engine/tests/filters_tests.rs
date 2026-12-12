@@ -2237,3 +2237,131 @@ fn quick_filter_v2_proxy_preview_and_original_reset() {
     assert!(matches!(err, Err(EngineError::InvalidParams { .. })), "invalid id must return InvalidParams");
     eng.end_proxy_preview();
 }
+
+#[test]
+fn test_v330_filter_gallery_catalog_complete_and_color_flags() {
+    let eng = test_engine();
+    let catalog = eng.get_filter_gallery_catalog();
+    assert_eq!(catalog.len(), 47, "Filter Gallery catalog must expose all 47 upstream filters");
+
+    let mut categories: Vec<String> = catalog.iter().map(|f| f.category.clone()).collect();
+    categories.sort();
+    categories.dedup();
+    assert_eq!(categories.len(), 6, "Expected 6 Filter Gallery categories, got {categories:?}");
+
+    let neon = catalog.iter().find(|f| f.key == "neonGlow").expect("neonGlow in catalog");
+    assert!(neon.uses_glow_color, "neonGlow must use glowColor");
+    assert!(!neon.uses_foreground, "neonGlow should not declare foreground");
+    assert!(!neon.uses_background, "neonGlow should not declare background");
+
+    let charcoal = catalog.iter().find(|f| f.key == "charcoal").expect("charcoal in catalog");
+    assert!(charcoal.uses_foreground, "charcoal must use foreground");
+    assert!(charcoal.uses_background, "charcoal must use background");
+    assert!(!charcoal.uses_glow_color, "charcoal should not declare glowColor");
+
+    let diffuse = catalog.iter().find(|f| f.key == "diffuseGlow").expect("diffuseGlow in catalog");
+    assert!(!diffuse.uses_foreground, "diffuseGlow should not declare foreground");
+    assert!(diffuse.uses_background, "diffuseGlow must use background");
+    assert!(!diffuse.uses_glow_color, "diffuseGlow should not declare glowColor");
+}
+
+#[test]
+fn test_v330_filter_gallery_all_47_batch_thumbs_zero_bad_params() {
+    let eng = test_engine();
+    let w = 64u32;
+    let h = 64u32;
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let i = ((y * w + x) * 4) as usize;
+            let checker = ((x / 8) + (y / 8)) % 2 == 0;
+            rgba[i] = if checker { (40 + x * 3).min(255) as u8 } else { 220 };
+            rgba[i + 1] = if checker { 90 } else { (50 + y * 3).min(255) as u8 };
+            rgba[i + 2] = ((x * 2 + y * 2) % 255) as u8;
+            rgba[i + 3] = 255;
+        }
+    }
+    eng.open_rgba_bytes("gallery_batch.png".into(), w, h, rgba).expect("open");
+
+    let keys: Vec<String> = eng
+        .get_filter_gallery_catalog()
+        .into_iter()
+        .map(|f| f.key)
+        .collect();
+    assert_eq!(keys.len(), 47);
+
+    let mut rendered = 0usize;
+    for chunk in keys.chunks(16) {
+        let entries = eng
+            .render_gallery_thumbnails_batch(chunk.to_vec(), 64)
+            .expect("batch thumbnails must succeed with zero BadParams");
+        assert_eq!(entries.len(), chunk.len());
+        for entry in &entries {
+            assert!(entry.width > 0 && entry.height > 0, "thumb dims > 0 for {}", entry.key);
+            assert_eq!(
+                entry.rgba.len(),
+                (entry.width as usize) * (entry.height as usize) * 4,
+                "rgba len mismatch for {}",
+                entry.key
+            );
+            rendered += 1;
+        }
+    }
+    assert_eq!(rendered, 47);
+}
+
+#[test]
+fn test_v330_filter_gallery_proxy_and_apply_mutates_and_undoes() {
+    let eng = test_engine();
+    let w = 96u32;
+    let h = 96u32;
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let i = ((y * w + x) * 4) as usize;
+            rgba[i] = ((x * 255) / w) as u8;
+            rgba[i + 1] = ((y * 255) / h) as u8;
+            rgba[i + 2] = (((x + y) * 127) / w) as u8;
+            rgba[i + 3] = 255;
+        }
+    }
+    eng.open_rgba_bytes("gallery_apply.png".into(), w, h, rgba).expect("open");
+
+    let sample_pixels = |e: &KastamonuEngine| -> Vec<f32> {
+        let guard = e.core.lock();
+        let doc = guard.active_document().unwrap();
+        let LayerContent::Raster(surf) = &doc.layers[0].content else {
+            panic!("expected raster layer");
+        };
+        surf.read_region(Rect::new(0, 0, w as i32, h as i32))
+    };
+
+    let before = sample_pixels(&eng);
+
+    eng.begin_proxy_preview().expect("begin_proxy_preview");
+    eng.update_proxy_filter_gallery(
+        "neonGlow".into(),
+        r##"{"glowSize":-12,"glowBrightness":20,"glowColor":"#009EFF"}"##.into(),
+    )
+    .expect("proxy neonGlow");
+    eng.update_proxy_filter_gallery("original".into(), "{}".into())
+        .expect("proxy original reset");
+
+    let info = eng
+        .apply_filter_gallery(
+            "stainedGlass".into(),
+            r#"{"cellSize":10,"borderThickness":4,"lightIntensity":3}"#.into(),
+        )
+        .expect("apply stainedGlass");
+    assert_eq!((info.width, info.height), (w, h));
+    assert!(info.can_undo);
+
+    let after = sample_pixels(&eng);
+    let diff: f32 = before.iter().zip(after.iter()).map(|(a, b)| (a - b).abs()).sum();
+    assert!(diff > 50.0, "stainedGlass must visibly mutate pixels (diff={diff})");
+
+    eng.undo().expect("single undo");
+    let undone = sample_pixels(&eng);
+    let undo_diff: f32 = before.iter().zip(undone.iter()).map(|(a, b)| (a - b).abs()).sum();
+    assert!(undo_diff < 1e-2, "single undo must restore original pixels (diff={undo_diff})");
+}

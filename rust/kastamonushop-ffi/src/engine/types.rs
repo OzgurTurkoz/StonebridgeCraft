@@ -514,3 +514,34 @@ pub(super) struct ActiveLivePaintEraser {
     pub(super) last_pressure: f32,
     pub(super) before_past_len: usize,
 }
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct GalleryParamMeta {
+    pub key: String,
+    pub kind: String,
+    pub min_val: f32,
+    pub max_val: f32,
+    pub default_val: f32,
+    pub choices: Vec<String>,
+    pub default_bool: bool,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct GalleryFilterMeta {
+    pub key: String,
+    pub name: String,
+    pub category: String,
+    pub command_id: String,
+    pub uses_foreground: bool,
+    pub uses_background: bool,
+    pub uses_glow_color: bool,
+    pub params: Vec<GalleryParamMeta>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct GalleryThumbEntry {
+    pub key: String,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}

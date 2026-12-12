@@ -2314,3 +2314,98 @@ fun EditorViewModel.applyDeinterlace(
         }
     }
 }
+
+fun EditorViewModel.loadFilterGalleryCatalog() {
+    if (_filterGalleryCatalog.value.isNotEmpty()) return
+    viewModelScope.launch(Dispatchers.Default) {
+        val list = runCatching { engine.getFilterGalleryCatalog() }.getOrDefault(emptyList())
+        if (list.isNotEmpty()) {
+            _filterGalleryCatalog.value = list
+        }
+    }
+}
+
+fun EditorViewModel.loadFilterGalleryCategoryThumbs(categoryKeys: List<String>, maxDim: UInt = 88u) {
+    filterGalleryThumbsJob?.cancel()
+    val rev = filterThumbRevision.get()
+    val existing = _filterGalleryThumbs.value
+    val missing = (listOf("original") + categoryKeys).distinct().filter { !existing.containsKey(it) }
+    if (missing.isEmpty()) return
+    filterGalleryThumbsJob = viewModelScope.launch(Dispatchers.Default) {
+        for (chunk in missing.chunked(8)) {
+            ensureActive()
+            val entries = runCatching {
+                runOnEngineBlocking { engine.renderGalleryThumbnailsBatch(chunk, maxDim) }
+            }.getOrNull() ?: continue
+            ensureActive()
+            if (filterThumbRevision.get() != rev) return@launch
+            val decoded = LinkedHashMap<String, ImageBitmap>(entries.size)
+            for (entry in entries) {
+                val w = entry.width.toInt().coerceAtLeast(1)
+                val h = entry.height.toInt().coerceAtLeast(1)
+                val bytes = entry.rgba
+                if (bytes.size < w * h * 4) continue
+                val pixels = IntArray(w * h)
+                for (i in 0 until w * h) {
+                    val o = i * 4
+                    val r = bytes[o].toInt() and 0xFF
+                    val g = bytes[o + 1].toInt() and 0xFF
+                    val b = bytes[o + 2].toInt() and 0xFF
+                    val a = bytes[o + 3].toInt() and 0xFF
+                    pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                }
+                decoded[entry.key] = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+            }
+            if (decoded.isNotEmpty() && filterThumbRevision.get() == rev) {
+                val merged = LinkedHashMap(_filterGalleryThumbs.value)
+                merged.putAll(decoded)
+                _filterGalleryThumbs.value = merged
+            }
+        }
+    }
+}
+
+fun EditorViewModel.updateProxyFilterGallery(
+    filterKey: String,
+    paramsJson: String,
+    markDirty: Boolean = true
+) {
+    launchLatestProxy(24L, markDirty = markDirty) {
+        runCatching {
+            engine.updateProxyFilterGallery(filterKey, paramsJson)
+            NativeSurfaceBridge.nativeRenderFrame()
+        }.onFailure { err ->
+            showStatus(translateEngineErrorTr(err), 1800L)
+        }
+    }
+}
+
+fun EditorViewModel.applyFilterGallery(
+    filterKey: String,
+    paramsJson: String,
+    labelTr: String,
+    onSuccess: () -> Unit = {}
+) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyFilterGallery(filterKey, paramsJson)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                invalidateFilterThumbCache()
+                showStatus("$labelTr uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("$labelTr hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}

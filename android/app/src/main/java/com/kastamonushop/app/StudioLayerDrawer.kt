@@ -235,7 +235,21 @@ internal fun BoxScope.StudioLayerDrawer(
                                     Icon(Icons.Default.ContentCopy, contentDescription = "Çoğalt", tint = Color.White, modifier = Modifier.size(17.dp))
                                 }
                                 val activeIdx = state.layers.indexOfFirst { it.isActive }
-                                val canMergeDown = activeIdx in 0 until state.layers.lastIndex
+                                val canMergeDown = if (activeIdx in 0 until state.layers.lastIndex) {
+                                    val activeDepth = state.layers[activeIdx].depth
+                                    var hasLowerSibling = false
+                                    for (i in (activeIdx + 1) until state.layers.size) {
+                                        val d = state.layers[i].depth
+                                        if (d < activeDepth) break
+                                        if (d == activeDepth) {
+                                            hasLowerSibling = true
+                                            break
+                                        }
+                                    }
+                                    hasLowerSibling
+                                } else {
+                                    false
+                                }
                                 IconButton(
                                     onClick = { vm.mergeLayerDown() },
                                     enabled = canMergeDown,

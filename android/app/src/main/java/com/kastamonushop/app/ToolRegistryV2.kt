@@ -2187,6 +2187,24 @@ internal object ToolRegistryV2 {
             s.resetQuickEffects()
             vm.beginProxyPreview()
             s.activePanel = BottomPanel.QUICK_EFFECTS_EDIT
+        },
+        StudioToolSpec(
+            id = "filter_gallery_pro",
+            title = "Filtre Galerisi",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Filtre & Bulanıklık",
+            icon = Icons.Default.AutoAwesome,
+            keywords = listOf(
+                "filtre galerisi", "filter gallery", "sanatsal", "fırça darbeleri", "bozulma",
+                "eskiz", "stilize", "doku", "neon", "vitray", "karakalem", "suluboya",
+                "kuru fırça", "plastik", "pastel", "sumi-e", "mozaik", "çatlak boya", "cam"
+            ),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.resetFilterGalleryPro()
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.FILTER_GALLERY_PRO_EDIT
         }
     )
 

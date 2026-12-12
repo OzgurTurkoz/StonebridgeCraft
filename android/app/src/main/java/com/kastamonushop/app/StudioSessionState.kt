@@ -416,6 +416,10 @@ internal class StudioSessionState {
     var quickEffectSelectedId by mutableStateOf("original")
     var quickEffectSelectedLabel by mutableStateOf("Orijinal")
 
+    var fgProCategory by mutableStateOf("Artistic")
+    var fgProSelectedKey by mutableStateOf("original")
+    var fgProParams by mutableStateOf<Map<String, Any>>(emptyMap())
+
     fun resetSmartBlur() {
         smartBlurRadius = 3f; smartBlurThreshold = 25f; smartBlurQuality = "medium"; smartBlurMode = "normal"
     }
@@ -448,6 +452,12 @@ internal class StudioSessionState {
     fun resetQuickEffects() {
         quickEffectSelectedId = "original"
         quickEffectSelectedLabel = "Orijinal"
+    }
+
+    fun resetFilterGalleryPro() {
+        fgProCategory = "Artistic"
+        fgProSelectedKey = "original"
+        fgProParams = emptyMap()
     }
     // v1.6.0 Per-channel R/G/B Curves states
     var curveChannelIdx by mutableIntStateOf(0) // 0=RGB, 1=R, 2=G, 3=B

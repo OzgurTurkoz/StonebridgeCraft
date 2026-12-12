@@ -693,6 +693,11 @@ internal fun BottomPanelsLightColor(
                     s = s,
                     onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
                 )
+                BottomPanel.FILTER_GALLERY_PRO_EDIT -> FilterGalleryProPanel(
+                    vm = vm,
+                    s = s,
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
+                )
             else -> Unit
         }
     }

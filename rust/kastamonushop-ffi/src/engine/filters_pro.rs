@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use photocraft_color::{ColorMode, PixelFormat, SampleType};
 use photocraft_doc::{Layer, LayerContent};
 use photocraft_engine::Session;
@@ -5,7 +6,7 @@ use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
-use super::types::{DocumentInfo, EngineError};
+use super::types::{DocumentInfo, EngineError, GalleryFilterMeta, GalleryParamMeta, GalleryThumbEntry};
 use super::helpers::{apply_render_transform_if_needed, box_blur_rgba_f32, collapse_history_since, extract_render_transform_params, history_past_len, smoothstep01};
 use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, write_proxy_target_surface};
 
@@ -917,6 +918,227 @@ fn build_smart_blur_params(radius: f32, threshold: f32, quality: &str, mode: &st
     })
 }
 
+#[uniffi::export]
+impl KastamonuEngine {
+    /// Returns the canonical 47-filter Filter Gallery catalog directly from
+    /// `photocraft_algo::GalleryFilter::ALL` (single source of truth, zero hardcoded params).
+    pub fn get_filter_gallery_catalog(&self) -> Vec<GalleryFilterMeta> {
+        photocraft_algo::GalleryFilter::ALL
+            .iter()
+            .copied()
+            .map(|f| {
+                let doc = f.params_doc();
+                let params = f
+                    .params()
+                    .into_iter()
+                    .map(|p| match p.kind {
+                        photocraft_algo::GalleryParamKind::Range { min, max, default } => GalleryParamMeta {
+                            key: p.key.to_string(),
+                            kind: "range".to_string(),
+                            min_val: min,
+                            max_val: max,
+                            default_val: default,
+                            choices: Vec::new(),
+                            default_bool: false,
+                        },
+                        photocraft_algo::GalleryParamKind::Choice(opts) => GalleryParamMeta {
+                            key: p.key.to_string(),
+                            kind: "choice".to_string(),
+                            min_val: 0.0,
+                            max_val: 0.0,
+                            default_val: 0.0,
+                            choices: opts.into_iter().map(String::from).collect(),
+                            default_bool: false,
+                        },
+                        photocraft_algo::GalleryParamKind::Bool(def) => GalleryParamMeta {
+                            key: p.key.to_string(),
+                            kind: "bool".to_string(),
+                            min_val: 0.0,
+                            max_val: 0.0,
+                            default_val: 0.0,
+                            choices: Vec::new(),
+                            default_bool: def,
+                        },
+                    })
+                    .collect();
+                GalleryFilterMeta {
+                    key: f.key().to_string(),
+                    name: f.name().to_string(),
+                    category: f.category().to_string(),
+                    command_id: f.command_id().to_string(),
+                    uses_foreground: doc.contains("\"foreground\""),
+                    uses_background: doc.contains("\"background\""),
+                    uses_glow_color: doc.contains("\"glowColor\""),
+                    params,
+                }
+            })
+            .collect()
+    }
+
+    /// Single-pass mini-document batch thumbnail renderer (OOM/ANR guarded: max 16 keys per call,
+    /// source doc downsampled & flattened ONCE into a ~31 KB mini-doc before per-filter cloning).
+    pub fn render_gallery_thumbnails_batch(
+        &self,
+        filter_keys: Vec<String>,
+        max_dim: u32,
+    ) -> Result<Vec<GalleryThumbEntry>, EngineError> {
+        let src_doc = {
+            let guard = self.core.lock();
+            if let Some(ref p) = guard.proxy_preview {
+                Arc::clone(&p.base_doc)
+            } else {
+                let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+                Arc::clone(ds.doc())
+            }
+        };
+        let cap = max_dim.clamp(48, 112);
+        let rw = src_doc.size.width.max(1);
+        let rh = src_doc.size.height.max(1);
+        let scale = (cap as f32 / rw.max(rh) as f32).min(1.0);
+        let tw = ((rw as f32 * scale).round() as u32).clamp(1, cap);
+        let th = ((rh as f32 * scale).round() as u32).clamp(1, cap);
+
+        let mut base_session = Session::new();
+        base_session.add_document((*src_doc).clone(), None);
+        base_session.set_active(0);
+        if tw != rw || th != rh {
+            let _ = base_session.execute(
+                "image.imageSize",
+                json!({ "width": tw, "height": th, "resample": "bilinear" }),
+            );
+        }
+        let _ = base_session.execute("layer.flattenImage", json!({}));
+        let base_thumb_doc = base_session
+            .active()
+            .ok_or(EngineError::NoActiveDocument)?
+            .doc()
+            .clone();
+        let (orig_w, orig_h, orig_rgba) = extract_flattened_rgba8(&base_thumb_doc);
+
+        let mut out = Vec::with_capacity(filter_keys.len().min(16));
+        for raw_key in filter_keys.into_iter().take(16) {
+            let trimmed = raw_key.trim();
+            if trimmed.is_empty() || trimmed == "original" {
+                out.push(GalleryThumbEntry {
+                    key: "original".to_string(),
+                    width: orig_w,
+                    height: orig_h,
+                    rgba: orig_rgba.clone(),
+                });
+                continue;
+            }
+            let Some(f) = photocraft_algo::GalleryFilter::from_key(trimmed) else {
+                continue;
+            };
+            let mut ts = Session::new();
+            ts.add_document((*base_thumb_doc).clone(), None);
+            ts.set_active(0);
+            ts.execute(f.command_id(), json!({}))
+                .map_err(|e| EngineError::CommandFailed {
+                    detail: format!("{}: {e}", f.key()),
+                })?;
+            let _ = ts.execute("layer.flattenImage", json!({}));
+            if let Some(ds) = ts.active() {
+                let (cw, ch, rgba) = extract_flattened_rgba8(ds.doc());
+                out.push(GalleryThumbEntry {
+                    key: f.key().to_string(),
+                    width: cw,
+                    height: ch,
+                    rgba,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Live 512px proxy preview for any of the 47 Filter Gallery filters (or `"original"` reset).
+    /// Scales spatial radius/size parameters by `proxy.scale` while preserving sign (e.g. negative `glowSize`).
+    pub fn update_proxy_filter_gallery(
+        &self,
+        filter_key: String,
+        params_json: String,
+    ) -> Result<(), EngineError> {
+        let trimmed = filter_key.trim();
+        let is_original = trimmed.is_empty() || trimmed == "original";
+        let filter_opt = if is_original {
+            None
+        } else {
+            let f = photocraft_algo::GalleryFilter::from_key(trimmed).ok_or_else(|| {
+                EngineError::InvalidParams {
+                    detail: format!("Bilinmeyen Filtre Galerisi anahtarı: {filter_key}"),
+                }
+            })?;
+            Some(f)
+        };
+        let mut params: Value = if params_json.trim().is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str(&params_json).map_err(|e| EngineError::InvalidParams {
+                detail: e.to_string(),
+            })?
+        };
+        if !params.is_object() {
+            params = json!({});
+        }
+
+        let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
+        guard.dismiss_compare();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let Some(proxy) = guard.proxy_preview.as_mut() else {
+            return Ok(());
+        };
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+        if let Some(f) = filter_opt {
+            scale_gallery_params_for_proxy(f, &mut params, proxy.scale);
+            execute_filter_cmd_with_target(&mut ps, all_layers, f.command_id(), params, None)?;
+        }
+        proxy.session = ps;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    /// Commits any of the 47 Filter Gallery filters at full resolution with a single atomic Undo step.
+    pub fn apply_filter_gallery(
+        &self,
+        filter_key: String,
+        params_json: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let trimmed = filter_key.trim();
+        let f = photocraft_algo::GalleryFilter::from_key(trimmed).ok_or_else(|| {
+            EngineError::InvalidParams {
+                detail: format!("Bilinmeyen Filtre Galerisi anahtarı: {filter_key}"),
+            }
+        })?;
+        let mut params: Value = if params_json.trim().is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str(&params_json).map_err(|e| EngineError::InvalidParams {
+                detail: e.to_string(),
+            })?
+        };
+        if !params.is_object() {
+            params = json!({});
+        }
+
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+        let all_layers = guard.effect_target_all_layers;
+        execute_filter_cmd_with_target(
+            &mut guard.session,
+            all_layers,
+            f.command_id(),
+            params,
+            Some(f.name()),
+        )?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+}
+
 fn build_custom_kernel_params(kernel: &[f32], scale: f32, offset: f32) -> Value {
     let mut k = vec![0.0_f64; 25];
     for (i, &v) in kernel.iter().take(25).enumerate() {
@@ -1079,4 +1301,79 @@ fn quick_filter_v2_label(filter_id: &str) -> Option<&'static str> {
         "filter.video.ntscColors" => Some("NTSC Renkleri"),
         _ => None,
     }
+}
+
+const GALLERY_SPATIAL_KEYS: &[&str] = &[
+    "pencilWidth",
+    "brushSize",
+    "glowSize",
+    "strokeSize",
+    "edgeThickness",
+    "strokeLength",
+    "edgeWidth",
+    "sprayRadius",
+    "strokeWidth",
+    "rippleSize",
+    "charcoalThickness",
+    "size",
+    "tileSize",
+    "groutWidth",
+    "squareSize",
+    "cellSize",
+    "borderThickness",
+    "crackSpacing",
+    "fiberLength",
+];
+
+fn scale_gallery_params_for_proxy(
+    f: photocraft_algo::GalleryFilter,
+    params: &mut Value,
+    scale: f32,
+) {
+    let s = f64::from(scale.clamp(0.05, 1.0));
+    if (s - 1.0).abs() < 1e-3 {
+        return;
+    }
+    let Some(map) = params.as_object_mut() else {
+        return;
+    };
+    for prm in f.params() {
+        if !GALLERY_SPATIAL_KEYS.contains(&prm.key) {
+            continue;
+        }
+        let photocraft_algo::GalleryParamKind::Range { min, max, .. } = prm.kind else {
+            continue;
+        };
+        let Some(v) = map.get(prm.key).and_then(Value::as_f64) else {
+            continue;
+        };
+        let scaled = if v.abs() < 1e-6 {
+            0.0
+        } else {
+            v.signum() * (v.abs() * s).max(1.0)
+        };
+        let clamped = scaled.clamp(f64::from(min), f64::from(max));
+        map.insert(prm.key.to_string(), json!(clamped));
+    }
+}
+
+fn extract_flattened_rgba8(doc: &photocraft_doc::Document) -> (u32, u32, Vec<u8>) {
+    let cw = doc.size.width.max(1);
+    let ch = doc.size.height.max(1);
+    let mut rgba = vec![0u8; (cw as usize) * (ch as usize) * 4];
+    if let Some(layer) = doc.layers.iter().rev().find(|l| l.visible) {
+        if let LayerContent::Raster(surf) = &layer.content {
+            for y in 0..ch {
+                for x in 0..cw {
+                    let p = surf.rgba(x as i32, y as i32);
+                    let idx = ((y as usize) * (cw as usize) + (x as usize)) * 4;
+                    rgba[idx] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+                    rgba[idx + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+                    rgba[idx + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+                    rgba[idx + 3] = (p[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                }
+            }
+        }
+    }
+    (cw, ch, rgba)
 }

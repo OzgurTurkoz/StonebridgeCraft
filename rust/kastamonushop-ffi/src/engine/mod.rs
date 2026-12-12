@@ -9,6 +9,7 @@ mod filters_pro;
 mod brush_paint;
 mod warp_liquify;
 mod layers;
+mod layers_pro;
 mod text_vector;
 mod selection;
 mod document_io;
@@ -17,7 +18,7 @@ mod tests;
 
 pub use types::{
     AbrBrushSummary, AutoLevelsResult, CafSamplingStrokeInput, CameraRawPresetValues,
-    DocumentInfo, EngineError, HistogramData, HistoryPanelData, HistorySnapshotItem,
+    DocumentInfo, EngineError, GalleryFilterMeta, GalleryParamMeta, GalleryThumbEntry, HistogramData, HistoryPanelData, HistorySnapshotItem,
     HistoryStateItem, LayerBounds, LayerBoundsEntry, LayerSummary, LayerThumbnail,
     LiquifyHistoryState, PuppetPinPoint, SampledColorInfo, SelectionBounds, SmartFilterItem,
     StrokeSample, TextLayerStyle, TextProExtras,

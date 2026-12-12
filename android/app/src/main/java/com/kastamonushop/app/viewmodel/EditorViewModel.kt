@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import uniffi.kastamonushop_ffi.GalleryFilterMeta
 import uniffi.kastamonushop_ffi.KastamonuEngine
 import uniffi.kastamonushop_ffi.createKastamonuEngine
 import uniffi.kastamonushop_ffi.engineVersionInfo
@@ -361,6 +362,16 @@ class EditorViewModel : ViewModel() {
 
     val quickEffectThumbs: StateFlow<Map<String, ImageBitmap>> = _quickEffectThumbs.asStateFlow()
 
+    @InternalEditorVmApi internal val _filterGalleryCatalog = MutableStateFlow<List<GalleryFilterMeta>>(emptyList())
+
+    val filterGalleryCatalog: StateFlow<List<GalleryFilterMeta>> = _filterGalleryCatalog.asStateFlow()
+
+    @InternalEditorVmApi internal val _filterGalleryThumbs = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+
+    @InternalEditorVmApi internal var filterGalleryThumbsJob: Job? = null
+
+    val filterGalleryThumbs: StateFlow<Map<String, ImageBitmap>> = _filterGalleryThumbs.asStateFlow()
+
     data class StudioFontOption(
         val family: String,
         val displayName: String,
@@ -418,6 +429,8 @@ class EditorViewModel : ViewModel() {
         }
         quickEffectThumbsJob?.cancel()
         _quickEffectThumbs.value = emptyMap()
+        filterGalleryThumbsJob?.cancel()
+        _filterGalleryThumbs.value = emptyMap()
     }
 
     private val pendingLambdaProxy = AtomicReference<Pair<Long, () -> Unit>?>(null)
