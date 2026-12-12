@@ -314,15 +314,6 @@ internal fun BoxScope.StudioTopBarAndHud(
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 TopBarButton(
-                    icon = Icons.Default.Home,
-                    label = "Ana",
-                    onClick = {
-                        onDismissLivePanelIfActive()
-                        s.showExitSaveDialog = true
-                    }
-                )
-
-                TopBarButton(
                     icon = Icons.AutoMirrored.Filled.Undo,
                     label = "Geri",
                     enabled = when (s.activePanel) {
@@ -657,6 +648,14 @@ internal fun BoxScope.StudioTopBarAndHud(
                                             else -> "Güvenli alan kılavuzu kapatıldı"
                                         }
                                         vm.showStatus(msg, 2200L)
+                                    }
+                                )
+                                MoreTile(
+                                    icon = Icons.Default.Home,
+                                    label = "Ana Ekran",
+                                    onClick = {
+                                        s.showOpenMenu = false
+                                        s.showExitSaveDialog = true
                                     }
                                 )
                             }

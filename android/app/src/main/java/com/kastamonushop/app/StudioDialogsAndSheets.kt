@@ -27,6 +27,7 @@ internal fun BoxScope.StudioDialogsAndSheets(
     state: EditorUiState,
     s: StudioSessionState,
     onGoHome: () -> Unit,
+    onDismissLivePanelIfActive: () -> Unit,
     onClearGpuPreview: () -> Unit,
     onPushMirrorProxyPreview: (MirrorModeOption, Float) -> Unit,
     onPerformCloseActivePanel: () -> Unit,
@@ -47,6 +48,7 @@ internal fun BoxScope.StudioDialogsAndSheets(
                     Button(
                         onClick = {
                             s.showExitSaveDialog = false
+                            onDismissLivePanelIfActive()
                             onClearGpuPreview()
                             vm.quickSaveToGallery(context) {
                                 onGoHome()
@@ -60,6 +62,7 @@ internal fun BoxScope.StudioDialogsAndSheets(
                     OutlinedButton(
                         onClick = {
                             s.showExitSaveDialog = false
+                            onDismissLivePanelIfActive()
                             onClearGpuPreview()
                             onGoHome()
                         }

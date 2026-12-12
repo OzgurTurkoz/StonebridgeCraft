@@ -246,13 +246,16 @@ fun StonebridgeStudioScreen(
     }
 
     fun clearGpuPreview() {
+        val hadQuarterTurns = s.pendingQuarterTurns != 0
         s.pendingQuarterTurns = 0
         s.pendingFlipH = false
         s.pendingFlipV = false
         NativeSurfaceBridge.nativeSetFlipPreview(false, false)
         s.curveOverlayExpanded = false
         vm.endProxyPreview()
-        fitToSafeArea(0, BottomPanel.DOCK)
+        if (hadQuarterTurns) {
+            fitToSafeArea(0, BottomPanel.DOCK)
+        }
     }
 
     fun clearAdjustGpuPreviewOnly() {
@@ -675,12 +678,6 @@ fun StonebridgeStudioScreen(
         }
     }
 
-    LaunchedEffect(s.activePanel, state.activeTool, s.measuredBottomBarPx, s.curveOverlayExpanded, s.canvasViewRef) {
-        if (s.canvasViewRef != null) {
-            fitToSafeArea(s.pendingQuarterTurns, s.activePanel)
-        }
-    }
-
     var lastColorSamplerMoveMs by remember { mutableLongStateOf(0L) }
     val launchers = rememberStudioActivityLaunchers(context, vm, state, s) { dismissLivePanelIfActive() }
 
@@ -797,8 +794,6 @@ fun StonebridgeStudioScreen(
             lifecycleOwner.lifecycle.addObserver(obs)
             onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
         }
-        var lastAutoFitPanel by remember { mutableStateOf(s.activePanel) }
-
         LaunchedEffect(state.layers, s.activePanel) {
             if (s.activePanel == BottomPanel.DOCK) {
                 vm.refreshAllLayerBounds()
@@ -809,17 +804,6 @@ fun StonebridgeStudioScreen(
                 directSelectedLayerId = null
                 directDragging = false
                 directSmartGuides = emptyList()
-            }
-        }
-
-        // Auto-refit canvas into remaining visible area when a bottom panel opens or closes
-        LaunchedEffect(s.activePanel, s.measuredBottomBarPx) {
-            if (s.activePanel != lastAutoFitPanel && s.measuredBottomBarPx > 16f) {
-                lastAutoFitPanel = s.activePanel
-                kotlinx.coroutines.delay(45L)
-                val topPx = with(density) { 68.dp.toPx() }
-                val botPx = s.measuredBottomBarPx + with(density) { 20.dp.toPx() }
-                s.canvasViewRef?.fitToDocument(0, topPx, botPx)
             }
         }
 
@@ -1444,6 +1428,7 @@ fun StonebridgeStudioScreen(
             state = state,
             s = s,
             onGoHome = onGoHome,
+            onDismissLivePanelIfActive = { dismissLivePanelIfActive() },
             onClearGpuPreview = { clearGpuPreview() },
             onPushMirrorProxyPreview = { mode, ratio -> pushMirrorProxyPreview(mode, ratio) },
             onPerformCloseActivePanel = { performCloseActivePanel() },

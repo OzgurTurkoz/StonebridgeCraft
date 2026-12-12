@@ -149,11 +149,19 @@ class VulkanCanvasView(
         holder.addCallback(this)
     }
 
+    private var hasInitialFit = false
+
     override fun surfaceCreated(holder: SurfaceHolder) {
         val w = width.coerceAtLeast(1)
         val h = height.coerceAtLeast(1)
         if (NativeSurfaceBridge.nativeAttachSurface(holder.surface, w, h)) {
-            fitToDocument()
+            if (!hasInitialFit) {
+                hasInitialFit = true
+                fitToDocument()
+            } else {
+                NativeSurfaceBridge.nativeSetCamera(panX, panY, zoom, rotationRad)
+                NativeSurfaceBridge.nativeRenderFrame()
+            }
         }
     }
 

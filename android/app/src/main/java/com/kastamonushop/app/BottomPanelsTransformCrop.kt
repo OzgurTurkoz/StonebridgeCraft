@@ -74,7 +74,6 @@ internal fun BottomPanelsTransformCrop(
                         ) {
                             SlimToolChip(Icons.Default.Crop, "Oran Kırp", false, onClick = {
                                     if (hasPendingTransform) ctx.actions.onClearGpuPreview()
-                                    s.canvasViewRef?.fitToDocument(0)
                                     s.cropScale = 0.90f
                                     s.cropFreeMode = false
                                     s.cropScale = 0.90f
@@ -90,7 +89,6 @@ internal fun BottomPanelsTransformCrop(
                             )
                             SlimToolChip(Icons.Default.Transform, "Perspektif", false, onClick = {
                                     if (hasPendingTransform) ctx.actions.onClearGpuPreview()
-                                    s.canvasViewRef?.fitToDocument(0)
                                     s.pTl = Offset(0.12f, 0.12f)
                                     s.pTr = Offset(0.88f, 0.12f)
                                     s.pBr = Offset(0.88f, 0.88f)
