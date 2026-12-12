@@ -656,6 +656,38 @@ internal fun BottomPanelsLightColor(
                     s = s,
                     onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
                 )
+                BottomPanel.SMART_BLUR_EDIT -> SmartBlurProPanel(
+                    vm = vm,
+                    s = s,
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
+                )
+                BottomPanel.MORPH_MIN_MAX_EDIT -> MorphMinMaxProPanel(
+                    vm = vm,
+                    s = s,
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
+                )
+                BottomPanel.CUSTOM_KERNEL_EDIT -> CustomKernelProPanel(
+                    vm = vm,
+                    s = s,
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
+                )
+                BottomPanel.DISPLACE_EDIT -> DisplaceProPanel(
+                    vm = vm,
+                    state = state,
+                    s = s,
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
+                )
+                BottomPanel.ADAPTIVE_WIDE_ANGLE_EDIT -> AdaptiveWideAngleProPanel(
+                    vm = vm,
+                    state = state,
+                    s = s,
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
+                )
+                BottomPanel.MEZZOTINT_VIDEO_EDIT -> MezzotintVideoProPanel(
+                    vm = vm,
+                    s = s,
+                    onClose = { s.requestCloseActivePanelAction?.invoke() ?: run { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 } }
+                )
             else -> Unit
         }
     }

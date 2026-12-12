@@ -180,6 +180,12 @@ internal enum class BottomPanel {
     SHADOWS_HIGHLIGHTS_EDIT,
     REPLACE_COLOR_EDIT,
     MATCH_COLOR_EDIT,
+    SMART_BLUR_EDIT,
+    MORPH_MIN_MAX_EDIT,
+    CUSTOM_KERNEL_EDIT,
+    DISPLACE_EDIT,
+    ADAPTIVE_WIDE_ANGLE_EDIT,
+    MEZZOTINT_VIDEO_EDIT,
 }
 
 internal data class BlendModeOption(

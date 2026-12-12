@@ -134,4 +134,10 @@ internal fun panelDisplayNameTr(panel: BottomPanel): String = when (panel) {
     BottomPanel.SHADOWS_HIGHLIGHTS_EDIT -> "Gölgeler / Aydınlıklar"
     BottomPanel.REPLACE_COLOR_EDIT -> "Renk Değiştir"
     BottomPanel.MATCH_COLOR_EDIT -> "Renk Eşleştir"
+    BottomPanel.SMART_BLUR_EDIT -> "Akıllı Bulanıklık"
+    BottomPanel.MORPH_MIN_MAX_EDIT -> "Minimum / Maksimum"
+    BottomPanel.CUSTOM_KERNEL_EDIT -> "Özel 5×5 Çekirdek"
+    BottomPanel.DISPLACE_EDIT -> "Yer Değiştir (Displace)"
+    BottomPanel.ADAPTIVE_WIDE_ANGLE_EDIT -> "Geniş Açı Düzeltme"
+    BottomPanel.MEZZOTINT_VIDEO_EDIT -> "Mezzotint / HSB / Video"
 }

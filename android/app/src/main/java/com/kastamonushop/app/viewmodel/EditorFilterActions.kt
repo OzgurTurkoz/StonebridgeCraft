@@ -1837,3 +1837,399 @@ fun EditorViewModel.applyDirectColorLookup(
         }
     }
 }
+
+
+// =========================================================================
+// Phase 7 (v3.2.0): Smart Filters Conversion, Quick Filters v2, Smart Blur,
+// Morph Min/Max, Custom 5x5 Kernel, Displace, Adaptive Wide Angle,
+// Mezzotint, HSB/HSL & Video De-Interlace
+// =========================================================================
+
+fun EditorViewModel.convertForSmartFilters(onDone: () -> Unit = {}) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.convertForSmartFilters()
+                val layers = engine.getLayers()
+                val sfs = runCatching { engine.getActiveSmartFilters() }.getOrDefault(emptyList())
+                _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Akıllı Filtrelere dönüştürüldü", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onDone() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Akıllı Filtre dönüşüm hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.applyQuickFilterV2(filterId: String, labelTr: String) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyQuickFilterV2(filterId)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("$labelTr uygulandı", 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("$labelTr hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.updateProxySmartBlur(
+    radius: Float,
+    threshold: Float,
+    quality: String,
+    mode: String,
+    markDirty: Boolean = true
+) {
+    launchLatestProxy(24L, markDirty = markDirty) {
+        runCatching {
+            engine.updateProxySmartBlur(radius, threshold, quality, mode)
+            NativeSurfaceBridge.nativeRenderFrame()
+        }.onFailure { err ->
+            showStatus(translateEngineErrorTr(err), 1800L)
+        }
+    }
+}
+
+fun EditorViewModel.applySmartBlur(
+    radius: Float,
+    threshold: Float,
+    quality: String,
+    mode: String,
+    onSuccess: () -> Unit = {}
+) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applySmartBlur(radius, threshold, quality, mode)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Akıllı Bulanıklık uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Akıllı Bulanıklık hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.updateProxyMorphFilter(
+    kind: String,
+    radius: Float,
+    preserve: String,
+    markDirty: Boolean = true
+) {
+    launchLatestProxy(24L, markDirty = markDirty) {
+        runCatching {
+            engine.updateProxyMorphFilter(kind, radius, preserve)
+            NativeSurfaceBridge.nativeRenderFrame()
+        }.onFailure { err ->
+            showStatus(translateEngineErrorTr(err), 1800L)
+        }
+    }
+}
+
+fun EditorViewModel.applyMorphFilter(
+    kind: String,
+    radius: Float,
+    preserve: String,
+    onSuccess: () -> Unit = {}
+) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    val label = if (kind == "maximum") "Maksimum (Genişlet)" else "Minimum (Aşındır)"
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyMorphFilter(kind, radius, preserve)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("$label uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("$label hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.updateProxyCustomKernel(
+    kernel: List<Float>,
+    scale: Float,
+    offset: Float,
+    markDirty: Boolean = true
+) {
+    launchLatestProxy(24L, markDirty = markDirty) {
+        runCatching {
+            engine.updateProxyCustomKernel(kernel, scale, offset)
+            NativeSurfaceBridge.nativeRenderFrame()
+        }.onFailure { err ->
+            showStatus(translateEngineErrorTr(err), 1800L)
+        }
+    }
+}
+
+fun EditorViewModel.applyCustomKernel(
+    kernel: List<Float>,
+    scale: Float,
+    offset: Float,
+    onSuccess: () -> Unit = {}
+) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyCustomKernel(kernel, scale, offset)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Özel 5×5 Çekirdek uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Özel 5×5 Çekirdek hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.updateProxyDisplace(
+    horizontal: Float,
+    vertical: Float,
+    fit: String,
+    undefinedAreas: String,
+    mapLayerId: Long,
+    markDirty: Boolean = true
+) {
+    launchLatestProxy(24L, markDirty = markDirty) {
+        runCatching {
+            engine.updateProxyDisplace(horizontal, vertical, fit, undefinedAreas, mapLayerId)
+            NativeSurfaceBridge.nativeRenderFrame()
+        }.onFailure { err ->
+            showStatus(translateEngineErrorTr(err), 1800L)
+        }
+    }
+}
+
+fun EditorViewModel.applyDisplace(
+    horizontal: Float,
+    vertical: Float,
+    fit: String,
+    undefinedAreas: String,
+    mapLayerId: Long,
+    onSuccess: () -> Unit = {}
+) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyDisplace(horizontal, vertical, fit, undefinedAreas, mapLayerId)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Yer Değiştir (Displace) uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Yer Değiştir hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.updateProxyAdaptiveWideAngle(
+    model: String,
+    focalLength: Float,
+    cropFactor: Float,
+    scalePct: Float,
+    constraintsXy: List<Float>,
+    constraintOrientation: String,
+    markDirty: Boolean = true
+) {
+    launchLatestProxy(32L, markDirty = markDirty) {
+        runCatching {
+            engine.updateProxyAdaptiveWideAngle(
+                model, focalLength, cropFactor, scalePct, constraintsXy, constraintOrientation
+            )
+            NativeSurfaceBridge.nativeRenderFrame()
+        }.onFailure { err ->
+            showStatus(translateEngineErrorTr(err), 1800L)
+        }
+    }
+}
+
+fun EditorViewModel.applyAdaptiveWideAngle(
+    model: String,
+    focalLength: Float,
+    cropFactor: Float,
+    scalePct: Float,
+    constraintsXy: List<Float>,
+    constraintOrientation: String,
+    onSuccess: () -> Unit = {}
+) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyAdaptiveWideAngle(
+                    model, focalLength, cropFactor, scalePct, constraintsXy, constraintOrientation
+                )
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Geniş Açı Düzeltme uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Geniş Açı Düzeltme hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.updateProxyMezzotint(
+    mezzotintType: String,
+    seed: Int,
+    markDirty: Boolean = true
+) {
+    launchLatestProxy(24L, markDirty = markDirty) {
+        runCatching {
+            engine.updateProxyMezzotint(mezzotintType, seed.coerceAtLeast(0).toUInt())
+            NativeSurfaceBridge.nativeRenderFrame()
+        }.onFailure { err ->
+            showStatus(translateEngineErrorTr(err), 1800L)
+        }
+    }
+}
+
+fun EditorViewModel.applyMezzotint(
+    mezzotintType: String,
+    seed: Int,
+    onSuccess: () -> Unit = {}
+) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyMezzotint(mezzotintType, seed.coerceAtLeast(0).toUInt())
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Mezzotint uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Mezzotint hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.applyHsbHsl(
+    inputMode: String,
+    rowOrder: String,
+    onSuccess: () -> Unit = {}
+) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyHsbHsl(inputMode, rowOrder)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("HSB / HSL dönüşümü uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("HSB / HSL hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.applyDeinterlace(
+    eliminate: String,
+    createBy: String,
+    onSuccess: () -> Unit = {}
+) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyDeinterlace(eliminate, createBy)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Taramayı Kaldır (De-Interlace) uygulandı", 1800L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("De-Interlace hatası: ${translateEngineErrorTr(err)}", 2600L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
