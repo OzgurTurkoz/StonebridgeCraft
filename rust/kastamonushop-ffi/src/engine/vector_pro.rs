@@ -642,6 +642,16 @@ impl KastamonuEngine {
                 detail: format!("Desteklenmeyen vektör uzantısı: '{ext}' (yalnızca ai, pdf, eps)"),
             });
         }
+        if source_base64.len() > 24 * 1024 * 1024 {
+            return Err(EngineError::CommandFailed {
+                detail: "Vektör kaynak verisi 24 MB Base64 sınırını aşıyor".into(),
+            });
+        }
+        if preview_svg.len() > 16 * 1024 * 1024 {
+            return Err(EngineError::CommandFailed {
+                detail: "Önizleme SVG verisi 16 MB sınırını aşıyor".into(),
+            });
+        }
         if source_base64.trim().is_empty()
             || preview_svg.trim().is_empty()
             || fingerprint.trim().is_empty()

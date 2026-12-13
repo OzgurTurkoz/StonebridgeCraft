@@ -129,7 +129,7 @@ private fun VectorLiveShapeTab(
                 val obj = JSONObject(raw)
                 val kind = obj.optString("kind", "şekil")
                 val name = obj.optString("name", "Şekil")
-                shapeSummary = "$name ($kind)"
+                shapeSummary = "$name (${localizeShapeKindTr(kind)})"
                 val f = obj.optString("fill", "")
                 if (f.startsWith("#")) fillHex = f
                 obj.optJSONObject("stroke")?.let { st ->
@@ -137,7 +137,7 @@ private fun VectorLiveShapeTab(
                     if (sc.startsWith("#")) strokeHex = sc
                     strokeWidth = st.optDouble("width", strokeWidth.toDouble()).toFloat().coerceIn(0f, 100f)
                 }
-            }
+            }.onFailure { shapeSummary = "Şekil bilgisi okunamadı" }
         }
     }
 
@@ -181,9 +181,11 @@ private fun VectorLiveShapeTab(
             onClick = {
                 val payload = JSONObject().apply {
                     put("fill", fillHex)
-                    put("cornerRadius", cornerRadius.toDouble())
+                    if (cornerRadius > 0f) put("cornerRadius", cornerRadius.toDouble())
                     if (strokeWidth > 0f) {
                         put("stroke", JSONObject().put("color", strokeHex).put("width", strokeWidth.toDouble()))
+                    } else {
+                        put("stroke", JSONObject().put("width", 0.0))
                     }
                 }
                 vm.editShapePro(activeLayerId, payload.toString())
@@ -205,7 +207,7 @@ private fun VectorLiveShapeTab(
 
 @Composable
 private fun VectorPathSegmentTab(vm: EditorViewModel) {
-    var pathName by remember { mutableStateOf("work") }
+    var pathName by remember { mutableStateOf("") }
     var newPathName by remember { mutableStateOf("") }
     var bendT by remember { mutableFloatStateOf(0.5f) }
     var bendDx by remember { mutableFloatStateOf(16f) }
@@ -213,11 +215,12 @@ private fun VectorPathSegmentTab(vm: EditorViewModel) {
     var scalePct by remember { mutableFloatStateOf(100f) }
     var angleDeg by remember { mutableFloatStateOf(0f) }
     var selectedOp by remember { mutableStateOf("combine") }
+    var boolSubpathIdx by remember { mutableIntStateOf(1) }
 
     OutlinedTextField(
         value = pathName,
         onValueChange = { pathName = it },
-        label = { Text("Yol Adı (varsayılan: work)", fontSize = 11.sp) },
+        label = { Text("Yol Adı (boşsa çalışma yolu)", fontSize = 11.sp) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
@@ -242,9 +245,12 @@ private fun VectorPathSegmentTab(vm: EditorViewModel) {
             ProPill(selected = selectedOp == opId, onClick = { selectedOp = opId }, label = { Text(label, fontSize = 10.sp) }, modifier = Modifier.heightIn(min = 44.dp))
         }
     }
+    CompactSliderRow("Alt Yol İndeksi", "#$boolSubpathIdx", boolSubpathIdx.toFloat(), 1f..8f, 1f) {
+        boolSubpathIdx = it.roundToInt().coerceAtLeast(1)
+    }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton(
-            onClick = { vm.setPathOperationPro(pathName, listOf(0u), selectedOp) },
+            onClick = { vm.setPathOperationPro(pathName, listOf(boolSubpathIdx.toUInt()), selectedOp) },
             modifier = Modifier.weight(1f).heightIn(min = 44.dp)
         ) { Text("Boolean Uygula", fontSize = 10.sp) }
         OutlinedButton(
@@ -329,7 +335,7 @@ private fun VectorStyleClippingTab(
             modifier = Modifier.weight(1f).heightIn(min = 44.dp)
         ) { Text("Konturu Yapıştır", fontSize = 10.sp) }
     }
-    Text("Kırpma Yolu (Clipping Path)", color = Color(0xFFD0D6E6), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    Text("Kırpma Yolu", color = Color(0xFFD0D6E6), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     OutlinedTextField(
         value = clipPathName,
         onValueChange = { clipPathName = it },
@@ -337,7 +343,7 @@ private fun VectorStyleClippingTab(
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
-    CompactSliderRow("Düzlük (Flatness)", "${(flatness * 10f).roundToInt() / 10f}", flatness, 0f..100f, 0.2f) { flatness = it }
+    CompactSliderRow("Düzlük", "${(flatness * 10f).roundToInt() / 10f}", flatness, 0f..100f, 0.2f) { flatness = it }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Button(
             onClick = { vm.setClippingPathPro(clipPathName, flatness.toDouble()) },

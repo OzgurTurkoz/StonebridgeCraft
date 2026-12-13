@@ -10,6 +10,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+
+private const val MAX_SVG_IMPORT_BYTES = 16 * 1024 * 1024
+
+private fun readUtf8Bounded(inp: InputStream, maxBytes: Int, overflowMessage: String): String {
+    val baos = ByteArrayOutputStream()
+    val buf = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val n = inp.read(buf)
+        if (n <= 0) break
+        total += n
+        if (total > maxBytes) error(overflowMessage)
+        baos.write(buf, 0, n)
+    }
+    return baos.toByteArray().toString(Charsets.UTF_8)
+}
 
 private fun EditorViewModel.commitVectorMutationLocked(
     info: uniffi.kastamonushop_ffi.DocumentInfo,
@@ -87,26 +105,6 @@ fun EditorViewModel.newGuidesFromShapePro(
 // =========================================================================
 // GRUP B: Gelişmiş Yol (Path) & Segment Düzenleme
 // =========================================================================
-
-fun EditorViewModel.getPathInfoPro(
-    pathName: String = "work",
-    onResult: (String) -> Unit
-) {
-    paintExecutor.execute {
-        runCatching { engine.getPathInfoPro(pathName) }
-            .onSuccess { json -> viewModelScope.launch(Dispatchers.Main) { onResult(json) } }
-            .onFailure { err -> showStatus("Yol bilgisi alınamadı: ${translateEngineErrorTr(err)}", 2400L) }
-    }
-}
-
-fun EditorViewModel.setPathJsonPro(
-    pathName: String,
-    pathJson: String,
-    op: String? = null,
-    onSuccess: () -> Unit = {}
-) = runVectorMutation("Yol geometrisi güncellendi", "Yol güncelleme hatası", onSuccess) {
-    engine.setPathJsonPro(pathName, pathJson, op)
-}
 
 fun EditorViewModel.bendPathSegmentPro(
     pathName: String,
@@ -281,12 +279,14 @@ fun EditorViewModel.updateSmartObjectSvgFromUri(
     layerId: ULong? = null,
     onSuccess: () -> Unit = {}
 ) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
     _uiState.update { it.copy(isBusy = true) }
     paintExecutor.execute {
         try {
             runCatching {
                 val svgText = context.contentResolver.openInputStream(uri)?.use { inp ->
-                    inp.readBytes().toString(Charsets.UTF_8)
+                    readUtf8Bounded(inp, MAX_SVG_IMPORT_BYTES, "SVG dosyası 16 MB sınırını aşıyor")
                 } ?: error("SVG dosyası okunamadı")
                 val metaRaw = engine.exportSmartObjectSvgPro(layerId)
                 val meta = JSONObject(metaRaw)
@@ -305,21 +305,6 @@ fun EditorViewModel.updateSmartObjectSvgFromUri(
             _uiState.update { it.copy(isBusy = false) }
         }
     }
-}
-
-fun EditorViewModel.updateSmartObjectVectorSourcePro(
-    documentId: ULong,
-    layerId: ULong,
-    sourceBase64: String,
-    extension: String,
-    previewSvg: String,
-    fingerprint: String,
-    contentsId: ULong,
-    onSuccess: () -> Unit = {}
-) = runVectorMutation("Vektör kaynak güncellendi", "Vektör kaynak hatası", onSuccess) {
-    engine.updateSmartObjectVectorSourcePro(
-        documentId, layerId, sourceBase64, extension, previewSvg, fingerprint, contentsId
-    )
 }
 
 fun EditorViewModel.exportPathsToIllustratorToUri(
@@ -365,29 +350,36 @@ fun EditorViewModel.findAndReplaceTextPro(
     allLayers: Boolean,
     onResult: (Int) -> Unit = {}
 ) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
     paintExecutor.execute {
-        runCatching {
-            val raw = engine.findAndReplaceTextPro(
-                find, replace, action, caseSensitive, wholeWord, forward, allLayers
-            )
-            val obj = JSONObject(raw)
-            val count = obj.optInt("count", if (obj.optBoolean("found", false)) 1 else 0)
-            val info = engine.getDocumentInfo()
-            val layers = engine.getLayers()
-            _uiState.update { it.copy(docInfo = info, layers = layers) }
-            NativeSurfaceBridge.nativeRenderFrame()
-            refreshLayerThumbnails()
-            count
-        }.onSuccess { count ->
-            val msg = when (action) {
-                "findNext" -> if (count > 0) "Eşleşme bulundu" else "Eşleşme bulunamadı"
-                "changeAll" -> "$count eşleşme değiştirildi"
-                else -> if (count > 0) "Metin değiştirildi" else "Değiştirilecek eşleşme yok"
+        try {
+            runCatching {
+                val raw = engine.findAndReplaceTextPro(
+                    find, replace, action, caseSensitive, wholeWord, forward, allLayers
+                )
+                val obj = JSONObject(raw)
+                val count = obj.optInt("count", if (obj.optBoolean("found", false)) 1 else 0)
+                val info = engine.getDocumentInfo()
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                count
+            }.onSuccess { count ->
+                val msg = when (action) {
+                    "findNext" -> if (count > 0) "Eşleşme bulundu" else "Eşleşme bulunamadı"
+                    "changeAll" -> "$count eşleşme değiştirildi"
+                    else -> if (count > 0) "Metin değiştirildi" else "Değiştirilecek eşleşme yok"
+                }
+                showStatus(msg, 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onResult(count) }
+            }.onFailure { err ->
+                showStatus("Bul/Değiştir hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
-            showStatus(msg, 2000L)
-            viewModelScope.launch(Dispatchers.Main) { onResult(count) }
-        }.onFailure { err ->
-            showStatus("Bul/Değiştir hatası: ${translateEngineErrorTr(err)}", 2800L)
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
         }
     }
 }
@@ -401,27 +393,34 @@ fun EditorViewModel.manageTextStylePro(
     replaceAttrs: Boolean = false,
     onSuccess: (String) -> Unit = {}
 ) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    _uiState.update { it.copy(isBusy = true) }
     paintExecutor.execute {
-        runCatching {
-            val raw = engine.manageTextStylePro(
-                isParagraph, action, styleId, name, attrsJson, replaceAttrs
-            )
-            val info = engine.getDocumentInfo()
-            val layers = engine.getLayers()
-            _uiState.update { it.copy(docInfo = info, layers = layers) }
-            NativeSurfaceBridge.nativeRenderFrame()
-            raw
-        }.onSuccess { raw ->
-            val label = when (action) {
-                "duplicate" -> "Stil çoğaltıldı"
-                "rename" -> "Stil yeniden adlandırıldı"
-                "redefine" -> "Stil seçili metinden yeniden tanımlandı"
-                else -> "Stil özellikleri güncellendi"
+        try {
+            runCatching {
+                val raw = engine.manageTextStylePro(
+                    isParagraph, action, styleId, name, attrsJson, replaceAttrs
+                )
+                val info = engine.getDocumentInfo()
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                raw
+            }.onSuccess { raw ->
+                val label = when (action) {
+                    "duplicate" -> "Stil çoğaltıldı"
+                    "rename" -> "Stil yeniden adlandırıldı"
+                    "redefine" -> "Stil seçili metinden yeniden tanımlandı"
+                    else -> "Stil özellikleri güncellendi"
+                }
+                showStatus(label, 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess(raw) }
+            }.onFailure { err ->
+                showStatus("Stil yönetimi hatası: ${translateEngineErrorTr(err)}", 2800L)
             }
-            showStatus(label, 2000L)
-            viewModelScope.launch(Dispatchers.Main) { onSuccess(raw) }
-        }.onFailure { err ->
-            showStatus("Stil yönetimi hatası: ${translateEngineErrorTr(err)}", 2800L)
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
         }
     }
 }

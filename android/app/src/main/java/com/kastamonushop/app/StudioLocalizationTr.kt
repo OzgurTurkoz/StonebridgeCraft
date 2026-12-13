@@ -212,3 +212,15 @@ internal fun localizeStackModeTr(mode: String): String = when (mode.trim()) {
     "skewness" -> "Çarpıklık"
     else -> mode
 }
+
+internal fun localizeShapeKindTr(kind: String): String = when (kind.trim()) {
+    "rect", "rectangle" -> "Dikdörtgen"
+    "roundedRect" -> "Yuvarlatılmış Dikdörtgen"
+    "ellipse" -> "Elips"
+    "polygon" -> "Çokgen"
+    "star" -> "Yıldız"
+    "line" -> "Çizgi"
+    "custom" -> "Özel Şekil"
+    "path" -> "Yol"
+    else -> "Şekil"
+}

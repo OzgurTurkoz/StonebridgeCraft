@@ -209,7 +209,7 @@ private fun TextStyleManageSection(
             OutlinedTextField(
                 value = trackingVal,
                 onValueChange = { trackingVal = it },
-                label = { Text(if (isParagraph) "Sonrası Boşluk (px)" else "Harf Aralığı (tracking)", fontSize = 10.sp) },
+                label = { Text(if (isParagraph) "Sonrası Boşluk (px)" else "Harf Aralığı", fontSize = 10.sp) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )

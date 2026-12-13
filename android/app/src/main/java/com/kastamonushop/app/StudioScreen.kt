@@ -223,7 +223,7 @@ fun StonebridgeStudioScreen(
             BottomPanel.DOCK -> 112f
             BottomPanel.CURVES_LIVE -> 150f
             BottomPanel.DRAW_MENU, BottomPanel.FILTER_GALLERY_PRO_EDIT -> 280f
-            BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.CUSTOM_KERNEL_EDIT -> 300f
+            BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.CUSTOM_KERNEL_EDIT, BottomPanel.VECTOR_SHAPE_PATH_PRO_EDIT -> 300f
             BottomPanel.LIGHT_LIVE, BottomPanel.COLOR_LIVE, BottomPanel.LEVELS_LIVE, BottomPanel.COLOR_BAL_LIVE -> 250f
             BottomPanel.BLUR_EDIT, BottomPanel.SHARPEN_EDIT, BottomPanel.MIRROR_EDIT, BottomPanel.LAYER_TRANSFORM, BottomPanel.LAYER_FX_EDIT -> 250f
             BottomPanel.SHADOWS_HIGHLIGHTS_EDIT, BottomPanel.REPLACE_COLOR_EDIT, BottomPanel.MATCH_COLOR_EDIT, BottomPanel.LUT_IMPORT_EDIT, BottomPanel.SMART_BLUR_EDIT, BottomPanel.MORPH_MIN_MAX_EDIT, BottomPanel.DISPLACE_EDIT, BottomPanel.ADAPTIVE_WIDE_ANGLE_EDIT, BottomPanel.MEZZOTINT_VIDEO_EDIT -> 260f
