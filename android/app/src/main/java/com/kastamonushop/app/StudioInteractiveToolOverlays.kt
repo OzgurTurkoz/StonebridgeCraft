@@ -181,8 +181,8 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
             )
         }
 
-        // v3.4.0 Perspective Warp Interactive 4-Corner Overlay (convexity guarded + !singleFingerPanMode)
-        if (s.activePanel == BottomPanel.PERSPECTIVE_WARP_EDIT && !s.singleFingerPanMode) {
+        // v3.4.1 Perspective Warp 4-Corner Overlay (visible in pan mode, non-interactive while panning)
+        if (s.activePanel == BottomPanel.PERSPECTIVE_WARP_EDIT) {
             val activeQuad = if (s.pwPhase == "layout") s.pwSrcQuad else s.pwDstQuad
             if (activeQuad.size == 4) {
                 QuadPerspectiveOverlay(
@@ -194,6 +194,7 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                     vpPickingSource = false,
                     vpCloneSource = null,
                     vpCloneStrokes = emptyList(),
+                    interactive = !s.singleFingerPanMode,
                     onCornerMove = { idx, nx, ny ->
                         if (idx in 0..3) {
                             val candidate = activeQuad.toMutableList()

@@ -38,9 +38,9 @@ import com.kastamonushop.app.viewmodel.EditorViewModel
 import com.kastamonushop.app.viewmodel.applyPerspectiveWarpPro
 import com.kastamonushop.app.viewmodel.autoAlignLayersPro
 import com.kastamonushop.app.viewmodel.autoBlendLayersPro
-import com.kastamonushop.app.viewmodel.setSmartFilterBlendingPro
-import com.kastamonushop.app.viewmodel.setSmartFilterParamsPro
+import com.kastamonushop.app.viewmodel.resetProxyPreview
 import com.kastamonushop.app.viewmodel.updateProxyPerspectiveWarpPro
+import com.kastamonushop.app.viewmodel.updateSmartFilterPro
 import uniffi.kastamonushop_ffi.SmartFilterItem
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -310,7 +310,9 @@ private fun PerspectiveWarpProPanel(
                 selected = false,
                 onClick = {
                     s.resetPerspectiveWarpQuads(docW, docH)
+                    s.pwPhase = "layout"
                     s.panelHasUnsavedEdits = false
+                    vm.resetProxyPreview()
                 },
                 label = { Text("Sıfırla", fontSize = 10.sp) }
             )
@@ -398,7 +400,7 @@ internal fun SmartFilterEditDialog(
         textContentColor = Color(0xFFD8DCE8),
         title = {
             Text(
-                "Akıllı Filtre: ${item.command.substringAfterLast('.')}",
+                "Akıllı Filtre: ${localizeSmartFilterCommandTr(item.command)}",
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp
             )
@@ -451,11 +453,15 @@ internal fun SmartFilterEditDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    vm.setSmartFilterBlendingPro(item.index, blendMode, opacityPct)
-                    if (paramsText.trim() != item.paramsJson.trim()) {
-                        vm.setSmartFilterParamsPro(item.index, paramsText.trim(), replaceParams)
+                    vm.updateSmartFilterPro(
+                        index = item.index,
+                        blendMode = blendMode,
+                        opacityPct = opacityPct,
+                        paramsJson = paramsText.trim(),
+                        replace = replaceParams
+                    ) {
+                        onDismiss()
                     }
-                    onDismiss()
                 }
             ) {
                 Text("Kaydet")

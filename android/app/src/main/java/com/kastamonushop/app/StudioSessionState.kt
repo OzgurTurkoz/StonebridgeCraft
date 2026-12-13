@@ -1325,6 +1325,9 @@ internal class StudioSessionState {
         pwStraighten = "none"
     }
 
+    fun pwSrcQuadFlat(): List<Float> = pwSrcQuad.flatMap { listOf(it.first, it.second) }
+    fun pwDstQuadFlat(): List<Float> = pwDstQuad.flatMap { listOf(it.first, it.second) }
+
     fun resetFreeDistortQuad(docW: Float, docH: Float, layerBounds: FloatArray? = null) {
         val validBounds = layerBounds != null && layerBounds.size == 4 &&
             (layerBounds[2] - layerBounds[0]) >= 8f && (layerBounds[3] - layerBounds[1]) >= 8f

@@ -124,6 +124,7 @@ import com.kastamonushop.app.viewmodel.updateProxyBlur
 import com.kastamonushop.app.viewmodel.updateProxyCameraRawJson
 import com.kastamonushop.app.viewmodel.updateProxyColorLookup
 import com.kastamonushop.app.viewmodel.updateProxyHslMixer
+import com.kastamonushop.app.viewmodel.updateProxyPerspectiveWarpPro
 import com.kastamonushop.app.viewmodel.updateProxyPhotoMirror
 import com.kastamonushop.app.viewmodel.updateProxyPuppetWarp
 import com.kastamonushop.app.viewmodel.updateProxySharpen
@@ -352,6 +353,16 @@ fun StonebridgeStudioScreen(
             BottomPanel.BLUR_EDIT -> if (s.blurRadiusVal > 0.5f) vm.updateProxyBlur(s.blurRadiusVal)
             BottomPanel.SHARPEN_EDIT -> if (s.sharpenAmountVal > 0.5f) vm.updateProxySharpen(s.sharpenAmountVal)
             BottomPanel.MIRROR_EDIT -> vm.updateProxyPhotoMirror(s.selectedMirrorMode.id, s.mirrorAxisRatio)
+            BottomPanel.PERSPECTIVE_WARP_EDIT -> {
+                if (s.pwPhase == "warp") {
+                    vm.updateProxyPerspectiveWarpPro(
+                        s.pwSrcQuadFlat(),
+                        s.pwDstQuadFlat(),
+                        s.pwStraighten,
+                        markDirty = false
+                    )
+                }
+            }
             BottomPanel.PUPPET_WARP_EDIT -> {
                 if (s.puppetPins.isNotEmpty()) {
                     vm.updateProxyPuppetWarp(s.puppetPins, s.puppetMode, s.puppetDensity, s.puppetExpansion)

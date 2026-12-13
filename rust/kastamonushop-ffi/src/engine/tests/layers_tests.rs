@@ -1769,8 +1769,29 @@ fn test_v340_smart_object_stack_mode_median_removes_outlier() {
             .execute("layer.smartObjects.convertToSmartObject", json!({}))
             .expect("convert multi-layer SO");
     }
+    let flatten_center_r = || -> f32 {
+        let g = eng.core.lock();
+        let flat = photocraft_compose::flatten(g.active_document().unwrap().as_ref());
+        flat.px[16 * 32 + 16][0]
+    };
+    let before_r = flatten_center_r();
+
     eng.set_smart_object_stack_mode_pro("median".into())
         .expect("set_smart_object_stack_mode_pro median");
+    let median_r = flatten_center_r();
+    let expected_100 = 100.0 / 255.0;
+    assert!(
+        (median_r - expected_100).abs() < 0.04,
+        "median stack mode must remove 250 outlier -> ~{expected_100:.3}, got {median_r:.3} (before={before_r:.3})"
+    );
+
+    eng.undo().expect("undo stack mode");
+    let undone_r = flatten_center_r();
+    assert!(
+        (undone_r - before_r).abs() < 0.01,
+        "undo must restore pre-stack-mode pixel {before_r:.3}, got {undone_r:.3}"
+    );
+
     assert!(
         eng.set_smart_object_stack_mode_pro("invalidMode".into()).is_err(),
         "unknown stack mode must be rejected"
@@ -1828,8 +1849,63 @@ fn test_v340_auto_align_and_blend_two_pixel_layers() {
             .expect("fill patterned shots");
     }
 
+    let flatten_px = || -> Vec<[f32; 4]> {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
+    };
+
     eng.auto_align_layers_pro(vec![], "reposition".into())
         .expect("auto_align_layers_pro");
+    let after_align = flatten_px();
+
     eng.auto_blend_layers_pro(vec![], "stack".into(), true, 0.2)
         .expect("auto_blend_layers_pro");
+    let after_blend = flatten_px();
+    assert_eq!(after_blend.len(), 64 * 64);
+
+    eng.undo().expect("undo auto_blend");
+    let undone_blend = flatten_px();
+    assert_eq!(
+        undone_blend, after_align,
+        "undo after auto_blend must restore post-align pixels"
+    );
+}
+
+#[test]
+fn test_v341_update_smart_filter_pro_single_atomic_undo() {
+    let eng = test_engine();
+    eng.new_document("v341_sf_atomic".into(), 64, 64).expect("new_document");
+    eng.smart_object_action("convert".into()).expect("convert SO");
+    eng.apply_filter_pro(
+        "filter.blur.gaussianBlur".into(),
+        r#"{"radius":2.0}"#.into(),
+    )
+    .expect("apply gaussian smart filter");
+
+    let initial = eng.get_active_smart_filters().expect("initial sf");
+    assert_eq!(initial.len(), 1);
+    let orig_blend = initial[0].blend_mode.clone();
+    let orig_opacity = initial[0].opacity;
+
+    assert!(
+        eng.update_smart_filter_pro(0, "Screen".into(), 50.0, "{bad json".into(), false).is_err(),
+        "invalid JSON must fail before mutating"
+    );
+    let after_err = eng.get_active_smart_filters().expect("after err sf");
+    assert_eq!(after_err[0].blend_mode, orig_blend);
+    assert!((after_err[0].opacity - orig_opacity).abs() < 0.01);
+
+    eng.update_smart_filter_pro(0, "Multiply".into(), 60.0, r#"{"radius":8.0}"#.into(), false)
+        .expect("update_smart_filter_pro");
+    let updated = eng.get_active_smart_filters().expect("updated sf");
+    assert!(updated[0].blend_mode.eq_ignore_ascii_case("Multiply"));
+    assert!((updated[0].opacity - 0.60).abs() < 0.01);
+    assert!(updated[0].params_json.contains("8"));
+
+    eng.undo().expect("single atomic undo");
+    let undone = eng.get_active_smart_filters().expect("undone sf");
+    assert_eq!(undone.len(), 1);
+    assert_eq!(undone[0].blend_mode, orig_blend);
+    assert!((undone[0].opacity - orig_opacity).abs() < 0.01);
+    assert!(undone[0].params_json.contains("2"));
 }

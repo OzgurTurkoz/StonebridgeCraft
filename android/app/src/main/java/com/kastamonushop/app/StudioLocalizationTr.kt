@@ -144,3 +144,69 @@ internal fun panelDisplayNameTr(panel: BottomPanel): String = when (panel) {
     BottomPanel.AUTO_ALIGN_BLEND_EDIT -> "Hizala & Harmanla"
     BottomPanel.PERSPECTIVE_WARP_EDIT -> "Perspektif Bükme"
 }
+
+
+internal fun localizeSmartFilterCommandTr(command: String): String {
+    val tail = command.substringAfterLast('.').trim()
+    return when (tail) {
+        "gaussianBlur" -> "Gauss Bulanıklığı"
+        "boxBlur" -> "Kutu Bulanıklığı"
+        "motionBlur" -> "Hareket Bulanıklığı"
+        "radialBlur" -> "Radyal Bulanıklık"
+        "surfaceBlur" -> "Yüzey Bulanıklığı"
+        "smartBlur" -> "Akıllı Bulanıklık"
+        "lensBlur" -> "Lens Bulanıklığı"
+        "unsharpMask" -> "Keskinleştirme Maskesi"
+        "smartSharpen" -> "Akıllı Keskinleştirme"
+        "highPass" -> "Yüksek Geçiş (High Pass)"
+        "addNoise" -> "Gürültü Ekle"
+        "reduceNoise" -> "Gürültü Azalt"
+        "median" -> "Medyan"
+        "minimum" -> "Minimum"
+        "maximum" -> "Maksimum"
+        "emboss" -> "Kabartma"
+        "findEdges" -> "Kenarları Bul"
+        "solarize" -> "Solarize"
+        "wind" -> "Rüzgar"
+        "oilPaint" -> "Yağlı Boya"
+        "watercolor" -> "Sulu Boya"
+        "charcoal" -> "Kömür Kalem"
+        "glowingEdges" -> "Parlayan Kenarlar"
+        "posterEdges" -> "Poster Kenarları"
+        "dryBrush" -> "Kuru Fırça"
+        "filmGrain" -> "Film Greni"
+        "fresco" -> "Fresk"
+        "neonGlow" -> "Neon Parıltı"
+        "plasticWrap" -> "Plastik Kaplama"
+        "paletteKnife" -> "Spatula"
+        "mosaicTiles" -> "Mozaik Karolar"
+        "stainedGlass" -> "Vitray"
+        "patchwork" -> "Kırkyama"
+        "texturizer" -> "Dokulandırıcı"
+        "custom" -> "Özel 5×5 Çekirdek"
+        "displace" -> "Yer Değiştir"
+        "adaptiveWideAngle" -> "Geniş Açı Düzeltme"
+        "mezzotint" -> "Mezzotint"
+        "deInterlace" -> "Taramayı Çöz"
+        "ntscColors" -> "NTSC Renkleri"
+        else -> tail.replace(Regex("([a-z])([A-Z])"), "$1 $2")
+            .replaceFirstChar { it.uppercaseChar() }
+            .ifBlank { "Akıllı Filtre" }
+    }
+}
+
+internal fun localizeStackModeTr(mode: String): String = when (mode.trim()) {
+    "none" -> "Yok"
+    "median" -> "Medyan"
+    "mean" -> "Ortalama"
+    "maximum" -> "Maksimum"
+    "minimum" -> "Minimum"
+    "range" -> "Aralık"
+    "standardDeviation" -> "Standart Sapma"
+    "variance" -> "Varyans"
+    "summation" -> "Toplam"
+    "entropy" -> "Entropi"
+    "kurtosis" -> "Basıklık"
+    "skewness" -> "Çarpıklık"
+    else -> mode
+}

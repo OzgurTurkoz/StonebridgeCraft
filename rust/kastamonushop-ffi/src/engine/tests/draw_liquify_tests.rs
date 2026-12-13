@@ -1945,3 +1945,81 @@ fn test_v340_perspective_warp_valid_quad_and_rejects_bowtie() {
     let undone = read_rgba();
     assert_eq!(before, undone, "single undo must restore original pixels");
 }
+
+#[test]
+fn test_v341_perspective_warp_all_layers_wysiwyg_and_single_undo() {
+    let eng = test_engine();
+    eng.new_document("v341_pwarp_all".into(), 64, 64).expect("new_document");
+    eng.add_layer("TopOverlay".into()).expect("add TopOverlay");
+    let layers = eng.get_layers().expect("layers");
+    assert_eq!(layers.len(), 2);
+    let lid0 = LayerId(layers[0].id);
+    let lid1 = LayerId(layers[1].id);
+
+    {
+        let mut g = eng.core.lock();
+        g.session
+            .edit("fill two layers", |doc, _| {
+                let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                for (idx, &lid) in [lid0, lid1].iter().enumerate() {
+                    if let Some(l) = doc.layer_mut(lid) {
+                        let mut px = vec![0u8; 64 * 64 * 4];
+                        for y in 0..64 {
+                            for x in 0..64 {
+                                let o = (y * 64 + x) * 4;
+                                if idx == 0 {
+                                    px[o] = if x < 32 { 220 } else { 40 };
+                                    px[o + 1] = 80;
+                                    px[o + 2] = 180;
+                                    px[o + 3] = 255;
+                                } else {
+                                    px[o] = 50;
+                                    px[o + 1] = if y < 32 { 230 } else { 30 };
+                                    px[o + 2] = 90;
+                                    px[o + 3] = 255;
+                                }
+                            }
+                        }
+                        l.content = LayerContent::Raster(Surface::from_interleaved(
+                            fmt,
+                            Rect::new(0, 0, 64, 64),
+                            &px,
+                        ));
+                    }
+                }
+                Ok(())
+            })
+            .expect("fill two layers");
+    }
+
+    let read_layer = |lid: LayerId| -> Vec<[f32; 4]> {
+        let g = eng.core.lock();
+        let ds = g.session.active().unwrap();
+        let mut buf = vec![[0.0f32; 4]; 64 * 64];
+        ds.doc()
+            .layer(lid)
+            .unwrap()
+            .surface()
+            .unwrap()
+            .read_rgba_into(Rect::new(0, 0, 64, 64), &mut buf);
+        buf
+    };
+    let orig0 = read_layer(lid0);
+    let orig1 = read_layer(lid1);
+
+    eng.set_effect_target_all_layers(true).expect("set all layers");
+    let src = vec![8.0, 8.0, 56.0, 8.0, 56.0, 56.0, 8.0, 56.0];
+    let dst = vec![14.0, 10.0, 50.0, 12.0, 58.0, 54.0, 6.0, 56.0];
+
+    eng.update_proxy_perspective_warp_pro(src.clone(), dst.clone(), "none".into())
+        .expect("proxy all-layers perspective warp");
+    eng.apply_perspective_warp_pro(src, dst, "none".into())
+        .expect("apply all-layers perspective warp");
+
+    assert_ne!(read_layer(lid0), orig0, "bottom layer must be warped when all-layers is enabled");
+    assert_ne!(read_layer(lid1), orig1, "top layer must be warped when all-layers is enabled");
+
+    eng.undo().expect("single atomic undo");
+    assert_eq!(read_layer(lid0), orig0, "single undo must restore bottom layer");
+    assert_eq!(read_layer(lid1), orig1, "single undo must restore top layer");
+}

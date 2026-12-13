@@ -1818,11 +1818,16 @@ impl KastamonuEngine {
         dst_flat: Vec<f32>,
         straighten: String,
     ) -> Result<(), EngineError> {
-        if src_flat.len() != 8 || dst_flat.len() != 8 {
-            return Err(EngineError::InvalidParams {
+        let _src_doc = parse_quad_flat(&src_flat, 1.0)
+            .filter(validate_quad_corners)
+            .ok_or_else(|| EngineError::InvalidParams {
                 detail: "degenerate_perspective_quad".into(),
-            });
-        }
+            })?;
+        let _dst_doc = parse_quad_flat(&dst_flat, 1.0)
+            .filter(validate_quad_corners)
+            .ok_or_else(|| EngineError::InvalidParams {
+                detail: "degenerate_perspective_quad".into(),
+            })?;
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
@@ -1840,16 +1845,12 @@ impl KastamonuEngine {
             return Ok(());
         };
         let scale = f64::from(proxy.scale.clamp(0.05, 1.0));
-        let src = parse_quad_flat(&src_flat, scale)
-            .filter(validate_quad_corners)
-            .ok_or_else(|| EngineError::InvalidParams {
-                detail: "degenerate_perspective_quad".into(),
-            })?;
-        let dst = parse_quad_flat(&dst_flat, scale)
-            .filter(validate_quad_corners)
-            .ok_or_else(|| EngineError::InvalidParams {
-                detail: "degenerate_perspective_quad".into(),
-            })?;
+        let src = parse_quad_flat(&src_flat, scale).ok_or_else(|| EngineError::InvalidParams {
+            detail: "degenerate_perspective_quad".into(),
+        })?;
+        let dst = parse_quad_flat(&dst_flat, scale).ok_or_else(|| EngineError::InvalidParams {
+            detail: "degenerate_perspective_quad".into(),
+        })?;
         let mut params = json!({
             "planes": [{ "src": src, "dst": dst }],
             "interpolation": "bilinear"
@@ -1872,16 +1873,17 @@ impl KastamonuEngine {
                 .map(|ds| collect_visible_content_layers(ds.doc()))
                 .unwrap_or_default();
             for lid in targets {
-                let _ = execute_single_layer_filter_with_fallback(
+                execute_single_layer_filter_with_fallback(
                     &mut ps,
                     lid,
                     "edit.perspectiveWarp",
                     params.clone(),
-                );
+                )?;
             }
         } else {
             auto_unlock_background_if_active(&mut ps);
-            let _ = ps.execute("edit.perspectiveWarp", params);
+            ps.execute("edit.perspectiveWarp", params)
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -1918,6 +1920,40 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         guard.live_stroke = None;
         guard.proxy_preview = None;
+        let all_layers = guard.effect_target_all_layers;
+        let before_past = history_past_len(&guard.session);
+        if all_layers {
+            let (prev_active, targets) = {
+                let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+                (ds.active_layer(), collect_visible_content_layers(ds.doc()))
+            };
+            if targets.is_empty() {
+                return Err(EngineError::CommandFailed {
+                    detail: "Perspektif bükme uygulanacak görünür katman bulunamadı".into(),
+                });
+            }
+            let mut loop_err: Option<EngineError> = None;
+            for lid in targets {
+                if let Err(e) = execute_single_layer_filter_with_fallback(
+                    &mut guard.session,
+                    lid,
+                    "edit.perspectiveWarp",
+                    params.clone(),
+                ) {
+                    loop_err = Some(e);
+                    break;
+                }
+            }
+            if let Some(e) = loop_err {
+                rollback_history_to(&mut guard.session, before_past);
+                guard.session.set_active_layer(prev_active);
+                return Err(e);
+            }
+            guard.session.set_active_layer(prev_active);
+            collapse_history_since(&mut guard.session, before_past, Some("Perspektif Bükme"));
+            guard.mark_full_dirty();
+            return self.info_from_locked(&guard);
+        }
         let (prev_active, target_id, was_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let prev = ds.active_layer();
@@ -1927,7 +1963,6 @@ impl KastamonuEngine {
                 })?;
             (prev, id, locked)
         };
-        let before_past = history_past_len(&guard.session);
         ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past)?;
         let res = guard.session.execute("edit.perspectiveWarp", params);
         if was_locked {
@@ -1940,9 +1975,7 @@ impl KastamonuEngine {
             guard.session.set_active_layer(prev_active);
         }
         if let Err(e) = res {
-            if was_locked {
-                rollback_history_to(&mut guard.session, before_past);
-            }
+            rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
         if was_locked {

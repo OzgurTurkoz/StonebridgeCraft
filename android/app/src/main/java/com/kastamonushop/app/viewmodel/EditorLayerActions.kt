@@ -24,6 +24,7 @@ import com.kastamonushop.app.data.QualityProfile
 import uniffi.kastamonushop_ffi.getLastGpuError
 import java.io.File
 import uniffi.kastamonushop_ffi.LayerBoundsEntry
+import com.kastamonushop.app.localizeStackModeTr
 import com.kastamonushop.app.viewmodel.EditorViewModel.ProxyJob
 
 fun EditorViewModel.refreshState() {
@@ -2257,6 +2258,30 @@ fun EditorViewModel.setSmartFilterParamsPro(index: UInt, paramsJson: String, rep
     }
 }
 
+fun EditorViewModel.updateSmartFilterPro(
+    index: UInt,
+    blendMode: String,
+    opacityPct: Float,
+    paramsJson: String,
+    replace: Boolean = false,
+    onSuccess: () -> Unit = {}
+) {
+    paintExecutor.execute {
+        runCatching {
+            val info = engine.updateSmartFilterPro(index, blendMode, opacityPct, paramsJson, replace)
+            val layers = engine.getLayers()
+            val sfs = engine.getActiveSmartFilters()
+            _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs) }
+            NativeSurfaceBridge.nativeRenderFrame()
+            refreshLayerThumbnails()
+            showStatus("Akıllı filtre güncellendi", 1800L)
+            viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+        }.onFailure { err ->
+            showStatus("Akıllı filtre güncellenemedi: ${translateEngineErrorTr(err)}", 2800L)
+        }
+    }
+}
+
 fun EditorViewModel.setSmartObjectStackModePro(mode: String) {
     _uiState.update { it.copy(isBusy = true) }
     paintExecutor.execute {
@@ -2267,7 +2292,7 @@ fun EditorViewModel.setSmartObjectStackModePro(mode: String) {
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
                 NativeSurfaceBridge.nativeRenderFrame()
                 refreshLayerThumbnails()
-                showStatus("Yığın modu uygulandı: $mode", 2000L)
+                showStatus("Yığın modu uygulandı: ${localizeStackModeTr(mode)}", 2000L)
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
                 showStatus("Yığın modu hatası: ${translateEngineErrorTr(err)}", 2800L)
@@ -2335,6 +2360,8 @@ fun EditorViewModel.updateProxyPerspectiveWarpPro(
         runCatching {
             engine.updateProxyPerspectiveWarpPro(srcFlat, dstFlat, straighten)
             NativeSurfaceBridge.nativeRenderFrame()
+        }.onFailure { err ->
+            showStatus("Perspektif önizleme hatası: ${translateEngineErrorTr(err)}", 2400L)
         }
     }
 }
@@ -2345,6 +2372,8 @@ fun EditorViewModel.applyPerspectiveWarpPro(
     straighten: String,
     onSuccess: () -> Unit = {}
 ) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
     _uiState.update { it.copy(isBusy = true) }
     paintExecutor.execute {
         try {

@@ -910,6 +910,53 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
+    pub fn update_smart_filter_pro(
+        &self,
+        index: u32,
+        blend_mode: String,
+        opacity_pct: f32,
+        params_json: String,
+        replace: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let params: Value = serde_json::from_str(params_json.trim()).map_err(|e| {
+            EngineError::InvalidParams {
+                detail: format!("Geçersiz JSON parametreleri: {e}"),
+            }
+        })?;
+        let trimmed = blend_mode.trim();
+        let safe_blend = if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("PassThrough") {
+            "Normal"
+        } else {
+            trimmed
+        };
+        let op = if opacity_pct.is_finite() {
+            opacity_pct.clamp(0.0, 100.0)
+        } else {
+            100.0
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = history_past_len(&guard.session);
+        if let Err(e) = guard.session.execute(
+            "layer.smartFilter.blendingOptions",
+            json!({ "index": index, "blend": safe_blend, "opacity": op }),
+        ) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if let Err(e) = guard.session.execute(
+            "layer.smartFilter.setParams",
+            json!({ "index": index, "params": params, "replace": replace }),
+        ) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("Akıllı Filtre Düzenle"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
     pub fn set_smart_object_stack_mode_pro(
         &self,
         mode: String,

@@ -419,7 +419,8 @@ internal fun QuadPerspectiveOverlay(
     onCornerMove: (Int, Float, Float) -> Unit,
     onVpSetSource: (Float, Float) -> Unit,
     onVpCloneStrokeStart: (Float, Float) -> Unit,
-    onVpCloneStrokeAppend: (Float, Float) -> Unit
+    onVpCloneStrokeAppend: (Float, Float) -> Unit,
+    interactive: Boolean = true
 ) {
     if (canvasView == null || corners.size != 4) return
     val currentCorners by rememberUpdatedState(corners)
@@ -429,7 +430,8 @@ internal fun QuadPerspectiveOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(canvasView) {
+            .then(
+                if (!interactive) Modifier else Modifier.pointerInput(canvasView) {
                 awaitEachGesture {
                     val firstDown = awaitFirstDown(requireUnconsumed = false)
                     val hitRadiusPx = 44.dp.toPx()
@@ -508,6 +510,7 @@ internal fun QuadPerspectiveOverlay(
                     }
                 }
             }
+            )
     ) {
         val quadPath = remember { Path() }
     val strokePath = remember { Path() }
