@@ -512,70 +512,91 @@ internal fun QuadPerspectiveOverlay(
             }
             )
     ) {
-        val quadPath = remember { Path() }
+        QuadPerspectiveCanvas(
+            canvasView = canvasView,
+            cameraTick = cameraTick,
+            corners = corners,
+            accentColor = accentColor,
+            isVpCloneMode = isVpCloneMode,
+            vpCloneSource = vpCloneSource,
+            vpCloneStrokes = vpCloneStrokes
+        )
+    }
+}
+
+@Composable
+private fun QuadPerspectiveCanvas(
+    canvasView: VulkanCanvasView,
+    cameraTick: Int,
+    corners: List<Pair<Float, Float>>,
+    accentColor: Color,
+    isVpCloneMode: Boolean,
+    vpCloneSource: Pair<Float, Float>?,
+    vpCloneStrokes: List<List<Pair<Float, Float>>>
+) {
+    val quadPath = remember { Path() }
     val strokePath = remember { Path() }
     Canvas(modifier = Modifier.fillMaxSize()) {
-            if (cameraTick < 0) return@Canvas
-            val pts = corners.map { (dx, dy) ->
-                val (sx, sy) = canvasView.docToScreen(dx, dy)
-                Offset(sx, sy)
+        if (cameraTick < 0) return@Canvas
+        val pts = corners.map { (dx, dy) ->
+            val (sx, sy) = canvasView.docToScreen(dx, dy)
+            Offset(sx, sy)
+        }
+        val tl = pts[0]; val tr = pts[1]; val br = pts[2]; val bl = pts[3]
+
+        // 4x4 perspective bilinear grid inside quad
+        val gridColor = accentColor.copy(alpha = 0.45f)
+        for (i in 1..3) {
+            val t = i / 4f
+            val top = Offset(tl.x + (tr.x - tl.x) * t, tl.y + (tr.y - tl.y) * t)
+            val bot = Offset(bl.x + (br.x - bl.x) * t, bl.y + (br.y - bl.y) * t)
+            drawLine(gridColor, top, bot, strokeWidth = 1.4f)
+
+            val left = Offset(tl.x + (bl.x - tl.x) * t, tl.y + (bl.y - tl.y) * t)
+            val right = Offset(tr.x + (br.x - tr.x) * t, tr.y + (br.y - tr.y) * t)
+            drawLine(gridColor, left, right, strokeWidth = 1.4f)
+        }
+
+        // Outer quad outline
+        quadPath.reset()
+        val path = quadPath.apply {
+            moveTo(tl.x, tl.y)
+            lineTo(tr.x, tr.y)
+            lineTo(br.x, br.y)
+            lineTo(bl.x, bl.y)
+            close()
+        }
+        drawPath(path, Color(0x88000000), style = Stroke(width = 4.5f))
+        drawPath(path, accentColor, style = Stroke(width = 2.4f))
+
+        // 4 crisp corner handles
+        pts.forEach { c ->
+            drawCircle(Color(0x55000000), radius = 18f, center = c)
+            drawCircle(Color.White, radius = 12f, center = c)
+            drawCircle(accentColor, radius = 7f, center = c)
+        }
+
+        // VP 3D clone source crosshair & live stroke trail
+        if (isVpCloneMode) {
+            vpCloneSource?.let { (sxDoc, syDoc) ->
+                val (sx, sy) = canvasView.docToScreen(sxDoc, syDoc)
+                val c = Offset(sx, sy)
+                drawCircle(Color(0xFF22C55E), radius = 14f, center = c, style = Stroke(width = 3f))
+                drawLine(Color(0xFF22C55E), Offset(sx - 18f, sy), Offset(sx + 18f, sy), strokeWidth = 2f)
+                drawLine(Color(0xFF22C55E), Offset(sx, sy - 18f), Offset(sx, sy + 18f), strokeWidth = 2f)
             }
-            val tl = pts[0]; val tr = pts[1]; val br = pts[2]; val bl = pts[3]
-
-            // 4x4 perspective bilinear grid inside quad
-            val gridColor = accentColor.copy(alpha = 0.45f)
-            for (i in 1..3) {
-                val t = i / 4f
-                val top = Offset(tl.x + (tr.x - tl.x) * t, tl.y + (tr.y - tl.y) * t)
-                val bot = Offset(bl.x + (br.x - bl.x) * t, bl.y + (br.y - bl.y) * t)
-                drawLine(gridColor, top, bot, strokeWidth = 1.4f)
-
-                val left = Offset(tl.x + (bl.x - tl.x) * t, tl.y + (bl.y - tl.y) * t)
-                val right = Offset(tr.x + (br.x - tr.x) * t, tr.y + (br.y - tr.y) * t)
-                drawLine(gridColor, left, right, strokeWidth = 1.4f)
-            }
-
-            // Outer quad outline
-            quadPath.reset()
-            val path = quadPath.apply {
-                moveTo(tl.x, tl.y)
-                lineTo(tr.x, tr.y)
-                lineTo(br.x, br.y)
-                lineTo(bl.x, bl.y)
-                close()
-            }
-            drawPath(path, Color(0x88000000), style = Stroke(width = 4.5f))
-            drawPath(path, accentColor, style = Stroke(width = 2.4f))
-
-            // 4 crisp corner handles
-            pts.forEach { c ->
-                drawCircle(Color(0x55000000), radius = 18f, center = c)
-                drawCircle(Color.White, radius = 12f, center = c)
-                drawCircle(accentColor, radius = 7f, center = c)
-            }
-
-            // VP 3D clone source crosshair & live stroke trail
-            if (isVpCloneMode) {
-                vpCloneSource?.let { (sxDoc, syDoc) ->
-                    val (sx, sy) = canvasView.docToScreen(sxDoc, syDoc)
-                    val c = Offset(sx, sy)
-                    drawCircle(Color(0xFF22C55E), radius = 14f, center = c, style = Stroke(width = 3f))
-                    drawLine(Color(0xFF22C55E), Offset(sx - 18f, sy), Offset(sx + 18f, sy), strokeWidth = 2f)
-                    drawLine(Color(0xFF22C55E), Offset(sx, sy - 18f), Offset(sx, sy + 18f), strokeWidth = 2f)
-                }
-                vpCloneStrokes.forEach { stroke ->
-                    if (stroke.size >= 2) {
-                        strokePath.reset()
+            vpCloneStrokes.forEach { stroke ->
+                if (stroke.size >= 2) {
+                    strokePath.reset()
                     val p = strokePath
-                        stroke.forEachIndexed { i, (pxDoc, pyDoc) ->
-                            val (px, py) = canvasView.docToScreen(pxDoc, pyDoc)
-                            if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)
-                        }
-                        drawPath(p, StudioDesignTokens.Accent.copy(alpha = 0.85f), style = Stroke(width = 3f))
-                    } else if (stroke.size == 1) {
-                        val (px, py) = canvasView.docToScreen(stroke[0].first, stroke[0].second)
-                        drawCircle(StudioDesignTokens.Accent, radius = 7f, center = Offset(px, py))
+                    stroke.forEachIndexed { i, (pxDoc, pyDoc) ->
+                        val (px, py) = canvasView.docToScreen(pxDoc, pyDoc)
+                        if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)
                     }
+                    drawPath(p, StudioDesignTokens.Accent.copy(alpha = 0.85f), style = Stroke(width = 3f))
+                } else if (stroke.size == 1) {
+                    val (px, py) = canvasView.docToScreen(stroke[0].first, stroke[0].second)
+                    drawCircle(StudioDesignTokens.Accent, radius = 7f, center = Offset(px, py))
                 }
             }
         }

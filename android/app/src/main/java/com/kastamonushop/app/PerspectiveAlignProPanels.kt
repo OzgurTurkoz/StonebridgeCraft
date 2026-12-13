@@ -112,9 +112,6 @@ internal fun isConvexPerspectiveQuad(corners: List<Pair<Float, Float>>): Boolean
     return true
 }
 
-internal fun flattenQuad(corners: List<Pair<Float, Float>>): List<Float> =
-    corners.flatMap { listOf(it.first, it.second) }
-
 @Composable
 internal fun PerspectiveAlignPanelHost(
     panel: BottomPanel,
@@ -262,8 +259,8 @@ private fun PerspectiveWarpProPanel(
         ) {
             val dirty = s.pwSrcQuad != s.pwDstQuad || s.pwStraighten != "none"
             vm.updateProxyPerspectiveWarpPro(
-                srcFlat = flattenQuad(s.pwSrcQuad),
-                dstFlat = flattenQuad(s.pwDstQuad),
+                srcFlat = s.pwSrcQuadFlat(),
+                dstFlat = s.pwDstQuadFlat(),
                 straighten = s.pwStraighten,
                 markDirty = dirty
             )
@@ -283,8 +280,8 @@ private fun PerspectiveWarpProPanel(
             onClose = onClose,
             onApply = {
                 vm.applyPerspectiveWarpPro(
-                    srcFlat = flattenQuad(s.pwSrcQuad),
-                    dstFlat = flattenQuad(s.pwDstQuad),
+                    srcFlat = s.pwSrcQuadFlat(),
+                    dstFlat = s.pwDstQuadFlat(),
                     straighten = s.pwStraighten,
                     onSuccess = onCommitted
                 )

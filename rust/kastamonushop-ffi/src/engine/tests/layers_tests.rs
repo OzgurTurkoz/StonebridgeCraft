@@ -1830,9 +1830,18 @@ fn test_v340_auto_align_and_blend_two_pixel_layers() {
                                 let sx = (x + shift) % 64;
                                 let o = (y * 64 + x) * 4;
                                 let checker = ((sx / 8) + (y / 8)) % 2 == 0;
-                                px[o] = if checker { 210 } else { 40 };
-                                px[o + 1] = ((sx * 3) % 255) as u8;
-                                px[o + 2] = ((y * 3) % 255) as u8;
+                                // 93.75% shared shifted texture for reliable auto_align;
+                                // localized top-left 16x16 sharpness delta for focus-stack auto_blend.
+                                if idx == 0 && x < 16 && y < 16 {
+                                    let fine = ((x / 2) + (y / 2)) % 2 == 0;
+                                    px[o] = if fine { 245 } else { 15 };
+                                    px[o + 1] = ((sx * 3) % 255) as u8;
+                                    px[o + 2] = ((y * 3) % 255) as u8;
+                                } else {
+                                    px[o] = if checker { 210 } else { 40 };
+                                    px[o + 1] = ((sx * 3) % 255) as u8;
+                                    px[o + 2] = ((y * 3) % 255) as u8;
+                                }
                                 px[o + 3] = 255;
                             }
                         }
@@ -1854,19 +1863,38 @@ fn test_v340_auto_align_and_blend_two_pixel_layers() {
         photocraft_compose::flatten(g.active_document().unwrap().as_ref()).px.clone()
     };
 
+    let before_align = flatten_px();
     eng.auto_align_layers_pro(vec![], "reposition".into())
         .expect("auto_align_layers_pro");
     let after_align = flatten_px();
+    assert_ne!(
+        after_align, before_align,
+        "auto_align must mutate flattened pixels"
+    );
+
+    eng.undo().expect("undo auto_align");
+    assert_eq!(
+        flatten_px(), before_align,
+        "undo after auto_align must restore pre-align pixels"
+    );
+    eng.redo().expect("redo auto_align");
+    assert_eq!(
+        flatten_px(), after_align,
+        "redo after auto_align must restore aligned pixels"
+    );
 
     eng.auto_blend_layers_pro(vec![], "stack".into(), true, 0.2)
         .expect("auto_blend_layers_pro");
     let after_blend = flatten_px();
-    assert_eq!(after_blend.len(), 64 * 64);
+    let has_blend_masks = eng.get_layers().expect("layers").iter().any(|l| l.has_mask);
+    assert!(
+        after_blend != after_align || has_blend_masks,
+        "auto_blend must mutate pixels or generate layer masks"
+    );
 
     eng.undo().expect("undo auto_blend");
-    let undone_blend = flatten_px();
     assert_eq!(
-        undone_blend, after_align,
+        flatten_px(), after_align,
         "undo after auto_blend must restore post-align pixels"
     );
 }

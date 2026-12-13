@@ -189,9 +189,10 @@ internal fun localizeSmartFilterCommandTr(command: String): String {
         "mezzotint" -> "Mezzotint"
         "deInterlace" -> "Taramayı Çöz"
         "ntscColors" -> "NTSC Renkleri"
-        else -> tail.replace(Regex("([a-z])([A-Z])"), "$1 $2")
-            .replaceFirstChar { it.uppercaseChar() }
-            .ifBlank { "Akıllı Filtre" }
+        else -> FILTER_GALLERY_NAMES_TR[tail]
+            ?: tail.replace(Regex("([a-z])([A-Z])"), "$1 $2")
+                .replaceFirstChar { it.uppercaseChar() }
+                .ifBlank { "Akıllı Filtre" }
     }
 }
 

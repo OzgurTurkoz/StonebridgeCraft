@@ -2226,38 +2226,6 @@ fun EditorViewModel.deleteHiddenLayersPro() {
     }
 }
 
-fun EditorViewModel.setSmartFilterBlendingPro(index: UInt, blendMode: String, opacityPct: Float) {
-    paintExecutor.execute {
-        runCatching {
-            val info = engine.setSmartFilterBlendingPro(index, blendMode, opacityPct)
-            val layers = engine.getLayers()
-            val sfs = engine.getActiveSmartFilters()
-            _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs) }
-            NativeSurfaceBridge.nativeRenderFrame()
-            refreshLayerThumbnails()
-            showStatus("Akıllı filtre karışımı güncellendi", 1800L)
-        }.onFailure { err ->
-            showStatus("Karışım güncellenemedi: ${translateEngineErrorTr(err)}", 2800L)
-        }
-    }
-}
-
-fun EditorViewModel.setSmartFilterParamsPro(index: UInt, paramsJson: String, replace: Boolean) {
-    paintExecutor.execute {
-        runCatching {
-            val info = engine.setSmartFilterParamsPro(index, paramsJson, replace)
-            val layers = engine.getLayers()
-            val sfs = engine.getActiveSmartFilters()
-            _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs) }
-            NativeSurfaceBridge.nativeRenderFrame()
-            refreshLayerThumbnails()
-            showStatus("Akıllı filtre parametreleri güncellendi", 1800L)
-        }.onFailure { err ->
-            showStatus("Parametre hatası: ${translateEngineErrorTr(err)}", 2800L)
-        }
-    }
-}
-
 fun EditorViewModel.updateSmartFilterPro(
     index: UInt,
     blendMode: String,
