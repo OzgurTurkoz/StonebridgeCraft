@@ -1027,6 +1027,18 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.VECTOR_NODE_PRO_EDIT
         },
         StudioToolSpec(
+            id = "vector_shape_path_pro",
+            title = "Vektör & Yol Pro",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Vektör & Şekiller",
+            icon = Icons.Default.Timeline,
+            keywords = listOf("vektör", "canlı şekil", "segment", "kırpma yolu", "svg", "illustrator", "ai", "yol"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.VECTOR_SHAPE_PATH_PRO_EDIT
+        },
+        StudioToolSpec(
             id = "remove_bg_pro",
             title = "Arka Planı Kaldır",
             workspace = StudioWorkspace.SELECT,

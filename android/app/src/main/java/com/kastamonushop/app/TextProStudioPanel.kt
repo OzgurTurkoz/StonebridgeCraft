@@ -400,7 +400,8 @@ internal fun TextProStudioPanel(
                         items = listOf(
                             SegmentedItem("İçerik"),
                             SegmentedItem("Font"),
-                            SegmentedItem("Stiller")
+                            SegmentedItem("Stiller"),
+                            SegmentedItem("Bul & Pro")
                         ),
                         selectedIndex = metinSub,
                         onSelect = { metinSub = it }
@@ -589,7 +590,7 @@ internal fun TextProStudioPanel(
                         }
 
                         // --- 0.2: STİLLER (Hazır Görünümler + Şablonlar & Araçlar) ---
-                        else -> {
+                        2 -> {
                             Text("Hazır Görünümler", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = StudioV2Colors.TextMuted)
                             FadedHorizontalRow {
                                 TypographyTouchPill(selected = activePreset == "Sade", onClick = {
@@ -706,6 +707,14 @@ internal fun TextProStudioPanel(
                                 }
                             }
                         }
+
+                        // --- 0.3: BUL & DEĞİŞTİR / STİL YÖNETİMİ / OPENTYPE SETLERİ ---
+                        else -> TextFindStyleProSheet(
+                            vm = vm,
+                            charStyles = charStyles,
+                            paraStyles = paraStyles,
+                            onRefreshStyles = { reloadTextStyles() }
+                        )
                     }
                 }
 

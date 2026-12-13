@@ -11,6 +11,7 @@ mod warp_liquify;
 mod layers;
 mod layers_pro;
 mod text_vector;
+mod vector_pro;
 mod selection;
 mod document_io;
 #[cfg(test)]

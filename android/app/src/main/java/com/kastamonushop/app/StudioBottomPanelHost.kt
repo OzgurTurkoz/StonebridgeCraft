@@ -323,6 +323,11 @@ internal fun StudioBottomPanelHost(
                     vm = vm,
                     s = s
                 )
+                BottomPanel.VECTOR_SHAPE_PATH_PRO_EDIT -> VectorShapePathProPanel(
+                    vm = vm,
+                    state = state,
+                    onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
+                )
                 BottomPanel.AUTO_ALIGN_BLEND_EDIT,
                 BottomPanel.PERSPECTIVE_WARP_EDIT -> PerspectiveAlignPanelHost(
                     panel = panel,

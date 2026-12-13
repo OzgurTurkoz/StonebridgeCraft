@@ -189,6 +189,7 @@ internal enum class BottomPanel {
     FILTER_GALLERY_PRO_EDIT,
     AUTO_ALIGN_BLEND_EDIT,
     PERSPECTIVE_WARP_EDIT,
+    VECTOR_SHAPE_PATH_PRO_EDIT,
 }
 
 internal data class BlendModeOption(

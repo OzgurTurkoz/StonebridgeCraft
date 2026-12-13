@@ -143,6 +143,7 @@ internal fun panelDisplayNameTr(panel: BottomPanel): String = when (panel) {
     BottomPanel.FILTER_GALLERY_PRO_EDIT -> "Filtre Galerisi"
     BottomPanel.AUTO_ALIGN_BLEND_EDIT -> "Hizala & Harmanla"
     BottomPanel.PERSPECTIVE_WARP_EDIT -> "Perspektif Bükme"
+    BottomPanel.VECTOR_SHAPE_PATH_PRO_EDIT -> "Vektör & Yol Pro"
 }
 
 
