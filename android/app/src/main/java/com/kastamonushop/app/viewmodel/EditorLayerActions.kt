@@ -2181,3 +2181,187 @@ fun EditorViewModel.invertActiveLayerMask() {
         }.onFailure { err -> showStatus("Ters çevrilemedi: ${translateEngineErrorTr(err)}", 2400L) }
     }
 }
+
+
+fun EditorViewModel.mergeVisibleLayersPro() {
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.mergeVisibleLayersPro()
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Görünür katmanlar birleştirildi", 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Birleştirilemedi: ${translateEngineErrorTr(err)}", 2800L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.deleteHiddenLayersPro() {
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.deleteHiddenLayersPro()
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Gizli katmanlar silindi", 1800L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Silinemedi: ${translateEngineErrorTr(err)}", 2800L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.setSmartFilterBlendingPro(index: UInt, blendMode: String, opacityPct: Float) {
+    paintExecutor.execute {
+        runCatching {
+            val info = engine.setSmartFilterBlendingPro(index, blendMode, opacityPct)
+            val layers = engine.getLayers()
+            val sfs = engine.getActiveSmartFilters()
+            _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs) }
+            NativeSurfaceBridge.nativeRenderFrame()
+            refreshLayerThumbnails()
+            showStatus("Akıllı filtre karışımı güncellendi", 1800L)
+        }.onFailure { err ->
+            showStatus("Karışım güncellenemedi: ${translateEngineErrorTr(err)}", 2800L)
+        }
+    }
+}
+
+fun EditorViewModel.setSmartFilterParamsPro(index: UInt, paramsJson: String, replace: Boolean) {
+    paintExecutor.execute {
+        runCatching {
+            val info = engine.setSmartFilterParamsPro(index, paramsJson, replace)
+            val layers = engine.getLayers()
+            val sfs = engine.getActiveSmartFilters()
+            _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs) }
+            NativeSurfaceBridge.nativeRenderFrame()
+            refreshLayerThumbnails()
+            showStatus("Akıllı filtre parametreleri güncellendi", 1800L)
+        }.onFailure { err ->
+            showStatus("Parametre hatası: ${translateEngineErrorTr(err)}", 2800L)
+        }
+    }
+}
+
+fun EditorViewModel.setSmartObjectStackModePro(mode: String) {
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.setSmartObjectStackModePro(mode)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Yığın modu uygulandı: $mode", 2000L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Yığın modu hatası: ${translateEngineErrorTr(err)}", 2800L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.autoAlignLayersPro(layerIds: List<ULong>, projection: String) {
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.autoAlignLayersPro(layerIds, projection)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Katmanlar otomatik hizalandı", 2000L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Hizalama hatası: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.autoBlendLayersPro(
+    layerIds: List<ULong>,
+    method: String,
+    seamlessTones: Boolean,
+    haloControl: Float
+) {
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.autoBlendLayersPro(layerIds, method, seamlessTones, haloControl)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Katmanlar otomatik harmanlandı", 2000L)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Harmanlama hatası: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.updateProxyPerspectiveWarpPro(
+    srcFlat: List<Float>,
+    dstFlat: List<Float>,
+    straighten: String,
+    markDirty: Boolean = true
+) {
+    launchLatestProxy(36L, markDirty = markDirty) {
+        runCatching {
+            engine.updateProxyPerspectiveWarpPro(srcFlat, dstFlat, straighten)
+            NativeSurfaceBridge.nativeRenderFrame()
+        }
+    }
+}
+
+fun EditorViewModel.applyPerspectiveWarpPro(
+    srcFlat: List<Float>,
+    dstFlat: List<Float>,
+    straighten: String,
+    onSuccess: () -> Unit = {}
+) {
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.applyPerspectiveWarpPro(srcFlat, dstFlat, straighten)
+                val layers = engine.getLayers()
+                _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails()
+                showStatus("Perspektif bükme uygulandı", 2000L)
+                viewModelScope.launch(Dispatchers.Main) { onSuccess() }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Perspektif bükme hatası: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}

@@ -880,6 +880,10 @@ class EditorViewModel : ViewModel() {
                 "Ayarlama katmanlarını birleştirmek için altlarında bir görüntü katmanı gerekir."
             "cannot_merge_pixel_into_adjustment" in lo ->
                 "Bu katman doğrudan ayarlama katmanıyla birleştirilemez. Önce alttaki ayarlama katmanını görüntüye birleştirin."
+            "auto_align_needs_two_pixel_layers" in lo ->
+                "Otomatik hizalama ve harmanlama için en az 2 görünür piksel katmanı gerekir."
+            "degenerate_perspective_quad" in lo ->
+                "Perspektif dörtgeni geçersiz (köşeler birbirini kesemez). Köşeleri açıp tekrar deneyin."
             "no active layer" in lo || "no layer" in lo ->
                 "Aktif katman seçili değil. Çözüm: Üstteki Katmanlar düğmesinden düzenlemek istediğiniz katmana dokunun."
             "transparent" in lo || "alpha" in lo || "opaque" in lo ->

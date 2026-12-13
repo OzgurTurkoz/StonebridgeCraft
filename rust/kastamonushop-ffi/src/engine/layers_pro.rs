@@ -744,6 +744,8 @@ impl KastamonuEngine {
                     command: sf.command.clone(),
                     opacity: sf.opacity,
                     visible: sf.visible,
+                    blend_mode: format!("{:?}", sf.blend),
+                    params_json: serde_json::to_string(&sf.params).unwrap_or_else(|_| "{}".into()),
                 })
                 .collect()),
             _ => Ok(Vec::new()),
@@ -824,6 +826,180 @@ impl KastamonuEngine {
             .session
             .execute("layer.smartFilter.clearSmartFilters", json!({}))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn merge_visible_layers_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("layer.mergeVisible", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn delete_hidden_layers_pro(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute("layer.delete.hiddenLayers", json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn set_smart_filter_blending_pro(
+        &self,
+        index: u32,
+        blend_mode: String,
+        opacity_pct: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let trimmed = blend_mode.trim();
+        let safe_blend = if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("PassThrough") {
+            "Normal"
+        } else {
+            trimmed
+        };
+        let op = if opacity_pct.is_finite() {
+            opacity_pct.clamp(0.0, 100.0)
+        } else {
+            100.0
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute(
+                "layer.smartFilter.blendingOptions",
+                json!({ "index": index, "blend": safe_blend, "opacity": op }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn set_smart_filter_params_pro(
+        &self,
+        index: u32,
+        params_json: String,
+        replace: bool,
+    ) -> Result<DocumentInfo, EngineError> {
+        let params: Value = serde_json::from_str(params_json.trim()).map_err(|e| {
+            EngineError::InvalidParams {
+                detail: format!("Geçersiz JSON parametreleri: {e}"),
+            }
+        })?;
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute(
+                "layer.smartFilter.setParams",
+                json!({ "index": index, "params": params, "replace": replace }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn set_smart_object_stack_mode_pro(
+        &self,
+        mode: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let m = match mode.trim() {
+            "none"
+            | "median"
+            | "mean"
+            | "maximum"
+            | "minimum"
+            | "range"
+            | "standardDeviation"
+            | "variance"
+            | "summation"
+            | "entropy"
+            | "kurtosis"
+            | "skewness" => mode.trim(),
+            other => {
+                return Err(EngineError::InvalidParams {
+                    detail: format!("Geçersiz akıllı nesne yığın modu: {other}"),
+                });
+            }
+        };
+        let cmd = format!("layer.smartObjects.stackMode.{m}");
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        guard
+            .session
+            .execute(&cmd, json!({}))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn auto_align_layers_pro(
+        &self,
+        layer_ids: Vec<u64>,
+        projection: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let proj = match projection.trim() {
+            "auto" | "perspective" | "cylindrical" | "spherical" | "collage" | "reposition" => {
+                projection.trim()
+            }
+            _ => "auto",
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = Self::select_raster_layers_for_align_blend(&mut guard.session, &layer_ids)?;
+        if let Err(e) = guard
+            .session
+            .execute("edit.autoAlignLayers", json!({ "projection": proj }))
+        {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("Katmanları Otomatik Hizala"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    pub fn auto_blend_layers_pro(
+        &self,
+        layer_ids: Vec<u64>,
+        method: String,
+        seamless_tones: bool,
+        halo_control: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let m = match method.trim() {
+            "panorama" | "stack" => method.trim(),
+            _ => "stack",
+        };
+        let halo = if halo_control.is_finite() {
+            f64::from(halo_control.clamp(0.0, 1.0))
+        } else {
+            0.0
+        };
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.proxy_preview = None;
+        let before_past = Self::select_raster_layers_for_align_blend(&mut guard.session, &layer_ids)?;
+        if let Err(e) = guard.session.execute(
+            "edit.autoBlendLayers",
+            json!({ "method": m, "seamlessTones": seamless_tones, "haloControl": halo }),
+        ) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("Katmanları Otomatik Harmanla"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -1047,6 +1223,57 @@ impl KastamonuEngine {
             out[i] = [px + rx + dx, py + ry + dy];
         }
         out
+    }
+
+    fn select_raster_layers_for_align_blend(
+        session: &mut Session,
+        layer_ids: &[u64],
+    ) -> Result<usize, EngineError> {
+        let targets: Vec<LayerId> = {
+            let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+            let doc = ds.doc();
+            let mut explicit: Vec<LayerId> = Vec::new();
+            for &raw_id in layer_ids {
+                let lid = LayerId(raw_id);
+                if !explicit.contains(&lid)
+                    && doc
+                        .layer(lid)
+                        .is_some_and(|l| matches!(l.content, LayerContent::Raster(_)))
+                {
+                    explicit.push(lid);
+                }
+            }
+            if explicit.len() >= 2 {
+                explicit
+            } else {
+                doc.layers
+                    .iter()
+                    .filter(|l| l.visible && matches!(l.content, LayerContent::Raster(_)))
+                    .map(|l| l.id)
+                    .collect()
+            }
+        };
+        if targets.len() < 2 {
+            return Err(EngineError::InvalidParams {
+                detail: "auto_align_needs_two_pixel_layers".into(),
+            });
+        }
+        let before_past = history_past_len(session);
+        if let Err(e) =
+            session.execute("layer.select", json!({ "layer": targets[0].0, "mode": "replace" }))
+        {
+            rollback_history_to(session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        for tid in &targets[1..] {
+            if let Err(e) =
+                session.execute("layer.select", json!({ "layer": tid.0, "mode": "add" }))
+            {
+                rollback_history_to(session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
+        }
+        Ok(before_past)
     }
 
 }

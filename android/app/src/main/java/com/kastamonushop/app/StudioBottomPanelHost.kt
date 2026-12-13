@@ -323,6 +323,13 @@ internal fun StudioBottomPanelHost(
                     vm = vm,
                     s = s
                 )
+                BottomPanel.AUTO_ALIGN_BLEND_EDIT,
+                BottomPanel.PERSPECTIVE_WARP_EDIT -> PerspectiveAlignPanelHost(
+                    panel = panel,
+                    vm = vm,
+                    state = state,
+                    s = s
+                )
                 BottomPanel.ACTIONS_RECORDER_PRO_EDIT -> ActionsRecorderProPanel(
                     vm = vm,
                     s = s,

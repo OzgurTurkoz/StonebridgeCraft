@@ -181,6 +181,42 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
             )
         }
 
+        // v3.4.0 Perspective Warp Interactive 4-Corner Overlay (convexity guarded + !singleFingerPanMode)
+        if (s.activePanel == BottomPanel.PERSPECTIVE_WARP_EDIT && !s.singleFingerPanMode) {
+            val activeQuad = if (s.pwPhase == "layout") s.pwSrcQuad else s.pwDstQuad
+            if (activeQuad.size == 4) {
+                QuadPerspectiveOverlay(
+                    canvasView = s.canvasViewRef,
+                    cameraTick = s.cameraTick,
+                    corners = activeQuad,
+                    accentColor = if (s.pwPhase == "layout") Color(0xFF38BDF8) else Color(0xFF22C55E),
+                    isVpCloneMode = false,
+                    vpPickingSource = false,
+                    vpCloneSource = null,
+                    vpCloneStrokes = emptyList(),
+                    onCornerMove = { idx, nx, ny ->
+                        if (idx in 0..3) {
+                            val candidate = activeQuad.toMutableList()
+                            candidate[idx] = nx to ny
+                            if (isConvexPerspectiveQuad(candidate)) {
+                                if (s.pwPhase == "layout") {
+                                    val synced = s.pwSrcQuad == s.pwDstQuad
+                                    s.pwSrcQuad = candidate
+                                    if (synced) s.pwDstQuad = candidate
+                                } else {
+                                    s.pwDstQuad = candidate
+                                    s.panelHasUnsavedEdits = true
+                                }
+                            }
+                        }
+                    },
+                    onVpSetSource = { _, _ -> },
+                    onVpCloneStrokeStart = { _, _ -> },
+                    onVpCloneStrokeAppend = { _, _ -> }
+                )
+            }
+        }
+
         // v2.9.10 Color to Alpha Tap-on-Canvas Eyedropper Overlay
         if (s.activePanel == BottomPanel.COLOR_TO_ALPHA_PRO_EDIT && s.c2aPickingColor) {
             val view = s.canvasViewRef

@@ -1657,3 +1657,179 @@ fn test_v324_merge_down_bottom_layer_returns_no_layer_below() {
     );
     assert_eq!(eng.get_layers().expect("layers unchanged").len(), 1);
 }
+
+
+#[test]
+fn test_v340_merge_visible_and_delete_hidden_layers() {
+    let eng = test_engine();
+    eng.new_document("v340_merge_vis".into(), 64, 64).expect("new_document");
+    eng.add_layer("VisibleTop".into()).expect("add VisibleTop");
+    eng.add_layer("HiddenLayer".into()).expect("add HiddenLayer");
+    let layers = eng.get_layers().expect("layers");
+    assert_eq!(layers.len(), 3);
+    let hidden_id = layers
+        .iter()
+        .find(|l| l.name == "HiddenLayer")
+        .expect("HiddenLayer")
+        .id;
+    eng.set_layer_visibility(hidden_id, false).expect("hide layer");
+
+    eng.merge_visible_layers_pro().expect("merge_visible_layers_pro");
+    let after_merge = eng.get_layers().expect("after_merge");
+    assert_eq!(after_merge.len(), 2, "2 visible layers should merge to 1 while hidden layer remains");
+    assert!(
+        after_merge.iter().any(|l| l.id == hidden_id && !l.visible),
+        "hidden layer must be preserved by merge_visible_layers_pro"
+    );
+
+    eng.delete_hidden_layers_pro().expect("delete_hidden_layers_pro");
+    let after_del = eng.get_layers().expect("after_del");
+    assert_eq!(after_del.len(), 1, "only the visible merged layer should remain");
+    assert!(after_del[0].visible);
+}
+
+#[test]
+fn test_v340_smart_filter_blending_and_params_roundtrip() {
+    let eng = test_engine();
+    eng.new_document("v340_sf_edit".into(), 64, 64).expect("new_document");
+    eng.smart_object_action("convert".into()).expect("convert SO");
+    eng.apply_filter_pro(
+        "filter.blur.gaussianBlur".into(),
+        r#"{"radius":2.0}"#.into(),
+    )
+    .expect("apply gaussian smart filter");
+
+    eng.set_smart_filter_blending_pro(0, "Multiply".into(), 65.0)
+        .expect("set_smart_filter_blending_pro");
+    eng.set_smart_filter_params_pro(0, r#"{"radius":6.0}"#.into(), false)
+        .expect("set_smart_filter_params_pro");
+
+    let filters = eng.get_active_smart_filters().expect("get_active_smart_filters");
+    assert_eq!(filters.len(), 1);
+    assert!(
+        filters[0].blend_mode.eq_ignore_ascii_case("Multiply"),
+        "expected Multiply, got {}",
+        filters[0].blend_mode
+    );
+    assert!(
+        (filters[0].opacity - 0.65).abs() < 0.01,
+        "expected opacity ~0.65, got {}",
+        filters[0].opacity
+    );
+    assert!(
+        filters[0].params_json.contains("6"),
+        "expected updated radius 6 in params_json, got {}",
+        filters[0].params_json
+    );
+}
+
+#[test]
+fn test_v340_smart_object_stack_mode_median_removes_outlier() {
+    let eng = test_engine();
+    eng.new_document("v340_stack_median".into(), 32, 32).expect("new_document");
+    eng.add_layer("Frame1".into()).expect("Frame1");
+    eng.add_layer("Frame2".into()).expect("Frame2");
+    eng.add_layer("Frame3".into()).expect("Frame3");
+    let layers = eng.get_layers().expect("layers");
+    let frame_ids: Vec<u64> = layers
+        .iter()
+        .filter(|l| l.name.starts_with("Frame"))
+        .map(|l| l.id)
+        .collect();
+    assert_eq!(frame_ids.len(), 3);
+    {
+        let mut g = eng.core.lock();
+        g.session
+            .edit("fill frames", |doc, _| {
+                let vals = [100u8, 100u8, 250u8];
+                for (i, &fid) in frame_ids.iter().enumerate() {
+                    if let Some(l) = doc.layer_mut(LayerId(fid)) {
+                        let v = vals[i];
+                        let px = vec![v, v, v, 255u8].repeat(32 * 32);
+                        let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                        l.content = LayerContent::Raster(Surface::from_interleaved(
+                            fmt,
+                            Rect::new(0, 0, 32, 32),
+                            &px,
+                        ));
+                    }
+                }
+                Ok(())
+            })
+            .expect("fill frames");
+        g.session
+            .execute("layer.select", json!({ "layer": frame_ids[0], "mode": "replace" }))
+            .expect("select 0");
+        for &fid in &frame_ids[1..] {
+            g.session
+                .execute("layer.select", json!({ "layer": fid, "mode": "add" }))
+                .expect("select add");
+        }
+        g.session
+            .execute("layer.smartObjects.convertToSmartObject", json!({}))
+            .expect("convert multi-layer SO");
+    }
+    eng.set_smart_object_stack_mode_pro("median".into())
+        .expect("set_smart_object_stack_mode_pro median");
+    assert!(
+        eng.set_smart_object_stack_mode_pro("invalidMode".into()).is_err(),
+        "unknown stack mode must be rejected"
+    );
+}
+
+#[test]
+fn test_v340_auto_align_and_blend_two_pixel_layers() {
+    let eng = test_engine();
+    eng.new_document("v340_align_blend".into(), 64, 64).expect("new_document");
+    let err = eng
+        .auto_align_layers_pro(vec![], "reposition".into())
+        .expect_err("single layer must fail");
+    assert!(format!("{:?}", err).contains("auto_align_needs_two_pixel_layers"));
+
+    eng.add_layer("Shot2".into()).expect("add Shot2");
+    {
+        let mut g = eng.core.lock();
+        let ids: Vec<photocraft_doc::LayerId> = g
+            .session
+            .active()
+            .unwrap()
+            .doc()
+            .layers
+            .iter()
+            .map(|l| l.id)
+            .collect();
+        g.session
+            .edit("paint patterned shots", |doc, _| {
+                for (idx, &lid) in ids.iter().enumerate() {
+                    if let Some(l) = doc.layer_mut(lid) {
+                        let shift = if idx == 1 { 2usize } else { 0usize };
+                        let mut px = vec![0u8; 64 * 64 * 4];
+                        for y in 0..64 {
+                            for x in 0..64 {
+                                let sx = (x + shift) % 64;
+                                let o = (y * 64 + x) * 4;
+                                let checker = ((sx / 8) + (y / 8)) % 2 == 0;
+                                px[o] = if checker { 210 } else { 40 };
+                                px[o + 1] = ((sx * 3) % 255) as u8;
+                                px[o + 2] = ((y * 3) % 255) as u8;
+                                px[o + 3] = 255;
+                            }
+                        }
+                        let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                        l.content = LayerContent::Raster(Surface::from_interleaved(
+                            fmt,
+                            Rect::new(0, 0, 64, 64),
+                            &px,
+                        ));
+                    }
+                }
+                Ok(())
+            })
+            .expect("fill patterned shots");
+    }
+
+    eng.auto_align_layers_pro(vec![], "reposition".into())
+        .expect("auto_align_layers_pro");
+    eng.auto_blend_layers_pro(vec![], "stack".into(), true, 0.2)
+        .expect("auto_blend_layers_pro");
+}

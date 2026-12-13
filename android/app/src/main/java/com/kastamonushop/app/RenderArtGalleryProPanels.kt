@@ -436,6 +436,15 @@ internal fun SmartObjectProStrip(
     }
 
     val smartFilters = state.activeSmartFilters
+    var editingSmartFilter by remember { mutableStateOf<uniffi.kastamonushop_ffi.SmartFilterItem?>(null) }
+
+    editingSmartFilter?.let { item ->
+        SmartFilterEditDialog(
+            item = item,
+            vm = vm,
+            onDismiss = { editingSmartFilter = null }
+        )
+    }
 
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -504,6 +513,12 @@ internal fun SmartObjectProStrip(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+                            IconButton(
+                                onClick = { editingSmartFilter = sf },
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Icon(Icons.Default.Tune, contentDescription = "Karışım / Düzenle", tint = Color(0xFF93C5FD), modifier = Modifier.size(14.dp))
+                            }
                             if (idxInt > 0) {
                                 IconButton(
                                     onClick = { vm.moveSmartFilter(sf.index, (idxInt - 1).toUInt()) },

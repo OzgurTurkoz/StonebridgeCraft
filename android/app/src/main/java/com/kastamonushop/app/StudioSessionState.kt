@@ -1303,6 +1303,28 @@ internal class StudioSessionState {
     var freeDistortQuad by mutableStateOf<List<Pair<Float, Float>>>(emptyList())
     var freeDistortInterp by mutableStateOf("bicubic")
 
+    var autoAlignProjection by mutableStateOf("auto")
+    var autoBlendMethod by mutableStateOf("stack")
+    var autoBlendSeamlessTones by mutableStateOf(true)
+    var autoBlendHaloControl by mutableFloatStateOf(0f)
+
+    var pwPhase by mutableStateOf("layout")
+    var pwStraighten by mutableStateOf("none")
+    var pwSrcQuad by mutableStateOf<List<Pair<Float, Float>>>(emptyList())
+    var pwDstQuad by mutableStateOf<List<Pair<Float, Float>>>(emptyList())
+
+    fun resetPerspectiveWarpQuads(docW: Float, docH: Float) {
+        val x0 = docW * 0.12f
+        val y0 = docH * 0.12f
+        val x1 = docW * 0.88f
+        val y1 = docH * 0.88f
+        val quad = listOf(x0 to y0, x1 to y0, x1 to y1, x0 to y1)
+        pwSrcQuad = quad
+        pwDstQuad = quad
+        pwPhase = "layout"
+        pwStraighten = "none"
+    }
+
     fun resetFreeDistortQuad(docW: Float, docH: Float, layerBounds: FloatArray? = null) {
         val validBounds = layerBounds != null && layerBounds.size == 4 &&
             (layerBounds[2] - layerBounds[0]) >= 8f && (layerBounds[3] - layerBounds[1]) >= 8f

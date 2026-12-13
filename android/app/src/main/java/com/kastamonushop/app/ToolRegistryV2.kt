@@ -1755,6 +1755,18 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.PHOTOMERGE_PRO_EDIT
         },
         StudioToolSpec(
+            id = "auto_align_blend_pro",
+            title = "Hizala & Harmanla",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Dönüşüm & Fotoğraf",
+            icon = Icons.Default.AutoAwesomeMotion,
+            keywords = listOf("hizala", "harmanla", "align", "blend", "odak yığınlama", "stack", "panorama", "otomatik"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.AUTO_ALIGN_BLEND_EDIT
+        },
+        StudioToolSpec(
             id = "hdr_pro",
             title = "HDR Pro Birleştirme",
             workspace = StudioWorkspace.STUDIO,
@@ -1834,6 +1846,23 @@ internal object ToolRegistryV2 {
             val h = (state.docInfo?.height ?: 2048u).toFloat()
             vm.loadActiveLayerBoundsAsync { bounds -> s.resetFreeDistortQuad(w, h, bounds) }
             s.activePanel = BottomPanel.FREE_DISTORT_PRO_EDIT
+        },
+        StudioToolSpec(
+            id = "perspective_warp_pro",
+            title = "Perspektif Bükme",
+            workspace = StudioWorkspace.STUDIO,
+            group = "Dönüştür & Bükme",
+            icon = Icons.Default.ViewQuilt,
+            keywords = listOf("perspektif", "bükme", "warp", "mimari", "düzeltme", "dörtgen", "köşe"),
+            pipeline = EnginePipeline.COALESCED_PROXY
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            val w = (state.docInfo?.width ?: 2048u).toFloat().coerceAtLeast(16f)
+            val h = (state.docInfo?.height ?: 2048u).toFloat().coerceAtLeast(16f)
+            s.resetPerspectiveWarpQuads(w, h)
+            s.panelHasUnsavedEdits = false
+            vm.beginProxyPreview()
+            s.activePanel = BottomPanel.PERSPECTIVE_WARP_EDIT
         },
         StudioToolSpec(
             id = "layer_matting",

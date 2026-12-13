@@ -94,6 +94,8 @@ pub struct SmartFilterItem {
     pub command: String,
     pub opacity: f32,
     pub visible: bool,
+    pub blend_mode: String,
+    pub params_json: String,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]

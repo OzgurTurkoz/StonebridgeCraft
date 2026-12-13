@@ -226,7 +226,7 @@ fun StonebridgeStudioScreen(
             BottomPanel.LIGHT_LIVE, BottomPanel.COLOR_LIVE, BottomPanel.LEVELS_LIVE, BottomPanel.COLOR_BAL_LIVE -> 250f
             BottomPanel.BLUR_EDIT, BottomPanel.SHARPEN_EDIT, BottomPanel.MIRROR_EDIT, BottomPanel.LAYER_TRANSFORM, BottomPanel.LAYER_FX_EDIT -> 250f
             BottomPanel.SHADOWS_HIGHLIGHTS_EDIT, BottomPanel.REPLACE_COLOR_EDIT, BottomPanel.MATCH_COLOR_EDIT, BottomPanel.LUT_IMPORT_EDIT, BottomPanel.SMART_BLUR_EDIT, BottomPanel.MORPH_MIN_MAX_EDIT, BottomPanel.DISPLACE_EDIT, BottomPanel.ADAPTIVE_WIDE_ANGLE_EDIT, BottomPanel.MEZZOTINT_VIDEO_EDIT -> 260f
-            BottomPanel.PERSPECTIVE_CROP_EDIT, BottomPanel.CROP_RATIO_EDIT, BottomPanel.TEXT_EDIT, BottomPanel.QUICK_EFFECTS_EDIT -> 220f
+            BottomPanel.PERSPECTIVE_CROP_EDIT, BottomPanel.CROP_RATIO_EDIT, BottomPanel.TEXT_EDIT, BottomPanel.QUICK_EFFECTS_EDIT, BottomPanel.PERSPECTIVE_WARP_EDIT, BottomPanel.AUTO_ALIGN_BLEND_EDIT -> 220f
             else -> 190f
         }
         val fallbackPx = with(density) { fallbackDp.dp.toPx() }
@@ -432,7 +432,7 @@ fun StonebridgeStudioScreen(
                 if (s.activePanel == BottomPanel.SHAPE_EDIT) s.shapeRotDeg = 0f
                 vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
-            BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.LUT_IMPORT_EDIT, BottomPanel.SHADOWS_HIGHLIGHTS_EDIT, BottomPanel.REPLACE_COLOR_EDIT, BottomPanel.MATCH_COLOR_EDIT, BottomPanel.SMART_BLUR_EDIT, BottomPanel.MORPH_MIN_MAX_EDIT, BottomPanel.CUSTOM_KERNEL_EDIT, BottomPanel.DISPLACE_EDIT, BottomPanel.ADAPTIVE_WIDE_ANGLE_EDIT, BottomPanel.MEZZOTINT_VIDEO_EDIT, BottomPanel.QUICK_EFFECTS_EDIT, BottomPanel.FILTER_GALLERY_PRO_EDIT -> {
+            BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.LUT_IMPORT_EDIT, BottomPanel.SHADOWS_HIGHLIGHTS_EDIT, BottomPanel.REPLACE_COLOR_EDIT, BottomPanel.MATCH_COLOR_EDIT, BottomPanel.SMART_BLUR_EDIT, BottomPanel.MORPH_MIN_MAX_EDIT, BottomPanel.CUSTOM_KERNEL_EDIT, BottomPanel.DISPLACE_EDIT, BottomPanel.ADAPTIVE_WIDE_ANGLE_EDIT, BottomPanel.MEZZOTINT_VIDEO_EDIT, BottomPanel.QUICK_EFFECTS_EDIT, BottomPanel.FILTER_GALLERY_PRO_EDIT, BottomPanel.PERSPECTIVE_WARP_EDIT -> {
                 if (closingPanel == BottomPanel.FILTER_GALLERY_PRO_EDIT) s.resetFilterGalleryPro()
                 s.curveOverlayExpanded = false; clearAdjustGpuPreviewOnly(); vm.endProxyPreview()
                 s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
@@ -522,6 +522,8 @@ fun StonebridgeStudioScreen(
             BottomPanel.CONTENT_AWARE_FILL_EDIT -> s.cafStrokes.isNotEmpty() || s.panelHasUnsavedEdits
             BottomPanel.CONTENT_AWARE_SCALE_EDIT -> s.casProtectStrokes.isNotEmpty() || s.panelHasUnsavedEdits
             BottomPanel.FILTER_GALLERY_PRO_EDIT -> s.fgProStack.isNotEmpty() || s.panelHasUnsavedEdits
+            BottomPanel.PERSPECTIVE_WARP_EDIT -> s.panelHasUnsavedEdits || (s.pwSrcQuad.size == 4 && s.pwDstQuad.size == 4 && s.pwSrcQuad != s.pwDstQuad)
+            BottomPanel.AUTO_ALIGN_BLEND_EDIT -> false
             BottomPanel.FILTER_GALLERY_EDIT -> s.galleryKind != "none" || s.panelHasUnsavedEdits
             BottomPanel.LIGHT_DISTORT_EDIT -> s.ldKind != "none" || s.panelHasUnsavedEdits
             BottomPanel.SELECT_MENU, BottomPanel.DRAW_MENU, BottomPanel.RETOUCH_MENU, BottomPanel.LAYER_MASK_EDIT, BottomPanel.AUTO_ENHANCE_MENU -> false
@@ -661,6 +663,7 @@ fun StonebridgeStudioScreen(
             s.activePanel == BottomPanel.HDR_PRO_EDIT ||
             s.activePanel == BottomPanel.MESH_WARP_PRO_EDIT ||
             s.activePanel == BottomPanel.FREE_DISTORT_PRO_EDIT ||
+            s.activePanel == BottomPanel.PERSPECTIVE_WARP_EDIT ||
             s.activePanel == BottomPanel.COLOR_TO_ALPHA_PRO_EDIT ||
             s.activePanel == BottomPanel.CAST_SHADOW_WRAP_PRO_EDIT ||
             s.activePanel == BottomPanel.TILT_IRIS_PRO_EDIT ||

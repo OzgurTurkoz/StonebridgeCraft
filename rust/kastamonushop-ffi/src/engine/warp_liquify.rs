@@ -1811,4 +1811,188 @@ impl KastamonuEngine {
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
+
+    pub fn update_proxy_perspective_warp_pro(
+        &self,
+        src_flat: Vec<f32>,
+        dst_flat: Vec<f32>,
+        straighten: String,
+    ) -> Result<(), EngineError> {
+        if src_flat.len() != 8 || dst_flat.len() != 8 {
+            return Err(EngineError::InvalidParams {
+                detail: "degenerate_perspective_quad".into(),
+            });
+        }
+        let mut guard = self.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
+        let primary_target = if all_layers {
+            None
+        } else {
+            guard
+                .session
+                .active()
+                .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
+        };
+        guard.dismiss_compare();
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        let Some(proxy) = guard.proxy_preview.as_mut() else {
+            return Ok(());
+        };
+        let scale = f64::from(proxy.scale.clamp(0.05, 1.0));
+        let src = parse_quad_flat(&src_flat, scale)
+            .filter(validate_quad_corners)
+            .ok_or_else(|| EngineError::InvalidParams {
+                detail: "degenerate_perspective_quad".into(),
+            })?;
+        let dst = parse_quad_flat(&dst_flat, scale)
+            .filter(validate_quad_corners)
+            .ok_or_else(|| EngineError::InvalidParams {
+                detail: "degenerate_perspective_quad".into(),
+            })?;
+        let mut params = json!({
+            "planes": [{ "src": src, "dst": dst }],
+            "interpolation": "bilinear"
+        });
+        match straighten.trim() {
+            "horizontal" | "vertical" | "auto" => {
+                params["straighten"] = json!(straighten.trim());
+            }
+            _ => {}
+        }
+        let mut ps = prepare_proxy_session_for_target(
+            proxy,
+            primary_target.or(active_id),
+            all_layers,
+            !all_layers,
+        );
+        if all_layers {
+            let targets = ps
+                .active()
+                .map(|ds| collect_visible_content_layers(ds.doc()))
+                .unwrap_or_default();
+            for lid in targets {
+                let _ = execute_single_layer_filter_with_fallback(
+                    &mut ps,
+                    lid,
+                    "edit.perspectiveWarp",
+                    params.clone(),
+                );
+            }
+        } else {
+            auto_unlock_background_if_active(&mut ps);
+            let _ = ps.execute("edit.perspectiveWarp", params);
+        }
+        proxy.session = ps;
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn apply_perspective_warp_pro(
+        &self,
+        src_flat: Vec<f32>,
+        dst_flat: Vec<f32>,
+        straighten: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let src = parse_quad_flat(&src_flat, 1.0)
+            .filter(validate_quad_corners)
+            .ok_or_else(|| EngineError::InvalidParams {
+                detail: "degenerate_perspective_quad".into(),
+            })?;
+        let dst = parse_quad_flat(&dst_flat, 1.0)
+            .filter(validate_quad_corners)
+            .ok_or_else(|| EngineError::InvalidParams {
+                detail: "degenerate_perspective_quad".into(),
+            })?;
+        let mut params = json!({
+            "planes": [{ "src": src, "dst": dst }],
+            "interpolation": "bicubic"
+        });
+        match straighten.trim() {
+            "horizontal" | "vertical" | "auto" => {
+                params["straighten"] = json!(straighten.trim());
+            }
+            _ => {}
+        }
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        let (prev_active, target_id, was_locked) = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let prev = ds.active_layer();
+            let (id, locked) = find_primary_photo_raster_layer(ds.doc(), prev)
+                .ok_or_else(|| EngineError::CommandFailed {
+                    detail: "Perspektif bükme uygulanacak piksel katmanı bulunamadı".into(),
+                })?;
+            (prev, id, locked)
+        };
+        let before_past = history_past_len(&guard.session);
+        ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past)?;
+        let res = guard.session.execute("edit.perspectiveWarp", params);
+        if was_locked {
+            let _ = guard.session.execute(
+                "layer.setProps",
+                json!({ "layer": target_id.0, "locks": { "pixels": true } }),
+            );
+        }
+        if prev_active.is_some() {
+            guard.session.set_active_layer(prev_active);
+        }
+        if let Err(e) = res {
+            if was_locked {
+                rollback_history_to(&mut guard.session, before_past);
+            }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if was_locked {
+            collapse_history_since(&mut guard.session, before_past, Some("Perspektif Bükme"));
+        }
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+}
+
+fn parse_quad_flat(flat: &[f32], scale: f64) -> Option<[[f64; 2]; 4]> {
+    if flat.len() != 8 || !scale.is_finite() || scale <= 0.0 {
+        return None;
+    }
+    let mut out = [[0.0f64; 2]; 4];
+    for i in 0..4 {
+        let x = f64::from(flat[i * 2]) * scale;
+        let y = f64::from(flat[i * 2 + 1]) * scale;
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        out[i] = [x, y];
+    }
+    Some(out)
+}
+
+fn validate_quad_corners(corners: &[[f64; 2]; 4]) -> bool {
+    for p in corners {
+        if !p[0].is_finite() || !p[1].is_finite() {
+            return false;
+        }
+    }
+    let mut sign = 0.0f64;
+    for i in 0..4 {
+        let a = corners[i];
+        let b = corners[(i + 1) % 4];
+        let c = corners[(i + 2) % 4];
+        let abx = b[0] - a[0];
+        let aby = b[1] - a[1];
+        let bcx = c[0] - b[0];
+        let bcy = c[1] - b[1];
+        let cross = abx * bcy - aby * bcx;
+        if !cross.is_finite() || cross.abs() < 32.0 {
+            return false;
+        }
+        if sign == 0.0 {
+            sign = cross.signum();
+        } else if cross.signum() != sign {
+            return false;
+        }
+    }
+    true
 }

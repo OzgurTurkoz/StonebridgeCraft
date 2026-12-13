@@ -40,6 +40,9 @@ import com.kastamonushop.app.viewmodel.arrangeLayerExtreme
 import com.kastamonushop.app.viewmodel.clearActiveLayerPreview
 import com.kastamonushop.app.viewmodel.defaultDualColorsPro
 import com.kastamonushop.app.viewmodel.deleteActiveLayerMask
+import com.kastamonushop.app.viewmodel.deleteHiddenLayersPro
+import com.kastamonushop.app.viewmodel.mergeVisibleLayersPro
+import com.kastamonushop.app.viewmodel.setSmartObjectStackModePro
 import com.kastamonushop.app.viewmodel.distributeLayersPro
 import com.kastamonushop.app.viewmodel.enterMaskPaintMode
 import com.kastamonushop.app.viewmodel.flattenImage
@@ -111,6 +114,7 @@ internal fun LayerProControlsSection(
     var showAlignMenu by remember { mutableStateOf(false) }
     var showDistributeMenu by remember { mutableStateOf(false) }
     var showSmartMenu by remember { mutableStateOf(false) }
+    var showStackModeDialog by remember { mutableStateOf(false) }
     var showMoreLayerMenu by remember { mutableStateOf(false) }
 
     Column(
@@ -153,6 +157,16 @@ internal fun LayerProControlsSection(
                 selected = false,
                 onClick = { vm.stampVisiblePro() },
                 label = { Text("Görünürleri Damgala", fontSize = 10.sp, color = StudioDesignTokens.Accent) }
+            )
+            ProPill(
+                selected = false,
+                onClick = { vm.mergeVisibleLayersPro() },
+                label = { Text("Görünürleri Birleştir", fontSize = 10.sp) }
+            )
+            ProPill(
+                selected = false,
+                onClick = { vm.deleteHiddenLayersPro() },
+                label = { Text("Gizlileri Sil", fontSize = 10.sp) }
             )
             ProPill(
                 selected = false,
@@ -231,8 +245,21 @@ internal fun LayerProControlsSection(
                             text = { Text(if (activeLayer.smartFiltersEnabled) "Akıllı Filtreleri Kapat" else "Akıllı Filtreleri Aç", fontSize = 12.sp) },
                             onClick = { showSmartMenu = false; vm.smartObjectAction("toggleFilters") }
                         )
+                        DropdownMenuItem(
+                            text = { Text("Yığın Modu (Stack Mode)...", fontSize = 12.sp) },
+                            onClick = { showSmartMenu = false; showStackModeDialog = true }
+                        )
                     }
                 }
+            }
+            if (showStackModeDialog) {
+                SmartObjectStackModeDialog(
+                    onSelect = { mode ->
+                        showStackModeDialog = false
+                        vm.setSmartObjectStackModePro(mode)
+                    },
+                    onDismiss = { showStackModeDialog = false }
+                )
             }
 
             ProPill(selected = false, onClick = onOpenMatting, label = { Text("Kenar Temizle", fontSize = 10.sp) })

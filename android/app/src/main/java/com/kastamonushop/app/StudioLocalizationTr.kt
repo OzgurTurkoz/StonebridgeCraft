@@ -141,4 +141,6 @@ internal fun panelDisplayNameTr(panel: BottomPanel): String = when (panel) {
     BottomPanel.MEZZOTINT_VIDEO_EDIT -> "Mezzotint / HSB / Video"
     BottomPanel.QUICK_EFFECTS_EDIT -> "Hızlı Efektler"
     BottomPanel.FILTER_GALLERY_PRO_EDIT -> "Filtre Galerisi"
+    BottomPanel.AUTO_ALIGN_BLEND_EDIT -> "Hizala & Harmanla"
+    BottomPanel.PERSPECTIVE_WARP_EDIT -> "Perspektif Bükme"
 }

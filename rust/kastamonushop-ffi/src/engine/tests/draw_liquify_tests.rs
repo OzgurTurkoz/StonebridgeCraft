@@ -1870,3 +1870,78 @@ fn test_v306_content_aware_move_proxy_and_commit_reject_non_bg_pixel_locked_laye
     );
     assert_eq!(read_target(), orig, "Non-bg pixel-locked layer pixels must remain unmodified");
 }
+
+
+#[test]
+fn test_v340_perspective_warp_valid_quad_and_rejects_bowtie() {
+    let eng = test_engine();
+    eng.new_document("v340_pwarp".into(), 64, 64).expect("new_document");
+    {
+        let mut g = eng.core.lock();
+        let tid = g.session.active().unwrap().active_layer().unwrap();
+        g.session
+            .edit("fill pattern", |doc, _| {
+                if let Some(l) = doc.layer_mut(tid) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for y in 0..64 {
+                        for x in 0..64 {
+                            let o = (y * 64 + x) * 4;
+                            px[o] = if x < 32 { 230 } else { 30 };
+                            px[o + 1] = if y < 32 { 200 } else { 50 };
+                            px[o + 2] = 120;
+                            px[o + 3] = 255;
+                        }
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(
+                        fmt,
+                        Rect::new(0, 0, 64, 64),
+                        &px,
+                    ));
+                }
+                Ok(())
+            })
+            .expect("fill pattern");
+    }
+
+    let read_rgba = || -> Vec<[f32; 4]> {
+        let g = eng.core.lock();
+        let ds = g.session.active().unwrap();
+        let lid = ds.active_layer().unwrap();
+        let mut buf = vec![[0.0f32; 4]; 64 * 64];
+        ds.doc()
+            .layer(lid)
+            .unwrap()
+            .surface()
+            .unwrap()
+            .read_rgba_into(Rect::new(0, 0, 64, 64), &mut buf);
+        buf
+    };
+    let before = read_rgba();
+
+    let src = vec![8.0, 8.0, 56.0, 8.0, 56.0, 56.0, 8.0, 56.0];
+    let dst = vec![14.0, 10.0, 50.0, 12.0, 58.0, 54.0, 6.0, 56.0];
+    let bowtie = vec![8.0, 8.0, 56.0, 56.0, 56.0, 8.0, 8.0, 56.0];
+
+    let err_proxy = eng
+        .update_proxy_perspective_warp_pro(src.clone(), bowtie.clone(), "none".into())
+        .expect_err("bowtie proxy must fail");
+    assert!(format!("{:?}", err_proxy).contains("degenerate_perspective_quad"));
+
+    let err_apply = eng
+        .apply_perspective_warp_pro(src.clone(), bowtie, "none".into())
+        .expect_err("bowtie apply must fail");
+    assert!(format!("{:?}", err_apply).contains("degenerate_perspective_quad"));
+
+    eng.update_proxy_perspective_warp_pro(src.clone(), dst.clone(), "none".into())
+        .expect("valid proxy perspective warp");
+    eng.apply_perspective_warp_pro(src, dst, "none".into())
+        .expect("valid apply perspective warp");
+
+    let after = read_rgba();
+    assert_ne!(before, after, "perspective warp must modify pixels");
+
+    eng.undo().expect("single undo");
+    let undone = read_rgba();
+    assert_eq!(before, undone, "single undo must restore original pixels");
+}
