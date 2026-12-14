@@ -25,7 +25,9 @@ import androidx.compose.ui.unit.sp
 import com.kastamonushop.app.viewmodel.EditorUiState
 import com.kastamonushop.app.viewmodel.EditorViewModel
 import com.kastamonushop.app.viewmodel.applyOptimisticLiveTextBounds
+import com.kastamonushop.app.viewmodel.hitTestAndSelectLayer
 import com.kastamonushop.app.viewmodel.hitTestTextPro
+import com.kastamonushop.app.viewmodel.inspectActiveTextLayer
 import com.kastamonushop.app.viewmodel.setLiveTextHiddenInProxy
 import uniffi.kastamonushop_ffi.LayerSummary
 import kotlin.math.abs
@@ -267,6 +269,25 @@ internal fun BoxScope.StudioTextOverlay(
                                                         vm.hitTestTextPro(hitDocX, hitDocY) { charIdx ->
                                                             s.textSelectionStart = charIdx
                                                             s.textSelectionEnd = charIdx
+                                                        }
+                                                    } else if (!firstOnText && twoFingerMode == 0 && totalSingleMove < 12f) {
+                                                        val (tapDocX, tapDocY) = viewRef.screenToDoc(firstDown.position.x, firstDown.position.y)
+                                                        vm.hitTestAndSelectLayer(tapDocX, tapDocY) { entry ->
+                                                            if (entry != null && entry.layerKind == "text") {
+                                                                if (s.textEditLayerId != entry.layerId) {
+                                                                    vm.inspectActiveTextLayer { style ->
+                                                                        if (style != null) {
+                                                                            s.applyInspectedTextStyle(style, docW)
+                                                                        } else {
+                                                                            s.textEditLayerId = entry.layerId
+                                                                        }
+                                                                    }
+                                                                }
+                                                                textBoxSelected = true
+                                                                vm.showStatus("${entry.name} seçildi", 1600L)
+                                                            } else {
+                                                                textBoxSelected = false
+                                                            }
                                                         }
                                                     }
                                                     liveBoxWidthNorm = null

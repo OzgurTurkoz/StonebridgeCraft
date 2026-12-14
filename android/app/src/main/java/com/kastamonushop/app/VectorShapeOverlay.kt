@@ -76,7 +76,7 @@ internal fun VectorShapeOverlay(
                     s.customShapePreset, s.customShapeGroup,
                     docW * s.shapeX0Norm, docH * s.shapeY0Norm,
                     docW * s.shapeX1Norm, docH * s.shapeY1Norm,
-                    s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, s.customShapeKeepAspect,
+                    s.shapeFillHex, s.shapeStrokeHex, s.shapeStrokeWidth, keepAspect = false,
                     rotationDeg = s.shapeRotDeg
                 )
             }
