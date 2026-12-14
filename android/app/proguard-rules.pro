@@ -2,3 +2,4 @@
 -keep class * implements com.sun.jna.** { *; }
 -keep class uniffi.kastamonushop_ffi.** { *; }
 -keep class com.kastamonushop.app.bridge.NativeSurfaceBridge { *; }
+-keep class ai.onnxruntime.** { *; }

@@ -1039,6 +1039,18 @@ internal object ToolRegistryV2 {
             s.activePanel = BottomPanel.VECTOR_SHAPE_PATH_PRO_EDIT
         },
         StudioToolSpec(
+            id = "ai_remove_bg",
+            title = "AI Arka Plan Sil",
+            workspace = StudioWorkspace.SELECT,
+            group = "Tek Dokunuş & Akıllı",
+            icon = Icons.Default.AutoAwesome,
+            keywords = listOf("ai", "yapay zeka", "arka plan", "sil", "kaldır", "dekupe", "u2net", "offline", "özne", "remove background", "maske"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.NONE)
+            s.activePanel = BottomPanel.AI_BG_REMOVE_EDIT
+        },
+        StudioToolSpec(
             id = "remove_bg_pro",
             title = "Arka Planı Kaldır",
             workspace = StudioWorkspace.SELECT,

@@ -81,6 +81,11 @@ class EditorViewModel : ViewModel() {
     // Prevents rapid Spot Healing swipes from piling up on paintExecutor
     @InternalEditorVmApi internal val spotHealInFlight = AtomicBoolean(false)
 
+    @InternalEditorVmApi internal val _aiBgState = MutableStateFlow(AiBgRemoveUiState())
+    val aiBgState: StateFlow<AiBgRemoveUiState> = _aiBgState.asStateFlow()
+    @InternalEditorVmApi internal var aiBgJob: Job? = null
+    @InternalEditorVmApi internal var aiBgRawMask: com.kastamonushop.app.ai.AiRawMask? = null
+
     // Coalesced 60 FPS Exact Proxy Preview queue (100% WYSIWYG parity for all adjustments & filters)
     @InternalEditorVmApi internal sealed class ProxyJob {
         data class Adjust(val kind: String, val paramsJson: String) : ProxyJob()
@@ -477,6 +482,9 @@ class EditorViewModel : ViewModel() {
 
     override fun onCleared() {
         super.onCleared()
+        aiBgJob?.cancel()
+        aiBgRawMask = null
+        com.kastamonushop.app.ai.AiRuntime.releaseSessions()
         paintExecutor.shutdown()
     }
 

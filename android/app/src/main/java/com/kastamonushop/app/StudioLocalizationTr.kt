@@ -108,6 +108,7 @@ internal fun panelDisplayNameTr(panel: BottomPanel): String = when (panel) {
     BottomPanel.PEN_PATH_PRO_EDIT -> "Vektör Kalem (Pen)"
     BottomPanel.ACTIONS_GRID_PRO_EDIT -> "Izgara & Kılavuz"
     BottomPanel.REMOVE_BG_PRO_EDIT -> "Arka Planı Kaldır"
+    BottomPanel.AI_BG_REMOVE_EDIT -> "AI Arka Plan Sil"
     BottomPanel.VANISHING_POINT_EDIT -> "3D Perspektif (VP)"
     BottomPanel.PHOTOMERGE_PRO_EDIT -> "Panorama Birleştirme"
     BottomPanel.HDR_PRO_EDIT -> "HDR Pro Birleştirme"

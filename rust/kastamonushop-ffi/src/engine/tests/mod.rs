@@ -5,6 +5,7 @@ mod text_vector_tests;
 mod vector_pro_tests;
 mod selection_tests;
 mod document_io_tests;
+mod ai_pro_tests;
 
 use std::sync::Arc;
 use parking_lot::Mutex;

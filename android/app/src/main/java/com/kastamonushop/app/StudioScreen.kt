@@ -44,6 +44,7 @@ import com.kastamonushop.app.bridge.NativeSurfaceBridge
 import com.kastamonushop.app.ui.canvas.VulkanCanvasView
 import com.kastamonushop.app.viewmodel.ActiveTool
 import com.kastamonushop.app.viewmodel.EditorViewModel
+import com.kastamonushop.app.viewmodel.cancelAiBgRemoveSession
 import com.kastamonushop.app.viewmodel.actionsExportAtnToUri
 import com.kastamonushop.app.viewmodel.actionsImportAtnFromUri
 import com.kastamonushop.app.viewmodel.applyAdjustmentBrush
@@ -473,6 +474,9 @@ fun StonebridgeStudioScreen(
             }
             BottomPanel.SELECT_COLOR_RANGE_EDIT, BottomPanel.SELECT_SKY_EDIT, BottomPanel.SELECT_FOCUS_AREA_EDIT,
             BottomPanel.SELECT_MODIFY_EDIT, BottomPanel.REFINE_EDGE_EDIT, BottomPanel.TRANSFORM_SELECTION_EDIT,
+            BottomPanel.AI_BG_REMOVE_EDIT -> {
+                vm.cancelAiBgRemoveSession(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+            }
             BottomPanel.REMOVE_BG_PRO_EDIT, BottomPanel.VECTOR_MASK_PRO_EDIT, BottomPanel.COLOR_TO_ALPHA_PRO_EDIT -> {
                 vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.SELECT_MENU; s.activeWorkspaceV2 = null
             }

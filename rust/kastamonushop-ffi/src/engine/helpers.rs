@@ -190,6 +190,7 @@ pub(super) fn clear_live_sessions_on_doc_switch(guard: &mut EngineCore) {
     guard.live_mixer = None;
     guard.live_paint_eraser = None;
     guard.live_liquify = None;
+    guard.ai_matte_before_past = None;
     guard.live_adjustment = None;
     guard.live_filter = None;
     guard.proxy_preview = None;

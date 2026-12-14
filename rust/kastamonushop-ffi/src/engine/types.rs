@@ -547,3 +547,10 @@ pub struct GalleryThumbEntry {
     pub height: u32,
     pub rgba: Vec<u8>,
 }
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AiLayerRasterInput {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}

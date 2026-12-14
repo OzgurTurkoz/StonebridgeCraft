@@ -26,8 +26,8 @@ android {
         applicationId = "com.kastamonushop.app"
         minSdk = 29 // Android 10+: guaranteed Vulkan 1.1 & modern SurfaceView
         targetSdk = 35
-        versionCode = 233
-        versionName = "3.5.5"
+        versionCode = 234
+        versionName = "4.0.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -77,6 +77,10 @@ android {
         compose = true
     }
 
+    androidResources {
+        noCompress += "onnx"
+    }
+
     packaging {
         jniLibs {
             useLegacyPackaging = false
@@ -98,4 +102,7 @@ dependencies {
 
     // Required by UniFFI-generated Kotlin bindings for libkastamonushop_ffi.so
     implementation("net.java.dev.jna:jna:5.15.0@aar")
+
+    // Offline AI inference runtime (u2netp.onnx)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.2")
 }

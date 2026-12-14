@@ -253,6 +253,11 @@ internal fun StudioBottomPanelHost(
                     s = s,
                     onPickFrameImage = actions.onPickFrameImage
                 )
+                BottomPanel.AI_BG_REMOVE_EDIT -> AiBgRemovePanel(
+                    vm = vm,
+                    onClose = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 },
+                    onCommitted = { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = null }
+                )
                 BottomPanel.REMOVE_BG_PRO_EDIT,
                 BottomPanel.VANISHING_POINT_EDIT -> VanishingBgRemovePanelHost(
                     panel = panel,
