@@ -176,7 +176,7 @@ impl KastamonuEngine {
                 "stops": stops_json,
                 "reverse": reverse,
                 "dither": dither,
-                "opacity": safe_clamp_f32(if opacity <= 1.0 { (opacity * 100.0) } else { opacity }, 1.0, 100.0, 100.0) as f64
+                "opacity": safe_clamp_f32(if opacity <= 1.0 { opacity * 100.0 } else { opacity }, 1.0, 100.0, 100.0) as f64
             }),
         );
         proxy.session = ps;
@@ -211,7 +211,7 @@ impl KastamonuEngine {
                 "stops": stops_json,
                 "reverse": reverse,
                 "dither": dither,
-                "opacity": safe_clamp_f32(if opacity <= 1.0 { (opacity * 100.0) } else { opacity }, 1.0, 100.0, 100.0) as f64
+                "opacity": safe_clamp_f32(if opacity <= 1.0 { opacity * 100.0 } else { opacity }, 1.0, 100.0, 100.0) as f64
             }),
         ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();

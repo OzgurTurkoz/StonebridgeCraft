@@ -40,11 +40,11 @@ fn make_two_tone_doc(w: u32, h: u32) -> KastamonuEngine {
         .expect("select left");
     eng.fill_selection_pixels("#223344".into())
         .expect("fill left");
-    eng.select_rect(w / 2, 0, w / 2, h, false, "replace".into())
+    eng.select_rect((w / 2) as i32, 0, w / 2, h, false, "replace".into())
         .expect("select right");
     eng.fill_selection_pixels("#E0B060".into())
         .expect("fill right");
-    eng.deselect().expect("deselect");
+    eng.select_deselect().expect("deselect");
     eng
 }
 
@@ -169,7 +169,7 @@ fn test_layer_transform_nan_safe_and_locked_reject() {
     eng.select_rect(30, 30, 50, 50, false, "replace".into())
         .expect("select_rect");
     eng.fill_selection_pixels("#3399FF".into()).expect("fill");
-    eng.deselect().expect("deselect");
+    eng.select_deselect().expect("deselect");
 
     let before_px = flatten_px(&eng);
     eng.transform_active_layer_xy(
@@ -307,7 +307,7 @@ fn test_selection_and_warp_nan_safe() {
     )
     .expect("select_color_range nan");
     assert_all_finite(&flatten_px(&eng), "select_color_range nan");
-    eng.deselect().expect("deselect");
+    eng.select_deselect().expect("deselect");
 
     eng.apply_content_aware_scale(f32::NAN, f32::INFINITY, f32::NAN, false)
         .expect("content_aware_scale nan");
