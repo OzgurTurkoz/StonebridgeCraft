@@ -674,30 +674,16 @@ private fun computeShapeHandleDrag(
         5, 7 -> {
             val sign = if (grab == 5) 1f else -1f
             val deltaDocX = sign * (localXNow - localX0) / z
-            val rawW = (initW + deltaDocX).coerceIn(16f, docW * 2f)
-            if (keepAspect) {
-                val newH = (rawW / aspect).coerceIn(16f, docH * 2f)
-                val newW = (newH * aspect).coerceIn(16f, docW * 2f)
-                val shiftX = sign * (newW - initW) * 0.5f
-                ShapeHandleDragResult(initCx + shiftX * cosR, initCy + shiftX * sinR, newW, newH)
-            } else {
-                val shiftX = sign * (rawW - initW) * 0.5f
-                ShapeHandleDragResult(initCx + shiftX * cosR, initCy + shiftX * sinR, rawW, initH)
-            }
+            val newW = (initW + deltaDocX).coerceIn(16f, docW * 2f)
+            val shiftX = sign * (newW - initW) * 0.5f
+            ShapeHandleDragResult(initCx + shiftX * cosR, initCy + shiftX * sinR, newW, initH)
         }
         4, 6 -> {
             val sign = if (grab == 6) 1f else -1f
             val deltaDocY = sign * (localYNow - localY0) / z
-            val rawH = (initH + deltaDocY).coerceIn(16f, docH * 2f)
-            if (keepAspect) {
-                val newW = (rawH * aspect).coerceIn(16f, docW * 2f)
-                val newH = (newW / aspect).coerceIn(16f, docH * 2f)
-                val shiftY = sign * (newH - initH) * 0.5f
-                ShapeHandleDragResult(initCx - shiftY * sinR, initCy + shiftY * cosR, newW, newH)
-            } else {
-                val shiftY = sign * (rawH - initH) * 0.5f
-                ShapeHandleDragResult(initCx - shiftY * sinR, initCy + shiftY * cosR, initW, rawH)
-            }
+            val newH = (initH + deltaDocY).coerceIn(16f, docH * 2f)
+            val shiftY = sign * (newH - initH) * 0.5f
+            ShapeHandleDragResult(initCx - shiftY * sinR, initCy + shiftY * cosR, initW, newH)
         }
         else -> {
             val signX = if (grab == 1 || grab == 2) 1f else -1f
