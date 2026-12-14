@@ -7,7 +7,7 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{AutoLevelsResult, CameraRawPresetValues, DocumentInfo, EngineError, LayerThumbnail};
-use super::helpers::{clear_live_sessions_on_doc_switch, collapse_history_since, find_primary_photo_raster_layer, history_past_len, rgba_to_hex_str, rollback_history_to};
+use super::helpers::{clear_live_sessions_on_doc_switch, collapse_history_since, find_primary_photo_raster_layer, history_past_len, rgba_to_hex_str, rollback_history_to, safe_clamp_f32};
 use super::proxy::{apply_adjustment_clipping_if_single, ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, execute_filter_cmd_with_target_and_fade, prepare_commit_target_for_adjustment, prepare_commit_targets_for_filter, prepare_proxy_session_for_target};
 
 pub(super) fn run_hsl_mixer_on_doc(doc: &mut Document, target_id: LayerId, hsl_hue: &[f32], hsl_sat: &[f32], hsl_lum: &[f32]) {
@@ -275,7 +275,7 @@ impl KastamonuEngine {
         let guard = self.core.lock();
         let doc = guard.active_document()?;
         let os = out_size.clamp(32, 96) as usize;
-        let he = half_extent_px.clamp(4.0, 120.0);
+        let he = safe_clamp_f32(half_extent_px, 4.0, 120.0, 4.0);
         let doc_w = doc.size.width as i32;
         let doc_h = doc.size.height as i32;
         if doc_w <= 0 || doc_h <= 0 {
@@ -321,7 +321,7 @@ impl KastamonuEngine {
 
                 for (surf, op) in &visible_layers {
                     let c = surf.rgba(sx, sy);
-                    let a = (c[3] * *op).clamp(0.0, 1.0);
+                    let a = safe_clamp_f32(c[3] * *op, 0.0, 1.0, 0.0);
                     if a > 0.002 {
                         let inv = 1.0 - a;
                         acc_r = c[0] * a + acc_r * inv;
@@ -329,9 +329,9 @@ impl KastamonuEngine {
                         acc_b = c[2] * a + acc_b * inv;
                     }
                 }
-                rgba[di] = (acc_r.clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[di + 1] = (acc_g.clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[di + 2] = (acc_b.clamp(0.0, 1.0) * 255.0).round() as u8;
+                rgba[di] = (safe_clamp_f32(acc_r, 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                rgba[di + 1] = (safe_clamp_f32(acc_g, 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                rgba[di + 2] = (safe_clamp_f32(acc_b, 0.0, 1.0, 0.0) * 255.0).round() as u8;
                 rgba[di + 3] = 255;
             }
         }
@@ -383,8 +383,8 @@ impl KastamonuEngine {
         ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         let params = json!({
             "color": color_hex,
-            "transparencyThreshold": f64::from(trans_thresh.clamp(0.0, 0.98)),
-            "opacityThreshold": f64::from(opac_thresh.clamp(0.02, 1.0))
+            "transparencyThreshold": f64::from(safe_clamp_f32(trans_thresh, 0.0, 0.98, 0.0)),
+            "opacityThreshold": f64::from(safe_clamp_f32(opac_thresh, 0.02, 1.0, 1.0))
         });
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
@@ -408,8 +408,8 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         let params = json!({
             "color": color_hex,
-            "transparencyThreshold": f64::from(trans_thresh.clamp(0.0, 0.98)),
-            "opacityThreshold": f64::from(opac_thresh.clamp(0.02, 1.0))
+            "transparencyThreshold": f64::from(safe_clamp_f32(trans_thresh, 0.0, 0.98, 0.0)),
+            "opacityThreshold": f64::from(safe_clamp_f32(opac_thresh, 0.02, 1.0, 1.0))
         });
         guard
             .session
@@ -469,7 +469,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        let _ = guard.session.execute("timeline.setFrame", json!({ "frame": frame as u64 }));
+        guard.session.execute("timeline.setFrame", json!({ "frame": frame as u64 })).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         if sync_layer_visibility {
             let mut new_active: Option<LayerId> = None;
             if let Some(ds) = guard.session.active_mut() {
@@ -781,7 +781,7 @@ impl KastamonuEngine {
         };
         let mut params = json!({
             "select": valid_preset,
-            "fuzziness": fuzziness.clamp(0.0, 200.0) as f64,
+            "fuzziness": safe_clamp_f32(fuzziness, 0.0, 200.0, 0.0) as f64,
             "invert": invert,
             "sampleAllLayers": sample_all_layers,
             "mode": match mode.as_str() { "add" | "subtract" | "intersect" => mode.as_str(), _ => "replace" }
@@ -815,8 +815,8 @@ impl KastamonuEngine {
         let _ = ps.execute(
             "select.focusArea",
             json!({
-                "range": (range_pct / 100.0).clamp(0.0, 1.0) as f64,
-                "noise": (noise_pct / 100.0).clamp(0.0, 1.0) as f64,
+                "range": safe_clamp_f32(range_pct / 100.0, 0.0, 1.0, 0.0) as f64,
+                "noise": safe_clamp_f32(noise_pct / 100.0, 0.0, 1.0, 0.0) as f64,
                 "sampleAllLayers": sample_all_layers,
                 "mode": match mode.as_str() { "add" | "subtract" | "intersect" => mode.as_str(), _ => "replace" }
             }),
@@ -1215,7 +1215,7 @@ impl KastamonuEngine {
         if let Some(layer_id) = out.get("layer").and_then(Value::as_u64) {
             if let Err(e) = guard.session.execute(
                 "layer.setProps",
-                json!({ "layer": layer_id, "opacity": opacity.clamp(0.0, 1.0) as f64 }),
+                json!({ "layer": layer_id, "opacity": safe_clamp_f32(opacity, 0.0, 1.0, 1.0) as f64 }),
             ) {
                 rollback_history_to(&mut guard.session, before_past);
                 return Err(EngineError::CommandFailed { detail: e.to_string() });
@@ -1450,7 +1450,7 @@ impl KastamonuEngine {
             params.insert("name".into(), json!(name.trim()));
         }
         params.insert("color".into(), json!(if color_hex.trim().is_empty() { "#FF0000" } else { color_hex.trim() }));
-        params.insert("solidity".into(), json!(solidity.clamp(0.0, 100.0) as f64));
+        params.insert("solidity".into(), json!(safe_clamp_f32(solidity, 0.0, 100.0, 0.0) as f64));
         params.insert("fromSelection".into(), json!(true));
         guard
             .session
@@ -1663,18 +1663,18 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let scale = proxy.scale.clamp(0.01, 1.0);
+            let scale = safe_clamp_f32(proxy.scale, 0.01, 1.0, 1.0);
             let params = json!({
-                "shadowAmount": f64::from(shadow_amount.clamp(0.0, 100.0)),
-                "shadowTone": f64::from(shadow_tone.clamp(0.0, 100.0)),
-                "shadowRadius": f64::from((shadow_radius * scale).clamp(0.0, 2500.0)),
-                "highlightAmount": f64::from(highlight_amount.clamp(0.0, 100.0)),
-                "highlightTone": f64::from(highlight_tone.clamp(0.0, 100.0)),
-                "highlightRadius": f64::from((highlight_radius * scale).clamp(0.0, 2500.0)),
-                "color": f64::from(color.clamp(-100.0, 100.0)),
-                "midtone": f64::from(midtone.clamp(-100.0, 100.0)),
-                "blackClip": f64::from(black_clip.clamp(0.0, 50.0)),
-                "whiteClip": f64::from(white_clip.clamp(0.0, 50.0)),
+                "shadowAmount": f64::from(safe_clamp_f32(shadow_amount, 0.0, 100.0, 0.0)),
+                "shadowTone": f64::from(safe_clamp_f32(shadow_tone, 0.0, 100.0, 0.0)),
+                "shadowRadius": f64::from(safe_clamp_f32(shadow_radius * scale, 0.0, 2500.0, 100.0)),
+                "highlightAmount": f64::from(safe_clamp_f32(highlight_amount, 0.0, 100.0, 0.0)),
+                "highlightTone": f64::from(safe_clamp_f32(highlight_tone, 0.0, 100.0, 0.0)),
+                "highlightRadius": f64::from(safe_clamp_f32(highlight_radius * scale, 0.0, 2500.0, 100.0)),
+                "color": f64::from(safe_clamp_f32(color, -100.0, 100.0, 0.0)),
+                "midtone": f64::from(safe_clamp_f32(midtone, -100.0, 100.0, 0.0)),
+                "blackClip": f64::from(safe_clamp_f32(black_clip, 0.0, 50.0, 0.0)),
+                "whiteClip": f64::from(safe_clamp_f32(white_clip, 0.0, 50.0, 0.0)),
             });
             let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
             execute_filter_cmd_with_target(
@@ -1711,16 +1711,16 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         let params = json!({
-            "shadowAmount": f64::from(shadow_amount.clamp(0.0, 100.0)),
-            "shadowTone": f64::from(shadow_tone.clamp(0.0, 100.0)),
-            "shadowRadius": f64::from(shadow_radius.clamp(0.0, 2500.0)),
-            "highlightAmount": f64::from(highlight_amount.clamp(0.0, 100.0)),
-            "highlightTone": f64::from(highlight_tone.clamp(0.0, 100.0)),
-            "highlightRadius": f64::from(highlight_radius.clamp(0.0, 2500.0)),
-            "color": f64::from(color.clamp(-100.0, 100.0)),
-            "midtone": f64::from(midtone.clamp(-100.0, 100.0)),
-            "blackClip": f64::from(black_clip.clamp(0.0, 50.0)),
-            "whiteClip": f64::from(white_clip.clamp(0.0, 50.0)),
+            "shadowAmount": f64::from(safe_clamp_f32(shadow_amount, 0.0, 100.0, 0.0)),
+            "shadowTone": f64::from(safe_clamp_f32(shadow_tone, 0.0, 100.0, 0.0)),
+            "shadowRadius": f64::from(safe_clamp_f32(shadow_radius, 0.0, 2500.0, 0.0)),
+            "highlightAmount": f64::from(safe_clamp_f32(highlight_amount, 0.0, 100.0, 0.0)),
+            "highlightTone": f64::from(safe_clamp_f32(highlight_tone, 0.0, 100.0, 0.0)),
+            "highlightRadius": f64::from(safe_clamp_f32(highlight_radius, 0.0, 2500.0, 0.0)),
+            "color": f64::from(safe_clamp_f32(color, -100.0, 100.0, 0.0)),
+            "midtone": f64::from(safe_clamp_f32(midtone, -100.0, 100.0, 0.0)),
+            "blackClip": f64::from(safe_clamp_f32(black_clip, 0.0, 50.0, 0.0)),
+            "whiteClip": f64::from(safe_clamp_f32(white_clip, 0.0, 50.0, 0.0)),
         });
         execute_filter_cmd_with_target(
             &mut guard.session,
@@ -1757,7 +1757,7 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let scale = proxy.scale.clamp(0.01, 1.0);
+            let scale = safe_clamp_f32(proxy.scale, 0.01, 1.0, 1.0);
             let params = build_replace_color_params(
                 &color_hex,
                 fuzziness,
@@ -1953,7 +1953,7 @@ impl KastamonuEngine {
         lut_text: String,
         opacity_pct: f32,
     ) -> Result<DocumentInfo, EngineError> {
-        let op = opacity_pct.clamp(0.0, 100.0);
+        let op = safe_clamp_f32(opacity_pct, 0.0, 100.0, 100.0);
         let trimmed_id = look_id.trim();
         let params = if !trimmed_id.is_empty() {
             json!({ "lut": trimmed_id })
@@ -2011,9 +2011,9 @@ fn run_match_color_with_target(
 ) -> Result<(), EngineError> {
     let orig_idx = session.active_index().ok_or(EngineError::NoActiveDocument)?;
     let mut map = serde_json::Map::new();
-    map.insert("luminance".into(), json!(f64::from(luminance.clamp(1.0, 200.0))));
-    map.insert("intensity".into(), json!(f64::from(intensity.clamp(1.0, 200.0))));
-    map.insert("fade".into(), json!(f64::from(fade.clamp(0.0, 100.0))));
+    map.insert("luminance".into(), json!(f64::from(safe_clamp_f32(luminance, 1.0, 200.0, 1.0))));
+    map.insert("intensity".into(), json!(f64::from(safe_clamp_f32(intensity, 1.0, 200.0, 1.0))));
+    map.insert("fade".into(), json!(f64::from(safe_clamp_f32(fade, 0.0, 100.0, 0.0))));
     map.insert("neutralize".into(), json!(neutralize));
     map.insert("useSelectionInSource".into(), json!(use_selection_in_source));
     map.insert("useSelectionInTarget".into(), json!(use_selection_in_target));
@@ -2095,13 +2095,13 @@ fn build_replace_color_params(
 
     let mut map = serde_json::Map::new();
     map.insert("color".into(), json!(hex));
-    map.insert("fuzziness".into(), json!(f64::from(fuzziness.clamp(0.0, 200.0))));
-    map.insert("hue".into(), json!(f64::from(hue.clamp(-180.0, 180.0))));
-    map.insert("saturation".into(), json!(f64::from(saturation.clamp(-100.0, 100.0))));
-    map.insert("lightness".into(), json!(f64::from(lightness.clamp(-100.0, 100.0))));
+    map.insert("fuzziness".into(), json!(f64::from(safe_clamp_f32(fuzziness, 0.0, 200.0, 0.0))));
+    map.insert("hue".into(), json!(f64::from(safe_clamp_f32(hue, -180.0, 180.0, 0.0))));
+    map.insert("saturation".into(), json!(f64::from(safe_clamp_f32(saturation, -100.0, 100.0, 0.0))));
+    map.insert("lightness".into(), json!(f64::from(safe_clamp_f32(lightness, -100.0, 100.0, 0.0))));
     map.insert("localized".into(), json!(use_localized));
     if use_localized {
-        map.insert("range".into(), json!(f64::from(range.clamp(0.0, 100.0))));
+        map.insert("range".into(), json!(f64::from(safe_clamp_f32(range, 0.0, 100.0, 0.0))));
     }
     if has_multi {
         if !add_pts.is_empty() {

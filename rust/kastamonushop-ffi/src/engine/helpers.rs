@@ -686,3 +686,32 @@ pub(super) fn commit_generated_doc_into_active(
     }
     Ok(())
 }
+
+#[inline]
+pub(crate) fn safe_f32(val: f32, default: f32) -> f32 {
+    if val.is_finite() { val } else { default }
+}
+
+#[inline]
+pub(crate) fn safe_f64(val: f64, default: f64) -> f64 {
+    if val.is_finite() { val } else { default }
+}
+
+#[inline]
+pub(crate) fn safe_clamp_f32(val: f32, min: f32, max: f32, default: f32) -> f32 {
+    safe_f32(val, default).clamp(min, max)
+}
+
+#[inline]
+pub(crate) fn safe_clamp_f64(val: f64, min: f64, max: f64, default: f64) -> f64 {
+    safe_f64(val, default).clamp(min, max)
+}
+
+#[inline]
+pub(crate) fn safe_div_f32(num: f32, denom: f32, fallback: f32) -> f32 {
+    if !num.is_finite() || !denom.is_finite() || denom.abs() < 1e-6 {
+        fallback
+    } else {
+        num / denom
+    }
+}

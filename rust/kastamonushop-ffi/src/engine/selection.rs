@@ -5,7 +5,7 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, SelectionBounds, StrokeSample};
-use super::helpers::{collapse_history_since, commit_generated_doc_into_active, find_primary_photo_raster_layer, history_past_len, rollback_history_to};
+use super::helpers::{collapse_history_since, commit_generated_doc_into_active, find_primary_photo_raster_layer, history_past_len, rollback_history_to, safe_clamp_f32};
 use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked};
 
 #[uniffi::export]
@@ -313,7 +313,7 @@ impl KastamonuEngine {
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         // Smooth tiny 1px jagged speckles for cleaner selection edges
-        let _ = guard.session.execute("select.modify.smooth", json!({ "radius": 2 }));
+        if guard.active_document().and_then(|d| d.selection.as_ref().map(|s| !s.content_bounds().is_empty())).unwrap_or(false) { guard.session.execute("select.modify.smooth", json!({ "radius": 2 })).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?; }
         guard.dismiss_compare();
         guard.mark_selection_dirty();
         let b = guard
@@ -496,7 +496,7 @@ impl KastamonuEngine {
                 json!({
                     "points": pts,
                     "mode": match mode.as_str() { "add" | "subtract" | "intersect" => mode.as_str(), _ => "replace" },
-                    "feather": feather.clamp(0.0, 250.0) as f64,
+                    "feather": safe_clamp_f32(feather, 0.0, 250.0, 0.0) as f64,
                     "antiAlias": true
                 }),
             )
@@ -525,10 +525,10 @@ impl KastamonuEngine {
                 "select.magneticLasso",
                 json!({
                     "points": pts,
-                    "width": width.clamp(1.0, 256.0) as f64,
-                    "contrast": contrast.clamp(1.0, 100.0) as f64,
+                    "width": safe_clamp_f32(width, 1.0, 256.0, 1.0) as f64,
+                    "contrast": safe_clamp_f32(contrast, 1.0, 100.0, 1.0) as f64,
                     "mode": match mode.as_str() { "add" | "subtract" | "intersect" => mode.as_str(), _ => "replace" },
-                    "feather": feather.clamp(0.0, 250.0) as f64,
+                    "feather": safe_clamp_f32(feather, 0.0, 250.0, 0.0) as f64,
                     "antiAlias": true
                 }),
             )
@@ -551,8 +551,8 @@ impl KastamonuEngine {
             .execute(
                 "select.sky",
                 json!({
-                    "threshold": threshold.clamp(0.0, 100.0) as f64,
-                    "softness": softness.clamp(0.0, 100.0) as f64,
+                    "threshold": safe_clamp_f32(threshold, 0.0, 100.0, 0.0) as f64,
+                    "softness": safe_clamp_f32(softness, 0.0, 100.0, 0.0) as f64,
                     "mode": match mode.as_str() { "add" | "subtract" | "intersect" => mode.as_str(), _ => "replace" },
                     "sampleAllLayers": sample_all_layers
                 }),
@@ -580,7 +580,7 @@ impl KastamonuEngine {
         };
         let mut params = json!({
             "select": valid_preset,
-            "fuzziness": fuzziness.clamp(0.0, 200.0) as f64,
+            "fuzziness": safe_clamp_f32(fuzziness, 0.0, 200.0, 0.0) as f64,
             "invert": invert,
             "sampleAllLayers": sample_all_layers,
             "mode": match mode.as_str() { "add" | "subtract" | "intersect" => mode.as_str(), _ => "replace" }
@@ -610,8 +610,8 @@ impl KastamonuEngine {
             .execute(
                 "select.focusArea",
                 json!({
-                    "range": (range_pct / 100.0).clamp(0.0, 1.0) as f64,
-                    "noise": (noise_pct / 100.0).clamp(0.0, 1.0) as f64,
+                    "range": safe_clamp_f32(range_pct / 100.0, 0.0, 1.0, 0.0) as f64,
+                    "noise": safe_clamp_f32(noise_pct / 100.0, 0.0, 1.0, 0.0) as f64,
                     "sampleAllLayers": sample_all_layers,
                     "mode": match mode.as_str() { "add" | "subtract" | "intersect" => mode.as_str(), _ => "replace" }
                 }),
@@ -659,7 +659,7 @@ impl KastamonuEngine {
             .execute(
                 cmd,
                 json!({
-                    "tolerance": tolerance.clamp(0.0, 255.0).round() as u32,
+                    "tolerance": safe_clamp_f32(tolerance, 0.0, 255.0, 0.0).round() as u32,
                     "sampleAllLayers": sample_all_layers
                 }),
             )
@@ -687,8 +687,8 @@ impl KastamonuEngine {
         let _ = ps.execute(
             "select.sky",
             json!({
-                "threshold": threshold.clamp(0.0, 100.0) as f64,
-                "softness": softness.clamp(0.0, 100.0) as f64,
+                "threshold": safe_clamp_f32(threshold, 0.0, 100.0, 0.0) as f64,
+                "softness": safe_clamp_f32(softness, 0.0, 100.0, 0.0) as f64,
                 "mode": match mode.as_str() { "add" | "subtract" | "intersect" => mode.as_str(), _ => "replace" },
                 "sampleAllLayers": sample_all_layers
             }),
@@ -769,7 +769,7 @@ impl KastamonuEngine {
             "feather" => "select.modify.feather",
             _ => return Ok(()),
         };
-        let scaled_r = (radius * proxy.scale).clamp(1.0, 200.0);
+        let scaled_r = safe_clamp_f32(radius * proxy.scale, 1.0, 200.0, 100.0);
         let mut ps = Session::new();
         ps.add_document((*proxy.base_doc).clone(), None);
         ps.set_active(0);
@@ -818,14 +818,14 @@ impl KastamonuEngine {
         let _ = ps.execute(
             "select.refineEdge",
             json!({
-                "radius": (radius.clamp(0.0, 250.0) * scale) as f64,
+                "radius": (safe_clamp_f32(radius, 0.0, 250.0, 0.0) * scale) as f64,
                 "smartRadius": smart_radius,
-                "smooth": smooth.clamp(0.0, 100.0) as f64,
-                "feather": (feather.clamp(0.0, 250.0) * scale) as f64,
-                "contrast": contrast.clamp(0.0, 100.0) as f64,
-                "shiftEdge": shift_edge.clamp(-100.0, 100.0) as f64,
+                "smooth": safe_clamp_f32(smooth, 0.0, 100.0, 0.0) as f64,
+                "feather": (safe_clamp_f32(feather, 0.0, 250.0, 0.0) * scale) as f64,
+                "contrast": safe_clamp_f32(contrast, 0.0, 100.0, 1.0) as f64,
+                "shiftEdge": safe_clamp_f32(shift_edge, -100.0, 100.0, 0.0) as f64,
                 "decontaminate": decontaminate && view_mode == "transparent",
-                "amount": decontaminate_amount.clamp(0.0, 100.0) as f64,
+                "amount": safe_clamp_f32(decontaminate_amount, 0.0, 100.0, 0.0) as f64,
                 "output": preview_output
             }),
         );
@@ -856,7 +856,7 @@ impl KastamonuEngine {
                         let stride = sel_surf.channels().max(1) as usize;
                         let mut rgba_f32 = vec![0.0f32; w * h * 4];
                         for i in 0..(w * h) {
-                            let v = raw.get(i * stride).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+                            let v = safe_clamp_f32(raw.get(i * stride).copied().unwrap_or(0.0), 0.0, 1.0, 0.0);
                             rgba_f32[i * 4] = v;
                             rgba_f32[i * 4 + 1] = v;
                             rgba_f32[i * 4 + 2] = v;
@@ -911,14 +911,14 @@ impl KastamonuEngine {
         guard.session.execute(
             "select.refineEdge",
             json!({
-                "radius": radius.clamp(0.0, 250.0) as f64,
+                "radius": safe_clamp_f32(radius, 0.0, 250.0, 0.0) as f64,
                 "smartRadius": smart_radius,
-                "smooth": smooth.clamp(0.0, 100.0) as f64,
-                "feather": feather.clamp(0.0, 250.0) as f64,
-                "contrast": contrast.clamp(0.0, 100.0) as f64,
-                "shiftEdge": shift_edge.clamp(-100.0, 100.0) as f64,
+                "smooth": safe_clamp_f32(smooth, 0.0, 100.0, 0.0) as f64,
+                "feather": safe_clamp_f32(feather, 0.0, 250.0, 0.0) as f64,
+                "contrast": safe_clamp_f32(contrast, 0.0, 100.0, 1.0) as f64,
+                "shiftEdge": safe_clamp_f32(shift_edge, -100.0, 100.0, 0.0) as f64,
                 "decontaminate": decontaminate,
-                "amount": decontaminate_amount.clamp(0.0, 100.0) as f64,
+                "amount": safe_clamp_f32(decontaminate_amount, 0.0, 100.0, 0.0) as f64,
                 "output": output
             }),
         ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;

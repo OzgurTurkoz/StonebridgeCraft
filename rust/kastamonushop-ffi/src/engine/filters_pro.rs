@@ -7,7 +7,7 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, GalleryFilterMeta, GalleryParamMeta, GalleryThumbEntry};
-use super::helpers::{apply_render_transform_if_needed, box_blur_rgba_f32, collapse_history_since, extract_render_transform_params, history_past_len, smoothstep01};
+use super::helpers::{apply_render_transform_if_needed, box_blur_rgba_f32, collapse_history_since, extract_render_transform_params, history_past_len, safe_clamp_f32, smoothstep01};
 use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, write_proxy_target_surface};
 
 pub(super) fn apply_local_light_mask_on_session(
@@ -260,9 +260,9 @@ impl KastamonuEngine {
                 "layer.smartObjects.warp",
                 json!({
                     "style": style.trim(),
-                    "bend": bend.clamp(-100.0, 100.0) as f64,
-                    "hDistort": h_distort.clamp(-100.0, 100.0) as f64,
-                    "vDistort": v_distort.clamp(-100.0, 100.0) as f64,
+                    "bend": safe_clamp_f32(bend, -100.0, 100.0, 0.0) as f64,
+                    "hDistort": safe_clamp_f32(h_distort, -100.0, 100.0, 0.0) as f64,
+                    "vDistort": safe_clamp_f32(v_distort, -100.0, 100.0, 0.0) as f64,
                     "vertical": vertical,
                     "interpolation": if interp.trim().is_empty() { "bicubic" } else { interp.trim() }
                 }),
@@ -298,7 +298,7 @@ impl KastamonuEngine {
             }
             let (doc_w, doc_h, ref work) = *proxy.tilt_base_rgba.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() })?;
             let n = doc_w * doc_h;
-            let clarity_amt = clarity.clamp(-1.0, 1.0);
+            let clarity_amt = safe_clamp_f32(clarity, -1.0, 1.0, 0.0);
             let rad = ((doc_w.min(doc_h) as f32 * 0.015).round() as usize).clamp(2, 16);
             if clarity_amt.abs() > 0.01 {
                 let need_blur = match &proxy.clarity_blur_cache {
@@ -317,10 +317,10 @@ impl KastamonuEngine {
                 None
             };
 
-            let exp_mul = 2.0f32.powf(exposure.clamp(-3.0, 3.0));
-            let cont_mul = (1.0 + contrast.clamp(-1.0, 1.0) * 0.85).max(0.1);
-            let warm_amt = warmth.clamp(-1.0, 1.0);
-            let sat_mul = (1.0 + saturation.clamp(-1.0, 1.0)).max(0.0);
+            let exp_mul = 2.0f32.powf(safe_clamp_f32(exposure, -3.0, 3.0, 0.0));
+            let cont_mul = (1.0 + safe_clamp_f32(contrast, -1.0, 1.0, 1.0) * 0.85).max(0.1);
+            let warm_amt = safe_clamp_f32(warmth, -1.0, 1.0, 0.0);
+            let sat_mul = (1.0 + safe_clamp_f32(saturation, -1.0, 1.0, 0.0)).max(0.0);
 
             let x0 = x0_norm * doc_w as f32;
             let y0 = y0_norm * doc_h as f32;
@@ -330,9 +330,9 @@ impl KastamonuEngine {
             let dy = y1 - y0;
             let dist = (dx * dx + dy * dy).sqrt().max(1.0);
             let dist_sq = dist * dist;
-            let fth = feather.clamp(0.02, 1.0);
+            let fth = safe_clamp_f32(feather, 0.02, 1.0, 1.0);
             let is_radial = mode == "radial";
-            let inner = (1.0 - fth).clamp(0.0, 0.98);
+            let inner = safe_clamp_f32(1.0 - fth, 0.0, 0.98, 0.0);
             let inv_rad_band = 1.0 / (1.0 - inner).max(0.02);
             let half_band = (fth * 0.5).max(0.01);
             let inv_lin_band = 1.0 / (2.0 * half_band);
@@ -356,10 +356,10 @@ impl KastamonuEngine {
                     let sp = work[idx];
                     let o = idx * 4;
                     if m <= 0.002 {
-                        out_u8[o]     = (sp[0].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        out_u8[o + 1] = (sp[1].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        out_u8[o + 2] = (sp[2].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        out_u8[o + 3] = (sp[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        out_u8[o]     = (safe_clamp_f32(sp[0], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                        out_u8[o + 1] = (safe_clamp_f32(sp[1], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                        out_u8[o + 2] = (safe_clamp_f32(sp[2], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                        out_u8[o + 3] = (safe_clamp_f32(sp[3], 0.0, 1.0, 0.0) * 255.0).round() as u8;
                         continue;
                     }
                     let mut r = sp[0] * exp_mul;
@@ -381,10 +381,10 @@ impl KastamonuEngine {
                         b += (sp[2] - bp[2]) * clarity_amt * 0.75;
                     }
                     let inv_m = 1.0 - m;
-                    out_u8[o]     = ((sp[0] * inv_m + r * m).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    out_u8[o + 1] = ((sp[1] * inv_m + g * m).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    out_u8[o + 2] = ((sp[2] * inv_m + b * m).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    out_u8[o + 3] = (sp[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                    out_u8[o]     = (safe_clamp_f32(sp[0] * inv_m + r * m, 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                    out_u8[o + 1] = (safe_clamp_f32(sp[1] * inv_m + g * m, 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                    out_u8[o + 2] = (safe_clamp_f32(sp[2] * inv_m + b * m, 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                    out_u8[o + 3] = (safe_clamp_f32(sp[3], 0.0, 1.0, 0.0) * 255.0).round() as u8;
                 }
             }
             let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
@@ -499,7 +499,7 @@ impl KastamonuEngine {
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let scaled_r = (radius.clamp(0.1, 100.0) * proxy.scale).clamp(0.1, 100.0);
+        let scaled_r = safe_clamp_f32(safe_clamp_f32(radius, 0.1, 100.0, 1.0) * proxy.scale, 0.1, 100.0, 100.0);
         let params = build_smart_blur_params(scaled_r, threshold, &quality, &mode);
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         execute_filter_cmd_with_target(&mut ps, all_layers, "filter.blur.smartBlur", params, None)?;
@@ -548,7 +548,7 @@ impl KastamonuEngine {
         };
         let cmd = if kind == "maximum" { "filter.other.maximum" } else { "filter.other.minimum" };
         let pres = if preserve == "squareness" { "squareness" } else { "roundness" };
-        let scaled_r = (radius.clamp(0.2, 500.0) * proxy.scale).clamp(0.2, 500.0);
+        let scaled_r = safe_clamp_f32(safe_clamp_f32(radius, 0.2, 500.0, 1.0) * proxy.scale, 0.2, 500.0, 100.0);
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         execute_filter_cmd_with_target(
             &mut ps,
@@ -583,7 +583,7 @@ impl KastamonuEngine {
             &mut guard.session,
             all_layers,
             cmd,
-            json!({ "radius": f64::from(radius.clamp(0.2, 500.0)), "preserve": pres }),
+            json!({ "radius": f64::from(safe_clamp_f32(radius, 0.2, 500.0, 1.0)), "preserve": pres }),
             Some(label),
         )?;
         guard.mark_full_dirty();
@@ -651,8 +651,8 @@ impl KastamonuEngine {
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        let h_scaled = (horizontal.clamp(-999.0, 999.0) * proxy.scale).clamp(-999.0, 999.0);
-        let v_scaled = (vertical.clamp(-999.0, 999.0) * proxy.scale).clamp(-999.0, 999.0);
+        let h_scaled = safe_clamp_f32(safe_clamp_f32(horizontal, -999.0, 999.0, 0.0) * proxy.scale, -999.0, 999.0, 100.0);
+        let v_scaled = safe_clamp_f32(safe_clamp_f32(vertical, -999.0, 999.0, 0.0) * proxy.scale, -999.0, 999.0, 100.0);
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         run_displace_with_target(
             &mut ps,

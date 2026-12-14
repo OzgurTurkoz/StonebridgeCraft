@@ -8,7 +8,7 @@ use photocraft_algo::liquify::{LiquifyField, LiquifyStroke, LiquifyTool, ProxyIm
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{ActiveLiquifySession, CafSamplingStrokeInput, DocumentInfo, EngineError, LiquifyHistoryState, PuppetPinPoint, StrokeSample};
-use super::helpers::{auto_unlock_background_if_active, collapse_history_since, collect_visible_content_layers, ensure_paint_target_unlocked_locked, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, is_layer_effectively_editable, rollback_history_to, set_only_layer_visible_recursive};
+use super::helpers::{auto_unlock_background_if_active, collapse_history_since, collect_visible_content_layers, ensure_paint_target_unlocked_locked, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, is_layer_effectively_editable, rollback_history_to, safe_clamp_f32, safe_clamp_f64, set_only_layer_visible_recursive};
 use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, execute_single_layer_filter_with_fallback, prepare_proxy_session_for_target};
 
 pub(super) fn parse_liquify_tool(name: &str) -> LiquifyTool {
@@ -289,7 +289,7 @@ impl KastamonuEngine {
                         .unwrap_or(photocraft_algo::puppet::PuppetMode::Normal),
                     density: photocraft_algo::puppet::PuppetDensity::parse(&density)
                         .unwrap_or(photocraft_algo::puppet::PuppetDensity::Normal),
-                    expansion: ((expansion as f64) * scale).clamp(-20.0, 60.0),
+                    expansion: safe_clamp_f64((expansion as f64) * scale, -20.0, 60.0, 1.0),
                 };
                 let _ = run_puppet_warp_all_layers_on_session(
                     &mut ps,
@@ -332,7 +332,7 @@ impl KastamonuEngine {
                             "pins": pin_json,
                             "mode": mode_str,
                             "density": dens_str,
-                            "expansion": ((expansion as f64) * scale).clamp(-20.0, 60.0),
+                            "expansion": safe_clamp_f64((expansion as f64) * scale, -20.0, 60.0, 1.0),
                         }),
                     );
                 }
@@ -396,7 +396,7 @@ impl KastamonuEngine {
                 .collect(),
             mode: photocraft_algo::puppet::PuppetMode::parse(&mode).unwrap_or(photocraft_algo::puppet::PuppetMode::Normal),
             density: photocraft_algo::puppet::PuppetDensity::parse(&density).unwrap_or(photocraft_algo::puppet::PuppetDensity::Normal),
-            expansion: ((expansion as f64) * scale).clamp(-20.0, 60.0),
+            expansion: safe_clamp_f64((expansion as f64) * scale, -20.0, 60.0, 1.0),
         };
         let (verts, tris) = if warp.pins.is_empty() || warp.is_identity() {
             let mesh = photocraft_algo::puppet::build_mesh(surf, bounds, warp.density, warp.expansion);
@@ -483,7 +483,7 @@ impl KastamonuEngine {
                     .unwrap_or(photocraft_algo::puppet::PuppetMode::Normal),
                 density: photocraft_algo::puppet::PuppetDensity::parse(dens_str)
                     .unwrap_or(photocraft_algo::puppet::PuppetDensity::Normal),
-                expansion: (expansion as f64).clamp(-20.0, 60.0),
+                expansion: safe_clamp_f64(expansion as f64, -20.0, 60.0, 0.0),
             };
             run_puppet_warp_all_layers_on_session(
                 &mut guard.session,
@@ -501,7 +501,7 @@ impl KastamonuEngine {
                     "pins": pin_json,
                     "mode": mode_str,
                     "density": dens_str,
-                    "expansion": (expansion as f64).clamp(-20.0, 60.0),
+                    "expansion": safe_clamp_f64(expansion as f64, -20.0, 60.0, 0.0),
                 }),
                 Some("Kukla Bükme"),
             )?;
@@ -728,10 +728,10 @@ impl KastamonuEngine {
         {
             return Ok(());
         }
-        let mut st = LiquifyStroke::new(parse_liquify_tool(&tool), size.clamp(12.0, 600.0) as f64);
-        st.pressure = pressure.clamp(5.0, 100.0) as f64;
-        st.density = density.clamp(10.0, 100.0) as f64;
-        st.rate = pressure.clamp(5.0, 100.0) as f64;
+        let mut st = LiquifyStroke::new(parse_liquify_tool(&tool), safe_clamp_f32(size, 12.0, 600.0, 12.0) as f64);
+        st.pressure = safe_clamp_f32(pressure, 5.0, 100.0, 5.0) as f64;
+        st.density = safe_clamp_f32(density, 10.0, 100.0, 10.0) as f64;
+        st.rate = safe_clamp_f32(pressure, 5.0, 100.0, 5.0) as f64;
         if liq.undo_stack.len() >= _max_liq_cap {
             liq.undo_stack.remove(0);
         }
@@ -802,10 +802,10 @@ impl KastamonuEngine {
         {
             return Ok(());
         }
-        let mut st = LiquifyStroke::new(parse_liquify_tool(&tool), size.clamp(12.0, 600.0) as f64);
-        st.pressure = pressure.clamp(5.0, 100.0) as f64;
-        st.density = density.clamp(10.0, 100.0) as f64;
-        st.rate = rate.clamp(5.0, 100.0) as f64;
+        let mut st = LiquifyStroke::new(parse_liquify_tool(&tool), safe_clamp_f32(size, 12.0, 600.0, 12.0) as f64);
+        st.pressure = safe_clamp_f32(pressure, 5.0, 100.0, 5.0) as f64;
+        st.density = safe_clamp_f32(density, 10.0, 100.0, 10.0) as f64;
+        st.rate = safe_clamp_f32(rate, 5.0, 100.0, 5.0) as f64;
         if liq.undo_stack.len() >= _max_liq_cap {
             liq.undo_stack.remove(0);
         }
@@ -1293,9 +1293,9 @@ impl KastamonuEngine {
                 "mode": if mode == "extend" { "extend" } else { "move" },
                 "structure": structure.clamp(1, 7),
                 "color": color.clamp(0, 10),
-                "scaleX": scale_x.clamp(25.0, 300.0) as f64,
-                "scaleY": scale_y.clamp(25.0, 300.0) as f64,
-                "rotate": rotate_deg.clamp(-180.0, 180.0) as f64,
+                "scaleX": safe_clamp_f32(scale_x, 25.0, 300.0, 100.0) as f64,
+                "scaleY": safe_clamp_f32(scale_y, 25.0, 300.0, 100.0) as f64,
+                "rotate": safe_clamp_f32(rotate_deg, -180.0, 180.0, 0.0) as f64,
                 "sampleAllLayers": sample_all_layers
             }),
         );
@@ -1344,9 +1344,9 @@ impl KastamonuEngine {
         };
         let mut ps = prepare_proxy_session_for_target(proxy, primary_target.or(active_id), all_layers, !all_layers);
         let params = json!({
-            "scaleX": scale_x.clamp(40.0, 200.0) as f64,
-            "scaleY": scale_y.clamp(40.0, 200.0) as f64,
-            "amount": amount.clamp(0.0, 100.0) as f64,
+            "scaleX": safe_clamp_f32(scale_x, 40.0, 200.0, 100.0) as f64,
+            "scaleY": safe_clamp_f32(scale_y, 40.0, 200.0, 100.0) as f64,
+            "amount": safe_clamp_f32(amount, 0.0, 100.0, 0.0) as f64,
             "protectSkinTones": protect_skin_tones
         });
         if all_layers {
@@ -1378,9 +1378,9 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
 
         let params = json!({
-            "scaleX": scale_x.clamp(40.0, 200.0) as f64,
-            "scaleY": scale_y.clamp(40.0, 200.0) as f64,
-            "amount": amount.clamp(0.0, 100.0) as f64,
+            "scaleX": safe_clamp_f32(scale_x, 40.0, 200.0, 100.0) as f64,
+            "scaleY": safe_clamp_f32(scale_y, 40.0, 200.0, 100.0) as f64,
+            "amount": safe_clamp_f32(amount, 0.0, 100.0, 0.0) as f64,
             "protectSkinTones": protect_skin_tones
         });
 
@@ -1497,9 +1497,9 @@ impl KastamonuEngine {
         let valid_mode = if mode == "extend" { "extend" } else { "move" };
         let eff_dx = (dx * p_scale) as f64;
         let eff_dy = (dy * p_scale) as f64;
-        let sx = scale_x.clamp(25.0, 250.0) as f64;
-        let sy = scale_y.clamp(25.0, 250.0) as f64;
-        let rot = rotate_deg.clamp(-180.0, 180.0) as f64;
+        let sx = safe_clamp_f32(scale_x, 25.0, 250.0, 100.0) as f64;
+        let sy = safe_clamp_f32(scale_y, 25.0, 250.0, 100.0) as f64;
+        let rot = safe_clamp_f32(rotate_deg, -180.0, 180.0, 0.0) as f64;
         if primary_target.is_some() && (eff_dx.abs() >= 0.5 || eff_dy.abs() >= 0.5 || (sx - 100.0).abs() >= 0.5 || (sy - 100.0).abs() >= 0.5 || rot.abs() >= 0.5) {
             let params = json!({
                 "offset": [eff_dx, eff_dy],
@@ -1682,9 +1682,9 @@ impl KastamonuEngine {
         if all_layers || primary_target.is_some() {
             let has_protect = paint_cas_protect_channel(&mut ps, &protect_strokes, sc);
             let mut params = json!({
-                "scaleX": scale_x.clamp(40.0, 200.0) as f64,
-                "scaleY": scale_y.clamp(40.0, 200.0) as f64,
-                "amount": amount.clamp(0.0, 100.0) as f64,
+                "scaleX": safe_clamp_f32(scale_x, 40.0, 200.0, 100.0) as f64,
+                "scaleY": safe_clamp_f32(scale_y, 40.0, 200.0, 100.0) as f64,
+                "amount": safe_clamp_f32(amount, 0.0, 100.0, 0.0) as f64,
                 "protectSkinTones": protect_skin_tones
             });
             if has_protect {
@@ -1731,9 +1731,9 @@ impl KastamonuEngine {
             let before_past = history_past_len(&guard.session);
             let has_protect = paint_cas_protect_channel(&mut guard.session, &protect_strokes, 1.0);
             let mut params = json!({
-                "scaleX": scale_x.clamp(40.0, 200.0) as f64,
-                "scaleY": scale_y.clamp(40.0, 200.0) as f64,
-                "amount": amount.clamp(0.0, 100.0) as f64,
+                "scaleX": safe_clamp_f32(scale_x, 40.0, 200.0, 100.0) as f64,
+                "scaleY": safe_clamp_f32(scale_y, 40.0, 200.0, 100.0) as f64,
+                "amount": safe_clamp_f32(amount, 0.0, 100.0, 0.0) as f64,
                 "protectSkinTones": protect_skin_tones
             });
             if has_protect {
@@ -1780,9 +1780,9 @@ impl KastamonuEngine {
         ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let has_protect = paint_cas_protect_channel(&mut guard.session, &protect_strokes, 1.0);
         let mut params = json!({
-            "scaleX": scale_x.clamp(40.0, 200.0) as f64,
-            "scaleY": scale_y.clamp(40.0, 200.0) as f64,
-            "amount": amount.clamp(0.0, 100.0) as f64,
+            "scaleX": safe_clamp_f32(scale_x, 40.0, 200.0, 100.0) as f64,
+            "scaleY": safe_clamp_f32(scale_y, 40.0, 200.0, 100.0) as f64,
+            "amount": safe_clamp_f32(amount, 0.0, 100.0, 0.0) as f64,
             "protectSkinTones": protect_skin_tones
         });
         if has_protect {

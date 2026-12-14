@@ -7,7 +7,7 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerBoundsEntry, LayerSummary, LayerThumbnail, SelectionBounds, StrokeSample};
-use super::helpers::{collapse_history_since, commit_generated_doc_into_active, exact_layer_bounds_locked, find_primary_photo_raster_layer, history_past_len, render_layer_thumbnail_from_region, rollback_history_to};
+use super::helpers::{collapse_history_since, commit_generated_doc_into_active, exact_layer_bounds_locked, find_primary_photo_raster_layer, history_past_len, render_layer_thumbnail_from_region, rollback_history_to, safe_clamp_f32, safe_f32};
 use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, prepare_proxy_session_for_target, sync_layer_props_to_active_previews_locked};
 
 pub(super) fn apply_radial_array_on_session(
@@ -244,9 +244,9 @@ impl KastamonuEngine {
             let bottom = ds.doc().layers.first().map(|l| l.id);
             ds.active_layer().is_some() && ds.active_layer() == bottom
         });
-        let op = opacity.clamp(5.0, 100.0) as f64;
-        let sz = (size * proxy.scale).clamp(1.0, 150.0) as f64;
-        let dist = (distance * proxy.scale).clamp(0.0, 150.0) as f64;
+        let op = safe_clamp_f32(opacity, 5.0, 100.0, 100.0) as f64;
+        let sz = safe_clamp_f32(size * proxy.scale, 1.0, 150.0, 100.0) as f64;
+        let dist = safe_clamp_f32(distance * proxy.scale, 0.0, 150.0, 100.0) as f64;
         let stroke_pos = if is_bg { "inside" } else { "outside" };
         let (cmd, params) = match kind.as_str() {
             "dropShadow" => (
@@ -275,7 +275,7 @@ impl KastamonuEngine {
             ),
             "gradientOverlay" => (
                 "layer.layerStyle.gradientOverlay",
-                json!({ "from": color_hex, "to": "#000000", "opacity": op, "angle": (distance.clamp(0.0, 360.0)) as f64, "style": "linear", "blend": "Normal" }),
+                json!({ "from": color_hex, "to": "#000000", "opacity": op, "angle": (safe_clamp_f32(distance, 0.0, 360.0, 0.0)) as f64, "style": "linear", "blend": "Normal" }),
             ),
             _ => return Ok(()),
         };
@@ -316,7 +316,7 @@ impl KastamonuEngine {
             "to": [(to_x * sc) as f64, (to_y * sc) as f64],
             "style": style,
             "stops": [[0.0, start_hex], [1.0, end_hex]],
-            "opacity": opacity.clamp(5.0, 100.0) as f64
+            "opacity": safe_clamp_f32(opacity, 5.0, 100.0, 100.0) as f64
         });
         let _ = ps.execute("gradient.fill.create", params);
         proxy.session = ps;
@@ -345,7 +345,7 @@ impl KastamonuEngine {
             "to": [to_x as f64, to_y as f64],
             "style": style,
             "stops": [[0.0, start_hex], [1.0, end_hex]],
-            "opacity": opacity.clamp(5.0, 100.0) as f64
+            "opacity": safe_clamp_f32(opacity, 5.0, 100.0, 100.0) as f64
         });
         guard
             .session
@@ -404,7 +404,7 @@ impl KastamonuEngine {
                 detail: "Ana konu otomatik tespit edilemedi — Seçim araçlarıyla elle seçebilirsin".into(),
             });
         }
-        let _ = guard.session.execute(
+        if let Err(e) = guard.session.execute(
             "select.refineEdge",
             json!({
                 "radius": 4.0,
@@ -416,13 +416,19 @@ impl KastamonuEngine {
                 "output": "selection",
                 "sampleAllLayers": true
             }),
-        );
+        ) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
         let still_has_sel = guard
             .active_document()
             .and_then(|d| d.selection.as_ref().map(|s| !s.content_bounds().is_empty()))
             .unwrap_or(false);
         if !still_has_sel {
-            let _ = guard.session.execute("select.subject", json!({ "sampleAllLayers": true }));
+            if let Err(e) = guard.session.execute("select.subject", json!({ "sampleAllLayers": true })) {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
         }
         if let Err(e) = guard.session.execute("select.inverse", json!({})) {
             rollback_history_to(&mut guard.session, before_past);
@@ -740,10 +746,10 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         ensure_proxy_preview_sized_locked(&mut guard, 384)?;
         let scale_factor = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
-        let clamped_scale_pct = (scale_pct * scale_factor).clamp(25.0, 1000.0);
-        let clamped_angle = angle_deg.clamp(-180.0, 180.0);
+        let clamped_scale_pct = safe_clamp_f32(scale_pct * scale_factor, 25.0, 1000.0, 100.0);
+        let clamped_angle = safe_clamp_f32(angle_deg, -180.0, 180.0, 0.0);
         let clamped_phase = (phase_x * scale_factor, phase_y * scale_factor);
-        let clamped_opacity = opacity.clamp(0.05, 1.0);
+        let clamped_opacity = safe_clamp_f32(opacity, 0.05, 1.0, 1.0);
 
         let updated_in_place = if let Some(proxy) = guard.proxy_preview.as_mut() {
             if let Some(ds) = proxy.session.active_mut() {
@@ -761,7 +767,7 @@ impl KastamonuEngine {
                         }) = &mut layer.content
                         {
                             if *id == pattern_id || *name == pattern_id {
-                                *scale = (clamped_scale_pct / 100.0).clamp(0.25, 10.0);
+                                *scale = safe_clamp_f32(clamped_scale_pct / 100.0, 0.25, 10.0, 1.0);
                                 *angle = clamped_angle;
                                 *phase = clamped_phase;
                                 layer.opacity = clamped_opacity;
@@ -831,8 +837,8 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         let params = json!({
             "pattern": pattern_id,
-            "scale": scale_pct.clamp(1.0, 1000.0),
-            "angle": angle_deg.clamp(-180.0, 180.0),
+            "scale": safe_clamp_f32(scale_pct, 1.0, 1000.0, 100.0),
+            "angle": safe_clamp_f32(angle_deg, -180.0, 180.0, 0.0),
             "link": true,
             "phase": [phase_x, phase_y]
         });
@@ -841,7 +847,7 @@ impl KastamonuEngine {
             .execute("layer.newFillLayer.pattern", params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         if (opacity - 1.0).abs() > 0.01 {
-            let op_clamped = opacity.clamp(0.05, 1.0);
+            let op_clamped = safe_clamp_f32(opacity, 0.05, 1.0, 1.0);
             if let Some(ds) = guard.session.active_mut() {
                 let target_id = ds.active_layer();
                 let doc = Arc::make_mut(ds.doc_mut());
@@ -895,10 +901,11 @@ impl KastamonuEngine {
         let new_count = guard.session.active().map(|ds| ds.doc().layers.len()).unwrap_or(1) as u64;
         let has_tl = guard.session.active().map(|ds| ds.doc().timeline.is_some()).unwrap_or(false);
         if has_tl {
-            let _ = guard.session.execute("timeline.setProps", json!({ "duration": new_count.max(1) }));
-            let _ = guard.session.execute("timeline.setFrame", json!({ "frame": new_count.saturating_sub(1) }));
-        } else {
-            let _ = guard.session.execute("timeline.create", json!({ "duration": new_count.max(1), "fps": 6.0 }));
+            if let Err(e) = guard.session.execute("timeline.setProps", json!({ "duration": new_count.max(1) })) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
+            if let Err(e) = guard.session.execute("timeline.setFrame", json!({ "frame": new_count.saturating_sub(1) })) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
+        } else if let Err(e) = guard.session.execute("timeline.create", json!({ "duration": new_count.max(1), "fps": 6.0 })) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
         collapse_history_since(&mut guard.session, before_past, Some("Kare Ekle"));
         guard.mark_full_dirty();
@@ -1172,8 +1179,9 @@ impl KastamonuEngine {
             });
         }
 
-        let sx = scale_x_pct.clamp(5.0, 2000.0) as f64;
-        let sy = scale_y_pct.clamp(5.0, 2000.0) as f64;
+        let (dx, dy, rotate_deg) = (safe_f32(dx, 0.0), safe_f32(dy, 0.0), safe_f32(rotate_deg, 0.0));
+        let sx = safe_clamp_f32(scale_x_pct, 5.0, 2000.0, 100.0) as f64;
+        let sy = safe_clamp_f32(scale_y_pct, 5.0, 2000.0, 100.0) as f64;
         let is_pure_translation = (sx - 100.0).abs() < 0.01
             && (sy - 100.0).abs() < 0.01
             && (rotate_deg as f64).abs() < 0.01;
@@ -1549,9 +1557,9 @@ impl KastamonuEngine {
             ds.active_layer().is_some() && ds.active_layer() == bottom
         });
         let stroke_pos = if is_bg { "inside" } else { "outside" };
-        let op = opacity.clamp(5.0, 100.0) as f64;
-        let sz = size.clamp(1.0, 150.0) as f64;
-        let dist = distance.clamp(0.0, 150.0) as f64;
+        let op = safe_clamp_f32(opacity, 5.0, 100.0, 100.0) as f64;
+        let sz = safe_clamp_f32(size, 1.0, 150.0, 1.0) as f64;
+        let dist = safe_clamp_f32(distance, 0.0, 150.0, 0.0) as f64;
         let (cmd, params) = match kind.as_str() {
             "dropShadow" => (
                 "layer.layerStyle.dropShadow",
@@ -1579,7 +1587,7 @@ impl KastamonuEngine {
             ),
             "gradientOverlay" => (
                 "layer.layerStyle.gradientOverlay",
-                json!({ "from": color_hex, "to": "#000000", "opacity": op, "angle": (distance.clamp(0.0, 360.0)) as f64, "style": "linear", "blend": "Normal" }),
+                json!({ "from": color_hex, "to": "#000000", "opacity": op, "angle": (safe_clamp_f32(distance, 0.0, 360.0, 0.0)) as f64, "style": "linear", "blend": "Normal" }),
             ),
             other => {
                 return Err(EngineError::InvalidParams {
@@ -1599,7 +1607,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        let _ = guard.session.execute("layer.layerStyle.clear", json!({}));
+        guard.session.execute("layer.layerStyle.clear", json!({})).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -2017,13 +2025,13 @@ impl KastamonuEngine {
         }
         let pts_json: Vec<Value> = points
             .iter()
-            .map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64]))
+            .map(|p| json!([p.x as f64, p.y as f64, safe_clamp_f32(p.pressure, 0.1, 1.0, 1.0) as f64]))
             .collect();
         let res = guard.session.execute(
             "paint.remove",
             json!({
                 "points": pts_json,
-                "size": size.clamp(4.0, 400.0) as f64,
+                "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64,
                 "hardness": 1.0,
                 "closeLoops": close_loops,
                 "sampleAllLayers": sample_all_layers,

@@ -10,7 +10,7 @@ use photocraft_paint::StrokePoint;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{AbrBrushSummary, ActiveLiveClone, ActiveLiveDab, ActiveLiveMixer, ActiveLivePaintEraser, ActiveLiveStroke, DocumentInfo, EngineError, RadialSymmetryConfig, SelectionBounds, StrokeSample};
-use super::helpers::{collapse_history_since, ensure_paint_target_unlocked_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_encode, rollback_history_to};
+use super::helpers::{collapse_history_since, ensure_paint_target_unlocked_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_encode, rollback_history_to, safe_clamp_f32, safe_f32};
 use super::proxy::ensure_proxy_preview_sized_locked;
 
 pub(super) fn transform_stroke_points_json(
@@ -103,15 +103,15 @@ impl KastamonuEngine {
         // retouch_cmds.rs expects points as [[x, y, pressure], ...] arrays and hardness in 0..100%
         let pts_json: Vec<Value> = samples
             .iter()
-            .map(|pt| json!([pt.x as f64, pt.y as f64, pt.pressure.clamp(0.05, 1.0) as f64]))
+            .map(|pt| json!([pt.x as f64, pt.y as f64, safe_clamp_f32(pt.pressure, 0.05, 1.0, 1.0) as f64]))
             .collect();
         let clamped_size = if tool == "spot_heal" {
-            size.clamp(1.0, 140.0)
+            safe_clamp_f32(size, 1.0, 140.0, 1.0)
         } else {
-            size.clamp(1.0, 400.0)
+            safe_clamp_f32(size, 1.0, 400.0, 1.0)
         };
-        let clamped_hard = (hardness.clamp(0.0, 1.0) * 100.0).round();
-        let clamped_str = strength.clamp(5.0, 100.0);
+        let clamped_hard = (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round();
+        let clamped_str = safe_clamp_f32(strength, 5.0, 100.0, 5.0);
 
         let (cmd, params) = match tool.as_str() {
             "spot_heal" => (
@@ -286,9 +286,9 @@ impl KastamonuEngine {
             };
             guard.radial_symmetry = Some(RadialSymmetryConfig {
                 is_mandala: m == "mandala",
-                center_x: f64::from(center_x),
-                center_y: f64::from(center_y),
-                rotation_deg: f64::from(rotation_deg),
+                center_x: f64::from(safe_f32(center_x, 0.0)),
+                center_y: f64::from(safe_f32(center_y, 0.0)),
+                rotation_deg: f64::from(safe_f32(rotation_deg, 0.0)),
                 segments: segs,
             });
             guard.mark_full_dirty();
@@ -345,7 +345,7 @@ impl KastamonuEngine {
         flow: f32,
         color_hex: String,
     ) -> Result<(), EngineError> {
-        let clamped_size = size.clamp(1.0, 1000.0);
+        let clamped_size = safe_clamp_f32(size, 1.0, 1000.0, 1.0);
         let adaptive_spacing = if clamped_size > 180.0 {
             0.36
         } else if clamped_size > 100.0 {
@@ -364,12 +364,12 @@ impl KastamonuEngine {
             adaptive_spacing
         };
         if !color_hex.trim().is_empty() {
-            let _ = guard.session.execute("tools.setColors", json!({ "foreground": color_hex.trim() }));
+            guard.session.execute("tools.setColors", json!({ "foreground": color_hex.trim() })).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         guard.session.tools.brush.size = clamped_size;
-        guard.session.tools.brush.hardness = hardness.clamp(0.0, 1.0);
-        guard.session.tools.brush.opacity = opacity.clamp(0.01, 1.0);
-        guard.session.tools.brush.flow = flow.clamp(0.01, 1.0);
+        guard.session.tools.brush.hardness = safe_clamp_f32(hardness, 0.0, 1.0, 1.0);
+        guard.session.tools.brush.opacity = safe_clamp_f32(opacity, 0.01, 1.0, 1.0);
+        guard.session.tools.brush.flow = safe_clamp_f32(flow, 0.01, 1.0, 1.0);
         guard.session.tools.brush.spacing = use_spacing;
         guard.session.tools.brush.spacing_enabled = true;
         Ok(())
@@ -576,9 +576,9 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
 
-        let clamped_size = size.clamp(1.0, 400.0);
-        let clamped_hard = (hardness.clamp(0.0, 1.0) * 100.0).round();
-        let clamped_str = strength.clamp(5.0, 100.0);
+        let clamped_size = safe_clamp_f32(size, 1.0, 400.0, 1.0);
+        let clamped_hard = (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round();
+        let clamped_str = safe_clamp_f32(strength, 5.0, 100.0, 5.0);
         let adaptive_spacing = if clamped_size > 160.0 {
             38.0
         } else if clamped_size > 100.0 {
@@ -586,7 +586,7 @@ impl KastamonuEngine {
         } else {
             18.0
         };
-        let pt_json = json!([sample.x as f64, sample.y as f64, sample.pressure.clamp(0.05, 1.0) as f64]);
+        let pt_json = json!([sample.x as f64, sample.y as f64, safe_clamp_f32(sample.pressure, 0.05, 1.0, 1.0) as f64]);
 
         let (cmd, mut base_params) = match tool.as_str() {
             "smudge" => (
@@ -812,7 +812,7 @@ impl KastamonuEngine {
                 "select.quick",
                 json!({
                     "points": pts,
-                    "size": size.clamp(1.0, 400.0) as f64,
+                    "size": safe_clamp_f32(size, 1.0, 400.0, 1.0) as f64,
                     "mode": mode,
                     "sampleAllLayers": true,
                     "enhanceEdge": enhance_edge
@@ -842,7 +842,7 @@ impl KastamonuEngine {
         }
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        let radius = (size.clamp(1.0, 400.0) * 0.5).max(0.5);
+        let radius = (safe_clamp_f32(size, 1.0, 400.0, 1.0) * 0.5).max(0.5);
         let pad = radius.ceil() as i32 + 2;
         let label = if subtract { "Seçim Silgisi" } else { "Seçim Fırçası" };
 
@@ -894,10 +894,10 @@ impl KastamonuEngine {
                             let dist = (dx * dx + dy * dy).sqrt();
                             let hit_r = radius.max(0.75);
                             if dist <= hit_r {
-                                let edge = if radius <= 1.5 { 1.0 } else { ((radius - dist) * 0.5).clamp(0.0, 1.0) };
+                                let edge = if radius <= 1.5 { 1.0 } else { safe_clamp_f32((radius - dist) * 0.5, 0.0, 1.0, 0.0) };
                                 let idx = row + (px - roi.x0) as usize;
                                 if subtract {
-                                    buf[idx] = (buf[idx] * (1.0 - edge)).clamp(0.0, 1.0);
+                                    buf[idx] = safe_clamp_f32(buf[idx] * (1.0 - edge), 0.0, 1.0, 0.0);
                                 } else {
                                     buf[idx] = buf[idx].max(edge);
                                 }
@@ -963,10 +963,10 @@ impl KastamonuEngine {
             (prev, id, locked)
         };
 
-        let clamped_size = size.clamp(1.0, 400.0);
-        let clamped_hard = (hardness.clamp(0.0, 1.0) * 100.0).round();
-        let clamped_op = (opacity.clamp(0.05, 1.0) * 100.0).round();
-        let pt_json = json!([sample.x as f64, sample.y as f64, sample.pressure.clamp(0.05, 1.0) as f64]);
+        let clamped_size = safe_clamp_f32(size, 1.0, 400.0, 1.0);
+        let clamped_hard = (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round();
+        let clamped_op = (safe_clamp_f32(opacity, 0.05, 1.0, 1.0) * 100.0).round();
+        let pt_json = json!([sample.x as f64, sample.y as f64, safe_clamp_f32(sample.pressure, 0.05, 1.0, 1.0) as f64]);
 
         let mut base_params = json!({
             "source": [source_x as f64, source_y as f64],
@@ -1084,7 +1084,7 @@ impl KastamonuEngine {
         opacity_jitter: f32,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        let sp = spacing.clamp(0.05, 2.0);
+        let sp = safe_clamp_f32(spacing, 0.05, 2.0, 1.0);
         guard.custom_brush_spacing = (sp - 0.15).abs() > 0.01
             || scatter > 0.001
             || size_jitter > 0.001
@@ -1094,19 +1094,19 @@ impl KastamonuEngine {
         b.spacing = sp;
         b.spacing_enabled = true;
 
-        let sc = scatter.clamp(0.0, 5.0);
+        let sc = safe_clamp_f32(scatter, 0.0, 5.0, 0.0);
         b.scattering.enabled = sc > 0.001;
         b.scattering.scatter.jitter = sc;
         b.scattering.both_axes = true;
         b.scattering.count = if sc > 0.001 { 2 } else { 1 };
 
-        let sj = size_jitter.clamp(0.0, 1.0);
-        let aj = angle_jitter.clamp(0.0, 1.0);
+        let sj = safe_clamp_f32(size_jitter, 0.0, 1.0, 0.0);
+        let aj = safe_clamp_f32(angle_jitter, 0.0, 1.0, 0.0);
         b.shape_dynamics.enabled = sj > 0.001 || aj > 0.001;
         b.shape_dynamics.size.jitter = sj;
         b.shape_dynamics.angle.jitter = aj;
 
-        let oj = opacity_jitter.clamp(0.0, 1.0);
+        let oj = safe_clamp_f32(opacity_jitter, 0.0, 1.0, 1.0);
         b.transfer.enabled = oj > 0.001;
         b.transfer.opacity.jitter = oj;
         guard.session.tools.brush_changed();
@@ -1133,18 +1133,18 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         let b = &mut guard.session.tools.brush;
 
-        let sm = smoothing.clamp(0.0, 1.0);
+        let sm = safe_clamp_f32(smoothing, 0.0, 1.0, 0.0);
         b.smoothing.amount = sm;
         b.smoothing.enabled = sm > 0.001;
         b.smoothing.pulled_string = pulled_string && sm > 0.001;
 
-        b.roundness = roundness.clamp(0.05, 1.0);
+        b.roundness = safe_clamp_f32(roundness, 0.05, 1.0, 1.0);
         b.wet_edges = wet_edges;
         b.noise = noise;
 
-        let hj = hue_jitter.clamp(0.0, 1.0);
-        let sj = saturation_jitter.clamp(0.0, 1.0);
-        let bj = brightness_jitter.clamp(0.0, 1.0);
+        let hj = safe_clamp_f32(hue_jitter, 0.0, 1.0, 0.0);
+        let sj = safe_clamp_f32(saturation_jitter, 0.0, 1.0, 0.0);
+        let bj = safe_clamp_f32(brightness_jitter, 0.0, 1.0, 0.0);
         b.color_dynamics.enabled = hj > 0.001 || sj > 0.001 || bj > 0.001;
         b.color_dynamics.per_tip = true;
         b.color_dynamics.hue_jitter = hj;
@@ -1153,8 +1153,8 @@ impl KastamonuEngine {
 
         b.dual_brush.enabled = dual_brush_enabled;
         if dual_brush_enabled {
-            b.dual_brush.size = dual_brush_size.clamp(2.0, 200.0);
-            b.dual_brush.scatter = dual_brush_scatter.clamp(0.0, 5.0);
+            b.dual_brush.size = safe_clamp_f32(dual_brush_size, 2.0, 200.0, 2.0);
+            b.dual_brush.scatter = safe_clamp_f32(dual_brush_scatter, 0.0, 5.0, 0.0);
             b.dual_brush.both_axes = true;
             b.dual_brush.hardness = 0.65;
             b.dual_brush.spacing = 0.35;
@@ -1226,7 +1226,7 @@ impl KastamonuEngine {
             .session
             .execute("tools.setBrush", json!({ "reset": true }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        let _ = guard.session.execute(
+        guard.session.execute(
             "tools.setBrush",
             json!({
                 "size": prev_size as f64,
@@ -1234,7 +1234,7 @@ impl KastamonuEngine {
                 "opacity": prev_op as f64,
                 "flow": prev_flow as f64
             }),
-        );
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.custom_brush_spacing = false;
         Ok(())
     }
@@ -1277,7 +1277,7 @@ impl KastamonuEngine {
             );
         }
 
-        let clamped_size = size.clamp(1.0, 500.0);
+        let clamped_size = safe_clamp_f32(size, 1.0, 500.0, 1.0);
         let mixer_spacing = if clamped_size > 160.0 {
             0.48
         } else if clamped_size > 100.0 {
@@ -1293,14 +1293,14 @@ impl KastamonuEngine {
             "size": clamped_size,
             "brush": {
                 "size": clamped_size,
-                "hardness": hardness.clamp(0.0, 1.0),
+                "hardness": safe_clamp_f32(hardness, 0.0, 1.0, 1.0),
                 "spacing": mixer_spacing,
                 "spacingEnabled": true
             },
-            "wet": wet.clamp(0.0, 100.0),
-            "load": load.clamp(0.0, 100.0),
-            "mix": mix.clamp(0.0, 100.0),
-            "flow": flow.clamp(1.0, 100.0),
+            "wet": safe_clamp_f32(wet, 0.0, 100.0, 0.0),
+            "load": safe_clamp_f32(load, 0.0, 100.0, 0.0),
+            "mix": safe_clamp_f32(mix, 0.0, 100.0, 0.0),
+            "flow": safe_clamp_f32(flow, 1.0, 100.0, 1.0),
             "color": color_hex,
             "sampleAllLayers": sample_all_layers,
             "loadAfterStroke": true,
@@ -1403,7 +1403,7 @@ impl KastamonuEngine {
             "hue" | "saturation" | "color" | "luminosity" => mode,
             _ => "color".to_string(),
         };
-        let clamped_size = size.clamp(1.0, 400.0);
+        let clamped_size = safe_clamp_f32(size, 1.0, 400.0, 1.0);
         let crepl_spacing = if clamped_size > 160.0 {
             0.45
         } else if clamped_size > 100.0 {
@@ -1419,7 +1419,7 @@ impl KastamonuEngine {
             "size": clamped_size,
             "brush": {
                 "size": clamped_size,
-                "hardness": hardness.clamp(0.0, 1.0),
+                "hardness": safe_clamp_f32(hardness, 0.0, 1.0, 1.0),
                 "spacing": crepl_spacing,
                 "spacingEnabled": true
             },
@@ -1427,7 +1427,7 @@ impl KastamonuEngine {
             "mode": safe_mode,
             "sampling": "continuous",
             "limits": "discontiguous",
-            "tolerance": tolerance.clamp(1.0, 100.0),
+            "tolerance": safe_clamp_f32(tolerance, 1.0, 100.0, 1.0),
             "antiAlias": true
         });
 
@@ -1562,8 +1562,8 @@ impl KastamonuEngine {
             json!({
                 "x": x.round() as i32,
                 "y": y.round() as i32,
-                "pupilSize": pupil_size.clamp(1.0, 100.0),
-                "darken": darken.clamp(0.0, 100.0)
+                "pupilSize": safe_clamp_f32(pupil_size, 1.0, 100.0, 1.0),
+                "darken": safe_clamp_f32(darken, 0.0, 100.0, 0.0)
             }),
         );
         if was_locked {
@@ -1652,17 +1652,17 @@ impl KastamonuEngine {
         let before_past_unlock = history_past_len(&guard.session);
         let _ = was_locked;
         ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
-        let pt_json = json!([sample.x as f64, sample.y as f64, sample.pressure.clamp(0.05, 1.0) as f64]);
+        let pt_json = json!([sample.x as f64, sample.y as f64, safe_clamp_f32(sample.pressure, 0.05, 1.0, 1.0) as f64]);
         let lim = match limits.as_str() {
             "discontiguous" | "contiguous" | "findEdges" => limits.as_str(),
             _ => "contiguous",
         };
         let base_params = json!({
-            "size": size.clamp(4.0, 400.0) as f64,
-            "hardness": hardness.clamp(0.0, 1.0) as f64,
+            "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64,
+            "hardness": safe_clamp_f32(hardness, 0.0, 1.0, 1.0) as f64,
             "sampling": "continuous",
             "limits": lim,
-            "tolerance": tolerance.clamp(1.0, 100.0) as f64,
+            "tolerance": safe_clamp_f32(tolerance, 1.0, 100.0, 1.0) as f64,
             "protectForegroundColor": protect_foreground
         });
         let mut init_params = base_params.clone();
@@ -1738,14 +1738,14 @@ impl KastamonuEngine {
         ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let pts: Vec<Value> = points
             .iter()
-            .map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64]))
+            .map(|p| json!([p.x as f64, p.y as f64, safe_clamp_f32(p.pressure, 0.1, 1.0, 1.0) as f64]))
             .collect();
         let res = guard.session.execute(
             "paint.pencil",
             json!({
                 "points": pts,
-                "size": size.clamp(1.0, 400.0) as f64,
-                "opacity": opacity.clamp(0.01, 1.0) as f64,
+                "size": safe_clamp_f32(size, 1.0, 400.0, 1.0) as f64,
+                "opacity": safe_clamp_f32(opacity, 0.01, 1.0, 1.0) as f64,
                 "color": if color_hex.trim().is_empty() { "#000000" } else { color_hex.trim() }
             }),
         );
@@ -1796,11 +1796,11 @@ impl KastamonuEngine {
             json!({
                 "x": x.round() as i32,
                 "y": y.round() as i32,
-                "tolerance": tolerance.clamp(0.0, 255.0).round() as u32,
+                "tolerance": safe_clamp_f32(tolerance, 0.0, 255.0, 0.0).round() as u32,
                 "antiAlias": true,
                 "contiguous": contiguous,
                 "sampleAllLayers": sample_all_layers,
-                "opacity": (opacity * 100.0).clamp(1.0, 100.0) as f64
+                "opacity": safe_clamp_f32(opacity * 100.0, 1.0, 100.0, 100.0) as f64
             }),
         );
         if prev_active.is_some() {
@@ -1847,7 +1847,7 @@ impl KastamonuEngine {
         ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let pts: Vec<Value> = points
             .iter()
-            .map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64]))
+            .map(|p| json!([p.x as f64, p.y as f64, safe_clamp_f32(p.pressure, 0.1, 1.0, 1.0) as f64]))
             .collect();
         let lim = match limits.as_str() {
             "discontiguous" | "contiguous" | "findEdges" => limits.as_str(),
@@ -1857,11 +1857,11 @@ impl KastamonuEngine {
             "paint.backgroundEraser",
             json!({
                 "points": pts,
-                "size": size.clamp(4.0, 400.0) as f64,
-                "hardness": hardness.clamp(0.0, 1.0) as f64,
+                "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64,
+                "hardness": safe_clamp_f32(hardness, 0.0, 1.0, 1.0) as f64,
                 "sampling": "continuous",
                 "limits": lim,
-                "tolerance": tolerance.clamp(1.0, 100.0) as f64,
+                "tolerance": safe_clamp_f32(tolerance, 1.0, 100.0, 1.0) as f64,
                 "protectForegroundColor": protect_foreground
             }),
         );
@@ -1903,7 +1903,7 @@ impl KastamonuEngine {
         };
         let pts: Vec<Value> = points
             .iter()
-            .map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64]))
+            .map(|p| json!([p.x as f64, p.y as f64, safe_clamp_f32(p.pressure, 0.1, 1.0, 1.0) as f64]))
             .collect();
         guard
             .session
@@ -1913,9 +1913,9 @@ impl KastamonuEngine {
                     "kind": valid_kind,
                     "subtract": subtract,
                     "points": pts,
-                    "size": size.clamp(4.0, 400.0) as f64,
-                    "hardness": hardness.clamp(0.0, 1.0) as f64,
-                    "opacity": opacity.clamp(0.05, 1.0) as f64
+                    "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64,
+                    "hardness": safe_clamp_f32(hardness, 0.0, 1.0, 1.0) as f64,
+                    "opacity": safe_clamp_f32(opacity, 0.05, 1.0, 1.0) as f64
                 }),
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
@@ -1956,15 +1956,15 @@ impl KastamonuEngine {
         ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let pts: Vec<Value> = points
             .iter()
-            .map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64]))
+            .map(|p| json!([p.x as f64, p.y as f64, safe_clamp_f32(p.pressure, 0.1, 1.0, 1.0) as f64]))
             .collect();
         let res = guard.session.execute(
             "paint.historyBrush",
             json!({
                 "points": pts,
-                "size": size.clamp(4.0, 400.0) as f64,
-                "hardness": hardness.clamp(0.0, 1.0) as f64,
-                "opacity": opacity.clamp(0.05, 1.0) as f64
+                "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64,
+                "hardness": safe_clamp_f32(hardness, 0.0, 1.0, 1.0) as f64,
+                "opacity": safe_clamp_f32(opacity, 0.05, 1.0, 1.0) as f64
             }),
         );
         if was_locked {
@@ -2031,7 +2031,7 @@ impl KastamonuEngine {
 
         let pts: Vec<Value> = points
             .iter()
-            .map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64]))
+            .map(|p| json!([p.x as f64, p.y as f64, safe_clamp_f32(p.pressure, 0.1, 1.0, 1.0) as f64]))
             .collect();
         guard.session.set_active_layer(Some(target_id));
         guard
@@ -2040,9 +2040,9 @@ impl KastamonuEngine {
                 "paint.historyBrush",
                 json!({
                     "points": pts,
-                    "size": size.clamp(4.0, 400.0) as f64,
-                    "hardness": hardness.clamp(0.0, 1.0) as f64,
-                    "opacity": (opacity.clamp(0.05, 1.0) * 100.0) as f64,
+                    "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64,
+                    "hardness": safe_clamp_f32(hardness, 0.0, 1.0, 1.0) as f64,
+                    "opacity": (safe_clamp_f32(opacity, 0.05, 1.0, 1.0) * 100.0) as f64,
                     "eraseToHistory": true
                 }),
             )
@@ -2098,10 +2098,10 @@ impl KastamonuEngine {
             });
         }
 
-        let clamped_size = size.clamp(4.0, 400.0);
-        let clamped_hard = hardness.clamp(0.0, 1.0);
-        let clamped_op = opacity.clamp(0.05, 1.0);
-        let p = sample.pressure.clamp(0.1, 1.0);
+        let clamped_size = safe_clamp_f32(size, 4.0, 400.0, 4.0);
+        let clamped_hard = safe_clamp_f32(hardness, 0.0, 1.0, 1.0);
+        let clamped_op = safe_clamp_f32(opacity, 0.05, 1.0, 1.0);
+        let p = safe_clamp_f32(sample.pressure, 0.1, 1.0, 1.0);
 
         guard.session.set_active_layer(Some(target_id));
         guard
@@ -2248,7 +2248,7 @@ impl KastamonuEngine {
         ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let pts: Vec<Value> = points
             .iter()
-            .map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64]))
+            .map(|p| json!([p.x as f64, p.y as f64, safe_clamp_f32(p.pressure, 0.1, 1.0, 1.0) as f64]))
             .collect();
         let valid_style = match style.as_str() {
             "tightShort" | "tightMedium" | "tightLong" | "looseMedium" | "looseLong"
@@ -2259,12 +2259,12 @@ impl KastamonuEngine {
             "paint.artHistoryBrush",
             json!({
                 "points": pts,
-                "size": size.clamp(4.0, 400.0) as f64,
-                "hardness": hardness.clamp(0.0, 1.0) as f64,
-                "opacity": opacity.clamp(0.05, 1.0) as f64,
+                "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64,
+                "hardness": safe_clamp_f32(hardness, 0.0, 1.0, 1.0) as f64,
+                "opacity": safe_clamp_f32(opacity, 0.05, 1.0, 1.0) as f64,
                 "style": valid_style,
-                "area": area.clamp(1.0, 200.0) as f64,
-                "tolerance": tolerance.clamp(0.0, 100.0) as f64
+                "area": safe_clamp_f32(area, 1.0, 200.0, 1.0) as f64,
+                "tolerance": safe_clamp_f32(tolerance, 0.0, 100.0, 0.0) as f64
             }),
         );
         if was_locked {
@@ -2297,31 +2297,31 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         let idx = slot.min(4);
-        let _ = guard.session.execute("cloneSource.select", json!({ "index": idx }));
-        let _ = guard.session.execute(
+        guard.session.execute("cloneSource.select", json!({ "index": idx })).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.session.execute(
             "cloneSource.set",
             json!({
                 "index": idx,
-                "scale": [scale_x.clamp(10.0, 400.0) as f64, scale_y.clamp(10.0, 400.0) as f64],
-                "rotation": rotation_deg.clamp(-180.0, 180.0) as f64,
+                "scale": [safe_clamp_f32(scale_x, 10.0, 400.0, 100.0) as f64, safe_clamp_f32(scale_y, 10.0, 400.0, 100.0) as f64],
+                "rotation": safe_clamp_f32(rotation_deg, -180.0, 180.0, 0.0) as f64,
                 "flipH": flip_h,
                 "flipV": flip_v,
                 "select": true
             }),
-        );
-        let _ = guard.session.execute(
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.session.execute(
             "cloneSource.overlay",
             json!({
                 "show": show_overlay,
-                "opacity": overlay_opacity.clamp(5.0, 100.0) as f64
+                "opacity": safe_clamp_f32(overlay_opacity, 5.0, 100.0, 100.0) as f64
             }),
-        );
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         Ok(())
     }
 
     pub fn reset_clone_source_transform(&self, slot: u32) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        let _ = guard.session.execute("cloneSource.resetTransform", json!({ "index": slot.min(4) }));
+        guard.session.execute("cloneSource.resetTransform", json!({ "index": slot.min(4) })).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         Ok(())
     }
 
@@ -2362,14 +2362,14 @@ impl KastamonuEngine {
             "replace" | "multiply" | "screen" | "darken" | "lighten" | "color" => mode.as_str(),
             _ => "normal",
         };
-        let pts: Vec<Value> = points.iter().map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64])).collect();
+        let pts: Vec<Value> = points.iter().map(|p| json!([p.x as f64, p.y as f64, safe_clamp_f32(p.pressure, 0.1, 1.0, 1.0) as f64])).collect();
         let res = guard.session.execute(
             "paint.healingBrush",
             json!({
                 "points": pts,
                 "source": [src_x as f64, src_y as f64],
-                "size": size.clamp(4.0, 400.0) as f64,
-                "hardness": (hardness.clamp(0.0, 1.0) * 100.0).round() as f64,
+                "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64,
+                "hardness": (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round() as f64,
                 "aligned": aligned,
                 "sampleLayer": sample_str,
                 "mode": mode_str
@@ -2421,13 +2421,13 @@ impl KastamonuEngine {
             "createTexture" | "proximityMatch" => spot_type.as_str(),
             _ => "contentAware",
         };
-        let pts: Vec<Value> = points.iter().map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64])).collect();
+        let pts: Vec<Value> = points.iter().map(|p| json!([p.x as f64, p.y as f64, safe_clamp_f32(p.pressure, 0.1, 1.0, 1.0) as f64])).collect();
         let res = guard.session.execute(
             "paint.spotHealing",
             json!({
                 "points": pts,
-                "size": size.clamp(4.0, 400.0) as f64,
-                "hardness": (hardness.clamp(0.0, 1.0) * 100.0).round() as f64,
+                "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64,
+                "hardness": (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round() as f64,
                 "type": stype,
                 "sampleAllLayers": sample_all_layers
             }),
@@ -2534,18 +2534,18 @@ impl KastamonuEngine {
         let before_past_unlock = history_past_len(&guard.session);
         let _ = was_locked;
         ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
-        let pts: Vec<Value> = points.iter().map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64])).collect();
+        let pts: Vec<Value> = points.iter().map(|p| json!([p.x as f64, p.y as f64, safe_clamp_f32(p.pressure, 0.1, 1.0, 1.0) as f64])).collect();
         let range_str = match range.as_str() {
             "shadows" | "highlights" => range.as_str(),
             _ => "midtones",
         };
-        let s_pct = strength.clamp(1.0, 100.0) as f64;
+        let s_pct = safe_clamp_f32(strength, 1.0, 100.0, 1.0) as f64;
         let (cmd, params) = match tool.as_str() {
-            "dodge" => ("paint.dodge", json!({ "points": pts, "size": size.clamp(4.0, 400.0) as f64, "hardness": (hardness.clamp(0.0, 1.0) * 100.0).round() as f64, "range": range_str, "exposure": s_pct, "protectTones": protect_tones })),
-            "burn" => ("paint.burn", json!({ "points": pts, "size": size.clamp(4.0, 400.0) as f64, "hardness": (hardness.clamp(0.0, 1.0) * 100.0).round() as f64, "range": range_str, "exposure": s_pct, "protectTones": protect_tones })),
-            "smudge" => ("paint.smudge", json!({ "points": pts, "size": size.clamp(4.0, 400.0) as f64, "hardness": (hardness.clamp(0.0, 1.0) * 100.0).round() as f64, "strength": s_pct, "fingerPainting": finger_painting, "sampleAllLayers": sample_all_layers })),
-            "sharpen_brush" => ("paint.sharpen", json!({ "points": pts, "size": size.clamp(4.0, 400.0) as f64, "hardness": (hardness.clamp(0.0, 1.0) * 100.0).round() as f64, "strength": s_pct, "protectDetail": protect_detail, "sampleAllLayers": sample_all_layers })),
-            _ => ("paint.blur", json!({ "points": pts, "size": size.clamp(4.0, 400.0) as f64, "hardness": (hardness.clamp(0.0, 1.0) * 100.0).round() as f64, "strength": s_pct, "sampleAllLayers": sample_all_layers })),
+            "dodge" => ("paint.dodge", json!({ "points": pts, "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64, "hardness": (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round() as f64, "range": range_str, "exposure": s_pct, "protectTones": protect_tones })),
+            "burn" => ("paint.burn", json!({ "points": pts, "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64, "hardness": (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round() as f64, "range": range_str, "exposure": s_pct, "protectTones": protect_tones })),
+            "smudge" => ("paint.smudge", json!({ "points": pts, "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64, "hardness": (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round() as f64, "strength": s_pct, "fingerPainting": finger_painting, "sampleAllLayers": sample_all_layers })),
+            "sharpen_brush" => ("paint.sharpen", json!({ "points": pts, "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64, "hardness": (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round() as f64, "strength": s_pct, "protectDetail": protect_detail, "sampleAllLayers": sample_all_layers })),
+            _ => ("paint.blur", json!({ "points": pts, "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64, "hardness": (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round() as f64, "strength": s_pct, "sampleAllLayers": sample_all_layers })),
         };
         let res = guard.session.execute(cmd, params);
         if was_locked {
@@ -2589,14 +2589,14 @@ impl KastamonuEngine {
         ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let pts: Vec<Value> = points
             .iter()
-            .map(|p| json!([p.x as f64, p.y as f64, p.pressure.clamp(0.1, 1.0) as f64]))
+            .map(|p| json!([p.x as f64, p.y as f64, safe_clamp_f32(p.pressure, 0.1, 1.0, 1.0) as f64]))
             .collect();
         let res = guard.session.execute(
             "paint.healingBrush",
             json!({
                 "points": pts,
-                "size": size.clamp(4.0, 400.0) as f64,
-                "hardness": (hardness.clamp(0.0, 1.0) * 100.0).round() as f64,
+                "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64,
+                "hardness": (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round() as f64,
                 "source": [src_x as f64, src_y as f64],
                 "aligned": true,
                 "sampleLayer": if sample_all_layers { "all" } else { "current" }
@@ -2648,10 +2648,10 @@ impl KastamonuEngine {
         let _ = ps.execute(
             "edit.stroke",
             json!({
-                "width": (width_px * scale).clamp(1.0, 120.0) as f64,
+                "width": safe_clamp_f32(width_px * scale, 1.0, 120.0, 100.0) as f64,
                 "color": color_hex,
                 "location": loc,
-                "opacity": opacity_pct.clamp(1.0, 100.0) as f64,
+                "opacity": safe_clamp_f32(opacity_pct, 1.0, 100.0, 100.0) as f64,
                 "mode": blend_mode
             }),
         );
@@ -2679,15 +2679,18 @@ impl KastamonuEngine {
         let before_past = history_past_len(&guard.session);
         let had_sel = guard.session.active().map(|ds| ds.doc().selection.is_some()).unwrap_or(false);
         if !had_sel {
-            let _ = guard.session.execute("select.all", json!({}));
+            if let Err(e) = guard.session.execute("select.all", json!({})) {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
         }
         if let Err(e) = guard.session.execute(
             "edit.stroke",
             json!({
-                "width": width_px.clamp(1.0, 250.0) as f64,
+                "width": safe_clamp_f32(width_px, 1.0, 250.0, 1.0) as f64,
                 "color": color_hex,
                 "location": loc,
-                "opacity": opacity_pct.clamp(1.0, 100.0) as f64,
+                "opacity": safe_clamp_f32(opacity_pct, 1.0, 100.0, 100.0) as f64,
                 "mode": blend_mode
             }),
         ) {
@@ -2768,7 +2771,7 @@ impl KastamonuEngine {
                 "brush.texturePattern",
                 json!({
                     "pattern": pattern_id.trim(),
-                    "scale": scale.clamp(1.0, 1000.0) as f64,
+                    "scale": safe_clamp_f32(scale, 1.0, 1000.0, 100.0) as f64,
                     "enabled": true
                 }),
             )
@@ -2831,15 +2834,15 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         let pts_json: Vec<Value> = samples
             .iter()
-            .map(|pt| json!([pt.x as f64, pt.y as f64, pt.pressure.clamp(0.01, 1.0) as f64]))
+            .map(|pt| json!([pt.x as f64, pt.y as f64, safe_clamp_f32(pt.pressure, 0.01, 1.0, 1.0) as f64]))
             .collect();
         let mut params = serde_json::Map::new();
         params.insert("points".into(), Value::Array(pts_json));
-        params.insert("size".into(), json!(size_px.clamp(1.0, 500.0) as f64));
-        params.insert("hardness".into(), json!(hardness.clamp(0.0, 1.0) as f64));
-        params.insert("opacity".into(), json!(opacity.clamp(0.01, 1.0) as f64));
-        params.insert("scale".into(), json!(scale.clamp(1.0, 1000.0) as f64));
-        params.insert("angle".into(), json!(angle.clamp(-180.0, 180.0) as f64));
+        params.insert("size".into(), json!(safe_clamp_f32(size_px, 1.0, 500.0, 1.0) as f64));
+        params.insert("hardness".into(), json!(safe_clamp_f32(hardness, 0.0, 1.0, 1.0) as f64));
+        params.insert("opacity".into(), json!(safe_clamp_f32(opacity, 0.01, 1.0, 1.0) as f64));
+        params.insert("scale".into(), json!(safe_clamp_f32(scale, 1.0, 1000.0, 100.0) as f64));
+        params.insert("angle".into(), json!(safe_clamp_f32(angle, -180.0, 180.0, 0.0) as f64));
         params.insert("aligned".into(), json!(aligned));
         params.insert("impressionist".into(), json!(impressionist));
         params.insert("mode".into(), json!(if blend_mode.trim().is_empty() { "normal" } else { blend_mode.trim() }));
@@ -2950,7 +2953,7 @@ impl KastamonuEngine {
                 "brush.mixer.sample",
                 json!({
                     "points": [[pt.x as f64, pt.y as f64]],
-                    "size": size.clamp(1.0, 500.0) as f64,
+                    "size": safe_clamp_f32(size, 1.0, 500.0, 1.0) as f64,
                     "sampleAllLayers": sample_all_layers
                 }),
             )
@@ -3188,7 +3191,7 @@ impl KastamonuEngine {
         map.insert("style".into(), json!(clean_style));
         map.insert("reverse".into(), json!(reverse));
         map.insert("dither".into(), json!(dither));
-        map.insert("opacity".into(), json!(opacity_pct.clamp(1.0, 100.0) as f64));
+        map.insert("opacity".into(), json!(safe_clamp_f32(opacity_pct, 1.0, 100.0, 100.0) as f64));
         map.insert("mode".into(), json!(clean_mode));
         map.insert("target".into(), json!(clean_target));
         if !stops_json.trim().is_empty() {

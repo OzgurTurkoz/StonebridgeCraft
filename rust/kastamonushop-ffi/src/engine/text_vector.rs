@@ -5,7 +5,7 @@ use photocraft_geom::Rect;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerBounds, LayerThumbnail, TextLayerStyle, TextProExtras};
-use super::helpers::{collapse_history_since, exact_layer_bounds_locked, history_past_len, render_layer_thumbnail_from_region, rollback_history_to};
+use super::helpers::{collapse_history_since, exact_layer_bounds_locked, history_past_len, render_layer_thumbnail_from_region, rollback_history_to, safe_clamp_f32, safe_div_f32, safe_f32};
 use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target};
 
 pub(super) fn active_vector_target_is_shape_layer(session: &Session) -> bool {
@@ -786,27 +786,27 @@ impl KastamonuEngine {
         guard.live_text_proxy_layer_id = None;
         guard.live_text_bg_proxy_layer_id = None;
         guard.live_text_hidden_in_proxy = false;
-
+        let (x, y, line_height) = (safe_f32(x, 0.0), safe_f32(y, 0.0), safe_clamp_f32(line_height, 0.5, 4.0, 1.2));
         let dpi = guard
             .session
             .active()
             .map(|ds| ds.doc().resolution_dpi.max(1.0))
             .unwrap_or(72.0);
-        let size_pt = (size_px.max(4.0) * 72.0 / dpi).clamp(0.5, 1296.0);
+        let size_pt = safe_clamp_f32(safe_div_f32(safe_f32(size_px, 24.0).max(4.0) * 72.0, dpi, 24.0), 0.5, 1296.0, 24.0);
         let weight: u32 = if bold { 700 } else { 400 };
-        let tracking_clamped = tracking.clamp(-100.0, 600.0);
+        let tracking_clamped = safe_clamp_f32(tracking, -100.0, 600.0, 0.0);
         let leading_val: Value = if (line_height - 1.2).abs() < 0.03 {
             json!("auto")
         } else {
-            json!((size_pt * line_height.clamp(0.7, 2.8)).clamp(2.0, 2000.0))
+            json!(safe_clamp_f32(size_pt * safe_clamp_f32(line_height, 0.7, 2.8, 1.0), 2.0, 2000.0, 2.0))
         };
         let align_str = normalize_text_align(align.as_str());
         let caps_str = match caps.as_str() {
             "all" | "small" => caps.as_str(),
             _ => "normal",
         };
-        let hs = h_scale.clamp(10.0, 1000.0);
-        let vs = v_scale.clamp(10.0, 1000.0);
+        let hs = safe_clamp_f32(h_scale, 10.0, 1000.0, 100.0);
+        let vs = safe_clamp_f32(v_scale, 10.0, 1000.0, 100.0);
         let orient_str = if vertical { "vertical" } else { "horizontal" };
         let chosen_font = font_family.trim().to_string();
 
@@ -818,14 +818,7 @@ impl KastamonuEngine {
         });
 
         let target_layer_id = if let Some(lid) = can_edit_existing {
-            let _ = guard.session.execute(
-                "type.edit",
-                json!({
-                    "layer": lid,
-                    "text": text,
-                    "point": [x, y],
-                }),
-            );
+            if let Err(e) = guard.session.execute("type.edit", json!({ "layer": lid, "text": text, "point": [x, y] })) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
             let mut style_params = json!({
                 "layer": lid,
                 "size": size_pt,
@@ -851,7 +844,7 @@ impl KastamonuEngine {
                 return Err(EngineError::CommandFailed { detail: e.to_string() });
             }
             let orient_cmd = if vertical { "type.orientation.vertical" } else { "type.orientation.horizontal" };
-            let _ = guard.session.execute(orient_cmd, json!({ "layer": lid }));
+            if let Err(e) = guard.session.execute(orient_cmd, json!({ "layer": lid })) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
             Some(lid)
         } else {
             let mut params = json!({
@@ -895,19 +888,9 @@ impl KastamonuEngine {
         );
         if let Some(lid) = target_layer_id {
             if valid_warp {
-                let _ = guard.session.execute(
-                    "type.warpText",
-                    json!({
-                        "layer": lid,
-                        "style": ws,
-                        "bend": warp_bend.clamp(-100.0, 100.0),
-                        "horizontalDistortion": warp_h_dist.clamp(-100.0, 100.0),
-                        "verticalDistortion": warp_v_dist.clamp(-100.0, 100.0),
-                        "orientation": orient_str,
-                    }),
-                );
+                if let Err(e) = guard.session.execute("type.warpText", json!({ "layer": lid, "style": ws, "bend": safe_clamp_f32(warp_bend, -100.0, 100.0, 0.0), "horizontalDistortion": safe_clamp_f32(warp_h_dist, -100.0, 100.0, 0.0), "verticalDistortion": safe_clamp_f32(warp_v_dist, -100.0, 100.0, 0.0), "orientation": orient_str })) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
             } else if can_edit_existing.is_some() {
-                let _ = guard.session.execute("type.warpText", json!({ "layer": lid, "style": "none" }));
+                if let Err(e) = guard.session.execute("type.warpText", json!({ "layer": lid, "style": "none" })) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
             }
             center_align_point_text_layer_if_needed(&mut guard.session, lid, x, y, align_str);
         }
@@ -1009,14 +992,7 @@ impl KastamonuEngine {
             "Normal" | "Multiply" | "Screen" | "Overlay" | "SoftLight" | "HardLight" | "Darken" | "Lighten" => extras.blend_mode.as_str(),
             _ => "Normal",
         };
-        let _ = guard.session.execute(
-            "layer.setProps",
-            json!({
-                "layer": aid.0,
-                "opacity": op as f64,
-                "blend": blend
-            }),
-        );
+        if let Err(e) = guard.session.execute("layer.setProps", json!({ "layer": aid.0, "opacity": op as f64, "blend": blend })) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
 
         // 2. Non-destructive Layer FX (Stroke, Drop Shadow, Outer Glow, Gradient Fill)
         let mut effects: Vec<Value> = Vec::new();
@@ -1070,12 +1046,9 @@ impl KastamonuEngine {
             }));
         }
         if effects.is_empty() {
-            let _ = guard.session.execute("layer.layerStyle.clear", json!({ "layer": aid.0 }));
-        } else {
-            let _ = guard.session.execute(
-                "layer.layerStyle.replace",
-                json!({ "layer": aid.0, "effects": effects }),
-            );
+            if let Err(e) = guard.session.execute("layer.layerStyle.clear", json!({ "layer": aid.0 })) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
+        } else if let Err(e) = guard.session.execute("layer.layerStyle.replace", json!({ "layer": aid.0, "effects": effects })) {
+            rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
 
         // 3. Measure current rotation; if already rotated, temporarily unrotate to 0 deg before measuring
@@ -1091,17 +1064,7 @@ impl KastamonuEngine {
             .unwrap_or(0.0);
         let target_rot_deg = extras.rotation_deg.clamp(-180.0, 180.0);
         let unrotated_for_measure = if current_rot_deg.abs() > 0.05 && (extras.bg_enabled || (target_rot_deg - current_rot_deg).abs() > 0.05) {
-            let _ = guard.session.execute(
-                "edit.transform",
-                json!({
-                    "dx": 0.0,
-                    "dy": 0.0,
-                    "scaleX": 100.0,
-                    "scaleY": 100.0,
-                    "rotate": (-current_rot_deg) as f64,
-                    "interpolation": "bicubic"
-                }),
-            );
+            if let Err(e) = guard.session.execute("edit.transform", json!({ "dx": 0.0, "dy": 0.0, "scaleX": 100.0, "scaleY": 100.0, "rotate": (-current_rot_deg) as f64, "interpolation": "bicubic" })) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
             true
         } else {
             false
@@ -1125,17 +1088,7 @@ impl KastamonuEngine {
             apply_rot += 360.0;
         }
         if apply_rot.abs() > 0.05 {
-            let _ = guard.session.execute(
-                "edit.transform",
-                json!({
-                    "dx": 0.0,
-                    "dy": 0.0,
-                    "scaleX": 100.0,
-                    "scaleY": 100.0,
-                    "rotate": apply_rot as f64,
-                    "interpolation": "bicubic"
-                }),
-            );
+            if let Err(e) = guard.session.execute("edit.transform", json!({ "dx": 0.0, "dy": 0.0, "scaleX": 100.0, "scaleY": 100.0, "rotate": apply_rot as f64, "interpolation": "bicubic" })) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
         }
 
         // 4. Optional Background Pill Box placed directly behind text layer (deterministic dedup)
@@ -1153,7 +1106,7 @@ impl KastamonuEngine {
             })
             .unwrap_or_default();
         for old_bg_id in existing_bg_ids {
-            let _ = guard.session.execute("layer.delete", json!({ "layer": old_bg_id }));
+            if let Err(e) = guard.session.execute("layer.delete", json!({ "layer": old_bg_id })) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
         }
         if let Some(ds) = guard.session.active_mut() {
             let _ = ds.set_active_layer(Some(aid));
@@ -1397,12 +1350,12 @@ impl KastamonuEngine {
         if !text.trim().is_empty() {
             let dpi = ps.active().map(|ds| ds.doc().resolution_dpi.max(1.0)).unwrap_or(72.0);
             let scaled_px = (size_px.max(4.0) * sc).max(2.0);
-            let size_pt = (scaled_px * 72.0 / dpi).clamp(0.5, 1296.0);
+            let size_pt = safe_clamp_f32(scaled_px * 72.0 / dpi, 0.5, 1296.0, 100.0);
             let weight: u32 = if bold { 700 } else { 400 };
             let leading_val: Value = if (line_height - 1.2).abs() < 0.03 {
                 json!("auto")
             } else {
-                json!((size_pt * line_height.clamp(0.7, 2.8)).clamp(1.0, 2000.0))
+                json!(safe_clamp_f32(size_pt * safe_clamp_f32(line_height, 0.7, 2.8, 1.0), 1.0, 2000.0, 1.0))
             };
             let align_str = normalize_text_align(align.as_str());
             let caps_str = match caps.as_str() {
@@ -1424,11 +1377,11 @@ impl KastamonuEngine {
                 "underline": underline,
                 "strikethrough": strikethrough,
                 "caps": caps_str,
-                "horizontalScale": h_scale.clamp(10.0, 1000.0),
-                "verticalScale": v_scale.clamp(10.0, 1000.0),
+                "horizontalScale": safe_clamp_f32(h_scale, 10.0, 1000.0, 100.0),
+                "verticalScale": safe_clamp_f32(v_scale, 10.0, 1000.0, 100.0),
                 "color": color_hex,
                 "align": align_str,
-                "tracking": tracking.clamp(-100.0, 600.0),
+                "tracking": safe_clamp_f32(tracking, -100.0, 600.0, 0.0),
                 "leading": leading_val,
                 "orientation": orient_str,
             });
@@ -1458,14 +1411,14 @@ impl KastamonuEngine {
                             json!({
                                 "layer": lid,
                                 "style": ws,
-                                "bend": warp_bend.clamp(-100.0, 100.0),
-                                "horizontalDistortion": warp_h_dist.clamp(-100.0, 100.0),
-                                "verticalDistortion": warp_v_dist.clamp(-100.0, 100.0),
+                                "bend": safe_clamp_f32(warp_bend, -100.0, 100.0, 0.0),
+                                "horizontalDistortion": safe_clamp_f32(warp_h_dist, -100.0, 100.0, 0.0),
+                                "verticalDistortion": safe_clamp_f32(warp_v_dist, -100.0, 100.0, 0.0),
                                 "orientation": orient_str,
                             }),
                         );
                     }
-                    let op = extras.opacity.clamp(0.05, 1.0);
+                    let op = safe_clamp_f32(extras.opacity, 0.05, 1.0, 1.0);
                     let blend = match extras.blend_mode.as_str() {
                         "Normal" | "Multiply" | "Screen" | "Overlay" | "SoftLight" | "HardLight" | "Darken" | "Lighten" => extras.blend_mode.as_str(),
                         _ => "Normal",
@@ -1480,7 +1433,7 @@ impl KastamonuEngine {
                                 "from": color_hex,
                                 "to": extras.gradient_end_color,
                                 "opacity": 100.0,
-                                "angle": extras.gradient_angle.clamp(-180.0, 180.0) as f64,
+                                "angle": safe_clamp_f32(extras.gradient_angle, -180.0, 180.0, 0.0) as f64,
                                 "style": "linear",
                                 "blend": "Normal"
                             }
@@ -1491,7 +1444,7 @@ impl KastamonuEngine {
                             "kind": "stroke",
                             "params": {
                                 "color": extras.stroke_color,
-                                "size": (extras.stroke_width * sc).clamp(1.0, 60.0) as f64,
+                                "size": safe_clamp_f32(extras.stroke_width * sc, 1.0, 60.0, 1.0) as f64,
                                 "opacity": 100.0,
                                 "position": "outside",
                                 "blend": "Normal"
@@ -1503,7 +1456,7 @@ impl KastamonuEngine {
                             "kind": "outerGlow",
                             "params": {
                                 "color": extras.glow_color,
-                                "size": (extras.glow_size * sc).clamp(1.0, 80.0) as f64,
+                                "size": safe_clamp_f32(extras.glow_size * sc, 1.0, 80.0, 1.0) as f64,
                                 "opacity": 85.0,
                                 "blend": "Screen"
                             }
@@ -1514,9 +1467,9 @@ impl KastamonuEngine {
                             "kind": "dropShadow",
                             "params": {
                                 "color": extras.shadow_color,
-                                "size": (extras.shadow_blur * sc).clamp(0.0, 60.0) as f64,
-                                "distance": (extras.shadow_distance * sc).clamp(0.0, 80.0) as f64,
-                                "angle": extras.shadow_angle.clamp(-180.0, 180.0) as f64,
+                                "size": safe_clamp_f32(extras.shadow_blur * sc, 0.0, 60.0, 0.0) as f64,
+                                "distance": safe_clamp_f32(extras.shadow_distance * sc, 0.0, 80.0, 0.0) as f64,
+                                "angle": safe_clamp_f32(extras.shadow_angle, -180.0, 180.0, 0.0) as f64,
                                 "opacity": 82.0,
                                 "blend": "Multiply"
                             }
@@ -1563,7 +1516,7 @@ impl KastamonuEngine {
                             json!({
                                 "dx": 0.0, "dy": 0.0,
                                 "scaleX": 100.0, "scaleY": 100.0,
-                                "rotate": extras.rotation_deg.clamp(-180.0, 180.0) as f64,
+                                "rotate": safe_clamp_f32(extras.rotation_deg, -180.0, 180.0, 0.0) as f64,
                                 "interpolation": "bicubic"
                             }),
                         );
@@ -1573,11 +1526,11 @@ impl KastamonuEngine {
                         if let Some(b) = computed_proxy_bounds {
                             let pw = ps.active().map(|ds| ds.doc().size.width.max(1) as f32).unwrap_or(512.0);
                             let ph = ps.active().map(|ds| ds.doc().size.height.max(1) as f32).unwrap_or(512.0);
-                            let pad = (extras.bg_padding * sc).clamp(3.0, 80.0);
-                            let x0 = (b.x0 as f32 - pad).clamp(0.0, pw - 8.0);
-                            let y0 = (b.y0 as f32 - pad * 0.7).clamp(0.0, ph - 8.0);
-                            let x1 = (b.x1 as f32 + pad).clamp(x0 + 8.0, pw);
-                            let y1 = (b.y1 as f32 + pad * 0.7).clamp(y0 + 8.0, ph);
+                            let pad = safe_clamp_f32(extras.bg_padding * sc, 3.0, 80.0, 3.0);
+                            let x0 = safe_clamp_f32(b.x0 as f32 - pad, 0.0, pw - 8.0, 0.0);
+                            let y0 = safe_clamp_f32(b.y0 as f32 - pad * 0.7, 0.0, ph - 8.0, 0.0);
+                            let x1 = safe_clamp_f32(b.x1 as f32 + pad, x0 + 8.0, pw, x0 + 8.0);
+                            let y1 = safe_clamp_f32(b.y1 as f32 + pad * 0.7, y0 + 8.0, ph, y0 + 8.0);
                             let bg_params = build_shape_params(
                                 "roundedRect",
                                 x0,
@@ -1587,21 +1540,21 @@ impl KastamonuEngine {
                                 &extras.bg_color,
                                 "",
                                 0.0,
-                                (extras.bg_radius * sc).clamp(0.0, 60.0),
+                                safe_clamp_f32(extras.bg_radius * sc, 0.0, 60.0, 0.0),
                                 4,
                             );
                             let _ = ps.execute("shape.create", bg_params);
                             if let Some(ds) = ps.active() {
                                 if let Some(bg_id) = ds.active_layer() {
                                     computed_bg_lid = Some(bg_id.0);
-                                    let _ = ps.execute("layer.setProps", json!({ "layer": bg_id.0, "opacity": extras.bg_opacity.clamp(0.05, 1.0) as f64 }));
+                                    let _ = ps.execute("layer.setProps", json!({ "layer": bg_id.0, "opacity": safe_clamp_f32(extras.bg_opacity, 0.05, 1.0, 1.0) as f64 }));
                                     if extras.rotation_deg.abs() > 0.05 {
                                         let _ = ps.execute(
                                             "edit.transform",
                                             json!({
                                                 "dx": 0.0, "dy": 0.0,
                                                 "scaleX": 100.0, "scaleY": 100.0,
-                                                "rotate": extras.rotation_deg.clamp(-180.0, 180.0) as f64,
+                                                "rotate": safe_clamp_f32(extras.rotation_deg, -180.0, 180.0, 0.0) as f64,
                                                 "interpolation": "bicubic"
                                             }),
                                         );
@@ -1697,18 +1650,18 @@ impl KastamonuEngine {
         guard.live_text_proxy_layer_id = None;
         guard.live_text_bg_proxy_layer_id = None;
         guard.live_text_hidden_in_proxy = false;
-
+        let (x, y, line_height) = (safe_f32(x, 0.0), safe_f32(y, 0.0), safe_clamp_f32(line_height, 0.5, 4.0, 1.2));
         let dpi = guard
             .session
             .active()
             .map(|ds| ds.doc().resolution_dpi.max(1.0))
             .unwrap_or(72.0);
-        let size_pt = (size_px.max(4.0) * 72.0 / dpi).clamp(0.5, 1296.0);
+        let size_pt = safe_clamp_f32(safe_div_f32(safe_f32(size_px, 24.0).max(4.0) * 72.0, dpi, 24.0), 0.5, 1296.0, 24.0);
         let weight: u32 = if bold { 700 } else { 400 };
         let leading_val: Value = if (line_height - 1.2).abs() < 0.03 {
             json!("auto")
         } else {
-            json!((size_pt * line_height.clamp(0.7, 2.8)).clamp(2.0, 2000.0))
+            json!(safe_clamp_f32(size_pt * safe_clamp_f32(line_height, 0.7, 2.8, 1.0), 2.0, 2000.0, 2.0))
         };
         let align_str = normalize_text_align(align.as_str());
         let caps_str = match caps.as_str() {
@@ -1726,10 +1679,10 @@ impl KastamonuEngine {
             "italic": italic,
             "fauxItalic": italic,
             "caps": caps_str,
-            "horizontalScale": h_scale.clamp(10.0, 1000.0),
-            "verticalScale": v_scale.clamp(10.0, 1000.0),
+            "horizontalScale": safe_clamp_f32(h_scale, 10.0, 1000.0, 100.0),
+            "verticalScale": safe_clamp_f32(v_scale, 10.0, 1000.0, 100.0),
             "align": align_str,
-            "tracking": tracking.clamp(-100.0, 600.0),
+            "tracking": safe_clamp_f32(tracking, -100.0, 600.0, 0.0),
             "leading": leading_val,
             "orientation": orient_str,
         });
@@ -1748,17 +1701,7 @@ impl KastamonuEngine {
                 .execute("type.create", params)
                 .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
             if let Some(lid) = res.get("layer").and_then(Value::as_u64) {
-                let _ = guard.session.execute(
-                    "type.warpText",
-                    json!({
-                        "layer": lid,
-                        "style": ws,
-                        "bend": warp_bend.clamp(-100.0, 100.0),
-                        "horizontalDistortion": warp_h_dist.clamp(-100.0, 100.0),
-                        "verticalDistortion": warp_v_dist.clamp(-100.0, 100.0),
-                        "orientation": orient_str,
-                    }),
-                );
+                guard.session.execute("type.warpText", json!({ "layer": lid, "style": ws, "bend": safe_clamp_f32(warp_bend, -100.0, 100.0, 0.0), "horizontalDistortion": safe_clamp_f32(warp_h_dist, -100.0, 100.0, 0.0), "verticalDistortion": safe_clamp_f32(warp_v_dist, -100.0, 100.0, 0.0), "orientation": orient_str })).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                 guard
                     .session
                     .execute("type.createSelection", json!({ "layer": lid, "removeLayer": true }))
@@ -1809,7 +1752,7 @@ impl KastamonuEngine {
             .active()
             .map(|ds| ds.doc().resolution_dpi.max(1.0))
             .unwrap_or(72.0);
-        let size_pt = (size_px.max(8.0) * 72.0 / dpi).clamp(6.0, 1296.0);
+        let size_pt = safe_clamp_f32(size_px.max(8.0) * 72.0 / dpi, 6.0, 1296.0, 100.0);
 
         // Pick Roboto if available in /system/fonts, else first discovered font family
         let mut chosen_font: Option<String> = None;
@@ -2094,8 +2037,8 @@ impl KastamonuEngine {
             "divide" => {
                 let r = rows.clamp(1, 12);
                 let c = cols.clamp(1, 12);
-                // Best-effort: if the layer already has a slice, proceed directly to slice.divide.
-                let _ = guard.session.execute("layer.newLayerBasedSlice", json!({}));
+                let has_slices = guard.session.execute("slice.list", json!({})).ok().and_then(|v| v.get("slices").and_then(Value::as_array).map(|a| !a.is_empty())).unwrap_or(false);
+                if !has_slices { if let Err(e) = guard.session.execute("layer.newLayerBasedSlice", json!({})) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); } }
                 guard.session.execute(
                     "slice.divide",
                     json!({ "number": 1, "horizontal": r, "vertical": c })
@@ -2515,7 +2458,7 @@ impl KastamonuEngine {
                 "flip": flip
             }),
         );
-        let _ = guard.session.execute("layer.delete", json!({ "layer": circle_id.0 }));
+        if let Err(e) = guard.session.execute("layer.delete", json!({ "layer": circle_id.0 })) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
         if let Some(ds) = guard.session.active_mut() {
             let _ = ds.set_active_layer(Some(aid));
         }
@@ -2815,7 +2758,7 @@ impl KastamonuEngine {
                         "paint.stroke",
                         json!({
                             "points": stroke_pts,
-                            "size": stroke_width.clamp(1.0, 200.0),
+                            "size": safe_clamp_f32(stroke_width, 1.0, 200.0, 1.0),
                             "hardness": 0.9,
                             "opacity": 1.0,
                             "flow": 1.0,
@@ -2897,10 +2840,10 @@ impl KastamonuEngine {
         let ph = proxy.base_doc.size.height.max(1) as f64;
         let path_json = Self::build_vector_mask_path_json(
             &shape,
-            pw * (cx_norm.clamp(0.05, 0.95) as f64),
-            ph * (cy_norm.clamp(0.05, 0.95) as f64),
-            pw * (w_norm.clamp(0.05, 1.0) as f64) * 0.5,
-            ph * (h_norm.clamp(0.05, 1.0) as f64) * 0.5,
+            pw * (safe_clamp_f32(cx_norm, 0.05, 0.95, 0.5) as f64),
+            ph * (safe_clamp_f32(cy_norm, 0.05, 0.95, 0.5) as f64),
+            pw * (safe_clamp_f32(w_norm, 0.05, 1.0, 0.5) as f64) * 0.5,
+            ph * (safe_clamp_f32(h_norm, 0.05, 1.0, 0.5) as f64) * 0.5,
         );
         let mut ps = Session::new();
         let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
@@ -2933,12 +2876,12 @@ impl KastamonuEngine {
         };
         let path_json = Self::build_vector_mask_path_json(
             &shape,
-            dw * (cx_norm.clamp(0.05, 0.95) as f64),
-            dh * (cy_norm.clamp(0.05, 0.95) as f64),
-            dw * (w_norm.clamp(0.05, 1.0) as f64) * 0.5,
-            dh * (h_norm.clamp(0.05, 1.0) as f64) * 0.5,
+            dw * (safe_clamp_f32(cx_norm, 0.05, 0.95, 0.5) as f64),
+            dh * (safe_clamp_f32(cy_norm, 0.05, 0.95, 0.5) as f64),
+            dw * (safe_clamp_f32(w_norm, 0.05, 1.0, 0.5) as f64) * 0.5,
+            dh * (safe_clamp_f32(h_norm, 0.05, 1.0, 0.5) as f64) * 0.5,
         );
-        let _ = guard.session.execute("layer.vectorMask.delete", json!({}));
+        if guard.session.execute("layer.vectorMask.info", json!({})).ok().and_then(|v| v.get("density").and_then(Value::as_f64)).is_some() { guard.session.execute("layer.vectorMask.delete", json!({})).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?; }
         guard
             .session
             .execute("layer.vectorMask.add", json!({ "path": path_json, "hide": invert }))
@@ -3246,8 +3189,8 @@ impl KastamonuEngine {
             .execute(
                 "layer.vectorMask.edit",
                 json!({
-                    "density": density_pct.clamp(0.0, 100.0) as f64,
-                    "feather": feather_px.clamp(0.0, 1000.0) as f64
+                    "density": safe_clamp_f32(density_pct, 0.0, 100.0, 100.0) as f64,
+                    "feather": safe_clamp_f32(feather_px, 0.0, 1000.0, 0.0) as f64
                 }),
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;

@@ -8,7 +8,7 @@ use photocraft_algo::liquify::ProxyImage as LiquifyProxyImage;
 use serde_json::{Value, json};
 use super::{EngineCore, KastamonuEngine};
 use super::types::{DocumentInfo, EngineError, LayerThumbnail, LiveAdjustmentSession, LiveFilterSession, ProxyPreviewSession};
-use super::helpers::{auto_unlock_background_if_active, collapse_history_since, collect_visible_content_layers, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, normalize_sampler_size, render_layer_thumbnail_from_region, resolve_explicit_target_layer, rollback_history_to};
+use super::helpers::{auto_unlock_background_if_active, collapse_history_since, collect_visible_content_layers, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, normalize_sampler_size, render_layer_thumbnail_from_region, resolve_explicit_target_layer, rollback_history_to, safe_clamp_f32};
 
 /// Ensures a 512px alpha- & layer-preserving ProxyPreviewSession exists on `guard`.
 /// If `undo()`, `redo()`, or another action cleared `proxy_preview`, this rebuilds it
@@ -696,14 +696,14 @@ impl KastamonuEngine {
         };
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let params = json!({
-            "exposure": exposure.clamp(-5.0, 5.0) as f64,
-            "shadows": shadows.clamp(-100.0, 100.0) as f64,
-            "highlights": highlights.clamp(-100.0, 100.0) as f64,
-            "vibrance": vibrance.clamp(-100.0, 100.0) as f64,
-            "temperature": temperature.clamp(-100.0, 100.0) as f64,
-            "tint": tint.clamp(-100.0, 100.0) as f64,
-            "clarity": clarity.clamp(-100.0, 100.0) as f64,
-            "dehaze": dehaze.clamp(-100.0, 100.0) as f64
+            "exposure": safe_clamp_f32(exposure, -5.0, 5.0, 0.0) as f64,
+            "shadows": safe_clamp_f32(shadows, -100.0, 100.0, 0.0) as f64,
+            "highlights": safe_clamp_f32(highlights, -100.0, 100.0, 0.0) as f64,
+            "vibrance": safe_clamp_f32(vibrance, -100.0, 100.0, 0.0) as f64,
+            "temperature": safe_clamp_f32(temperature, -100.0, 100.0, 0.0) as f64,
+            "tint": safe_clamp_f32(tint, -100.0, 100.0, 0.0) as f64,
+            "clarity": safe_clamp_f32(clarity, -100.0, 100.0, 0.0) as f64,
+            "dehaze": safe_clamp_f32(dehaze, -100.0, 100.0, 0.0) as f64
         });
         execute_filter_cmd_with_target(&mut ps, all_layers, "filter.cameraRaw", params, None)?;
         proxy.session = ps;
@@ -729,14 +729,14 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         let params = json!({
-            "exposure": exposure.clamp(-5.0, 5.0) as f64,
-            "shadows": shadows.clamp(-100.0, 100.0) as f64,
-            "highlights": highlights.clamp(-100.0, 100.0) as f64,
-            "vibrance": vibrance.clamp(-100.0, 100.0) as f64,
-            "temperature": temperature.clamp(-100.0, 100.0) as f64,
-            "tint": tint.clamp(-100.0, 100.0) as f64,
-            "clarity": clarity.clamp(-100.0, 100.0) as f64,
-            "dehaze": dehaze.clamp(-100.0, 100.0) as f64
+            "exposure": safe_clamp_f32(exposure, -5.0, 5.0, 0.0) as f64,
+            "shadows": safe_clamp_f32(shadows, -100.0, 100.0, 0.0) as f64,
+            "highlights": safe_clamp_f32(highlights, -100.0, 100.0, 0.0) as f64,
+            "vibrance": safe_clamp_f32(vibrance, -100.0, 100.0, 0.0) as f64,
+            "temperature": safe_clamp_f32(temperature, -100.0, 100.0, 0.0) as f64,
+            "tint": safe_clamp_f32(tint, -100.0, 100.0, 0.0) as f64,
+            "clarity": safe_clamp_f32(clarity, -100.0, 100.0, 0.0) as f64,
+            "dehaze": safe_clamp_f32(dehaze, -100.0, 100.0, 0.0) as f64
         });
         execute_filter_cmd_with_target(&mut guard.session, all_layers, "filter.cameraRaw", params, Some("Kamera Işık"))?;
         guard.mark_full_dirty();

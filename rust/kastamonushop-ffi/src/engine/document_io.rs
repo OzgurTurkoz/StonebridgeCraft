@@ -7,7 +7,7 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::{EngineCore, KastamonuEngine};
 use super::types::{DocumentInfo, EngineError, HistogramData, HistoryPanelData, HistorySnapshotItem, HistoryStateItem, SampledColorInfo};
-use super::helpers::{clear_live_sessions_on_doc_switch, collapse_history_since, downscale_rgba_bilinear, exact_layer_bounds_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_decode, ks_b64_encode, rollback_history_to, sync_color_blindness_gpu_locked, unlock_initial_background_layer};
+use super::helpers::{clear_live_sessions_on_doc_switch, collapse_history_since, downscale_rgba_bilinear, exact_layer_bounds_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_decode, ks_b64_encode, rollback_history_to, safe_clamp_f32, safe_div_f32, sync_color_blindness_gpu_locked, unlock_initial_background_layer};
 use super::proxy::ensure_proxy_preview_locked;
 
 pub(super) fn path_to_svg_d(path: &photocraft_doc::Path) -> String {
@@ -986,7 +986,7 @@ impl KastamonuEngine {
         if frames_rgba.is_empty() {
             return Err(EngineError::CommandFailed { detail: "GIF için dışa aktarılacak kare bulunamadı".into() });
         }
-        let delay_cs = (100.0 / fps.clamp(1.0, 60.0)).round().clamp(2.0, 500.0) as u16;
+        let delay_cs = safe_clamp_f32(safe_div_f32(100.0, safe_clamp_f32(fps, 1.0, 60.0, 1.0), 10.0).round(), 2.0, 500.0, 2.0) as u16;
         Ok(encode_gif89a_frames(&frames_rgba, dw as u16, dh as u16, delay_cs, loop_forever))
     }
 
@@ -1427,7 +1427,7 @@ impl KastamonuEngine {
                     "settings": {
                         "width": width.clamp(64, 8192),
                         "height": height.clamp(64, 8192),
-                        "resolution": resolution_ppi.clamp(72.0, 600.0) as f64,
+                        "resolution": safe_clamp_f32(resolution_ppi, 72.0, 600.0, 72.0) as f64,
                         "mode": "rgb"
                     }
                 }),
@@ -1681,7 +1681,7 @@ impl KastamonuEngine {
                     "settings": {
                         "format": fmt,
                         "quality": quality.clamp(1, 100),
-                        "scale": (scale_pct.clamp(1.0, 1000.0)) as f64,
+                        "scale": (safe_clamp_f32(scale_pct, 1.0, 1000.0, 100.0)) as f64,
                         "sizing": "scale",
                         "metadata": "none",
                         "profile": "srgb",
@@ -1744,7 +1744,7 @@ impl KastamonuEngine {
                     "settings": {
                         "width": width.clamp(16, 16384),
                         "height": height.clamp(16, 16384),
-                        "resolution": dpi.clamp(36.0, 1200.0) as f64,
+                        "resolution": safe_clamp_f32(dpi, 36.0, 1200.0, 100.0) as f64,
                         "background": bg,
                         "unit": "px"
                     }

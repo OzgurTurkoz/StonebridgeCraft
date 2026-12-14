@@ -3,7 +3,7 @@ use photocraft_engine::Session;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, SmartFilterItem};
-use super::helpers::{collapse_history_since, history_past_len, rollback_history_to};
+use super::helpers::{collapse_history_since, history_past_len, rollback_history_to, safe_clamp_f32};
 use super::proxy::{
     apply_adjustment_clipping_if_single, ensure_proxy_preview_locked,
     ensure_proxy_preview_sized_locked,
@@ -176,7 +176,7 @@ impl KastamonuEngine {
                 "stops": stops_json,
                 "reverse": reverse,
                 "dither": dither,
-                "opacity": (if opacity <= 1.0 { (opacity * 100.0) } else { opacity }).clamp(1.0, 100.0) as f64
+                "opacity": safe_clamp_f32(if opacity <= 1.0 { (opacity * 100.0) } else { opacity }, 1.0, 100.0, 100.0) as f64
             }),
         );
         proxy.session = ps;
@@ -211,7 +211,7 @@ impl KastamonuEngine {
                 "stops": stops_json,
                 "reverse": reverse,
                 "dither": dither,
-                "opacity": (if opacity <= 1.0 { (opacity * 100.0) } else { opacity }).clamp(1.0, 100.0) as f64
+                "opacity": safe_clamp_f32(if opacity <= 1.0 { (opacity * 100.0) } else { opacity }, 1.0, 100.0, 100.0) as f64
             }),
         ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
@@ -688,8 +688,8 @@ impl KastamonuEngine {
                 json!({
                     "stops": stops,
                     "style": if style.trim().is_empty() { "linear" } else { style.trim() },
-                    "angle": angle_deg.clamp(-180.0, 180.0) as f64,
-                    "scale": scale_pct.clamp(10.0, 1000.0) as f64,
+                    "angle": safe_clamp_f32(angle_deg, -180.0, 180.0, 0.0) as f64,
+                    "scale": safe_clamp_f32(scale_pct, 10.0, 1000.0, 100.0) as f64,
                     "reverse": reverse
                 }),
             )

@@ -7,7 +7,7 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerThumbnail};
-use super::helpers::{box_blur_rgba_f32, collapse_history_since, collect_visible_content_layers, ellipse_mask, find_primary_photo_raster_layer, has_visible_content_recursive, hide_layer_and_above_recursive, history_past_len, insert_layer_below_recursive, is_layer_effectively_editable, resolve_explicit_target_layer, rollback_history_to, smoothstep01};
+use super::helpers::{box_blur_rgba_f32, collapse_history_since, collect_visible_content_layers, ellipse_mask, find_primary_photo_raster_layer, has_visible_content_recursive, hide_layer_and_above_recursive, history_past_len, insert_layer_below_recursive, is_layer_effectively_editable, resolve_explicit_target_layer, rollback_history_to, safe_clamp_f32, safe_clamp_f64, smoothstep01};
 use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, write_proxy_target_surface};
 
 pub(super) fn apply_frequency_separation_on_session(
@@ -1378,7 +1378,7 @@ impl KastamonuEngine {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
-        let _ = guard.session.execute("select.modify.feather", json!({ "radius": 3.0 }));
+        if let Err(e) = guard.session.execute("select.modify.feather", json!({ "radius": 3.0 })) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
         if let Err(e) = guard.session.execute("filter.blur.gaussianBlur", json!({ "radius": r as f64 })) {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
@@ -1779,7 +1779,7 @@ impl KastamonuEngine {
                 proxy.tilt_base_rgba = Some(extract_proxy_target_rgba(proxy, active_id, all_layers));
             }
             let (doc_w, doc_h, ref orig) = *proxy.tilt_base_rgba.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() })?;
-            let rad = (radius_px * scale).round().clamp(1.0, 32.0) as usize;
+            let rad = safe_clamp_f32((radius_px * scale).round(), 1.0, 32.0, 1.0) as usize;
             let need_blur = match &proxy.fs_blur_cache {
                 Some((cr, _)) => *cr != rad,
                 None => true,
@@ -1797,20 +1797,20 @@ impl KastamonuEngine {
                 "low" => {
                     for i in 0..n {
                         let o = i * 4;
-                        out_u8[o]     = (low[i][0].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        out_u8[o + 1] = (low[i][1].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        out_u8[o + 2] = (low[i][2].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        out_u8[o + 3] = (orig[i][3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        out_u8[o]     = (safe_clamp_f32(low[i][0], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                        out_u8[o + 1] = (safe_clamp_f32(low[i][1], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                        out_u8[o + 2] = (safe_clamp_f32(low[i][2], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                        out_u8[o + 3] = (safe_clamp_f32(orig[i][3], 0.0, 1.0, 0.0) * 255.0).round() as u8;
                     }
                 }
                 "high" => {
                     for i in 0..n {
                         let o = i * 4;
                         for c in 0..3 {
-                            let hval = (0.5 + (orig[i][c] - low[i][c]) * 0.5).clamp(0.0, 1.0);
+                            let hval = safe_clamp_f32(0.5 + (orig[i][c] - low[i][c]) * 0.5, 0.0, 1.0, 0.0);
                             out_u8[o + c] = (hval * 255.0).round() as u8;
                         }
-                        out_u8[o + 3] = (orig[i][3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        out_u8[o + 3] = (safe_clamp_f32(orig[i][3], 0.0, 1.0, 0.0) * 255.0).round() as u8;
                     }
                 }
                 _ => {
@@ -1818,13 +1818,13 @@ impl KastamonuEngine {
                     for i in 0..n {
                         let o = i * 4;
                         for c in 0..3 {
-                            let lval = low[i][c].clamp(0.0, 1.0);
-                            let hval = (0.5 + (orig[i][c] - lval) * 0.5).clamp(0.0, 1.0);
+                            let lval = safe_clamp_f32(low[i][c], 0.0, 1.0, 0.0);
+                            let hval = safe_clamp_f32(0.5 + (orig[i][c] - lval) * 0.5, 0.0, 1.0, 0.0);
                             // LinearLight(low, high) = low + 2 * high - 1
-                            let combined = (lval + 2.0 * hval - 1.0).clamp(0.0, 1.0);
+                            let combined = safe_clamp_f32(lval + 2.0 * hval - 1.0, 0.0, 1.0, 0.0);
                             out_u8[o + c] = (combined * 255.0).round() as u8;
                         }
-                        out_u8[o + 3] = (orig[i][3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        out_u8[o + 3] = (safe_clamp_f32(orig[i][3], 0.0, 1.0, 0.0) * 255.0).round() as u8;
                     }
                 }
             }
@@ -1895,8 +1895,8 @@ impl KastamonuEngine {
             let scy = cy * scale;
             let rx = (radius_x * scale).max(6.0);
             let ry = (radius_y * scale).max(6.0);
-            let fth = feather.clamp(0.05, 1.0);
-            let inner = (1.0 - fth).clamp(0.0, 0.96);
+            let fth = safe_clamp_f32(feather, 0.05, 1.0, 1.0);
+            let inner = safe_clamp_f32(1.0 - fth, 0.0, 0.96, 0.0);
             let inv_band = 1.0 / (1.0 - inner).max(0.04);
             let ang = angle_deg.to_radians();
             let cos_a = ang.cos();
@@ -1923,10 +1923,10 @@ impl KastamonuEngine {
                     let bp = blurred[idx];
                     let inv_t = 1.0 - t;
                     let o = idx * 4;
-                    out_u8[o]     = ((sp[0] * inv_t + bp[0] * t).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    out_u8[o + 1] = ((sp[1] * inv_t + bp[1] * t).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    out_u8[o + 2] = ((sp[2] * inv_t + bp[2] * t).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    out_u8[o + 3] = ((sp[3] * inv_t + bp[3] * t).clamp(0.0, 1.0) * 255.0).round() as u8;
+                    out_u8[o]     = (safe_clamp_f32(sp[0] * inv_t + bp[0] * t, 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                    out_u8[o + 1] = (safe_clamp_f32(sp[1] * inv_t + bp[1] * t, 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                    out_u8[o + 2] = (safe_clamp_f32(sp[2] * inv_t + bp[2] * t, 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                    out_u8[o + 3] = (safe_clamp_f32(sp[3] * inv_t + bp[3] * t, 0.0, 1.0, 0.0) * 255.0).round() as u8;
                 }
             }
             let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
@@ -1960,8 +1960,8 @@ impl KastamonuEngine {
             "radiusX": f64::from(radius_x).max(8.0),
             "radiusY": f64::from(radius_y).max(8.0),
             "angle": f64::from(angle_deg),
-            "blur": f64::from(blur_px).clamp(1.0, 100.0),
-            "feather": f64::from(feather.clamp(0.05, 1.0))
+            "blur": safe_clamp_f64(f64::from(blur_px), 1.0, 100.0, 1.0),
+            "feather": f64::from(safe_clamp_f32(feather, 0.05, 1.0, 1.0))
         });
         execute_filter_cmd_with_target(&mut guard.session, all_layers, cmd, params, Some("Alan Derinliği"))?;
         guard.mark_full_dirty();
@@ -1992,12 +1992,12 @@ impl KastamonuEngine {
             all_layers,
             "filter.lensCorrection",
             json!({
-                "distortion": distortion.clamp(-100.0, 100.0) as f64,
-                "vignetteAmount": vignette_amount.clamp(-100.0, 100.0) as f64,
-                "redCyan": red_cyan.clamp(-100.0, 100.0) as f64,
-                "blueYellow": blue_yellow.clamp(-100.0, 100.0) as f64,
-                "vertical": vertical.clamp(-100.0, 100.0) as f64,
-                "horizontal": horizontal.clamp(-100.0, 100.0) as f64
+                "distortion": safe_clamp_f32(distortion, -100.0, 100.0, 0.0) as f64,
+                "vignetteAmount": safe_clamp_f32(vignette_amount, -100.0, 100.0, 0.0) as f64,
+                "redCyan": safe_clamp_f32(red_cyan, -100.0, 100.0, 0.0) as f64,
+                "blueYellow": safe_clamp_f32(blue_yellow, -100.0, 100.0, 0.0) as f64,
+                "vertical": safe_clamp_f32(vertical, -100.0, 100.0, 0.0) as f64,
+                "horizontal": safe_clamp_f32(horizontal, -100.0, 100.0, 0.0) as f64
             }),
             None,
         )?;
@@ -2026,12 +2026,12 @@ impl KastamonuEngine {
             all_layers,
             "filter.lensCorrection",
             json!({
-                "distortion": distortion.clamp(-100.0, 100.0) as f64,
-                "vignetteAmount": vignette_amount.clamp(-100.0, 100.0) as f64,
-                "redCyan": red_cyan.clamp(-100.0, 100.0) as f64,
-                "blueYellow": blue_yellow.clamp(-100.0, 100.0) as f64,
-                "vertical": vertical.clamp(-100.0, 100.0) as f64,
-                "horizontal": horizontal.clamp(-100.0, 100.0) as f64
+                "distortion": safe_clamp_f32(distortion, -100.0, 100.0, 0.0) as f64,
+                "vignetteAmount": safe_clamp_f32(vignette_amount, -100.0, 100.0, 0.0) as f64,
+                "redCyan": safe_clamp_f32(red_cyan, -100.0, 100.0, 0.0) as f64,
+                "blueYellow": safe_clamp_f32(blue_yellow, -100.0, 100.0, 0.0) as f64,
+                "vertical": safe_clamp_f32(vertical, -100.0, 100.0, 0.0) as f64,
+                "horizontal": safe_clamp_f32(horizontal, -100.0, 100.0, 0.0) as f64
             }),
             Some("Lens Düzeltme"),
         )?;
@@ -2062,9 +2062,9 @@ impl KastamonuEngine {
                 "edit.transform.warp",
                 json!({
                     "style": style,
-                    "bend": bend.clamp(-100.0, 100.0) as f64,
-                    "hDistort": h_distort.clamp(-100.0, 100.0) as f64,
-                    "vDistort": v_distort.clamp(-100.0, 100.0) as f64,
+                    "bend": safe_clamp_f32(bend, -100.0, 100.0, 0.0) as f64,
+                    "hDistort": safe_clamp_f32(h_distort, -100.0, 100.0, 0.0) as f64,
+                    "vDistort": safe_clamp_f32(v_distort, -100.0, 100.0, 0.0) as f64,
                     "vertical": vertical,
                     "interpolation": interpolation
                 }),
@@ -2093,9 +2093,9 @@ impl KastamonuEngine {
                 "edit.transform.warp",
                 json!({
                     "style": style,
-                    "bend": bend.clamp(-100.0, 100.0) as f64,
-                    "hDistort": h_distort.clamp(-100.0, 100.0) as f64,
-                    "vDistort": v_distort.clamp(-100.0, 100.0) as f64,
+                    "bend": safe_clamp_f32(bend, -100.0, 100.0, 0.0) as f64,
+                    "hDistort": safe_clamp_f32(h_distort, -100.0, 100.0, 0.0) as f64,
+                    "vDistort": safe_clamp_f32(v_distort, -100.0, 100.0, 0.0) as f64,
                     "vertical": vertical,
                     "interpolation": interpolation
                 }),
@@ -2116,7 +2116,7 @@ impl KastamonuEngine {
             .execute(
                 "image.detectFaces",
                 json!({
-                    "minScore": min_score.clamp(0.05, 0.99) as f64,
+                    "minScore": safe_clamp_f32(min_score, 0.05, 0.99, 0.05) as f64,
                     "sampleAllLayers": sample_all_layers
                 }),
             )
@@ -2148,10 +2148,10 @@ impl KastamonuEngine {
                 detail: "Geçerli yüz kutusu ve 5 anatomik nokta gerekli".into(),
             });
         }
-        let s_skin = (skin_smooth / 100.0).clamp(0.0, 1.0);
-        let s_eye = (eye_bright / 100.0).clamp(0.0, 1.0);
-        let s_teeth = (teeth_whiten / 100.0).clamp(0.0, 1.0);
-        let s_light = (face_light / 100.0).clamp(0.0, 1.0);
+        let s_skin = safe_clamp_f32(skin_smooth / 100.0, 0.0, 1.0, 0.0);
+        let s_eye = safe_clamp_f32(eye_bright / 100.0, 0.0, 1.0, 0.0);
+        let s_teeth = safe_clamp_f32(teeth_whiten / 100.0, 0.0, 1.0, 0.0);
+        let s_light = safe_clamp_f32(face_light / 100.0, 0.0, 1.0, 0.0);
 
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
@@ -2196,10 +2196,10 @@ impl KastamonuEngine {
                 detail: "Geçerli yüz kutusu ve 5 anatomik nokta gerekli".into(),
             });
         }
-        let s_skin = (skin_smooth / 100.0).clamp(0.0, 1.0);
-        let s_eye = (eye_bright / 100.0).clamp(0.0, 1.0);
-        let s_teeth = (teeth_whiten / 100.0).clamp(0.0, 1.0);
-        let s_light = (face_light / 100.0).clamp(0.0, 1.0);
+        let s_skin = safe_clamp_f32(skin_smooth / 100.0, 0.0, 1.0, 0.0);
+        let s_eye = safe_clamp_f32(eye_bright / 100.0, 0.0, 1.0, 0.0);
+        let s_teeth = safe_clamp_f32(teeth_whiten / 100.0, 0.0, 1.0, 0.0);
+        let s_light = safe_clamp_f32(face_light / 100.0, 0.0, 1.0, 0.0);
         if s_skin < 0.005 && s_eye < 0.005 && s_teeth < 0.005 && s_light < 0.005 {
             return Err(EngineError::InvalidParams {
                 detail: "En az bir portre ayarı (Cilt, Göz, Diş veya Yüz Işığı) 0'dan büyük olmalı".into(),
