@@ -1389,11 +1389,6 @@ internal object ToolRegistryV2 {
             val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
             s.resetTextProDefaults(docW)
             s.markTextStateCommitted()
-            vm.inspectActiveTextLayer { existing ->
-                if (existing != null) {
-                    s.applyInspectedTextStyle(existing, docW)
-                }
-            }
             s.activePanel = BottomPanel.TEXT_EDIT
         },
         StudioToolSpec(

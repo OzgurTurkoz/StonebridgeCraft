@@ -194,6 +194,7 @@ internal fun BoxScope.StudioCropTransformOverlays(
                                     val grabOffsetDocY = dy0 - handleDocY
                                     var pinchActive = false
                                     var prevDist = 0f
+                                    var prevAng = 0f
                                     var prevCentroid = Offset.Zero
 
                                     while (true) {
@@ -204,12 +205,15 @@ internal fun BoxScope.StudioCropTransformOverlays(
                                             val p0 = pressed[0].position
                                             val p1 = pressed[1].position
                                             val dist = kotlin.math.hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat().coerceAtLeast(1f)
+                                            val ang = kotlin.math.atan2((p1.y - p0.y).toDouble(), (p1.x - p0.x).toDouble()).toFloat()
                                             val centroid = Offset((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f)
                                             if (pinchActive && prevDist > 1f) {
                                                 val zf = (dist / prevDist).coerceIn(0.85f, 1.18f)
-                                                viewRef.applyExternalPinchPan(zf, centroid.x - prevCentroid.x, centroid.y - prevCentroid.y, centroid.x, centroid.y)
+                                                val dRot = kotlin.math.atan2(kotlin.math.sin((ang - prevAng).toDouble()), kotlin.math.cos((ang - prevAng).toDouble())).toFloat()
+                                                viewRef.applyExternalPinchPan(zf, centroid.x - prevCentroid.x, centroid.y - prevCentroid.y, centroid.x, centroid.y, dRot)
                                             }
                                             prevDist = dist
+                                            prevAng = ang
                                             prevCentroid = centroid
                                             pinchActive = true
                                             pressed.forEach { it.consume() }
@@ -558,7 +562,8 @@ internal fun BoxScope.StudioCropTransformOverlays(
                                             } else if (prevDist > 1f) {
                                                 val zf = (dist / prevDist).coerceIn(0.85f, 1.18f)
                                                 if (multiCameraMode) {
-                                                    view.applyExternalPinchPan(zf, mid.x - prevMid.x, mid.y - prevMid.y, mid.x, mid.y)
+                                                    val dRot = kotlin.math.atan2(kotlin.math.sin((ang - prevAngle).toDouble()), kotlin.math.cos((ang - prevAngle).toDouble())).toFloat()
+                                                    view.applyExternalPinchPan(zf, mid.x - prevMid.x, mid.y - prevMid.y, mid.x, mid.y, dRot)
                                                     s.cameraTick++
                                                 } else {
                                                     val curZ = view.getCurrentZoom().coerceAtLeast(0.05f)

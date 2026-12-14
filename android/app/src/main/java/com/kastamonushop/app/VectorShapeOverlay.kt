@@ -126,6 +126,7 @@ internal fun VectorShapeOverlay(
                                     var twoFingerMode = 0
                                     var suppressUntilAllUp = false
                                     var prevTwoDist = 1f
+                                    var prevTwoAng = 0f
                                     var prevMid = Offset.Zero
                                     var prevSingle = down.position
 
@@ -139,16 +140,20 @@ internal fun VectorShapeOverlay(
                                             val a1 = pressed[1].position
                                             val mid = Offset((a0.x + a1.x) * 0.5f, (a0.y + a1.y) * 0.5f)
                                             val dist = hypot((a1.x - a0.x).toDouble(), (a1.y - a0.y).toDouble()).toFloat().coerceAtLeast(1f)
+                                            val ang = atan2((a1.y - a0.y).toDouble(), (a1.x - a0.x).toDouble()).toFloat()
                                             if (twoFingerMode == 0) {
                                                 twoFingerMode = 2
                                                 prevTwoDist = dist
+                                                prevTwoAng = ang
                                                 prevMid = mid
                                             } else {
                                                 val dPan = mid - prevMid
                                                 val step = (dist / prevTwoDist.coerceAtLeast(16f)).coerceIn(0.88f, 1.14f)
-                                                viewRef.applyExternalPinchPan(step, dPan.x, dPan.y, mid.x, mid.y)
+                                                val dRot = atan2(sin((ang - prevTwoAng).toDouble()), cos((ang - prevTwoAng).toDouble())).toFloat()
+                                                viewRef.applyExternalPinchPan(step, dPan.x, dPan.y, mid.x, mid.y, dRot)
                                                 s.cameraTick++
                                                 prevTwoDist = dist
+                                                prevTwoAng = ang
                                                 prevMid = mid
                                             }
                                             pressed.forEach { it.consume() }
@@ -268,7 +273,6 @@ internal fun VectorShapeOverlay(
                                     val localY0 = relX0 * sinNeg + relY0 * cosNeg
                                     var startInside = grab >= 0 || (abs(localX0) <= screenHalfW && abs(localY0) <= screenHalfH)
 
-                                    val d0 = hypot(relX0.toDouble(), relY0.toDouble()).toFloat().coerceAtLeast(20f)
                                     val initAng = atan2(relY0.toDouble(), relX0.toDouble()).toFloat()
 
                                     val initBoundsEntry = uniffi.kastamonushop_ffi.LayerBoundsEntry(
@@ -307,6 +311,7 @@ internal fun VectorShapeOverlay(
                                     var initTwoH = initH
                                     var initTwoRot = initRotDeg
                                     var prevTwoDist = 1f
+                                    var prevTwoAng = 0f
                                     var prevMid = Offset.Zero
 
                                     fun commitShapeRect(cx: Float, cy: Float, w: Float, h: Float, rotDeg: Float) {
@@ -356,6 +361,7 @@ internal fun VectorShapeOverlay(
                                                 initTwoH = curH
                                                 initTwoRot = curRotDeg
                                                 prevTwoDist = dist
+                                                prevTwoAng = ang
                                                 prevMid = mid
                                                 shapeSmartGuides = emptyList()
                                             } else {
@@ -379,10 +385,12 @@ internal fun VectorShapeOverlay(
                                                     commitShapeRect(curCx, curCy, curW, curH, curRotDeg)
                                                 } else {
                                                     val step = (dist / prevTwoDist.coerceAtLeast(16f)).coerceIn(0.88f, 1.14f)
-                                                    viewRef.applyExternalPinchPan(step, dPan.x, dPan.y, mid.x, mid.y)
+                                                    val dRot = atan2(sin((ang - prevTwoAng).toDouble()), cos((ang - prevTwoAng).toDouble())).toFloat()
+                                                    viewRef.applyExternalPinchPan(step, dPan.x, dPan.y, mid.x, mid.y, dRot)
                                                     s.cameraTick++
                                                 }
                                                 prevTwoDist = dist
+                                                prevTwoAng = ang
                                                 prevMid = mid
                                             }
                                             pressed.forEach { it.consume() }
@@ -407,32 +415,31 @@ internal fun VectorShapeOverlay(
                                                 if (startInside) {
                                                     if (totalSingleMove >= 2f) {
                                                         when (grab) {
-                                                            in 0..3 -> {
-                                                                // 4 Amber Corners: zero-jump proportional scale (exact aspect ratio preserved)
-                                                                val dNow = hypot((ch.position.x - boxCx).toDouble(), (ch.position.y - boxCy).toDouble()).toFloat()
-                                                                val factor = (dNow / d0).coerceIn(0.10f, 5.0f)
-                                                                curW = (initW * factor).coerceIn(16f, docW * 2f)
-                                                                curH = (initH * factor).coerceIn(16f, docH * 2f)
-                                                                shapeSmartGuides = emptyList()
-                                                                commitShapeRect(curCx, curCy, curW, curH, curRotDeg)
-                                                            }
-                                                            5, 7 -> {
-                                                                // Right / Left Turquoise Handles: local-X independent stretch (zero shear)
+                                                            in 0..7 -> {
                                                                 val rx = ch.position.x - boxCx
                                                                 val ry = ch.position.y - boxCy
                                                                 val localXNow = rx * cosNeg - ry * sinNeg
-                                                                val factorX = (abs(localXNow) / abs(localX0).coerceAtLeast(20f)).coerceIn(0.10f, 5.0f)
-                                                                curW = (initW * factorX).coerceIn(16f, docW * 2f)
-                                                                shapeSmartGuides = emptyList()
-                                                                commitShapeRect(curCx, curCy, curW, curH, curRotDeg)
-                                                            }
-                                                            4, 6 -> {
-                                                                // Top / Bottom Turquoise Handles: local-Y independent stretch (zero shear)
-                                                                val rx = ch.position.x - boxCx
-                                                                val ry = ch.position.y - boxCy
                                                                 val localYNow = rx * sinNeg + ry * cosNeg
-                                                                val factorY = (abs(localYNow) / abs(localY0).coerceAtLeast(20f)).coerceIn(0.10f, 5.0f)
-                                                                curH = (initH * factorY).coerceIn(16f, docH * 2f)
+                                                                val next = computeShapeHandleDrag(
+                                                                    grab = grab,
+                                                                    localXNow = localXNow,
+                                                                    localYNow = localYNow,
+                                                                    localX0 = localX0,
+                                                                    localY0 = localY0,
+                                                                    initCx = initCx,
+                                                                    initCy = initCy,
+                                                                    initW = initW,
+                                                                    initH = initH,
+                                                                    initRotDeg = initRotDeg,
+                                                                    docW = docW,
+                                                                    docH = docH,
+                                                                    zoom = viewRef.getCurrentZoom(),
+                                                                    keepAspect = s.customShapeKeepAspect
+                                                                )
+                                                                curCx = next.cx
+                                                                curCy = next.cy
+                                                                curW = next.w
+                                                                curH = next.h
                                                                 shapeSmartGuides = emptyList()
                                                                 commitShapeRect(curCx, curCy, curW, curH, curRotDeg)
                                                             }
@@ -630,6 +637,99 @@ internal fun VectorShapeOverlay(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+    }
+}
+
+private data class ShapeHandleDragResult(
+    val cx: Float,
+    val cy: Float,
+    val w: Float,
+    val h: Float
+)
+
+private fun computeShapeHandleDrag(
+    grab: Int,
+    localXNow: Float,
+    localYNow: Float,
+    localX0: Float,
+    localY0: Float,
+    initCx: Float,
+    initCy: Float,
+    initW: Float,
+    initH: Float,
+    initRotDeg: Float,
+    docW: Float,
+    docH: Float,
+    zoom: Float,
+    keepAspect: Boolean
+): ShapeHandleDragResult {
+    val z = zoom.coerceAtLeast(0.05f)
+    val aspect = (initW / initH.coerceAtLeast(1f)).coerceIn(0.05f, 20f)
+    val rotRad = Math.toRadians(initRotDeg.toDouble()).toFloat()
+    val cosR = cos(rotRad)
+    val sinR = sin(rotRad)
+    return when (grab) {
+        5, 7 -> {
+            val sign = if (grab == 5) 1f else -1f
+            val deltaDocX = sign * (localXNow - localX0) / z
+            val rawW = (initW + deltaDocX).coerceIn(16f, docW * 2f)
+            if (keepAspect) {
+                val newH = (rawW / aspect).coerceIn(16f, docH * 2f)
+                val newW = (newH * aspect).coerceIn(16f, docW * 2f)
+                val shiftX = sign * (newW - initW) * 0.5f
+                ShapeHandleDragResult(initCx + shiftX * cosR, initCy + shiftX * sinR, newW, newH)
+            } else {
+                val shiftX = sign * (rawW - initW) * 0.5f
+                ShapeHandleDragResult(initCx + shiftX * cosR, initCy + shiftX * sinR, rawW, initH)
+            }
+        }
+        4, 6 -> {
+            val sign = if (grab == 6) 1f else -1f
+            val deltaDocY = sign * (localYNow - localY0) / z
+            val rawH = (initH + deltaDocY).coerceIn(16f, docH * 2f)
+            if (keepAspect) {
+                val newW = (rawH * aspect).coerceIn(16f, docW * 2f)
+                val newH = (newW / aspect).coerceIn(16f, docH * 2f)
+                val shiftY = sign * (newH - initH) * 0.5f
+                ShapeHandleDragResult(initCx - shiftY * sinR, initCy + shiftY * cosR, newW, newH)
+            } else {
+                val shiftY = sign * (rawH - initH) * 0.5f
+                ShapeHandleDragResult(initCx - shiftY * sinR, initCy + shiftY * cosR, initW, rawH)
+            }
+        }
+        else -> {
+            val signX = if (grab == 1 || grab == 2) 1f else -1f
+            val signY = if (grab == 2 || grab == 3) 1f else -1f
+            val dDocX = signX * (localXNow - localX0) / z
+            val dDocY = signY * (localYNow - localY0) / z
+            if (keepAspect) {
+                val diag = hypot(initW.toDouble(), initH.toDouble()).toFloat().coerceAtLeast(1f)
+                val proj = dDocX * (initW / diag) + dDocY * (initH / diag)
+                val scale = ((diag + proj).coerceAtLeast(16f)) / diag
+                var newW = (initW * scale).coerceIn(16f, docW * 2f)
+                val newH = (newW / aspect).coerceIn(16f, docH * 2f)
+                newW = (newH * aspect).coerceIn(16f, docW * 2f)
+                val shiftX = signX * (newW - initW) * 0.5f
+                val shiftY = signY * (newH - initH) * 0.5f
+                ShapeHandleDragResult(
+                    initCx + shiftX * cosR - shiftY * sinR,
+                    initCy + shiftX * sinR + shiftY * cosR,
+                    newW,
+                    newH
+                )
+            } else {
+                val newW = (initW + dDocX).coerceIn(16f, docW * 2f)
+                val newH = (initH + dDocY).coerceIn(16f, docH * 2f)
+                val shiftX = signX * (newW - initW) * 0.5f
+                val shiftY = signY * (newH - initH) * 0.5f
+                ShapeHandleDragResult(
+                    initCx + shiftX * cosR - shiftY * sinR,
+                    initCy + shiftX * sinR + shiftY * cosR,
+                    newW,
+                    newH
+                )
             }
         }
     }

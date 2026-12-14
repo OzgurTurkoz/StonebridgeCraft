@@ -178,6 +178,8 @@ internal fun BoxScope.StudioTextOverlay(
                                         val initRotDeg = s.textRotationDeg
                                         val initNormX = s.textNormX
                                         val initNormY = s.textNormY
+                                        val initBoxWidthNorm = s.textBoxWidthNorm
+                                        var pendingBoxWidthNorm = initBoxWidthNorm
 
                                         var prevSingle = firstDown.position
                                         var totalSingleMove = 0f
@@ -185,6 +187,7 @@ internal fun BoxScope.StudioTextOverlay(
                                         var initTwoDist = 1f
                                         var initTwoAng = 0f
                                         var prevDist = 1f
+                                        var prevTwoAng = 0f
                                         var prevMid = Offset.Zero
                                         var gpuHiddenStarted = false
                                         var committedChange = false
@@ -231,10 +234,17 @@ internal fun BoxScope.StudioTextOverlay(
                                                                 committedChange = true
                                                             }
                                                         } else if (grab == 5 || grab == 7) {
-                                                            val nextH = (initHScale * liveTextScaleX).coerceIn(10f, 1000f)
-                                                            if (kotlin.math.abs(nextH - initHScale) > 0.05f) {
-                                                                s.textHScale = nextH
-                                                                committedChange = true
+                                                            if (initBoxWidthNorm >= 0.05f) {
+                                                                if (kotlin.math.abs(pendingBoxWidthNorm - initBoxWidthNorm) > 0.002f) {
+                                                                    s.textBoxWidthNorm = pendingBoxWidthNorm
+                                                                    committedChange = true
+                                                                }
+                                                            } else {
+                                                                val nextH = (initHScale * liveTextScaleX).coerceIn(10f, 1000f)
+                                                                if (kotlin.math.abs(nextH - initHScale) > 0.05f) {
+                                                                    s.textHScale = nextH
+                                                                    committedChange = true
+                                                                }
                                                             }
                                                         } else if (grab == 4 || grab == 6) {
                                                             val nextV = (initVScale * liveTextScaleY).coerceIn(10f, 1000f)
@@ -271,6 +281,7 @@ internal fun BoxScope.StudioTextOverlay(
                                                         initTwoDist = dist.coerceAtLeast(24f)
                                                         initTwoAng = angle
                                                         prevDist = dist
+                                                        prevTwoAng = angle
                                                         prevMid = mid
                                                         if (twoFingerMode == 1) startGpuGestureIfNeeded()
                                                     } else {
@@ -302,12 +313,14 @@ internal fun BoxScope.StudioTextOverlay(
                                                             liveTextRotDelta = dAng
                                                         } else {
                                                             val scaleStep = (dist / prevDist.coerceAtLeast(1f)).coerceIn(0.82f, 1.22f)
+                                                            val dRot = kotlin.math.atan2(kotlin.math.sin((angle - prevTwoAng).toDouble()), kotlin.math.cos((angle - prevTwoAng).toDouble())).toFloat()
                                                             s.textSnapX = false
                                                             s.textSnapY = false
-                                                            viewRef.applyExternalPinchPan(scaleStep, dPan.x, dPan.y, mid.x, mid.y)
+                                                            viewRef.applyExternalPinchPan(scaleStep, dPan.x, dPan.y, mid.x, mid.y, dRot)
                                                             s.cameraTick++
                                                         }
                                                         prevDist = dist
+                                                        prevTwoAng = angle
                                                         prevMid = mid
                                                     }
                                                     pressed.forEach { it.consume() }
@@ -334,10 +347,21 @@ internal fun BoxScope.StudioTextOverlay(
                                                                     liveTextScaleY = f
                                                                 }
                                                                 5, 7 -> {
-                                                                    // Right/Left green handles: 1:1 horizontal stretch (10%..1000%)
-                                                                    val dX = if (grab == 5) (localXNow - localX0) else (localX0 - localXNow)
-                                                                    liveTextScaleX = ((hitHalfW + dX).coerceAtLeast(14f) / hitHalfW)
-                                                                        .coerceIn(10f / initHScale, 1000f / initHScale)
+                                                                    if (initBoxWidthNorm >= 0.05f) {
+                                                                        // Paragraf Kutusu: yatay sündürme yok, 1:1 kutu genişliği reflow
+                                                                        val zNow = viewRef.getCurrentZoom().coerceAtLeast(0.05f)
+                                                                        val sign = if (grab == 5) 1f else -1f
+                                                                        val deltaDocW = sign * (localXNow - localX0) / zNow
+                                                                        val minNorm = ((s.textSizePx * 2.5f) / docW).coerceIn(0.12f, 0.90f)
+                                                                        pendingBoxWidthNorm = ((initBoxWidthNorm * docW + 2f * deltaDocW) / docW).coerceIn(minNorm, 0.98f)
+                                                                        liveTextScaleX = 1f
+                                                                        liveTextScaleY = 1f
+                                                                    } else {
+                                                                        // Nokta Metni: 1:1 horizontal stretch (10%..1000%)
+                                                                        val dX = if (grab == 5) (localXNow - localX0) else (localX0 - localXNow)
+                                                                        liveTextScaleX = ((hitHalfW + dX).coerceAtLeast(14f) / hitHalfW)
+                                                                            .coerceIn(10f / initHScale, 1000f / initHScale)
+                                                                    }
                                                                 }
                                                                 4, 6 -> {
                                                                     // Top/Bottom green handles: 1:1 vertical stretch (10%..1000%)

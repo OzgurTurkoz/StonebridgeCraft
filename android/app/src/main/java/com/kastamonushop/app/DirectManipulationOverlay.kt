@@ -242,6 +242,7 @@ internal fun DirectManipulationOverlay(
     onCommitTransform: () -> Unit,
     onResetTransform: () -> Unit,
     onEdit: () -> Unit,
+    onEditText: (() -> Unit)? = null,
     onFlipHorizontal: () -> Unit,
     onDuplicate: () -> Unit,
     onToggleLock: () -> Unit,
@@ -435,6 +436,7 @@ internal fun DirectManipulationOverlay(
                             var initTwoScaleY = initScaleY
                             var initTwoRot = initRot
                             var prevTwoDist = 1f
+                            var prevTwoAng = 0f
                             var prevMid = Offset.Zero
 
                             fun ensureGestureStarted() {
@@ -487,6 +489,7 @@ internal fun DirectManipulationOverlay(
                                         initTwoScaleY = curScaleYPct
                                         initTwoRot = curRotDeg
                                         prevTwoDist = dist
+                                        prevTwoAng = ang
                                         prevMid = mid
                                     } else {
                                         val dPan = mid - prevMid
@@ -512,10 +515,12 @@ internal fun DirectManipulationOverlay(
                                             onGestureUpdate(curDx, curDy, curScaleXPct, curScaleYPct, curRotDeg, emptyList())
                                         } else {
                                             val step = (dist / prevTwoDist.coerceAtLeast(16f)).coerceIn(0.88f, 1.14f)
-                                            canvasView.applyExternalPinchPan(step, dPan.x, dPan.y, mid.x, mid.y)
+                                            val dRot = atan2(sin((ang - prevTwoAng).toDouble()), cos((ang - prevTwoAng).toDouble())).toFloat()
+                                            canvasView.applyExternalPinchPan(step, dPan.x, dPan.y, mid.x, mid.y, dRot)
                                             onCameraChanged()
                                         }
                                         prevTwoDist = dist
+                                        prevTwoAng = ang
                                         prevMid = mid
                                     }
                                     pressed.forEach { it.consume() }
@@ -796,10 +801,18 @@ internal fun DirectManipulationOverlay(
                             onClick = onResetTransform
                         )
                     }
+                    if (isTextLayer && onEditText != null) {
+                        FloatingContextActionButton(
+                            icon = Icons.Default.Edit,
+                            label = "Metni Düzenle",
+                            tint = StudioDesignTokens.Accent,
+                            onClick = onEditText
+                        )
+                    }
                     FloatingContextActionButton(
-                        icon = if (isTextLayer) Icons.Default.Edit else Icons.Default.OpenWith,
-                        label = if (isTextLayer) "Yazı" else "Dönüştür",
-                        tint = if (hasPendingTransform) StudioDesignTokens.TextPrimary else StudioDesignTokens.Accent,
+                        icon = Icons.Default.OpenWith,
+                        label = "Dönüştür",
+                        tint = if (hasPendingTransform || (isTextLayer && onEditText != null)) StudioDesignTokens.TextPrimary else StudioDesignTokens.Accent,
                         onClick = onEdit
                     )
                     FloatingContextActionButton(
@@ -849,9 +862,10 @@ private fun FloatingContextActionButton(
 ) {
     Row(
         modifier = Modifier
+            .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(StudioDesignTokens.RadiusPill))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {

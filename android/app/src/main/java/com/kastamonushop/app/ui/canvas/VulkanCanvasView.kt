@@ -206,6 +206,8 @@ class VulkanCanvasView(
         panY = (topInsetPx - bottomInsetPx) * 0.5f
         zoom = fitZoom.coerceIn(0.05f, 16f)
         rotationRad = (turns * (PI / 2.0)).toFloat()
+        rawRotationRad = rotationRad
+        wasRotSnapped = true
         NativeSurfaceBridge.nativeSetCamera(panX, panY, zoom, rotationRad)
         NativeSurfaceBridge.nativeRenderFrame()
         onCameraChanged()
@@ -252,12 +254,31 @@ class VulkanCanvasView(
         panY = panY.coerceIn(-halfH, halfH)
     }
 
+    private fun applyRotationStep(stepAngleRad: Float): Float {
+        if (!stepAngleRad.isFinite() || stepAngleRad == 0f || isCameraLocked()) return 0f
+        val step = wrapAngleRad(stepAngleRad).coerceIn(-0.45f, 0.45f)
+        rawRotationRad = wrapAngleRad(rawRotationRad + step)
+        val halfPi = (Math.PI * 0.5).toFloat()
+        val nearestRight = kotlin.math.round(rawRotationRad / halfPi) * halfPi
+        val snapThresh = Math.toRadians(4.0).toFloat()
+        val isSnappedNow = abs(wrapAngleRad(rawRotationRad - nearestRight)) < snapThresh
+        if (isSnappedNow && !wasRotSnapped) {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        wasRotSnapped = isSnappedNow
+        val targetRot = if (isSnappedNow) nearestRight else rawRotationRad
+        val dRot = wrapAngleRad(targetRot - rotationRad)
+        rotationRad = targetRot
+        return dRot
+    }
+
     fun applyExternalPinchPan(
         zoomFactor: Float,
         panDx: Float,
         panDy: Float,
         focusX: Float = width * 0.5f,
-        focusY: Float = height * 0.5f
+        focusY: Float = height * 0.5f,
+        rotationDeltaRad: Float = 0f
     ) {
         val oldZoom = zoom.coerceAtLeast(0.05f)
         val cx = width * 0.5f
@@ -267,11 +288,17 @@ class VulkanCanvasView(
         val minZ = (fit * 0.45f).coerceIn(0.08f, 0.85f)
         val newZoom = (oldZoom * zoomFactor).coerceIn(minZ, 24f)
         val ratio = newZoom / oldZoom
-        // Keep the document pixel under (prevFocusX, prevFocusY) pinned under (focusX, focusY) with ZERO double-pan
+        val safeRotDelta = if (rotationDeltaRad.isFinite()) rotationDeltaRad else 0f
+        val dRot = if (safeRotDelta != 0f) applyRotationStep(safeRotDelta) else 0f
+        // SE(2) x R+ focal-point preservation (zoom + rotation + pan with zero double-pan)
         val prevFocusX = focusX - panDx
         val prevFocusY = focusY - panDy
-        panX = (focusX - cx) - ((prevFocusX - cx) - panX) * ratio
-        panY = (focusY - cy) - ((prevFocusY - cy) - panY) * ratio
+        val vx = (prevFocusX - cx) - panX
+        val vy = (prevFocusY - cy) - panY
+        val cR = cos(dRot)
+        val sR = sin(dRot)
+        panX = (focusX - cx) - (vx * cR - vy * sR) * ratio
+        panY = (focusY - cy) - (vx * sR + vy * cR) * ratio
         zoom = newZoom
         clampCameraBounds()
         NativeSurfaceBridge.nativeSetCamera(panX, panY, zoom, rotationRad)
@@ -461,24 +488,10 @@ class VulkanCanvasView(
                             rotUnlocked = true
                             rawRotationRad = rotationRad
                         }
-                        var dRot = 0f
-                        if (!camLocked && rotUnlocked) {
-                            rawRotationRad = wrapAngleRad(rawRotationRad + stepAngle)
-                            val halfPi = (Math.PI * 0.5).toFloat()
-                            val nearestRight = (kotlin.math.round(rawRotationRad / halfPi) * halfPi)
-                            val snapThresh = Math.toRadians(4.0).toFloat()
-                            val isSnappedNow = abs(wrapAngleRad(rawRotationRad - nearestRight)) < snapThresh
-                            if (isSnappedNow && !wasRotSnapped) {
-                                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            }
-                            wasRotSnapped = isSnappedNow
-                            val targetRot = if (isSnappedNow) {
-                                nearestRight
-                            } else {
-                                rawRotationRad
-                            }
-                            dRot = wrapAngleRad(targetRot - rotationRad)
-                            rotationRad = targetRot
+                        val dRot = if (!camLocked && rotUnlocked) {
+                            applyRotationStep(stepAngle)
+                        } else {
+                            0f
                         }
 
                         // Focal-point zoom + rotation around previous midpoint -> current midpoint (ZERO double-pan)

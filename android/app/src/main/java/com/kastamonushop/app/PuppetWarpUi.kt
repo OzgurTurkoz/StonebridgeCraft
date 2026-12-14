@@ -101,7 +101,7 @@ internal fun PuppetWarpCanvasOverlay(
     onDeletePin: (Int) -> Unit,
     onMovePin: (Int, Float, Float) -> Unit,
     onRestorePins: (List<PuppetPinPoint>) -> Unit,
-    onPinchPan: (Float, Float, Float, Float, Float) -> Unit
+    onPinchPan: (Float, Float, Float, Float, Float, Float) -> Unit
 ) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val hitRadiusPx = with(density) { 38.dp.toPx() }
@@ -197,6 +197,7 @@ internal fun PuppetWarpCanvasOverlay(
                         var didDragPin = false
                         var prevMid: Offset? = null
                         var prevDist = 0f
+                        var prevAng = 0f
 
                         while (true) {
                             val ev = awaitPointerEvent()
@@ -214,11 +215,14 @@ internal fun PuppetWarpCanvasOverlay(
                                 val p1 = active[1].position
                                 val mid = Offset((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f)
                                 val dist = hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat().coerceAtLeast(1f)
+                                val ang = kotlin.math.atan2((p1.y - p0.y).toDouble(), (p1.x - p0.x).toDouble()).toFloat()
                                 if (prevMid != null && prevDist > 1f) {
-                                    curOnPinch(mid.x - prevMid!!.x, mid.y - prevMid!!.y, dist / prevDist, mid.x, mid.y)
+                                    val dRot = kotlin.math.atan2(kotlin.math.sin((ang - prevAng).toDouble()), kotlin.math.cos((ang - prevAng).toDouble())).toFloat()
+                                    curOnPinch(mid.x - prevMid!!.x, mid.y - prevMid!!.y, dist / prevDist, mid.x, mid.y, dRot)
                                 }
                                 prevMid = mid
                                 prevDist = dist
+                                prevAng = ang
                                 active.forEach { it.consume() }
                             } else if (!wasMultiTouch) {
                                 val ch = active[0]

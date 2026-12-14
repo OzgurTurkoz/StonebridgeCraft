@@ -980,8 +980,8 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                     s.puppetPins = prev
                     if (prev.isEmpty()) vm.resetProxyPreview() else vm.updateProxyPuppetWarp(prev, s.puppetMode, s.puppetDensity, s.puppetExpansion)
                 },
-                onPinchPan = { dPanX, dPanY, zoomScale, cx, cy ->
-                    s.canvasViewRef?.applyExternalPinchPan(zoomScale, dPanX, dPanY)
+                onPinchPan = { dPanX, dPanY, zoomScale, cx, cy, dRotRad ->
+                    s.canvasViewRef?.applyExternalPinchPan(zoomScale, dPanX, dPanY, cx, cy, dRotRad)
                     s.cameraTick++
                 }
             )
@@ -1001,6 +1001,7 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                                 var singleStrokeActive = false
                                 var pinchActive = false
                                 var prevDist = 0f
+                                var prevAng = 0f
                                 var prevCentroid = Offset.Zero
                                 val downPos = firstDown.position
 
@@ -1023,12 +1024,15 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                                         val p0 = pressed[0].position
                                         val p1 = pressed[1].position
                                         val dist = kotlin.math.hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat().coerceAtLeast(1f)
+                                        val ang = kotlin.math.atan2((p1.y - p0.y).toDouble(), (p1.x - p0.x).toDouble()).toFloat()
                                         val centroid = Offset((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f)
                                         if (pinchActive && prevDist > 1f) {
                                             val zf = (dist / prevDist).coerceIn(0.85f, 1.18f)
-                                            viewRef.applyExternalPinchPan(zf, centroid.x - prevCentroid.x, centroid.y - prevCentroid.y, centroid.x, centroid.y)
+                                            val dRot = kotlin.math.atan2(kotlin.math.sin((ang - prevAng).toDouble()), kotlin.math.cos((ang - prevAng).toDouble())).toFloat()
+                                            viewRef.applyExternalPinchPan(zf, centroid.x - prevCentroid.x, centroid.y - prevCentroid.y, centroid.x, centroid.y, dRot)
                                         }
                                         prevDist = dist
+                                        prevAng = ang
                                         prevCentroid = centroid
                                         pinchActive = true
                                         pressed.forEach { it.consume() }

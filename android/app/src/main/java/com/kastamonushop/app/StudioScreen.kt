@@ -1180,34 +1180,36 @@ fun StonebridgeStudioScreen(
                 dragPreviewBitmap = if (isActiveLayerVisible) directPreviewPair?.second else null,
                 smartGuides = directSmartGuides,
                 showFloatingBar = !s.showToolPopover && !s.showLayers,
-                isTextLayer = directSelectedBounds.layerKind == "text",
+                isTextLayer = directSelectedBounds.layerKind == "text" || directSelectedLayerSummary.isText,
                 isLocked = directSelectedLayerSummary.locked,
                 canDelete = state.layers.size > 1,
                 onCommitTransform = { commitPendingDirectTransform() },
                 onResetTransform = { resetPendingDirectTransform() },
                 onEdit = {
+                    commitPendingDirectTransform {
+                        directSelectedLayerId = null
+                        s.resetTransformPro()
+                        vm.beginProxyPreview()
+                        vm.loadActiveLayerPreview(hideOriginal = false)
+                        s.activePanel = BottomPanel.LAYER_TRANSFORM
+                    }
+                },
+                onEditText = {
                     val b = directSelectedBounds
                     commitPendingDirectTransform {
                         directSelectedLayerId = null
-                        if (b.layerKind == "text") {
-                            val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
-                            vm.ensureStudioFontsLoaded(context)
-                            vm.beginProxyPreview()
-                            vm.inspectActiveTextLayer { style ->
-                                if (style != null) {
-                                    s.applyInspectedTextStyle(style, docW)
-                                } else {
-                                    s.resetTextProDefaults(docW)
-                                    s.textEditLayerId = b.layerId
-                                    s.markTextStateCommitted()
-                                }
-                                s.activePanel = BottomPanel.TEXT_EDIT
+                        val docW = (state.docInfo?.width?.toInt() ?: 2048).toFloat()
+                        vm.ensureStudioFontsLoaded(context)
+                        vm.beginProxyPreview()
+                        vm.inspectActiveTextLayer { style ->
+                            if (style != null) {
+                                s.applyInspectedTextStyle(style, docW)
+                            } else {
+                                s.resetTextProDefaults(docW)
+                                s.textEditLayerId = b.layerId
+                                s.markTextStateCommitted()
                             }
-                        } else {
-                            s.resetTransformPro()
-                            vm.beginProxyPreview()
-                            vm.loadActiveLayerPreview(hideOriginal = false)
-                            s.activePanel = BottomPanel.LAYER_TRANSFORM
+                            s.activePanel = BottomPanel.TEXT_EDIT
                         }
                     }
                 },

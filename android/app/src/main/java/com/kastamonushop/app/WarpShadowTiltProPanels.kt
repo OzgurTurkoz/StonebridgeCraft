@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -716,7 +717,8 @@ internal fun MeshWarpGridOverlay(
                             val z = ev.calculateZoom()
                             val pan = ev.calculatePan()
                             val c = ev.calculateCentroid()
-                            canvasView.applyExternalPinchPan(z, pan.x, pan.y, c.x, c.y)
+                            val rotRad = Math.toRadians(ev.calculateRotation().toDouble()).toFloat()
+                            canvasView.applyExternalPinchPan(z, pan.x, pan.y, c.x, c.y, rotRad)
                             ev.changes.forEach { it.consume() }
                         } else if (grabbed >= 0) {
                             val ch = pressed.first()
@@ -812,7 +814,8 @@ internal fun BlurFocusHandleOverlay(
                             val z = ev.calculateZoom()
                             val pan = ev.calculatePan()
                             val c = ev.calculateCentroid()
-                            canvasView.applyExternalPinchPan(z, pan.x, pan.y, c.x, c.y)
+                            val rotRad = Math.toRadians(ev.calculateRotation().toDouble()).toFloat()
+                            canvasView.applyExternalPinchPan(z, pan.x, pan.y, c.x, c.y, rotRad)
                             ev.changes.forEach { it.consume() }
                         } else if (grabMode == 1) {
                             val ch = pressed.first(); ch.consume()

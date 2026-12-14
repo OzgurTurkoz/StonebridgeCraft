@@ -1619,3 +1619,87 @@ fn test_v310_new_document_and_photo_open_start_unlocked() {
     assert!(!layers_photo[0].lock_position, "open_rgba_bytes layer 0 lock_position must be false");
     assert!(!layers_photo[0].lock_pixels, "open_rgba_bytes layer 0 lock_pixels must be false");
 }
+
+#[test]
+fn test_v352_paragraph_box_min_width_clamp_and_undo() {
+    let eng = test_engine();
+    eng.new_document("v352_pbox.png".into(), 512, 512).unwrap();
+    let before_px = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+            .px
+            .clone()
+    };
+
+    let mut extras = TextProExtras::default();
+    extras.box_width_norm = 0.05;
+
+    eng.add_or_edit_text_layer(
+        None,
+        "StonebridgeCraft Paragraf".into(),
+        256.0,
+        200.0,
+        96.0,
+        "#FFFFFF".into(),
+        "center".into(),
+        "".into(),
+        true,
+        false,
+        false,
+        false,
+        "normal".into(),
+        100.0,
+        100.0,
+        0.0,
+        1.2,
+        false,
+        "none".into(),
+        0.0,
+        0.0,
+        0.0,
+    )
+    .unwrap();
+    eng.apply_text_pro_extras("#FFFFFF".into(), extras).unwrap();
+
+    let active_id = eng
+        .get_layers()
+        .unwrap()
+        .into_iter()
+        .find(|l| l.is_active)
+        .expect("active text layer")
+        .id;
+    let box_w = {
+        let g = eng.core.lock();
+        let doc = g.active_document().unwrap();
+        let layer = doc.layer(LayerId(active_id)).unwrap();
+        match &layer.content {
+            LayerContent::Text(t) => match t.shape {
+                photocraft_doc::text::TextShape::Box { width, .. } => width,
+                _ => panic!("expected TextShape::Box for box_width_norm = 0.05"),
+            },
+            _ => panic!("expected active text layer"),
+        }
+    };
+    assert!(
+        box_w >= 96.0 * 2.5 - 1e-3,
+        "paragraph box width ({box_w}) must be >= base_size_pt * 2.5 (240.0)"
+    );
+
+    let after_px = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+            .px
+            .clone()
+    };
+    assert_ne!(after_px, before_px, "paragraph box text must render visible pixels");
+
+    eng.undo().expect("undo apply_text_pro_extras");
+    eng.undo().expect("undo add_or_edit_text_layer");
+    let undone_px = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.active_document().unwrap().as_ref())
+            .px
+            .clone()
+    };
+    assert_eq!(undone_px, before_px, "undo must restore original document pixels");
+}

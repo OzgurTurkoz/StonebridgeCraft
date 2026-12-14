@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -481,7 +482,8 @@ internal fun QuadPerspectiveOverlay(
                             val pan = event.calculatePan()
                             val centroid = event.calculateCentroid(useCurrent = true)
                             if (centroid != Offset.Unspecified) {
-                                canvasView.applyExternalPinchPan(zoom, pan.x, pan.y, centroid.x, centroid.y)
+                                val rotRad = Math.toRadians(event.calculateRotation().toDouble()).toFloat()
+                                canvasView.applyExternalPinchPan(zoom, pan.x, pan.y, centroid.x, centroid.y, rotRad)
                             }
                             event.changes.forEach { it.consume() }
                             continue

@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -556,7 +557,8 @@ internal fun VectorNodeOverlay(
                             val zoom = ev.calculateZoom()
                             val pan = ev.calculatePan()
                             val centroid = ev.calculateCentroid(useCurrent = true)
-                            cv.applyExternalPinchPan(zoom, pan.x, pan.y, centroid.x, centroid.y)
+                            val rotRad = Math.toRadians(ev.calculateRotation().toDouble()).toFloat()
+                            cv.applyExternalPinchPan(zoom, pan.x, pan.y, centroid.x, centroid.y, rotRad)
                             ev.changes.forEach { it.consume() }
                         } else if (draggingIdx >= 0) {
                             val ch = pressed.first()

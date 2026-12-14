@@ -109,14 +109,19 @@ pub(super) fn apply_text_paragraph_and_runs_locked(
     let sc = scale.max(0.05);
     // 1. Real upstream Paragraph Box when box_width_norm >= 0.05, or revert Box -> Point when < 0.05
     if extras.box_width_norm >= 0.05 {
-        let box_w = (doc_w * extras.box_width_norm.clamp(0.05, 0.98)).max(24.0);
-        let box_h = (doc_h * 0.85).max(48.0);
+        let dpi = session.active().map(|ds| ds.doc().resolution_dpi.max(1.0)).unwrap_or(72.0);
+        let glyph_px = (base_size_pt * dpi / 72.0).max(base_size_pt);
+        let box_w = (doc_w * extras.box_width_norm.clamp(0.05, 0.98))
+            .max(glyph_px * 2.5)
+            .max(32.0)
+            .min(doc_w);
+        let box_h = (doc_h * 0.85).max(glyph_px * 2.0).min(doc_h);
         let bx = match align {
             "left" | "justify" => anchor_x,
             "right" | "justifyRight" => anchor_x - box_w,
             _ => anchor_x - box_w * 0.5,
         };
-        let by = (anchor_y - base_size_pt * 1.1).max(0.0);
+        let by = (anchor_y - glyph_px * 1.1).clamp(0.0, (doc_h - glyph_px * 1.5).max(0.0));
         session
             .execute(
                 "type.edit",
