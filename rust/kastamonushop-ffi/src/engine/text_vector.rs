@@ -107,21 +107,42 @@ pub(super) fn apply_text_paragraph_and_runs_locked(
     extras: &TextProExtras,
 ) -> Result<(), EngineError> {
     let sc = scale.max(0.05);
+    let safe_doc_w = if doc_w.is_finite() && doc_w > 0.0 {
+        doc_w
+    } else {
+        return Err(EngineError::InvalidParams { detail: "Geçersiz belge genişliği".into() });
+    };
+    let safe_doc_h = if doc_h.is_finite() && doc_h > 0.0 {
+        doc_h
+    } else {
+        return Err(EngineError::InvalidParams { detail: "Geçersiz belge yüksekliği".into() });
+    };
+    let safe_ax = if anchor_x.is_finite() { anchor_x } else { safe_doc_w * 0.5 };
+    let safe_ay = if anchor_y.is_finite() { anchor_y } else { safe_doc_h * 0.5 };
+    let safe_pt = if base_size_pt.is_finite() && base_size_pt > 0.0 { base_size_pt } else { 32.0 };
+    let safe_norm = if extras.box_width_norm.is_finite() { extras.box_width_norm } else { 0.0 };
+
     // 1. Real upstream Paragraph Box when box_width_norm >= 0.05, or revert Box -> Point when < 0.05
-    if extras.box_width_norm >= 0.05 {
-        let dpi = session.active().map(|ds| ds.doc().resolution_dpi.max(1.0)).unwrap_or(72.0);
-        let glyph_px = (base_size_pt * dpi / 72.0).max(base_size_pt);
-        let box_w = (doc_w * extras.box_width_norm.clamp(0.05, 0.98))
+    if safe_norm >= 0.05 {
+        let dpi = session
+            .active()
+            .map(|ds| {
+                let d = ds.doc().resolution_dpi;
+                if d.is_finite() && d >= 1.0 { d } else { 72.0 }
+            })
+            .unwrap_or(72.0);
+        let glyph_px = (safe_pt * dpi / 72.0).max(safe_pt);
+        let box_w = (safe_doc_w * safe_norm.clamp(0.05, 0.98))
             .max(glyph_px * 2.5)
             .max(32.0)
-            .min(doc_w);
-        let box_h = (doc_h * 0.85).max(glyph_px * 2.0).min(doc_h);
+            .min(safe_doc_w);
+        let box_h = (safe_doc_h * 0.85).max(glyph_px * 2.0).min(safe_doc_h);
         let bx = match align {
-            "left" | "justify" => anchor_x,
-            "right" | "justifyRight" => anchor_x - box_w,
-            _ => anchor_x - box_w * 0.5,
+            "left" | "justify" => safe_ax,
+            "right" | "justifyRight" => safe_ax - box_w,
+            _ => safe_ax - box_w * 0.5,
         };
-        let by = (anchor_y - glyph_px * 1.1).clamp(0.0, (doc_h - glyph_px * 1.5).max(0.0));
+        let by = (safe_ay - glyph_px * 1.1).clamp(0.0, (safe_doc_h - glyph_px * 1.5).max(0.0));
         session
             .execute(
                 "type.edit",

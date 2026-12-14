@@ -1693,6 +1693,22 @@ fn test_v352_paragraph_box_min_width_clamp_and_undo() {
     };
     assert_ne!(after_px, before_px, "paragraph box text must render visible pixels");
 
+    // NaN box_width_norm must safely fall back to 0.0 (Point text) without panic or invalid JSON
+    let mut nan_extras = TextProExtras::default();
+    nan_extras.box_width_norm = f32::NAN;
+    eng.apply_text_pro_extras("#FFFFFF".into(), nan_extras)
+        .expect("NaN box_width_norm must fall back cleanly");
+    {
+        let g = eng.core.lock();
+        let doc = g.active_document().unwrap();
+        let layer = doc.layer(LayerId(active_id)).unwrap();
+        assert!(
+            matches!(&layer.content, LayerContent::Text(t) if matches!(t.shape, photocraft_doc::text::TextShape::Point)),
+            "NaN box_width_norm must revert TextShape::Box to Point text"
+        );
+    }
+    eng.undo().expect("undo nan fallback");
+
     eng.undo().expect("undo apply_text_pro_extras");
     eng.undo().expect("undo add_or_edit_text_layer");
     let undone_px = {

@@ -1028,7 +1028,7 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                                         val centroid = Offset((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f)
                                         if (pinchActive && prevDist > 1f) {
                                             val zf = (dist / prevDist).coerceIn(0.85f, 1.18f)
-                                            val dRot = kotlin.math.atan2(kotlin.math.sin((ang - prevAng).toDouble()), kotlin.math.cos((ang - prevAng).toDouble())).toFloat()
+                                            val dRot = ang - prevAng
                                             viewRef.applyExternalPinchPan(zf, centroid.x - prevCentroid.x, centroid.y - prevCentroid.y, centroid.x, centroid.y, dRot)
                                         }
                                         prevDist = dist

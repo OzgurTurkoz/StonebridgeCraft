@@ -149,7 +149,7 @@ internal fun VectorShapeOverlay(
                                             } else {
                                                 val dPan = mid - prevMid
                                                 val step = (dist / prevTwoDist.coerceAtLeast(16f)).coerceIn(0.88f, 1.14f)
-                                                val dRot = atan2(sin((ang - prevTwoAng).toDouble()), cos((ang - prevTwoAng).toDouble())).toFloat()
+                                                val dRot = ang - prevTwoAng
                                                 viewRef.applyExternalPinchPan(step, dPan.x, dPan.y, mid.x, mid.y, dRot)
                                                 s.cameraTick++
                                                 prevTwoDist = dist
@@ -385,7 +385,7 @@ internal fun VectorShapeOverlay(
                                                     commitShapeRect(curCx, curCy, curW, curH, curRotDeg)
                                                 } else {
                                                     val step = (dist / prevTwoDist.coerceAtLeast(16f)).coerceIn(0.88f, 1.14f)
-                                                    val dRot = atan2(sin((ang - prevTwoAng).toDouble()), cos((ang - prevTwoAng).toDouble())).toFloat()
+                                                    val dRot = ang - prevTwoAng
                                                     viewRef.applyExternalPinchPan(step, dPan.x, dPan.y, mid.x, mid.y, dRot)
                                                     s.cameraTick++
                                                 }

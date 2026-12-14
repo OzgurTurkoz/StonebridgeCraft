@@ -101,6 +101,8 @@ internal fun BoxScope.StudioTextOverlay(
                 var liveTextScaleX by remember { mutableFloatStateOf(1f) }
                 var liveTextScaleY by remember { mutableFloatStateOf(1f) }
                 var liveTextRotDelta by remember { mutableFloatStateOf(0f) }
+                var liveBoxWidthNorm by remember { mutableStateOf<Float?>(null) }
+                var liveBoxInitNorm by remember { mutableFloatStateOf(0f) }
 
                 Box(
                     modifier = Modifier
@@ -267,6 +269,7 @@ internal fun BoxScope.StudioTextOverlay(
                                                             s.textSelectionEnd = charIdx
                                                         }
                                                     }
+                                                    liveBoxWidthNorm = null
                                                     break
                                                 }
                                                 if (pressed.size >= 2) {
@@ -313,7 +316,7 @@ internal fun BoxScope.StudioTextOverlay(
                                                             liveTextRotDelta = dAng
                                                         } else {
                                                             val scaleStep = (dist / prevDist.coerceAtLeast(1f)).coerceIn(0.82f, 1.22f)
-                                                            val dRot = kotlin.math.atan2(kotlin.math.sin((angle - prevTwoAng).toDouble()), kotlin.math.cos((angle - prevTwoAng).toDouble())).toFloat()
+                                                            val dRot = angle - prevTwoAng
                                                             s.textSnapX = false
                                                             s.textSnapY = false
                                                             viewRef.applyExternalPinchPan(scaleStep, dPan.x, dPan.y, mid.x, mid.y, dRot)
@@ -353,9 +356,12 @@ internal fun BoxScope.StudioTextOverlay(
                                                                         val sign = if (grab == 5) 1f else -1f
                                                                         val deltaDocW = sign * (localXNow - localX0) / zNow
                                                                         val minNorm = ((s.textSizePx * 2.5f) / docW).coerceIn(0.12f, 0.90f)
-                                                                        pendingBoxWidthNorm = ((initBoxWidthNorm * docW + 2f * deltaDocW) / docW).coerceIn(minNorm, 0.98f)
+                                                                        val nextBoxNorm = ((initBoxWidthNorm * docW + 2f * deltaDocW) / docW).coerceIn(minNorm, 0.98f)
+                                                                        pendingBoxWidthNorm = nextBoxNorm
                                                                         liveTextScaleX = 1f
                                                                         liveTextScaleY = 1f
+                                                                        liveBoxInitNorm = initBoxWidthNorm
+                                                                        liveBoxWidthNorm = nextBoxNorm
                                                                     } else {
                                                                         // Nokta Metni: 1:1 horizontal stretch (10%..1000%)
                                                                         val dX = if (grab == 5) (localXNow - localX0) else (localX0 - localXNow)
@@ -426,6 +432,7 @@ internal fun BoxScope.StudioTextOverlay(
                                             liveTextScaleX = 1f
                                             liveTextScaleY = 1f
                                             liveTextRotDelta = 0f
+                                            liveBoxWidthNorm = null
                                             textGestureActive = false
                                             s.textGestureInProgress = false
                                             if (wasHidden && !committedChange) {
@@ -502,7 +509,13 @@ internal fun BoxScope.StudioTextOverlay(
                             }
 
                             if (textBoxSelected) {
-                                val hw = (baseHw * effScaleX).coerceAtLeast(14f)
+                                val liveBoxW = liveBoxWidthNorm
+                                val boxWidthRatio = if (liveBoxW != null && liveBoxInitNorm >= 0.05f) {
+                                    (liveBoxW / liveBoxInitNorm).coerceIn(0.2f, 8f)
+                                } else {
+                                    1f
+                                }
+                                val hw = (baseHw * effScaleX * boxWidthRatio).coerceAtLeast(14f)
                                 val hh = (baseHh * effScaleY).coerceAtLeast(12f)
                                 val rad = Math.toRadians((s.textRotationDeg + effRotDelta).toDouble()) + viewRef.getRotationRad().toDouble()
                                 val cR = kotlin.math.cos(rad).toFloat()

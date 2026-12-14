@@ -79,9 +79,7 @@ import com.kastamonushop.app.ui.canvas.VulkanCanvasView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.kastamonushop_ffi.PuppetPinPoint
-import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 @Composable
@@ -217,7 +215,7 @@ internal fun PuppetWarpCanvasOverlay(
                                 val dist = hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat().coerceAtLeast(1f)
                                 val ang = kotlin.math.atan2((p1.y - p0.y).toDouble(), (p1.x - p0.x).toDouble()).toFloat()
                                 if (prevMid != null && prevDist > 1f) {
-                                    val dRot = kotlin.math.atan2(kotlin.math.sin((ang - prevAng).toDouble()), kotlin.math.cos((ang - prevAng).toDouble())).toFloat()
+                                    val dRot = ang - prevAng
                                     curOnPinch(mid.x - prevMid!!.x, mid.y - prevMid!!.y, dist / prevDist, mid.x, mid.y, dRot)
                                 }
                                 prevMid = mid
