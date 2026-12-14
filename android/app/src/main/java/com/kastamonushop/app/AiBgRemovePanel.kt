@@ -46,7 +46,13 @@ internal fun AiBgRemovePanel(
 ) {
     val context = LocalContext.current
     val aiState by vm.aiBgState.collectAsState()
-    var committed by remember { mutableStateOf(false) }
+    var sessionClosed by remember { mutableStateOf(false) }
+    val handleCancel: () -> Unit = {
+        if (!sessionClosed) {
+            sessionClosed = true
+            vm.cancelAiBgRemoveSession(onCancelled = onClose)
+        }
+    }
 
     LaunchedEffect(Unit) {
         vm.startAiBgRemoveSession(context)
@@ -54,7 +60,7 @@ internal fun AiBgRemovePanel(
 
     DisposableEffect(Unit) {
         onDispose {
-            if (!committed) {
+            if (!sessionClosed) {
                 vm.cancelAiBgRemoveSession()
             }
         }
@@ -73,25 +79,25 @@ internal fun AiBgRemovePanel(
             title = "AI Arka Plan Sil",
             subtitle = if (aiState.isInferring) "Offline U2-NetP çıkarımı" else "Tahribatsız canlı önizleme",
             applyLabel = if (aiState.isPreviewReady) "Uygula" else null,
-            onClose = {
-                vm.cancelAiBgRemoveSession(onCancelled = onClose)
-            },
+            onClose = handleCancel,
             onApply = {
                 if (aiState.isPreviewReady && !aiState.isInferring) {
-                    committed = true
-                    vm.commitAiBgRemoveSession(onCommitted = onCommitted)
+                    vm.commitAiBgRemoveSession(onCommitted = {
+                        sessionClosed = true
+                        onCommitted()
+                    })
                 }
             }
         )
 
         when {
             aiState.isInferring -> AiBgInferringRow(
-                onCancel = { vm.cancelAiBgRemoveSession(onCancelled = onClose) }
+                onCancel = handleCancel
             )
             aiState.errorMessage != null -> AiBgErrorRow(
                 message = aiState.errorMessage ?: "AI işlemi başarısız oldu.",
                 onRetry = { vm.startAiBgRemoveSession(context) },
-                onCancel = { vm.cancelAiBgRemoveSession(onCancelled = onClose) }
+                onCancel = handleCancel
             )
             aiState.isPreviewReady -> AiBgControlsSection(
                 aiState = aiState,

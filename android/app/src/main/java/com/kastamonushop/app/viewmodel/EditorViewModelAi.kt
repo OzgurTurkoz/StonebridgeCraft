@@ -9,6 +9,7 @@ import com.kastamonushop.app.bridge.NativeSurfaceBridge
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,9 +41,24 @@ private suspend fun <T> EditorViewModel.runOnPaintExecutor(block: () -> T): T {
 }
 
 private fun EditorViewModel.syncUiAfterAiMatte(info: DocumentInfo) {
-    val layers = runCatching { engine.getLayers() }.getOrNull()
-    val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
-    val sel = runCatching { engine.getSelectionBounds() }.getOrNull()
+    val layers = runCatching { engine.getLayers() }
+        .onFailure { err ->
+            android.util.Log.w("EditorViewModelAi", "syncUiAfterAiMatte", err)
+            showStatus("AI durum senkronizasyon hatası: ${translateEngineErrorTr(err)}", 2400L)
+        }
+        .getOrNull()
+    val bounds = runCatching { engine.getAllLayerBounds() }
+        .onFailure { err ->
+            android.util.Log.w("EditorViewModelAi", "syncUiAfterAiMatte", err)
+            showStatus("AI durum senkronizasyon hatası: ${translateEngineErrorTr(err)}", 2400L)
+        }
+        .getOrDefault(emptyList())
+    val sel = runCatching { engine.getSelectionBounds() }
+        .onFailure { err ->
+            android.util.Log.w("EditorViewModelAi", "syncUiAfterAiMatte", err)
+            showStatus("AI durum senkronizasyon hatası: ${translateEngineErrorTr(err)}", 2400L)
+        }
+        .getOrNull()
     NativeSurfaceBridge.nativeRenderFrame()
     _uiState.update {
         it.copy(
@@ -55,6 +71,8 @@ private fun EditorViewModel.syncUiAfterAiMatte(info: DocumentInfo) {
 }
 
 fun EditorViewModel.startAiBgRemoveSession(context: Context) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
     aiBgJob?.cancel()
     aiBgRawMask = null
     val initial = AiBgRemoveUiState(isInferring = true, isPreviewReady = false, errorMessage = null)
@@ -110,6 +128,8 @@ fun EditorViewModel.updateAiBgRemoveParams(
     featherPx: Float? = null,
     invert: Boolean? = null
 ) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
     _aiBgState.update { cur ->
         cur.copy(
             mode = mode ?: cur.mode,
@@ -125,6 +145,7 @@ fun EditorViewModel.updateAiBgRemoveParams(
 
     aiBgJob?.cancel()
     aiBgJob = viewModelScope.launch {
+        delay(45L)
         _uiState.update { it.copy(isBusy = true) }
         try {
             val info = runOnPaintExecutor {
@@ -189,7 +210,12 @@ fun EditorViewModel.cancelAiBgRemoveSession(onCancelled: () -> Unit = {}) {
     _aiBgState.value = AiBgRemoveUiState()
     paintExecutor.execute {
         try {
-            val info = runCatching { engine.cancelAiMattePro() }.getOrNull()
+            val info = runCatching { engine.cancelAiMattePro() }
+                .onFailure { err ->
+                    android.util.Log.w("EditorViewModelAi", "cancelAiMattePro", err)
+                    showStatus("AI iptal hatası: ${translateEngineErrorTr(err)}", 2400L)
+                }
+                .getOrNull()
             if (info != null) {
                 syncUiAfterAiMatte(info)
             } else {

@@ -224,7 +224,7 @@ fun StonebridgeStudioScreen(
             BottomPanel.DOCK -> 112f
             BottomPanel.CURVES_LIVE -> 150f
             BottomPanel.DRAW_MENU, BottomPanel.FILTER_GALLERY_PRO_EDIT -> 280f
-            BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.CUSTOM_KERNEL_EDIT, BottomPanel.VECTOR_SHAPE_PATH_PRO_EDIT -> 300f
+            BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.CUSTOM_KERNEL_EDIT, BottomPanel.VECTOR_SHAPE_PATH_PRO_EDIT, BottomPanel.AI_BG_REMOVE_EDIT -> 300f
             BottomPanel.LIGHT_LIVE, BottomPanel.COLOR_LIVE, BottomPanel.LEVELS_LIVE, BottomPanel.COLOR_BAL_LIVE -> 250f
             BottomPanel.BLUR_EDIT, BottomPanel.SHARPEN_EDIT, BottomPanel.MIRROR_EDIT, BottomPanel.LAYER_TRANSFORM, BottomPanel.LAYER_FX_EDIT -> 250f
             BottomPanel.SHADOWS_HIGHLIGHTS_EDIT, BottomPanel.REPLACE_COLOR_EDIT, BottomPanel.MATCH_COLOR_EDIT, BottomPanel.LUT_IMPORT_EDIT, BottomPanel.SMART_BLUR_EDIT, BottomPanel.MORPH_MIN_MAX_EDIT, BottomPanel.DISPLACE_EDIT, BottomPanel.ADAPTIVE_WIDE_ANGLE_EDIT, BottomPanel.MEZZOTINT_VIDEO_EDIT -> 260f
@@ -472,11 +472,11 @@ fun StonebridgeStudioScreen(
             BottomPanel.HSL_MIXER_LIVE, BottomPanel.POSTER_THRESH_LIVE, BottomPanel.CONTENT_AWARE_MOVE_EDIT -> {
                 s.hslTatActive = false; vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
-            BottomPanel.SELECT_COLOR_RANGE_EDIT, BottomPanel.SELECT_SKY_EDIT, BottomPanel.SELECT_FOCUS_AREA_EDIT,
-            BottomPanel.SELECT_MODIFY_EDIT, BottomPanel.REFINE_EDGE_EDIT, BottomPanel.TRANSFORM_SELECTION_EDIT,
             BottomPanel.AI_BG_REMOVE_EDIT -> {
                 vm.cancelAiBgRemoveSession(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
+            BottomPanel.SELECT_COLOR_RANGE_EDIT, BottomPanel.SELECT_SKY_EDIT, BottomPanel.SELECT_FOCUS_AREA_EDIT,
+            BottomPanel.SELECT_MODIFY_EDIT, BottomPanel.REFINE_EDGE_EDIT, BottomPanel.TRANSFORM_SELECTION_EDIT,
             BottomPanel.REMOVE_BG_PRO_EDIT, BottomPanel.VECTOR_MASK_PRO_EDIT, BottomPanel.COLOR_TO_ALPHA_PRO_EDIT -> {
                 vm.endProxyPreview(); vm.setTool(ActiveTool.NONE); s.activePanel = BottomPanel.SELECT_MENU; s.activeWorkspaceV2 = null
             }
