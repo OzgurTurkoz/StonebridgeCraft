@@ -105,8 +105,11 @@ internal fun StudioComparePill(
                 detectTapGestures(
                     onPress = {
                         onCompareHold(true)
-                        tryAwaitRelease()
-                        onCompareHold(false)
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            onCompareHold(false)
+                        }
                     }
                 )
             },

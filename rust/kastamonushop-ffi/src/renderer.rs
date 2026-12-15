@@ -73,6 +73,7 @@ pub struct VulkanRenderer {
     overview_tex_size: (u32, u32),
     has_overview: bool,
     last_overview_gen: u64,
+    last_overview_doc_size: (u32, u32),
     overview_upload_buf: Vec<u8>,
 }
 
@@ -200,7 +201,7 @@ impl VulkanRenderer {
                         binding: 4,
                         visibility: wgpu::ShaderStages::FRAGMENT,
                         ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            sample_type: wgpu::TextureSampleType::Float { filterable: sampling.can_filter_doc },
                             view_dimension: wgpu::TextureViewDimension::D2,
                             multisampled: false,
                         },
@@ -337,6 +338,7 @@ impl VulkanRenderer {
             overview_tex_size: (1, 1),
             has_overview: false,
             last_overview_gen: 0,
+            last_overview_doc_size: (0, 0),
             overview_upload_buf: Vec::new(),
         })
     }
@@ -527,6 +529,8 @@ impl VulkanRenderer {
             self.doc_tex_window_rect = Rect::EMPTY;
             self.rebuild_blit_bind_group();
             self.last_rendered_gen = 0;
+            self.last_overview_gen = 0;
+            self.last_overview_doc_size = (0, 0);
             need_full = true;
         }
 
@@ -615,6 +619,10 @@ impl VulkanRenderer {
             self.sync_overview_texture(doc, generation);
         } else {
             self.has_overview = false;
+            self.last_overview_gen = 0;
+            self.last_overview_doc_size = (0, 0);
+            self.overview_upload_buf.clear();
+            self.overview_upload_buf.shrink_to_fit();
         }
         if self.last_sel_gen != sel_generation {
             self.sync_selection_texture(sel_doc);
@@ -744,11 +752,14 @@ impl VulkanRenderer {
     }
 
     fn sync_overview_texture(&mut self, doc: &Document, generation: u64) {
-        if self.has_overview && self.last_overview_gen == generation {
-            return;
-        }
         let doc_w = doc.size.width.max(1);
         let doc_h = doc.size.height.max(1);
+        if self.has_overview
+            && self.last_overview_gen == generation
+            && self.last_overview_doc_size == (doc_w, doc_h)
+        {
+            return;
+        }
         let max_ov = self.device.limits().max_texture_dimension_2d.clamp(1, 1024);
         let scale = (max_ov as f32 / doc_w.max(doc_h) as f32).min(1.0);
         let ow = ((doc_w as f32 * scale).round() as u32).clamp(1, max_ov);
@@ -773,45 +784,7 @@ impl VulkanRenderer {
             self.rebuild_blit_bind_group();
         }
 
-        let flat = photocraft_compose::flatten(doc);
-        let sw = doc_w as usize;
-        let sh = doc_h as usize;
-        let dw = ow as usize;
-        let dh = oh as usize;
-        let needed = dw * dh * 4;
-        self.overview_upload_buf.resize(needed, 0);
-        if flat.px.is_empty() {
-            self.overview_upload_buf.fill(0);
-        } else {
-            let last_idx = flat.px.len() - 1;
-            let max_sx = sw.saturating_sub(1);
-            let max_sy = sh.saturating_sub(1);
-            for y in 0..dh {
-                let sy = ((y as f32 + 0.5) * (sh as f32 / dh as f32) - 0.5)
-                    .clamp(0.0, max_sy as f32);
-                let y0 = sy.floor() as usize;
-                let y1 = (y0 + 1).min(max_sy);
-                let fy = sy - y0 as f32;
-                for x in 0..dw {
-                    let sx = ((x as f32 + 0.5) * (sw as f32 / dw as f32) - 0.5)
-                        .clamp(0.0, max_sx as f32);
-                    let x0 = sx.floor() as usize;
-                    let x1 = (x0 + 1).min(max_sx);
-                    let fx = sx - x0 as f32;
-                    let p00 = flat.px[(y0 * sw + x0).min(last_idx)];
-                    let p10 = flat.px[(y0 * sw + x1).min(last_idx)];
-                    let p01 = flat.px[(y1 * sw + x0).min(last_idx)];
-                    let p11 = flat.px[(y1 * sw + x1).min(last_idx)];
-                    let di = (y * dw + x) * 4;
-                    for c in 0..4 {
-                        let top = p00[c] * (1.0 - fx) + p10[c] * fx;
-                        let bot = p01[c] * (1.0 - fx) + p11[c] * fx;
-                        self.overview_upload_buf[di + c] =
-                            ((top * (1.0 - fy) + bot * fy).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    }
-                }
-            }
-        }
+        render_overview_rgba8_banded(doc, ow, oh, &mut self.overview_upload_buf);
 
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -834,7 +807,67 @@ impl VulkanRenderer {
         );
         self.has_overview = true;
         self.last_overview_gen = generation;
+        self.last_overview_doc_size = (doc_w, doc_h);
     }
+}
+
+pub(crate) fn render_overview_rgba8_banded(
+    doc: &Document,
+    ow: u32,
+    oh: u32,
+    out: &mut Vec<u8>,
+) {
+    let doc_w = doc.size.width.max(1);
+    let doc_h = doc.size.height.max(1);
+    let dw = ow.max(1) as usize;
+    let dh = oh.max(1) as usize;
+    let needed = dw.saturating_mul(dh).saturating_mul(4);
+    out.resize(needed, 0);
+    out.fill(0);
+
+    let full_rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
+    let band_rows = photocraft_compose::band_rows_for(doc_w, 64).clamp(1, 64);
+    let sw = doc_w as usize;
+    let sh = doc_h as usize;
+    let max_sx = sw.saturating_sub(1);
+    let max_sy = sh.saturating_sub(1);
+
+    let _ = photocraft_compose::render_bands::<std::convert::Infallible>(
+        doc,
+        full_rect,
+        band_rows,
+        |band| {
+            if band.rect.is_empty() {
+                return Ok(());
+            }
+            let x_min = band.rect.x0;
+            let x_max = band.rect.x1.saturating_sub(1).max(x_min);
+            for y in 0..dh {
+                let sy_i32 = (((y as f32 + 0.5) * (sh as f32 / dh as f32) - 0.5)
+                    .clamp(0.0, max_sy as f32))
+                .round() as i32;
+                if sy_i32 < band.rect.y0 || sy_i32 >= band.rect.y1 {
+                    continue;
+                }
+                for x in 0..dw {
+                    let sx = ((x as f32 + 0.5) * (sw as f32 / dw as f32) - 0.5)
+                        .clamp(0.0, max_sx as f32);
+                    let x0 = (sx.floor() as i32).clamp(x_min, x_max);
+                    let x1 = (x0 + 1).min(x_max);
+                    let fx = sx - sx.floor();
+                    let p0 = band.get(x0, sy_i32);
+                    let p1 = band.get(x1, sy_i32);
+                    let di = (y * dw + x) * 4;
+                    for c in 0..4 {
+                        let v = p0[c] * (1.0 - fx) + p1[c] * fx;
+                        let safe = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+                        out[di + c] = (safe * 255.0).round() as u8;
+                    }
+                }
+            }
+            Ok(())
+        },
+    );
 }
 
 pub(crate) fn choose_mobile_acc_format(adapter: &wgpu::Adapter) -> wgpu::TextureFormat {
@@ -914,7 +947,9 @@ pub(crate) fn resolve_doc_sampling_config(
 
 #[cfg(test)]
 mod v2999_renderer_tests {
-    use super::{compute_vram_safe_doc_tex_size, resolve_doc_sampling_config};
+    use super::{
+        compute_vram_safe_doc_tex_size, render_overview_rgba8_banded, resolve_doc_sampling_config,
+    };
 
     #[test]
     fn test_v300_doc_sampling_config_matches_filterable_rules() {
@@ -1021,6 +1056,76 @@ mod v2999_renderer_tests {
         assert!(
             (tw as u64) * (th as u64) * 8 <= budget,
             "windowed Rgba16Float doc texture must stay within 128 MiB budget, got {tw}x{th}"
+        );
+    }
+
+    #[test]
+    fn test_render_overview_rgba8_banded_pixel_accuracy_and_bounds() {
+        use photocraft_color::{ColorMode, PixelFormat, SampleType};
+        use photocraft_doc::{Document, Layer, LayerContent};
+        use photocraft_geom::{Rect, Size};
+        use photocraft_raster::Surface;
+
+        let w: u32 = 256;
+        let h: u32 = 192;
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let idx = ((y * w + x) * 4) as usize;
+                if x < 128 {
+                    pixels[idx] = 255;
+                    pixels[idx + 1] = 0;
+                    pixels[idx + 2] = 0;
+                    pixels[idx + 3] = 255;
+                } else {
+                    pixels[idx] = 0;
+                    pixels[idx + 1] = 0;
+                    pixels[idx + 2] = 255;
+                    pixels[idx + 3] = 255;
+                }
+            }
+        }
+        let surf = Surface::from_interleaved(
+            PixelFormat::RGBA8,
+            Rect::new(0, 0, w as i32, h as i32),
+            &pixels,
+        );
+        let mut doc = Document::new("overview_test", Size::new(w, h), ColorMode::Rgb, SampleType::U8);
+        doc.layers.push(Layer::new("bg", LayerContent::Raster(surf)));
+
+        let mut buf = Vec::new();
+        render_overview_rgba8_banded(&doc, 64, 48, &mut buf);
+        assert_eq!(buf.len(), 64 * 48 * 4);
+
+        let px = |x: usize, y: usize| -> [u8; 4] {
+            let i = (y * 64 + x) * 4;
+            [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
+        };
+
+        // Left-half center (16, 24) -> opaque red
+        let left_mid = px(16, 24);
+        assert!(
+            left_mid[0] > 240 && left_mid[1] < 15 && left_mid[2] < 15 && left_mid[3] > 240,
+            "expected red at (16, 24), got {left_mid:?}"
+        );
+
+        // Right-half center (48, 24) -> opaque blue
+        let right_mid = px(48, 24);
+        assert!(
+            right_mid[0] < 15 && right_mid[1] < 15 && right_mid[2] > 240 && right_mid[3] > 240,
+            "expected blue at (48, 24), got {right_mid:?}"
+        );
+
+        // Bottom band (16, 44) & (48, 44) -> proves all 64-row bands were populated
+        let left_bot = px(16, 44);
+        assert!(
+            left_bot[0] > 240 && left_bot[1] < 15 && left_bot[2] < 15 && left_bot[3] > 240,
+            "expected red in bottom band (16, 44), got {left_bot:?}"
+        );
+        let right_bot = px(48, 44);
+        assert!(
+            right_bot[0] < 15 && right_bot[1] < 15 && right_bot[2] > 240 && right_bot[3] > 240,
+            "expected blue in bottom band (48, 44), got {right_bot:?}"
         );
     }
 }
