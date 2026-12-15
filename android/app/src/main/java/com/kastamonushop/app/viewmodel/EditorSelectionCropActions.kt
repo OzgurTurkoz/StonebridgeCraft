@@ -142,7 +142,7 @@ fun EditorViewModel.deselect() {
     paintExecutor.execute {
         runCatching {
             val info = engine.selectDeselect()
-            _uiState.update { it.copy(docInfo = info, selectionBounds = runCatching { engine.getSelectionBounds() }.getOrNull()) }
+            _uiState.update { it.copy(docInfo = info, selectionBounds = readSelectionBoundsSafe("EditorSelectionCropActions")) }
             NativeSurfaceBridge.nativeRenderFrame()
             showStatus("Seçim kaldırıldı", 1500L)
         }
@@ -206,7 +206,7 @@ fun EditorViewModel.perspectiveCrop(
                 it.copy(
                     docInfo = info,
                     layers = layers,
-                    selectionBounds = runCatching { engine.getSelectionBounds() }.getOrNull(),
+                    selectionBounds = readSelectionBoundsSafe("EditorSelectionCropActions"),
                     isBusy = false,
                     fitCameraSignal = it.fitCameraSignal + 1
                 )
@@ -389,7 +389,7 @@ fun EditorViewModel.applyLassoSelection(samples: List<StrokeSample>, magnetic: B
             } else {
                 engine.selectLasso(samples, "replace", 0f)
             }
-            val bounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+            val bounds = readSelectionBoundsSafe("EditorSelectionCropActions")
             _uiState.update { it.copy(docInfo = info, selectionBounds = bounds, isBusy = false) }
             NativeSurfaceBridge.nativeRenderFrame()
             showStatus(if (magnetic) "Manyetik kement seçildi" else "Kement seçildi", 1500L)
@@ -423,7 +423,7 @@ fun EditorViewModel.applySelectSky(threshold: Float, softness: Float, mode: Stri
         runCatching {
             engine.endProxyPreview()
             val info = engine.selectSky(threshold, softness, mode, sampleAllLayers)
-            val bounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+            val bounds = readSelectionBoundsSafe("EditorSelectionCropActions")
             _uiState.update { it.copy(docInfo = info, selectionBounds = bounds, isBusy = false) }
             NativeSurfaceBridge.nativeRenderFrame()
             showStatus(if (bounds != null) "Gökyüzü seçildi" else "Gökyüzü bulunamadı", 1800L)
@@ -450,7 +450,7 @@ fun EditorViewModel.applyColorRange(preset: String, colorHex: String, fuzziness:
         runCatching {
             engine.endProxyPreview()
             val info = engine.selectColorRange(preset, colorHex, fuzziness, invert, mode, sampleAllLayers)
-            val bounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+            val bounds = readSelectionBoundsSafe("EditorSelectionCropActions")
             _uiState.update { it.copy(docInfo = info, selectionBounds = bounds, isBusy = false) }
             NativeSurfaceBridge.nativeRenderFrame()
             showStatus(if (bounds != null) "Renk aralığı seçildi" else "Eşleşen renk bulunamadı", 1800L)
@@ -477,7 +477,7 @@ fun EditorViewModel.applyFocusArea(rangePct: Float, noisePct: Float, mode: Strin
         runCatching {
             engine.endProxyPreview()
             val info = engine.selectFocusArea(rangePct, noisePct, mode, sampleAllLayers)
-            val bounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+            val bounds = readSelectionBoundsSafe("EditorSelectionCropActions")
             _uiState.update { it.copy(docInfo = info, selectionBounds = bounds, isBusy = false) }
             NativeSurfaceBridge.nativeRenderFrame()
             showStatus(if (bounds != null) "Odak alanı seçildi" else "Odak alanı bulunamadı", 1800L)
@@ -500,7 +500,7 @@ fun EditorViewModel.applyModifySelection(op: String, radius: Float, onSuccess: (
         runCatching {
             engine.endProxyPreview()
             val info = engine.modifySelection(op, radius)
-            val bounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+            val bounds = readSelectionBoundsSafe("EditorSelectionCropActions")
             _uiState.update { it.copy(docInfo = info, selectionBounds = bounds, isBusy = false) }
             NativeSurfaceBridge.nativeRenderFrame()
             val lbl = when (op) {
@@ -528,7 +528,7 @@ fun EditorViewModel.applyGrowOrSimilarSelection(similar: Boolean, tolerance: Flo
         try {
         runCatching {
             val info = engine.growOrSimilarSelection(similar, tolerance, sampleAllLayers)
-            val bounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+            val bounds = readSelectionBoundsSafe("EditorSelectionCropActions")
             _uiState.update { it.copy(docInfo = info, selectionBounds = bounds, isBusy = false) }
             NativeSurfaceBridge.nativeRenderFrame()
             showStatus(if (similar) "Benzer renkler seçildi" else "Komşu benzer alan büyütüldü", 1600L)
@@ -548,7 +548,7 @@ fun EditorViewModel.toggleQuickMaskMode(on: Boolean? = null) {
     paintExecutor.execute {
         runCatching {
             val active = engine.toggleQuickMaskMode(target)
-            val bounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+            val bounds = readSelectionBoundsSafe("EditorSelectionCropActions")
             _uiState.update {
                 it.copy(
                     quickMaskMode = active,
@@ -937,7 +937,7 @@ fun EditorViewModel.floatSelectionPro(copy: Boolean, dx: Int = 24, dy: Int = 24)
                 val info = engine.floatSelectionPro(copy, dx, dy)
                 val layers = engine.getLayers()
                 val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
-                val selBounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+                val selBounds = readSelectionBoundsSafe("EditorSelectionCropActions")
                 NativeSurfaceBridge.nativeRenderFrame()
                 _uiState.update {
                     it.copy(
@@ -969,7 +969,7 @@ fun EditorViewModel.dropFloatingSelectionPro() {
                 val info = engine.dropFloatingSelectionPro()
                 val layers = engine.getLayers()
                 val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
-                val selBounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+                val selBounds = readSelectionBoundsSafe("EditorSelectionCropActions")
                 NativeSurfaceBridge.nativeRenderFrame()
                 _uiState.update {
                     it.copy(
@@ -1053,7 +1053,7 @@ fun EditorViewModel.loadChannelAsSelectionPro(name: String, invert: Boolean) {
         try {
             runCatching {
                 val info = engine.loadChannelAsSelectionPro(name, invert)
-                val selBounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+                val selBounds = readSelectionBoundsSafe("EditorSelectionCropActions")
                 NativeSurfaceBridge.nativeRenderFrame()
                 _uiState.update { it.copy(docInfo = info, selectionBounds = selBounds, isBusy = false) }
                 showActionHud("Kanal seçim olarak yüklendi: $name")

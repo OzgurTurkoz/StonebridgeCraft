@@ -155,7 +155,7 @@ fun EditorViewModel.contentAwareRemove() {
         runCatching {
             val info = engine.contentAwareRemove()
             val layers = engine.getLayers()
-            val selBounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+            val selBounds = readSelectionBoundsSafe("EditorDrawRetouchActions")
             _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = selBounds, isBusy = false) }
             NativeSurfaceBridge.nativeRenderFrame()
             showStatus("Nesne içeriğe duyarlı olarak silindi", 2200L)
@@ -860,7 +860,7 @@ fun EditorViewModel.applyContentAwareMove(
                 scalePct, scalePct, rotateDeg, sampleAllLayers
             )
             val layers = engine.getLayers()
-            val bounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+            val bounds = readSelectionBoundsSafe("EditorDrawRetouchActions")
             _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = bounds, isBusy = false) }
             NativeSurfaceBridge.nativeRenderFrame()
             refreshLayerThumbnails()

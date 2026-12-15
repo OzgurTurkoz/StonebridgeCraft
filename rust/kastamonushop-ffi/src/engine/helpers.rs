@@ -716,3 +716,74 @@ pub(crate) fn safe_div_f32(num: f32, denom: f32, fallback: f32) -> f32 {
         num / denom
     }
 }
+
+/// Bilinearly resamples a sparse GRAY8 selection surface from `src_doc_size` to `dst_doc_size`,
+/// allocating only the tight destination bounding box (never a full-document buffer).
+pub(super) fn resample_gray8_selection_surface(
+    src: &Surface,
+    src_doc_size: (u32, u32),
+    dst_doc_size: (u32, u32),
+) -> Option<Surface> {
+    let sb = src.content_bounds();
+    if sb.is_empty() {
+        return None;
+    }
+    let src_doc_w = src_doc_size.0.max(1);
+    let src_doc_h = src_doc_size.1.max(1);
+    let dst_doc_w = dst_doc_size.0.max(1);
+    let dst_doc_h = dst_doc_size.1.max(1);
+
+    let sx = dst_doc_w as f32 / src_doc_w as f32;
+    let sy = dst_doc_h as f32 / src_doc_h as f32;
+    let inv_sx = src_doc_w as f32 / dst_doc_w as f32;
+    let inv_sy = src_doc_h as f32 / dst_doc_h as f32;
+
+    let dx0 = ((sb.x0 as f32 * sx).floor() as i32).clamp(0, dst_doc_w as i32);
+    let dy0 = ((sb.y0 as f32 * sy).floor() as i32).clamp(0, dst_doc_h as i32);
+    let dx1 = ((sb.x1 as f32 * sx).ceil() as i32).clamp(dx0, dst_doc_w as i32);
+    let dy1 = ((sb.y1 as f32 * sy).ceil() as i32).clamp(dy0, dst_doc_h as i32);
+    let target_bbox = Rect::new(dx0, dy0, dx1, dy1);
+    if target_bbox.is_empty() {
+        return None;
+    }
+
+    let sw = sb.width() as usize;
+    let sh = sb.height() as usize;
+    let sbuf = src.read_region(sb);
+    if sbuf.len() < sw.saturating_mul(sh) {
+        return None;
+    }
+
+    let dw = target_bbox.width() as usize;
+    let dh = target_bbox.height() as usize;
+    let mut dbuf = vec![0.0f32; dw.saturating_mul(dh)];
+    let max_x = sw.saturating_sub(1);
+    let max_y = sh.saturating_sub(1);
+
+    for y in 0..dh {
+        let fy = ((dy0 + y as i32) as f32 + 0.5) * inv_sy - 0.5 - sb.y0 as f32;
+        let y0 = (fy.floor() as i32).clamp(0, max_y as i32) as usize;
+        let y1 = (y0 + 1).min(max_y);
+        let ty = (fy - y0 as f32).clamp(0.0, 1.0);
+        let row0 = y0 * sw;
+        let row1 = y1 * sw;
+        let drow = y * dw;
+        for x in 0..dw {
+            let fx = ((dx0 + x as i32) as f32 + 0.5) * inv_sx - 0.5 - sb.x0 as f32;
+            let x0 = (fx.floor() as i32).clamp(0, max_x as i32) as usize;
+            let x1 = (x0 + 1).min(max_x);
+            let tx = (fx - x0 as f32).clamp(0.0, 1.0);
+            let v00 = sbuf[row0 + x0];
+            let v10 = sbuf[row0 + x1];
+            let v01 = sbuf[row1 + x0];
+            let v11 = sbuf[row1 + x1];
+            let top = v00 + (v10 - v00) * tx;
+            let bot = v01 + (v11 - v01) * tx;
+            dbuf[drow + x] = (top + (bot - top) * ty).clamp(0.0, 1.0);
+        }
+    }
+
+    let mut surf = Surface::new(PixelFormat::GRAY8);
+    surf.write_region(target_bbox, &dbuf);
+    Some(surf)
+}

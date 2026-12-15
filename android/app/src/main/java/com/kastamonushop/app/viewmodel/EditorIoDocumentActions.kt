@@ -12,12 +12,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
 import com.kastamonushop.app.bridge.NativeSurfaceBridge
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.WeakHashMap
 import androidx.compose.ui.graphics.ImageBitmap
 import android.content.ContentValues
 import android.provider.MediaStore
@@ -26,35 +26,46 @@ import com.kastamonushop.app.data.ProjectDraftStore
 import com.kastamonushop.app.data.MacroRecipe
 import com.kastamonushop.app.data.QualitySettingsStore
 import uniffi.kastamonushop_ffi.SampledColorInfo
+import uniffi.kastamonushop_ffi.SelectionBounds
 import android.content.ContentResolver
 import java.io.File
 import com.kastamonushop.app.data.SavedPhotoItem
 import com.kastamonushop.app.viewmodel.EditorViewModel.Tuple4
 import com.kastamonushop.app.viewmodel.EditorViewModel.Quadruple
 
-private val prewarmProxyJobs = WeakHashMap<EditorViewModel, Job>()
-
 internal fun EditorViewModel.cancelPrewarmProxyJob() {
-    synchronized(prewarmProxyJobs) {
-        prewarmProxyJobs.remove(this)?.cancel()
-    }
+    prewarmProxyJob?.cancel()
+    prewarmProxyJob = null
 }
 
 internal fun EditorViewModel.schedulePrewarmProxyCache() {
     cancelPrewarmProxyJob()
-    val job = viewModelScope.launch(Dispatchers.Default) {
+    prewarmProxyJob = viewModelScope.launch(Dispatchers.Default) {
         delay(200L)
+        ensureActive()
         paintExecutor.execute {
+            if (!isActive) return@execute
             runCatching { engine.prewarmProxyCache() }
+                .onFailure { err ->
+                    android.util.Log.w("EditorIoDocumentActions", "prewarmProxyCache failed", err)
+                }
         }
-    }
-    synchronized(prewarmProxyJobs) {
-        prewarmProxyJobs[this] = job
     }
 }
 
+internal fun EditorViewModel.readSelectionBoundsSafe(tag: String): SelectionBounds? =
+    runCatching { engine.getSelectionBounds() }
+        .onFailure { err ->
+            android.util.Log.w(tag, "getSelectionBounds failed", err)
+        }
+        .getOrNull()
+
 fun EditorViewModel.getEngineProgressPermille(): Int =
-    runCatching { engine.getProgressPermille().toInt().coerceIn(0, 1000) }.getOrDefault(0)
+    runCatching { engine.getProgressPermille().toInt().coerceIn(0, 1000) }
+        .onFailure { err ->
+            android.util.Log.w("EditorIoDocumentActions", "getProgressPermille failed", err)
+        }
+        .getOrDefault(0)
 
 fun EditorViewModel.loadGalleryThumbs() {
     paintExecutor.execute {
@@ -1751,7 +1762,7 @@ fun EditorViewModel.layerViaCutPro() {
                         docInfo = info,
                         layers = layers,
                         allLayerBounds = bounds,
-                        selectionBounds = runCatching { engine.getSelectionBounds() }.getOrNull(),
+                        selectionBounds = readSelectionBoundsSafe("EditorIoDocumentActions"),
                         isBusy = false
                     )
                 }
@@ -1798,7 +1809,7 @@ fun EditorViewModel.copyMergedToNewLayerPro() {
                         docInfo = info,
                         layers = layers,
                         allLayerBounds = bounds,
-                        selectionBounds = runCatching { engine.getSelectionBounds() }.getOrNull(),
+                        selectionBounds = readSelectionBoundsSafe("EditorIoDocumentActions"),
                         isBusy = false
                     )
                 }

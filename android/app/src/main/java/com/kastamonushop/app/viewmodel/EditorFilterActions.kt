@@ -244,7 +244,7 @@ fun EditorViewModel.smartPortraitBlur(radius: Float = 18f) {
         runCatching {
             val info = engine.smartPortraitBlur(radius)
             val layers = engine.getLayers()
-            _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = runCatching { engine.getSelectionBounds() }.getOrNull(), isBusy = false) }
+            _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = readSelectionBoundsSafe("EditorFilterActions"), isBusy = false) }
             NativeSurfaceBridge.nativeRenderFrame()
             refreshLayerThumbnails()
             showStatus("Portre arka plan bulanıklığı uygulandı", 2200L)

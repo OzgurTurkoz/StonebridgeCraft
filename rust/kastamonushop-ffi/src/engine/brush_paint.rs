@@ -10,7 +10,7 @@ use photocraft_paint::StrokePoint;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{AbrBrushSummary, ActiveLiveClone, ActiveLiveDab, ActiveLiveMixer, ActiveLivePaintEraser, ActiveLiveStroke, DocumentInfo, EngineError, RadialSymmetryConfig, SelectionBounds, StrokeSample};
-use super::helpers::{collapse_history_since, ensure_paint_target_unlocked_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_encode, rollback_history_to, safe_clamp_f32, safe_f32};
+use super::helpers::{collapse_history_since, ensure_paint_target_unlocked_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_encode, resample_gray8_selection_surface, rollback_history_to, safe_clamp_f32, safe_f32};
 use super::proxy::ensure_proxy_preview_sized_locked;
 
 pub(super) fn transform_stroke_points_json(
@@ -805,8 +805,18 @@ impl KastamonuEngine {
             self.set_progress_permille(200);
             let pts: Vec<Value> = samples
                 .iter()
-                .map(|s| json!([s.x as f64, s.y as f64]))
+                .filter(|s| s.x.is_finite() && s.y.is_finite())
+                .map(|s| {
+                    let cx = safe_clamp_f32(s.x, 0.0, doc_w as f32, 0.0);
+                    let cy = safe_clamp_f32(s.y, 0.0, doc_h as f32, 0.0);
+                    json!([cx as f64, cy as f64])
+                })
                 .collect();
+            if pts.is_empty() {
+                return Err(EngineError::InvalidParams {
+                    detail: "select_quick_stroke_pro: tüm koordinatlar geçersiz (NaN/Inf)".to_string(),
+                });
+            }
             guard
                 .session
                 .execute(
@@ -872,53 +882,10 @@ impl KastamonuEngine {
             let sy = qh as f32 / doc_h as f32;
 
             if needs_sel_resample {
-                let resampled = real_doc.selection.as_ref().and_then(|orig_sel| {
-                    let ob = orig_sel.content_bounds();
-                    if ob.is_empty() {
-                        return None;
-                    }
-                    let qx0 = ((ob.x0 as f32 * sx).floor() as i32).clamp(0, qw as i32);
-                    let qy0 = ((ob.y0 as f32 * sy).floor() as i32).clamp(0, qh as i32);
-                    let qx1 = ((ob.x1 as f32 * sx).ceil() as i32).clamp(qx0, qw as i32);
-                    let qy1 = ((ob.y1 as f32 * sy).ceil() as i32).clamp(qy0, qh as i32);
-                    let qrect = Rect::new(qx0, qy0, qx1, qy1);
-                    if qrect.is_empty() {
-                        return None;
-                    }
-                    let src_w = ob.width() as usize;
-                    let src_h = ob.height() as usize;
-                    let src_buf = orig_sel.read_region(ob);
-                    if src_buf.len() < src_w * src_h {
-                        return None;
-                    }
-                    let dst_w = qrect.width() as usize;
-                    let dst_h = qrect.height() as usize;
-                    let mut dst_buf = vec![0.0f32; dst_w * dst_h];
-                    let inv_sx = doc_w as f32 / qw as f32;
-                    let inv_sy = doc_h as f32 / qh as f32;
-                    for dy in 0..dst_h {
-                        let fy = ((qy0 + dy as i32) as f32 + 0.5) * inv_sy - 0.5 - ob.y0 as f32;
-                        let y0 = (fy.floor() as i32).clamp(0, src_h.saturating_sub(1) as i32) as usize;
-                        let y1 = (y0 + 1).min(src_h.saturating_sub(1));
-                        let ty = (fy - y0 as f32).clamp(0.0, 1.0);
-                        for dx in 0..dst_w {
-                            let fx = ((qx0 + dx as i32) as f32 + 0.5) * inv_sx - 0.5 - ob.x0 as f32;
-                            let x0 = (fx.floor() as i32).clamp(0, src_w.saturating_sub(1) as i32) as usize;
-                            let x1 = (x0 + 1).min(src_w.saturating_sub(1));
-                            let tx = (fx - x0 as f32).clamp(0.0, 1.0);
-                            let v00 = src_buf[y0 * src_w + x0];
-                            let v10 = src_buf[y0 * src_w + x1];
-                            let v01 = src_buf[y1 * src_w + x0];
-                            let v11 = src_buf[y1 * src_w + x1];
-                            let top = v00 + (v10 - v00) * tx;
-                            let bot = v01 + (v11 - v01) * tx;
-                            dst_buf[dy * dst_w + dx] = (top + (bot - top) * ty).clamp(0.0, 1.0);
-                        }
-                    }
-                    let mut surf = Surface::new(PixelFormat::GRAY8);
-                    surf.write_region(qrect, &dst_buf);
-                    Some(surf)
-                });
+                let resampled = real_doc
+                    .selection
+                    .as_ref()
+                    .and_then(|s| resample_gray8_selection_surface(s, (doc_w, doc_h), (qw, qh)));
                 if let Some(ds) = qs.active_mut() {
                     std::sync::Arc::make_mut(ds.doc_mut()).selection = resampled;
                 }
@@ -927,8 +894,18 @@ impl KastamonuEngine {
             self.set_progress_permille(200);
             let q_pts: Vec<Value> = samples
                 .iter()
-                .map(|s| json!([(s.x * sx) as f64, (s.y * sy) as f64]))
+                .filter(|s| s.x.is_finite() && s.y.is_finite())
+                .map(|s| {
+                    let cx = safe_clamp_f32(s.x, 0.0, doc_w as f32, 0.0) * sx;
+                    let cy = safe_clamp_f32(s.y, 0.0, doc_h as f32, 0.0) * sy;
+                    json!([cx as f64, cy as f64])
+                })
                 .collect();
+            if q_pts.is_empty() {
+                return Err(EngineError::InvalidParams {
+                    detail: "select_quick_stroke_pro: tüm koordinatlar geçersiz (NaN/Inf)".to_string(),
+                });
+            }
             let q_size = (clamped_size * sx.min(sy)).clamp(1.0, 400.0);
             qs.execute(
                 "select.quick",
@@ -946,53 +923,7 @@ impl KastamonuEngine {
             let upscaled_sel = qs
                 .active()
                 .and_then(|ds| ds.doc().selection.as_ref())
-                .and_then(|q_sel| {
-                    let qb = q_sel.content_bounds();
-                    if qb.is_empty() {
-                        return None;
-                    }
-                    let inv_sx = doc_w as f32 / qw as f32;
-                    let inv_sy = doc_h as f32 / qh as f32;
-                    let tx0 = ((qb.x0 as f32 * inv_sx).floor() as i32).clamp(0, doc_w as i32);
-                    let ty0 = ((qb.y0 as f32 * inv_sy).floor() as i32).clamp(0, doc_h as i32);
-                    let tx1 = ((qb.x1 as f32 * inv_sx).ceil() as i32).clamp(tx0, doc_w as i32);
-                    let ty1 = ((qb.y1 as f32 * inv_sy).ceil() as i32).clamp(ty0, doc_h as i32);
-                    let target_bbox = Rect::new(tx0, ty0, tx1, ty1);
-                    if target_bbox.is_empty() {
-                        return None;
-                    }
-                    let qw_b = qb.width() as usize;
-                    let qh_b = qb.height() as usize;
-                    let q_buf = q_sel.read_region(qb);
-                    if q_buf.len() < qw_b * qh_b {
-                        return None;
-                    }
-                    let tw = target_bbox.width() as usize;
-                    let th = target_bbox.height() as usize;
-                    let mut out = vec![0.0f32; tw * th];
-                    for dy in 0..th {
-                        let fy = ((ty0 + dy as i32) as f32 + 0.5) * sy - 0.5 - qb.y0 as f32;
-                        let y0 = (fy.floor() as i32).clamp(0, qh_b.saturating_sub(1) as i32) as usize;
-                        let y1 = (y0 + 1).min(qh_b.saturating_sub(1));
-                        let ty_f = (fy - y0 as f32).clamp(0.0, 1.0);
-                        for dx in 0..tw {
-                            let fx = ((tx0 + dx as i32) as f32 + 0.5) * sx - 0.5 - qb.x0 as f32;
-                            let x0 = (fx.floor() as i32).clamp(0, qw_b.saturating_sub(1) as i32) as usize;
-                            let x1 = (x0 + 1).min(qw_b.saturating_sub(1));
-                            let tx_f = (fx - x0 as f32).clamp(0.0, 1.0);
-                            let v00 = q_buf[y0 * qw_b + x0];
-                            let v10 = q_buf[y0 * qw_b + x1];
-                            let v01 = q_buf[y1 * qw_b + x0];
-                            let v11 = q_buf[y1 * qw_b + x1];
-                            let top = v00 + (v10 - v00) * tx_f;
-                            let bot = v01 + (v11 - v01) * tx_f;
-                            out[dy * tw + dx] = (top + (bot - top) * ty_f).clamp(0.0, 1.0);
-                        }
-                    }
-                    let mut surf = Surface::new(PixelFormat::GRAY8);
-                    surf.write_region(target_bbox, &out);
-                    Some(surf)
-                });
+                .and_then(|q_sel| resample_gray8_selection_surface(q_sel, (qw, qh), (doc_w, doc_h)));
 
             self.set_progress_permille(950);
             let before_past = history_past_len(&guard.session);

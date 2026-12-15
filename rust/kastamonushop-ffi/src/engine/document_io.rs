@@ -206,6 +206,25 @@ pub(super) fn encode_gif89a_frames(
     out
 }
 
+fn restore_selection_if_cleared_locked(
+    session: &mut photocraft_engine::Session,
+    saved_sel: Option<photocraft_raster::Surface>,
+) -> Result<(), EngineError> {
+    let Some(sel) = saved_sel else {
+        return Ok(());
+    };
+    if session.active().is_some_and(|ds| ds.doc().selection.is_none()) {
+        let mut sel_holder = Some(sel);
+        session
+            .edit("Seçimi Koru", |doc, _| {
+                doc.selection = sel_holder.take();
+                Ok(())
+            })
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+    }
+    Ok(())
+}
+
 #[uniffi::export]
 impl KastamonuEngine {
     pub fn sample_color_hex(&self, x: f32, y: f32) -> Result<String, EngineError> {
@@ -1099,14 +1118,9 @@ impl KastamonuEngine {
             .session
             .execute("layer.new.layerViaCopy", json!({}))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        if let Some(sel) = saved_sel {
-            if guard.active_document().is_some_and(|d| d.selection.is_none()) {
-                let mut sel_holder = Some(sel);
-                let _ = guard.session.edit("Seçimi Koru", |doc, _| {
-                    doc.selection = sel_holder.take();
-                    Ok(())
-                });
-            }
+        if let Err(e) = restore_selection_if_cleared_locked(&mut guard.session, saved_sel) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(e);
         }
         collapse_history_since(&mut guard.session, before_past, Some("Katmana Kopyala"));
         guard.mark_selection_dirty();
@@ -2017,14 +2031,9 @@ impl KastamonuEngine {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
-        if let Some(sel) = saved_sel {
-            if guard.active_document().is_some_and(|d| d.selection.is_none()) {
-                let mut sel_holder = Some(sel);
-                let _ = guard.session.edit("Seçimi Koru", |doc, _| {
-                    doc.selection = sel_holder.take();
-                    Ok(())
-                });
-            }
+        if let Err(e) = restore_selection_if_cleared_locked(&mut guard.session, saved_sel) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(e);
         }
         collapse_history_since(&mut guard.session, before_past, Some("Katmana Kes"));
         guard.mark_selection_dirty();
@@ -2078,14 +2087,9 @@ impl KastamonuEngine {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
-        if let Some(sel) = saved_sel {
-            if guard.active_document().is_some_and(|d| d.selection.is_none()) {
-                let mut sel_holder = Some(sel);
-                let _ = guard.session.edit("Seçimi Koru", |doc, _| {
-                    doc.selection = sel_holder.take();
-                    Ok(())
-                });
-            }
+        if let Err(e) = restore_selection_if_cleared_locked(&mut guard.session, saved_sel) {
+            rollback_history_to(&mut guard.session, before_past);
+            return Err(e);
         }
         collapse_history_since(&mut guard.session, before_past, Some("Birleştirip Kopyala"));
         guard.mark_selection_dirty();

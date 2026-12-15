@@ -34,7 +34,9 @@ import com.kastamonushop.app.viewmodel.applySymmetryPro
 import com.kastamonushop.app.viewmodel.closeDocumentTabPro
 import com.kastamonushop.app.viewmodel.deselect
 import com.kastamonushop.app.viewmodel.getEngineProgressPermille
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import com.kastamonushop.app.viewmodel.dismissPaintRecoveryHint
 import com.kastamonushop.app.viewmodel.dropFloatingSelectionPro
 import com.kastamonushop.app.viewmodel.exitMaskPaintMode
@@ -90,7 +92,7 @@ internal fun BoxScope.StudioTopBarAndHud(
             var engineProgress by remember { mutableStateOf<Float?>(null) }
             LaunchedEffect(state.isBusy) {
                 while (true) {
-                    val pm = vm.getEngineProgressPermille()
+                    val pm = withContext(Dispatchers.Default) { vm.getEngineProgressPermille() }
                     engineProgress = if (pm > 0) (pm / 1000f).coerceIn(0f, 1f) else null
                     delay(80L)
                 }
@@ -142,6 +144,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                             }
                             TextButton(
                                 onClick = { vm.cancelActiveJobsPro() },
+                                modifier = Modifier.heightIn(min = 44.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                             ) {
                                 Text("İptal", color = Color(0xFFFF8A8A), fontSize = 12.sp, fontWeight = FontWeight.Bold)

@@ -7,7 +7,7 @@ use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::json;
 use super::super::{EngineCore, KastamonuEngine};
-use super::super::types::StrokeSample;
+use super::super::types::{EngineError, StrokeSample};
 
 #[test]
 fn test_v08_perspective_crop_rectifies_quad() {
@@ -452,6 +452,21 @@ fn test_v406_quick_select_highres_downscale_and_progress_reset() {
     let b = bounds.unwrap();
     assert!(b.x0 >= 0 && b.y0 >= 0 && b.x1 <= 1600 && b.y1 <= 1200, "bounds must be in full document coordinates");
     assert_eq!(eng.get_progress_permille(), 0, "progress_permille must reset to 0 after completion");
+
+    // v4.0.7: Single-step undo must revert the high-res quick selection cleanly
+    eng.undo().expect("undo quick select");
+    assert!(eng.get_selection_bounds().is_none(), "single undo must clear quick selection");
+
+    // v4.0.7: NaN/Inf coordinates must return InvalidParams without panicking and reset progress to 0
+    let invalid_samples = vec![
+        StrokeSample { x: f32::NAN, y: f32::INFINITY, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+    ];
+    let err = eng.select_quick_stroke_pro(invalid_samples, 40.0, false, true);
+    assert!(
+        matches!(err, Err(EngineError::InvalidParams { .. })),
+        "NaN/Inf quick select coordinates must return EngineError::InvalidParams, got {err:?}"
+    );
+    assert_eq!(eng.get_progress_permille(), 0, "progress_permille must reset to 0 on error");
 }
 
 #[test]
@@ -461,14 +476,26 @@ fn test_v406_selection_persists_until_explicit_deselect() {
     eng.select_rect(30, 30, 100, 100, false, "replace".into()).unwrap();
     eng.fill_selection_pixels("#3399FF".into()).unwrap();
 
+    let before_copy = eng.get_layers().unwrap().len();
     eng.layer_via_copy().unwrap();
     assert!(eng.get_selection_bounds().is_some(), "selection must persist after layer_via_copy");
+    assert_eq!(eng.get_layers().unwrap().len(), before_copy + 1, "layer_via_copy must add 1 layer");
+    eng.undo().expect("single-step undo layer_via_copy");
+    assert_eq!(eng.get_layers().unwrap().len(), before_copy, "single undo must revert layer_via_copy");
 
+    let before_merged = eng.get_layers().unwrap().len();
     eng.copy_merged_to_new_layer_pro().unwrap();
     assert!(eng.get_selection_bounds().is_some(), "selection must persist after copy_merged_to_new_layer_pro");
+    assert_eq!(eng.get_layers().unwrap().len(), before_merged + 1, "copy_merged_to_new_layer_pro must add 1 layer");
+    eng.undo().expect("single-step undo copy_merged_to_new_layer_pro");
+    assert_eq!(eng.get_layers().unwrap().len(), before_merged, "single undo must revert copy_merged_to_new_layer_pro");
 
+    let before_cut = eng.get_layers().unwrap().len();
     eng.layer_via_cut_pro().unwrap();
     assert!(eng.get_selection_bounds().is_some(), "selection must persist after layer_via_cut_pro");
+    assert_eq!(eng.get_layers().unwrap().len(), before_cut + 1, "layer_via_cut_pro must add 1 layer");
+    eng.undo().expect("single-step undo layer_via_cut_pro");
+    assert_eq!(eng.get_layers().unwrap().len(), before_cut, "single undo must revert layer_via_cut_pro");
 
     eng.select_deselect().unwrap();
     assert!(eng.get_selection_bounds().is_none(), "selection must clear only on explicit select_deselect");

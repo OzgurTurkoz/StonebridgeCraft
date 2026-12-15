@@ -374,6 +374,7 @@ class EditorViewModel : ViewModel() {
     @InternalEditorVmApi internal val _filterGalleryThumbs = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
 
     @InternalEditorVmApi internal var filterGalleryThumbsJob: Job? = null
+    @InternalEditorVmApi internal var prewarmProxyJob: Job? = null
 
     val filterGalleryThumbs: StateFlow<Map<String, ImageBitmap>> = _filterGalleryThumbs.asStateFlow()
 
@@ -482,6 +483,8 @@ class EditorViewModel : ViewModel() {
 
     override fun onCleared() {
         super.onCleared()
+        prewarmProxyJob?.cancel()
+        prewarmProxyJob = null
         aiBgJob?.cancel()
         aiBgRawMask = null
         com.kastamonushop.app.ai.AiRuntime.releaseSessions()
