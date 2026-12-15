@@ -1090,6 +1090,8 @@ impl KastamonuEngine {
                 find_primary_photo_raster_layer(ds.doc(), active).map(|(id, _)| id)
             }
         };
+        let saved_sel = guard.active_document().and_then(|d| d.selection.clone());
+        let before_past = history_past_len(&guard.session);
         if let Some(tid) = target_id {
             guard.session.set_active_layer(Some(tid));
         }
@@ -1097,6 +1099,17 @@ impl KastamonuEngine {
             .session
             .execute("layer.new.layerViaCopy", json!({}))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Some(sel) = saved_sel {
+            if guard.active_document().is_some_and(|d| d.selection.is_none()) {
+                let mut sel_holder = Some(sel);
+                let _ = guard.session.edit("Seçimi Koru", |doc, _| {
+                    doc.selection = sel_holder.take();
+                    Ok(())
+                });
+            }
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("Katmana Kopyala"));
+        guard.mark_selection_dirty();
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -1991,6 +2004,7 @@ impl KastamonuEngine {
                 detail: "Katman kilitli — kesmek için önce Katmanlar panelinden kilidi açın".into(),
             });
         }
+        let saved_sel = guard.active_document().and_then(|d| d.selection.clone());
         let before_past = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if is_default_bg {
@@ -2002,6 +2016,15 @@ impl KastamonuEngine {
         if let Err(e) = guard.session.execute("layer.new.layerViaCut", json!({})) {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if let Some(sel) = saved_sel {
+            if guard.active_document().is_some_and(|d| d.selection.is_none()) {
+                let mut sel_holder = Some(sel);
+                let _ = guard.session.edit("Seçimi Koru", |doc, _| {
+                    doc.selection = sel_holder.take();
+                    Ok(())
+                });
+            }
         }
         collapse_history_since(&mut guard.session, before_past, Some("Katmana Kes"));
         guard.mark_selection_dirty();
@@ -2035,6 +2058,7 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.proxy_preview = None;
         guard.dismiss_compare();
+        let saved_sel = guard.active_document().and_then(|d| d.selection.clone());
         let before_past = history_past_len(&guard.session);
         if let Err(e) = guard.session.execute("edit.copyMerged", json!({})) {
             rollback_history_to(&mut guard.session, before_past);
@@ -2054,7 +2078,17 @@ impl KastamonuEngine {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
+        if let Some(sel) = saved_sel {
+            if guard.active_document().is_some_and(|d| d.selection.is_none()) {
+                let mut sel_holder = Some(sel);
+                let _ = guard.session.edit("Seçimi Koru", |doc, _| {
+                    doc.selection = sel_holder.take();
+                    Ok(())
+                });
+            }
+        }
         collapse_history_since(&mut guard.session, before_past, Some("Birleştirip Kopyala"));
+        guard.mark_selection_dirty();
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
