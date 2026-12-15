@@ -43,6 +43,7 @@ class EditorViewModel : ViewModel() {
     private var statusAutoHideJob: Job? = null
 
     @InternalEditorVmApi internal val paintExecutor = Executors.newSingleThreadExecutor()
+    @InternalEditorVmApi internal val auxExecutor = Executors.newSingleThreadExecutor()
 
     @InternalEditorVmApi internal var lastLiveRenderMs = 0L
 
@@ -485,6 +486,7 @@ class EditorViewModel : ViewModel() {
         super.onCleared()
         prewarmProxyJob?.cancel()
         prewarmProxyJob = null
+        auxExecutor.shutdownNow()
         aiBgJob?.cancel()
         aiBgRawMask = null
         com.kastamonushop.app.ai.AiRuntime.releaseSessions()
@@ -517,7 +519,7 @@ class EditorViewModel : ViewModel() {
         }
         if (!force && !layersDrawerOpen) return
         if (!thumbRefreshScheduled.compareAndSet(false, true)) return
-        paintExecutor.execute {
+        auxExecutor.execute {
             try {
                 runCatching {
                     val layers = engine.getLayers()

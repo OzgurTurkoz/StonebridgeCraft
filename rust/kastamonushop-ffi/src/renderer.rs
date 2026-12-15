@@ -811,6 +811,21 @@ impl VulkanRenderer {
     }
 }
 
+pub(crate) fn can_use_fast_raster_overview(doc: &Document) -> bool {
+    doc.layers.iter().filter(|l| l.visible).all(|layer| {
+        let is_rgba_raster = matches!(
+            &layer.content,
+            photocraft_doc::LayerContent::Raster(s) if s.format().channels() == 4
+        );
+        is_rgba_raster
+            && layer.blend == photocraft_doc::BlendMode::Normal
+            && !layer.effects.enabled
+            && !layer.clipped
+            && (layer.mask.is_none() || layer.mask.as_ref().is_some_and(|m| !m.enabled))
+            && layer.fill_opacity >= 0.999
+    })
+}
+
 pub(crate) fn render_overview_rgba8_banded(
     doc: &Document,
     ow: u32,
@@ -825,12 +840,130 @@ pub(crate) fn render_overview_rgba8_banded(
     out.resize(needed, 0);
     out.fill(0);
 
-    let full_rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
-    let band_rows = photocraft_compose::band_rows_for(doc_w, 64).clamp(1, 64);
     let sw = doc_w as usize;
     let sh = doc_h as usize;
     let max_sx = sw.saturating_sub(1);
     let max_sy = sh.saturating_sub(1);
+
+    if can_use_fast_raster_overview(doc) {
+        let raster_layers: Vec<(&photocraft_raster::Surface, Rect, f32)> = doc
+            .layers
+            .iter()
+            .filter(|l| l.visible)
+            .filter_map(|layer| {
+                let opacity = if layer.opacity.is_finite() {
+                    layer.opacity.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                if opacity <= 0.001 {
+                    return None;
+                }
+                if let photocraft_doc::LayerContent::Raster(ref surf) = layer.content {
+                    let cb = surf.content_bounds();
+                    if !cb.is_empty() {
+                        return Some((surf, cb, opacity));
+                    }
+                }
+                None
+            })
+            .collect();
+
+        if raster_layers.is_empty() {
+            return;
+        }
+
+        let scale_x = sw as f32 / dw as f32;
+        let scale_y = sh as f32 / dh as f32;
+        let max_sx_f = max_sx as f32;
+        let max_sy_f = max_sy as f32;
+
+        #[inline]
+        fn sample_rgba_at(surf: &photocraft_raster::Surface, cb: Rect, x: i32, y: i32) -> [f32; 4] {
+            if x < cb.x0 || x >= cb.x1 || y < cb.y0 || y >= cb.y1 {
+                return [0.0; 4];
+            }
+            [
+                surf.sample_channel(x, y, 0),
+                surf.sample_channel(x, y, 1),
+                surf.sample_channel(x, y, 2),
+                surf.sample_channel(x, y, 3),
+            ]
+        }
+
+        for y in 0..dh {
+            let sy = ((y as f32 + 0.5) * scale_y - 0.5).clamp(0.0, max_sy_f);
+            let y0 = sy.floor() as i32;
+            let y1 = (y0 + 1).min(max_sy as i32);
+            let fy = sy - y0 as f32;
+            let inv_fy = 1.0 - fy;
+            let row_off = y * dw;
+
+            for x in 0..dw {
+                let sx = ((x as f32 + 0.5) * scale_x - 0.5).clamp(0.0, max_sx_f);
+                let x0 = sx.floor() as i32;
+                let x1 = (x0 + 1).min(max_sx as i32);
+                let fx = sx - x0 as f32;
+                let inv_fx = 1.0 - fx;
+
+                let w00 = inv_fx * inv_fy;
+                let w10 = fx * inv_fy;
+                let w01 = inv_fx * fy;
+                let w11 = fx * fy;
+
+                let mut acc_r = 0.0f32;
+                let mut acc_g = 0.0f32;
+                let mut acc_b = 0.0f32;
+                let mut acc_a = 0.0f32;
+
+                for &(surf, cb, opacity) in &raster_layers {
+                    if x1 < cb.x0 || x0 >= cb.x1 || y1 < cb.y0 || y0 >= cb.y1 {
+                        continue;
+                    }
+                    let p00 = sample_rgba_at(surf, cb, x0, y0);
+                    let p10 = sample_rgba_at(surf, cb, x1, y0);
+                    let p01 = sample_rgba_at(surf, cb, x0, y1);
+                    let p11 = sample_rgba_at(surf, cb, x1, y1);
+
+                    let sr = p00[0] * w00 + p10[0] * w10 + p01[0] * w01 + p11[0] * w11;
+                    let sg = p00[1] * w00 + p10[1] * w10 + p01[1] * w01 + p11[1] * w11;
+                    let sb = p00[2] * w00 + p10[2] * w10 + p01[2] * w01 + p11[2] * w11;
+                    let sa_raw = p00[3] * w00 + p10[3] * w10 + p01[3] * w01 + p11[3] * w11;
+                    let sa = if sa_raw.is_finite() {
+                        (sa_raw * opacity).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    if sa <= 1e-6 {
+                        continue;
+                    }
+                    let inv_sa = 1.0 - sa;
+                    acc_r = sr * sa + acc_r * inv_sa;
+                    acc_g = sg * sa + acc_g * inv_sa;
+                    acc_b = sb * sa + acc_b * inv_sa;
+                    acc_a = sa + acc_a * inv_sa;
+                }
+
+                let di = (row_off + x) * 4;
+                if acc_a > 1e-6 {
+                    let inv_a = 1.0 / acc_a;
+                    let vals = [acc_r * inv_a, acc_g * inv_a, acc_b * inv_a, acc_a];
+                    for c in 0..4 {
+                        let safe = if vals[c].is_finite() {
+                            vals[c].clamp(0.0, 1.0)
+                        } else {
+                            0.0
+                        };
+                        out[di + c] = (safe * 255.0).round() as u8;
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    let full_rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
+    let band_rows = photocraft_compose::band_rows_for(doc_w, 64).clamp(1, 64);
 
     let _ = photocraft_compose::render_bands::<std::convert::Infallible>(
         doc,
@@ -1127,5 +1260,78 @@ mod v2999_renderer_tests {
             right_bot[0] < 15 && right_bot[1] < 15 && right_bot[2] > 240 && right_bot[3] > 240,
             "expected blue in bottom band (48, 44), got {right_bot:?}"
         );
+    }
+
+    #[test]
+    fn test_v408_fast_raster_overview_blends_semitransparent_layers() {
+        use photocraft_color::PixelFormat;
+        use photocraft_doc::{Layer, LayerContent, Size};
+        use photocraft_raster::Surface;
+
+        let mut doc = Document::new(Size::new(1600, 1200));
+
+        // Base layer: left half red, right half blue
+        let mut base_surf = Surface::new(PixelFormat::RGBA8);
+        let left = vec![1.0f32, 0.0, 0.0, 1.0].repeat(800 * 1200);
+        base_surf.write_region(Rect::new(0, 0, 800, 1200), &left);
+        let right = vec![0.0f32, 0.0, 1.0, 1.0].repeat(800 * 1200);
+        base_surf.write_region(Rect::new(800, 0, 1600, 1200), &right);
+        let base_id = doc.alloc_id();
+        doc.layers.push(Layer::new(base_id, "Base", LayerContent::Raster(base_surf)));
+
+        // Top layer: 50% opaque green over entire canvas
+        let mut top_surf = Surface::new(PixelFormat::RGBA8);
+        let green = vec![0.0f32, 1.0, 0.0, 1.0].repeat(1600 * 1200);
+        top_surf.write_region(Rect::new(0, 0, 1600, 1200), &green);
+        let top_id = doc.alloc_id();
+        let mut top_layer = Layer::new(top_id, "Green50", LayerContent::Raster(top_surf));
+        top_layer.opacity = 0.5;
+        doc.layers.push(top_layer);
+
+        assert!(can_use_fast_raster_overview(&doc), "2 normal RGBA raster layers must use fast overview path");
+
+        let (ow, oh) = (160u32, 120u32);
+        let mut buf = Vec::new();
+        render_overview_rgba8_banded(&doc, ow, oh, &mut buf);
+        assert_eq!(buf.len(), (ow * oh * 4) as usize);
+
+        let px = |x: usize, y: usize| -> [u8; 4] {
+            let i = (y * ow as usize + x) * 4;
+            [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
+        };
+        // Left (40, 60): 50% green over 100% red -> (~128, ~128, 0, 255)
+        let l = px(40, 60);
+        assert!(l[0] >= 115 && l[0] <= 140 && l[1] >= 115 && l[1] <= 140 && l[2] < 10 && l[3] > 250, "left blend mismatch: {l:?}");
+        // Right (120, 60): 50% green over 100% blue -> (0, ~128, ~128, 255)
+        let r = px(120, 60);
+        assert!(r[0] < 10 && r[1] >= 115 && r[1] <= 140 && r[2] >= 115 && r[2] <= 140 && r[3] > 250, "right blend mismatch: {r:?}");
+    }
+
+    #[test]
+    fn test_v408_fast_raster_overview_fallback_on_non_normal_blend_and_effects() {
+        use photocraft_color::PixelFormat;
+        use photocraft_doc::{BlendMode, Layer, LayerContent, Size};
+        use photocraft_raster::Surface;
+
+        let mut doc = Document::new(Size::new(256, 256));
+        let mut surf = Surface::new(PixelFormat::RGBA8);
+        let red = vec![1.0f32, 0.2, 0.2, 1.0].repeat(256 * 256);
+        surf.write_region(Rect::new(0, 0, 256, 256), &red);
+        let lid = doc.alloc_id();
+        let mut layer = Layer::new(lid, "MultiplyLayer", LayerContent::Raster(surf));
+        layer.blend = BlendMode::Multiply;
+        doc.layers.push(layer);
+
+        assert!(!can_use_fast_raster_overview(&doc), "Multiply blend must fall back to render_bands");
+
+        let mut buf = Vec::new();
+        render_overview_rgba8_banded(&doc, 64, 64, &mut buf);
+        assert_eq!(buf.len(), 64 * 64 * 4);
+        assert!(buf.iter().any(|&v| v > 0), "fallback render_bands must produce non-zero pixels");
+
+        // Also verify effects.enabled forces fallback
+        doc.layers[0].blend = BlendMode::Normal;
+        doc.layers[0].effects.enabled = true;
+        assert!(!can_use_fast_raster_overview(&doc), "effects.enabled must fall back to render_bands");
     }
 }

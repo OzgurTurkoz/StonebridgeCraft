@@ -156,6 +156,85 @@ pub(super) struct CachedProxyBase {
     pub base_doc: Arc<Document>,
 }
 
+fn build_downscaled_proxy_session(
+    real_doc: &Document,
+    active_id: Option<LayerId>,
+    effective_max: u32,
+) -> Result<(Session, Arc<Document>, f32, u32), EngineError> {
+    let real_w = real_doc.size.width.max(1);
+    let real_h = real_doc.size.height.max(1);
+    let target_max = effective_max.min(real_w.max(real_h));
+    let scale = (effective_max as f32 / real_w.max(real_h) as f32).min(1.0);
+    let pw = ((real_w as f32 * scale).round() as u32).clamp(1, effective_max);
+    let ph = ((real_h as f32 * scale).round() as u32).clamp(1, effective_max);
+
+    let mut ps = Session::new();
+    ps.add_document(real_doc.clone(), None);
+    ps.set_active(0);
+    if active_id.is_some() {
+        ps.set_active_layer(active_id);
+    }
+    // NOTE: NEVER call layer.flattenImage here — flattening destroys transparent backgrounds by filling solid white!
+    if pw < real_w || ph < real_h {
+        ps.execute(
+            "image.imageSize",
+            json!({ "width": pw, "height": ph, "resample": "bilinear" }),
+        )
+        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        // PhotoCraft's image.imageSize intentionally clears doc.selection (Photoshop behavior #13856).
+        // Resample the original selection into the downscaled proxy so Refine Edge, Transform Selection,
+        // and Modify Selection live previews work on high-resolution phone photos!
+        if let Some(orig_sel) = real_doc.selection.as_ref() {
+            let ob = orig_sel.content_bounds();
+            if !ob.is_empty() {
+                let mut buf = vec![0.0f32; (pw as usize) * (ph as usize)];
+                let sx_step = real_w as f32 / pw as f32;
+                let sy_step = real_h as f32 / ph as f32;
+                for py in 0..ph {
+                    let sy = ((py as f32 + 0.5) * sy_step).floor().clamp(0.0, (real_h - 1) as f32) as i32;
+                    let row = (py as usize) * (pw as usize);
+                    for px in 0..pw {
+                        let sx = ((px as f32 + 0.5) * sx_step).floor().clamp(0.0, (real_w - 1) as f32) as i32;
+                        buf[row + px as usize] = orig_sel.sample_channel(sx, sy, 0);
+                    }
+                }
+                let mut scaled_sel = Surface::new(PixelFormat::GRAY8);
+                scaled_sel.write_region(Rect::new(0, 0, pw as i32, ph as i32), &buf);
+                if let Some(mut resized_doc) = ps.active().map(|ds| ds.doc().as_ref().clone()) {
+                    resized_doc.selection = Some(scaled_sel);
+                    let mut ps2 = Session::new();
+                    ps2.add_document(resized_doc, None);
+                    ps2.set_active(0);
+                    if active_id.is_some() {
+                        ps2.set_active_layer(active_id);
+                    }
+                    ps = ps2;
+                }
+            }
+        }
+    }
+    // Unlock pixel locks on proxy clone once so ALL 17+ live proxy filters work on locked Background layers
+    if let Some(locked_ids) = ps.active().map(|ds| {
+        ds.doc()
+            .layers
+            .iter()
+            .filter(|l| l.locks.pixels)
+            .map(|l| l.id.0)
+            .collect::<Vec<_>>()
+    }) {
+        for lid in locked_ids {
+            if let Err(e) = ps.execute("layer.setProps", json!({ "layer": lid, "locks": { "pixels": false } })) {
+                eprintln!("[build_downscaled_proxy_session] unlock layer {lid} warning: {e}");
+            }
+        }
+    }
+    let base_doc = ps
+        .active()
+        .map(|ds| Arc::clone(ds.doc()))
+        .ok_or(EngineError::NoActiveDocument)?;
+    Ok((ps, base_doc, scale, target_max))
+}
+
 pub(super) fn ensure_proxy_preview_locked(guard: &mut EngineCore) -> Result<(), EngineError> {
     ensure_proxy_preview_sized_locked(guard, 1024)
 }
@@ -211,71 +290,13 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
             return Ok(());
         }
     }
-    let scale = (effective_max as f32 / real_w.max(real_h) as f32).min(1.0);
-    let pw = ((real_w as f32 * scale).round() as u32).clamp(1, effective_max);
-    let ph = ((real_h as f32 * scale).round() as u32).clamp(1, effective_max);
-
-    let mut ps = Session::new();
-    ps.add_document((*real_doc).clone(), None);
-    ps.set_active(0);
-    if active_id.is_some() {
-        ps.set_active_layer(active_id);
-    }
-    // NOTE: NEVER call layer.flattenImage here — flattening destroys transparent backgrounds by filling solid white!
-    if pw < real_w || ph < real_h {
-        ps.execute(
-            "image.imageSize",
-            json!({ "width": pw, "height": ph, "resample": "bilinear" }),
-        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        // PhotoCraft's image.imageSize intentionally clears doc.selection (Photoshop behavior #13856).
-        // Resample the original selection into the downscaled proxy so Refine Edge, Transform Selection,
-        // and Modify Selection live previews work on high-resolution phone photos!
-        if let Some(orig_sel) = real_doc.selection.as_ref() {
-            let ob = orig_sel.content_bounds();
-            if !ob.is_empty() {
-                let mut buf = vec![0.0f32; (pw as usize) * (ph as usize)];
-                let sx_step = real_w as f32 / pw as f32;
-                let sy_step = real_h as f32 / ph as f32;
-                for py in 0..ph {
-                    let sy = ((py as f32 + 0.5) * sy_step).floor().clamp(0.0, (real_h - 1) as f32) as i32;
-                    let row = (py as usize) * (pw as usize);
-                    for px in 0..pw {
-                        let sx = ((px as f32 + 0.5) * sx_step).floor().clamp(0.0, (real_w - 1) as f32) as i32;
-                        buf[row + px as usize] = orig_sel.sample_channel(sx, sy, 0);
-                    }
-                }
-                let mut scaled_sel = Surface::new(PixelFormat::GRAY8);
-                scaled_sel.write_region(Rect::new(0, 0, pw as i32, ph as i32), &buf);
-                if let Some(mut resized_doc) = ps.active().map(|ds| ds.doc().as_ref().clone()) {
-                    resized_doc.selection = Some(scaled_sel);
-                    let mut ps2 = Session::new();
-                    ps2.add_document(resized_doc, None);
-                    ps2.set_active(0);
-                    if active_id.is_some() {
-                        ps2.set_active_layer(active_id);
-                    }
-                    ps = ps2;
-                }
-            }
-        }
-    }
-    // Unlock pixel locks on proxy clone once so ALL 17+ live proxy filters work on locked Background layers
-    if let Some(locked_ids) = ps.active().map(|ds| {
-        ds.doc().layers.iter().filter(|l| l.locks.pixels).map(|l| l.id.0).collect::<Vec<_>>()
-    }) {
-        for lid in locked_ids {
-        let _ = ps.execute("layer.setProps", json!({ "layer": lid, "locks": { "pixels": false } }));
-        }
-    }
-    let base_doc = ps
-        .active()
-        .map(|ds| Arc::clone(ds.doc()))
-        .ok_or(EngineError::NoActiveDocument)?;
+    let (ps, base_doc, scale, built_target_max) =
+        build_downscaled_proxy_session(&real_doc, active_id, effective_max)?;
     guard.cached_proxy_base = Some(CachedProxyBase {
         render_generation: guard.render_generation,
         selection_generation: guard.selection_generation,
         active_layer: active_id,
-        target_max,
+        target_max: built_target_max,
         real_size: (real_w, real_h),
         scale,
         base_doc: Arc::clone(&base_doc),
@@ -588,17 +609,70 @@ pub(super) fn execute_filter_cmd_with_target_and_fade(
 impl KastamonuEngine {
     /// Starts a 60 FPS exact-parity alpha- & layer-preserving Proxy Preview (~512px) so EVERY PhotoCraft
     /// adjustment and filter preserves transparency, layers, and selection masks identically to `Uygula`.
+    /// v4.0.8: Lock-split proxy prewarm — snapshots `Arc<Document>` under a sub-0.02ms lock,
+    /// runs `build_downscaled_proxy_session` completely unlocked so UI hit-tests/strokes never stall,
+    /// then commits to `cached_proxy_base` only if the document revision has not advanced.
     pub fn prewarm_proxy_cache(&self) {
+        let (real_doc, active_id, snap_gen, snap_sel_gen, effective_max, real_size) = {
+            let guard = self.core.lock();
+            if guard.proxy_preview.is_some() {
+                return;
+            }
+            let Some(ds) = guard.session.active() else {
+                return;
+            };
+            let real_doc = Arc::clone(ds.doc());
+            let active_id = ds.active_layer();
+            let real_w = real_doc.size.width.max(1);
+            let real_h = real_doc.size.height.max(1);
+            let user_cap = guard.proxy_max_dim.clamp(256, 1536);
+            let effective_max = 1024u32.min(user_cap);
+            let target_max = effective_max.min(real_w.max(real_h));
+            if let Some(ref cache) = guard.cached_proxy_base {
+                if cache.render_generation == guard.render_generation
+                    && cache.selection_generation == guard.selection_generation
+                    && cache.active_layer == active_id
+                    && cache.real_size == (real_w, real_h)
+                    && (cache.target_max == target_max
+                        || (cache.target_max <= target_max && cache.target_max + 2 >= target_max))
+                {
+                    return;
+                }
+            }
+            (
+                real_doc,
+                active_id,
+                guard.render_generation,
+                guard.selection_generation,
+                effective_max,
+                (real_w, real_h),
+            )
+        };
+
+        let (_, base_doc, scale, target_max) =
+            match build_downscaled_proxy_session(&real_doc, active_id, effective_max) {
+                Ok(built) => built,
+                Err(e) => {
+                    eprintln!("[prewarm_proxy_cache] skipped: {e}");
+                    return;
+                }
+            };
+
         let mut guard = self.core.lock();
-        if guard.proxy_preview.is_some() {
-            return;
+        if guard.render_generation == snap_gen
+            && guard.selection_generation == snap_sel_gen
+            && guard.proxy_preview.is_none()
+        {
+            guard.cached_proxy_base = Some(CachedProxyBase {
+                render_generation: snap_gen,
+                selection_generation: snap_sel_gen,
+                active_layer: active_id,
+                target_max,
+                real_size,
+                scale,
+                base_doc,
+            });
         }
-        if let Err(e) = ensure_proxy_preview_sized_locked(&mut guard, 1024) {
-            eprintln!("[prewarm_proxy_cache] skipped: {e}");
-            return;
-        }
-        // Sadece cached_proxy_base dolsun; aktif proxy_preview oturumu açık kalmasın
-        guard.proxy_preview = None;
     }
 
     pub fn begin_proxy_preview(&self) -> Result<(), EngineError> {

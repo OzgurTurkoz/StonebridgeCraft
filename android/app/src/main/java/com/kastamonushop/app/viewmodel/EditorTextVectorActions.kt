@@ -1924,7 +1924,7 @@ fun EditorViewModel.vectorMaskActionPro(action: String, onDone: (() -> Unit)? = 
                 _uiState.update {
                     it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false)
                 }
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 val msg = when (action) {
                     "revealAll" -> "Vektör maske: Tümünü Göster"
                     "hideAll" -> "Vektör maske: Tümünü Gizle"
@@ -2027,7 +2027,7 @@ fun EditorViewModel.selectionToShapeLayerPro(tolerancePx: Float = 2f) {
                 _uiState.update {
                     it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false)
                 }
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showActionHud("Seçimden vektör şekil katmanı oluşturuldu")
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
@@ -2064,7 +2064,7 @@ fun EditorViewModel.paintGradientPro(
                 val layers = engine.getLayers()
                 NativeSurfaceBridge.nativeRenderFrame()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showActionHud("Degrade uygulandı")
                 if (onDone != null) viewModelScope.launch(Dispatchers.Main) { onDone() }
             }.onFailure { err ->

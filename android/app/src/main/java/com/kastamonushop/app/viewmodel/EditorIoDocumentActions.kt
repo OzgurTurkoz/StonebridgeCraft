@@ -43,7 +43,7 @@ internal fun EditorViewModel.schedulePrewarmProxyCache() {
     prewarmProxyJob = viewModelScope.launch(Dispatchers.Default) {
         delay(200L)
         ensureActive()
-        paintExecutor.execute {
+        auxExecutor.execute {
             if (!isActive) return@execute
             runCatching { engine.prewarmProxyCache() }
                 .onFailure { err ->
@@ -59,6 +59,15 @@ internal fun EditorViewModel.readSelectionBoundsSafe(tag: String): SelectionBoun
             android.util.Log.w(tag, "getSelectionBounds failed", err)
         }
         .getOrNull()
+
+fun EditorViewModel.requestCanvasRefresh() {
+    paintExecutor.execute {
+        runCatching { NativeSurfaceBridge.nativeRenderFrame() }
+            .onFailure { err ->
+                android.util.Log.w("EditorIoDocumentActions", "requestCanvasRefresh failed", err)
+            }
+    }
+}
 
 fun EditorViewModel.getEngineProgressPermille(): Int =
     runCatching { engine.getProgressPermille().toInt().coerceIn(0, 1000) }
@@ -1404,7 +1413,7 @@ fun EditorViewModel.switchDocumentTabPro(index: Int) {
                         isBusy = false
                     )
                 }
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showActionHud("Sekme: ${info.name}")
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
@@ -1440,7 +1449,7 @@ fun EditorViewModel.closeDocumentTabPro(index: Int) {
                         isBusy = false
                     )
                 }
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showActionHud("Sekme kapatıldı")
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
@@ -1476,7 +1485,7 @@ fun EditorViewModel.newDocumentTabPro(name: String, width: Int, height: Int, bgM
                         isBusy = false
                     )
                 }
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showActionHud("Yeni sekme: ${info.name} (${info.width}×${info.height})")
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
@@ -1631,7 +1640,7 @@ fun EditorViewModel.newDocumentFromHistoryPro(stateIndex: Int? = null, name: Str
                         isBusy = false
                     )
                 }
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showActionHud("Yeni sekmede açıldı: ${info.name}")
                 viewModelScope.launch(Dispatchers.Main) { onDone() }
             }.onFailure { err ->
@@ -1766,7 +1775,7 @@ fun EditorViewModel.layerViaCutPro() {
                         isBusy = false
                     )
                 }
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showActionHud("Seçim yeni katmana kesildi")
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
@@ -1849,7 +1858,7 @@ fun EditorViewModel.duplicateDocumentPro(name: String = "", mergedOnly: Boolean 
                         isBusy = false
                     )
                 }
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showActionHud("Belge kopyalandı: ${info.name}")
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }

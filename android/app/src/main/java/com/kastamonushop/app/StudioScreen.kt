@@ -44,6 +44,7 @@ import com.kastamonushop.app.bridge.NativeSurfaceBridge
 import com.kastamonushop.app.ui.canvas.VulkanCanvasView
 import com.kastamonushop.app.viewmodel.ActiveTool
 import com.kastamonushop.app.viewmodel.EditorViewModel
+import com.kastamonushop.app.viewmodel.requestCanvasRefresh
 import com.kastamonushop.app.viewmodel.cancelAiBgRemoveSession
 import com.kastamonushop.app.viewmodel.actionsExportAtnToUri
 import com.kastamonushop.app.viewmodel.actionsImportAtnFromUri
@@ -1045,6 +1046,7 @@ fun StonebridgeStudioScreen(
                         }
                     },
                     onCameraChanged = { s.cameraTick++ },
+                    onCameraSettled = { vm.requestCanvasRefresh() },
                     isDirectSelectActive = {
                         (currentPanelState == BottomPanel.DOCK || currentPanelState == BottomPanel.PEN_PATH_PRO_EDIT) &&
                             vm.uiState.value.activeTool == ActiveTool.NONE

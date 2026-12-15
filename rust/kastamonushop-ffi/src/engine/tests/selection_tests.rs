@@ -500,3 +500,25 @@ fn test_v406_selection_persists_until_explicit_deselect() {
     eng.select_deselect().unwrap();
     assert!(eng.get_selection_bounds().is_none(), "selection must clear only on explicit select_deselect");
 }
+
+#[test]
+fn test_v408_prewarm_proxy_cache_lock_split_and_stale_invalidation() {
+    let eng = test_engine();
+    eng.new_document("PrewarmLockSplit.png".into(), 1600, 1200).unwrap();
+
+    eng.prewarm_proxy_cache();
+    let gen_before = {
+        let g = eng.core.lock();
+        assert!(g.cached_proxy_base.is_some(), "prewarm_proxy_cache must populate cached_proxy_base");
+        assert!(g.proxy_preview.is_none(), "prewarm_proxy_cache must keep proxy_preview None");
+        g.render_generation
+    };
+
+    // Mutate document (increments render_generation) and verify stale cache is cleared
+    eng.add_layer("MutationLayer".into()).unwrap();
+    {
+        let g = eng.core.lock();
+        assert_ne!(g.render_generation, gen_before, "mutation must advance render_generation");
+        assert!(g.cached_proxy_base.is_none(), "mutation must invalidate cached_proxy_base");
+    }
+}

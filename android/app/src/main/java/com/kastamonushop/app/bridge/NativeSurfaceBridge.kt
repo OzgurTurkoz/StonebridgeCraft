@@ -13,4 +13,5 @@ object NativeSurfaceBridge {
     external fun nativeSetCamera(panX: Float, panY: Float, zoom: Float, rotationRad: Float)
     external fun nativeSetFlipPreview(flipX: Boolean, flipY: Boolean)
     external fun nativeRenderFrame(): Boolean
+    external fun nativePresentCameraFrame(): Boolean
 }

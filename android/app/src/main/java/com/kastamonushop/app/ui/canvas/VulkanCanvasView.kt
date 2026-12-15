@@ -69,6 +69,7 @@ class VulkanCanvasView(
     private val onCloneSourcePick: (Float, Float) -> Unit = { _, _ -> },
     private val onLoupePointer: (Float, Float, Float, Float, Boolean) -> Unit = { _, _, _, _, _ -> },
     private val onCameraChanged: () -> Unit = {},
+    private val onCameraSettled: () -> Unit = {},
     private val isDirectSelectActive: () -> Boolean = { false },
     private val onDirectTap: (Float, Float) -> Unit = { _, _ -> },
     private val onDirectDoubleTap: (Float, Float) -> Unit = { _, _ -> },
@@ -97,6 +98,8 @@ class VulkanCanvasView(
     private var singlePanDownX = 0f
     private var singlePanDownY = 0f
     private var singlePanTotalMove = 0f
+    private var cameraMovedInGesture = false
+    private val touchSlopPx: Float = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat().coerceAtLeast(24f)
     private var strokeActive = false
     private var pendingStrokeSample: StrokeSample? = null
     private var pendingStrokeDownMs = 0L
@@ -512,7 +515,8 @@ class VulkanCanvasView(
                         prevAngle = angle
 
                         NativeSurfaceBridge.nativeSetCamera(panX, panY, zoom, rotationRad)
-                        NativeSurfaceBridge.nativeRenderFrame()
+                        NativeSurfaceBridge.nativePresentCameraFrame()
+                        cameraMovedInGesture = true
                         onCameraChanged()
                     }
                 }
@@ -555,6 +559,10 @@ class VulkanCanvasView(
                 rotAccumRad = 0f
                 multiTouchMaxPointers = 0
                 multiTouchTotalMovePx = 0f
+                if (cameraMovedInGesture) {
+                    cameraMovedInGesture = false
+                    onCameraSettled()
+                }
             }
             return true
         }
@@ -651,7 +659,8 @@ class VulkanCanvasView(
                         panY += dy
                         clampCameraBounds()
                         NativeSurfaceBridge.nativeSetCamera(panX, panY, zoom, rotationRad)
-                        NativeSurfaceBridge.nativeRenderFrame()
+                        NativeSurfaceBridge.nativePresentCameraFrame()
+                        cameraMovedInGesture = true
                         onCameraChanged()
                     }
                     return true
@@ -772,9 +781,13 @@ class VulkanCanvasView(
                 onLoupePointer(0f, 0f, 0f, 0f, false)
                 val wasSinglePan = singlePanActive
                 singlePanActive = false
-                if (wasSinglePan && !isMultiTouch && singlePanTotalMove < 14f && isDirectSelectActive()) {
+                if (wasSinglePan && !isMultiTouch && singlePanTotalMove < touchSlopPx && isDirectSelectActive()) {
                     val (docX, docY) = screenToDoc(event.x, event.y)
                     onDirectTap(docX, docY)
+                }
+                if (wasSinglePan && cameraMovedInGesture) {
+                    cameraMovedInGesture = false
+                    onCameraSettled()
                 }
                 singlePanTotalMove = 0f
                 mirrorDragActive = false
@@ -818,7 +831,7 @@ class VulkanCanvasView(
                     val now = System.currentTimeMillis()
                     val dtTap = now - directDownMs
                     val moved = hypot((event.x - directDownX).toDouble(), (event.y - directDownY).toDouble()).toFloat()
-                    if (dtTap <= 300L && moved < 14f) {
+                    if (dtTap <= 300L && moved < touchSlopPx) {
                         val (docX, docY) = screenToDoc(event.x, event.y)
                         val isDouble = (now - lastDirectTapMs) <= 320L &&
                             hypot((event.x - lastDirectTapX).toDouble(), (event.y - lastDirectTapY).toDouble()) < 48.0
@@ -840,6 +853,10 @@ class VulkanCanvasView(
             }
             MotionEvent.ACTION_CANCEL -> {
                 onLoupePointer(0f, 0f, 0f, 0f, false)
+                if (cameraMovedInGesture) {
+                    cameraMovedInGesture = false
+                    onCameraSettled()
+                }
                 singlePanActive = false
                 singlePanTotalMove = 0f
                 mirrorDragActive = false

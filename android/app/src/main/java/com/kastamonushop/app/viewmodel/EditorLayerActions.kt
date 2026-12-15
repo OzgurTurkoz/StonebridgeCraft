@@ -523,7 +523,7 @@ fun EditorViewModel.transformActiveLayerXY(
                 _uiState.update {
                     it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false)
                 }
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showStatus("Katman taşındı / boyutlandırıldı", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onFinished?.invoke(newActiveId) }
             }.onFailure { err ->
@@ -2018,7 +2018,7 @@ fun EditorViewModel.splitChannelsPro(onDone: () -> Unit = {}) {
                         isBusy = false
                     )
                 }
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showActionHud("Kanallar ayrı sekmelere bölündü")
                 viewModelScope.launch(Dispatchers.Main) { onDone() }
             }.onFailure { err ->
@@ -2042,7 +2042,7 @@ fun EditorViewModel.convertMultichannelPro(onDone: () -> Unit = {}) {
                 val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
                 NativeSurfaceBridge.nativeRenderFrame()
                 _uiState.update { it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false) }
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showActionHud("Çoklu Kanal (Multichannel) moduna geçildi")
                 viewModelScope.launch(Dispatchers.Main) { onDone() }
             }.onFailure { err ->
@@ -2086,7 +2086,7 @@ fun EditorViewModel.moveLayerMaskToPro(targetLayerId: ULong, copy: Boolean) {
                 val layers = engine.getLayers()
                 NativeSurfaceBridge.nativeRenderFrame()
                 _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
-                refreshLayerThumbnails(force = true)
+                refreshLayerThumbnails(force = false)
                 showActionHud(if (copy) "Maske hedef katmana kopyalandı" else "Maske hedef katmana taşındı")
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false) }
@@ -2130,22 +2130,43 @@ fun EditorViewModel.toggleIsolateActiveLayerPro() {
 
 fun EditorViewModel.hitTestAndSelectLayer(docX: Float, docY: Float, onResult: (LayerBoundsEntry?) -> Unit) {
     paintExecutor.execute {
-        val hitId = runCatching { engine.hitTestLayerAt(docX, docY) }.getOrNull()
+        val hitId = runCatching { engine.hitTestLayerAt(docX, docY) }
+            .onFailure { err ->
+                android.util.Log.w("EditorLayerActions", "hitTestLayerAt failed", err)
+            }
+            .getOrNull()
         if (hitId != null) {
             runCatching { engine.selectLayer(hitId) }
-            val layers = runCatching { engine.getLayers() }.getOrNull()
-            val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
-            _uiState.update {
-                it.copy(
-                    layers = layers ?: it.layers,
-                    allLayerBounds = bounds
-                )
+                .onFailure { err ->
+                    android.util.Log.w("EditorLayerActions", "selectLayer failed", err)
+                }
+            val layers = runCatching { engine.getLayers() }
+                .onFailure { err ->
+                    android.util.Log.w("EditorLayerActions", "getLayers failed", err)
+                }
+                .getOrNull()
+            val cachedEntry = _uiState.value.allLayerBounds.firstOrNull { it.layerId == hitId }
+            val entry = if (cachedEntry != null) {
+                if (layers != null) {
+                    _uiState.update { it.copy(layers = layers) }
+                }
+                cachedEntry
+            } else {
+                val bounds = runCatching { engine.getAllLayerBounds() }
+                    .onFailure { err ->
+                        android.util.Log.w("EditorLayerActions", "getAllLayerBounds failed", err)
+                    }
+                    .getOrDefault(emptyList())
+                _uiState.update {
+                    it.copy(
+                        layers = layers ?: it.layers,
+                        allLayerBounds = bounds
+                    )
+                }
+                bounds.firstOrNull { it.layerId == hitId }
             }
-            val entry = bounds.firstOrNull { it.layerId == hitId }
             viewModelScope.launch(Dispatchers.Main) { onResult(entry) }
         } else {
-            val bounds = runCatching { engine.getAllLayerBounds() }.getOrDefault(emptyList())
-            _uiState.update { it.copy(allLayerBounds = bounds) }
             viewModelScope.launch(Dispatchers.Main) { onResult(null) }
         }
     }

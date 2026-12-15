@@ -189,6 +189,42 @@ pub extern "system" fn Java_com_kastamonushop_app_bridge_NativeSurfaceBridge_nat
     }
 }
 
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_kastamonushop_app_bridge_NativeSurfaceBridge_nativePresentCameraFrame(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let rt = runtime();
+        let Some(mut r_guard) = rt.renderer.try_lock() else {
+            return JNI_TRUE;
+        };
+        let Some(renderer) = r_guard.as_mut() else {
+            return JNI_FALSE;
+        };
+        let camera = *rt.camera.lock();
+        let preview = *rt.preview.lock();
+        match renderer.present_cached_only(camera, preview) {
+            Ok(()) => JNI_TRUE,
+            Err(e) => {
+                set_gpu_error(format!("present_camera_frame error: {e}"));
+                JNI_FALSE
+            }
+        }
+    }));
+
+    match res {
+        Ok(v) => v,
+        Err(p) => {
+            set_gpu_error(format!(
+                "Panic in nativePresentCameraFrame: {}",
+                panic_payload_to_string(p)
+            ));
+            JNI_FALSE
+        }
+    }
+}
+
 /// Updates the GPU blit shader's real-time color blindness proof mode (0=off, 1=protanopia, 2=deuteranopia).
 pub fn set_color_blindness_mode(mode: u32) {
     let mut p = runtime().preview.lock();
