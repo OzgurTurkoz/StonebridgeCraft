@@ -2591,24 +2591,29 @@ impl KastamonuEngine {
         let scale = proxy.scale.max(0.05);
         let mut ps = Session::new();
         let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
-        if let Some(aid) = active_id {
-            ps.set_active_layer(Some(aid));
+        let target = ps.active().and_then(|ds| find_primary_photo_raster_layer(ds.doc(), active_id));
+        if let Some((tid, was_locked)) = target {
+            ps.set_active_layer(Some(tid));
+            if was_locked {
+                ps.execute("layer.setProps", json!({ "layer": tid.0, "locks": { "pixels": false } }))
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            }
+            // If there is no active selection, select all on proxy so the user sees the canvas border stroke live!
+            if ps.active().map(|ds| ds.doc().selection.is_none()).unwrap_or(false) {
+                ps.execute("select.all", json!({}))
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            }
+            ps.execute(
+                "edit.stroke",
+                json!({
+                    "width": safe_clamp_f32(width_px * scale, 1.0, 120.0, 1.0) as f64,
+                    "color": color_hex,
+                    "location": loc,
+                    "opacity": safe_clamp_f32(opacity_pct, 1.0, 100.0, 100.0) as f64,
+                    "mode": blend_mode
+                }),
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
-        // If there is no active selection, select all on proxy so the user sees the canvas border stroke live!
-        if ps.active().map(|ds| ds.doc().selection.is_none()).unwrap_or(false) {
-            ps.execute("select.all", json!({}))
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        }
-        ps.execute(
-            "edit.stroke",
-            json!({
-                "width": safe_clamp_f32(width_px * scale, 1.0, 120.0, 1.0) as f64,
-                "color": color_hex,
-                "location": loc,
-                "opacity": safe_clamp_f32(opacity_pct, 1.0, 100.0, 100.0) as f64,
-                "mode": blend_mode
-            }),
-        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
         proxy.selection_only = false;
         guard.mark_full_dirty();
