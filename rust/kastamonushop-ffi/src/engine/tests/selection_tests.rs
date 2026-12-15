@@ -444,8 +444,8 @@ fn test_v406_quick_select_highres_downscale_and_progress_reset() {
     eng.select_deselect().unwrap();
 
     let samples = vec![
-        StrokeSample { x: 450.0, y: 450.0, pressure: 1.0 },
-        StrokeSample { x: 520.0, y: 520.0, pressure: 1.0 },
+        StrokeSample { x: 450.0, y: 450.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 520.0, y: 520.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
     ];
     let bounds = eng.select_quick_stroke_pro(samples, 40.0, false, true).unwrap();
     assert!(bounds.is_some(), "high-res quick select must produce selection bounds");

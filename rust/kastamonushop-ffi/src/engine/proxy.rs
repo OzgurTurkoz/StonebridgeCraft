@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use photocraft_color::PixelFormat;
-use photocraft_doc::{Layer, LayerContent, LayerId};
+use photocraft_doc::{Document, Layer, LayerContent, LayerId};
 use photocraft_engine::Session;
 use photocraft_geom::Rect;
 use photocraft_raster::Surface;
