@@ -50,21 +50,21 @@ pub(super) fn transform_stroke_points_json(
 
 pub(super) fn sample_to_json(pt: &StrokeSample) -> Value {
     json!({
-        "x": pt.x,
-        "y": pt.y,
-        "pressure": pt.pressure.clamp(0.01, 1.0),
-        "tiltX": pt.tilt_x,
-        "tiltY": pt.tilt_y
+        "x": safe_f32(pt.x, 0.0),
+        "y": safe_f32(pt.y, 0.0),
+        "pressure": safe_clamp_f32(pt.pressure, 0.01, 1.0, 1.0),
+        "tiltX": safe_f32(pt.tilt_x, 0.0),
+        "tiltY": safe_f32(pt.tilt_y, 0.0)
     })
 }
 
 pub(super) fn sample_to_stroke_point(pt: &StrokeSample) -> StrokePoint {
     StrokePoint {
-        x: pt.x as f64,
-        y: pt.y as f64,
-        pressure: pt.pressure.clamp(0.01, 1.0),
-        tilt_x: pt.tilt_x,
-        tilt_y: pt.tilt_y,
+        x: safe_f32(pt.x, 0.0) as f64,
+        y: safe_f32(pt.y, 0.0) as f64,
+        pressure: safe_clamp_f32(pt.pressure, 0.01, 1.0, 1.0),
+        tilt_x: safe_f32(pt.tilt_x, 0.0),
+        tilt_y: safe_f32(pt.tilt_y, 0.0),
         ..Default::default()
     }
 }
@@ -166,31 +166,23 @@ impl KastamonuEngine {
         let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
-            let _ = guard.session.execute(
-                "layer.setProps",
-                json!({ "layer": target_id.0, "locks": { "pixels": false } }),
-            );
+            guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
-
         let res = guard.session.execute(cmd, params);
-
-        if was_locked {
-            let _ = guard.session.execute(
-                "layer.setProps",
-                json!({ "layer": target_id.0, "locks": { "pixels": true } }),
-            );
-        }
-        if prev_active.is_some() {
-            guard.session.set_active_layer(prev_active);
-        }
-
+        let relock_res = if was_locked {
+            guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } }))
+        } else { Ok(Value::Null) };
+        if prev_active.is_some() { guard.session.set_active_layer(prev_active); }
         if let Err(e) = res {
             if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
-        if was_locked {
-            collapse_history_since(&mut guard.session, before_past_unlock, None);
+        if let Err(e) = relock_res {
+            rollback_history_to(&mut guard.session, before_past_unlock);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
+        if was_locked { collapse_history_since(&mut guard.session, before_past_unlock, None); }
         let pad = (clamped_size * 1.4).ceil() as i32;
         let mut min_x = i32::MAX;
         let mut min_y = i32::MAX;
@@ -683,10 +675,8 @@ impl KastamonuEngine {
 
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
-            let _ = guard.session.execute(
-                "layer.setProps",
-                json!({ "layer": target_id.0, "locks": { "pixels": false } }),
-            );
+            guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
 
         let live = match LiveDab::begin(&guard.session, &cmd, &base_params) {
@@ -730,9 +720,7 @@ impl KastamonuEngine {
             .push(&pts)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         for s in &samples {
-            active
-                .points_json
-                .push(json!([s.x as f64, s.y as f64, s.pressure.clamp(0.05, 1.0) as f64]));
+            active.points_json.push(json!([safe_f32(s.x, 0.0) as f64, safe_f32(s.y, 0.0) as f64, safe_clamp_f32(s.pressure, 0.05, 1.0, 1.0) as f64]));
         }
         guard.mark_region_dirty(dmg);
         Ok(())
@@ -749,17 +737,12 @@ impl KastamonuEngine {
 
         let _ = guard.session.offer_live_dab(active.live);
         let res = guard.session.execute(&active.cmd, params);
-
-        if active.was_locked {
-            let _ = guard.session.execute(
-                "layer.setProps",
-                json!({ "layer": active.target_id.0, "locks": { "pixels": true } }),
-            );
-        }
-        if active.prev_active.is_some() {
-            guard.session.set_active_layer(active.prev_active);
-        }
+        let relock_res = if active.was_locked {
+            guard.session.execute("layer.setProps", json!({ "layer": active.target_id.0, "locks": { "pixels": true } }))
+        } else { Ok(Value::Null) };
+        if active.prev_active.is_some() { guard.session.set_active_layer(active.prev_active); }
         res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        relock_res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_region_dirty(bounds);
         self.info_from_locked(&guard)
     }
@@ -966,10 +949,10 @@ impl KastamonuEngine {
         let clamped_size = safe_clamp_f32(size, 1.0, 400.0, 1.0);
         let clamped_hard = (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round();
         let clamped_op = (safe_clamp_f32(opacity, 0.05, 1.0, 1.0) * 100.0).round();
-        let pt_json = json!([sample.x as f64, sample.y as f64, safe_clamp_f32(sample.pressure, 0.05, 1.0, 1.0) as f64]);
+        let pt_json = json!([safe_f32(sample.x, 0.0) as f64, safe_f32(sample.y, 0.0) as f64, safe_clamp_f32(sample.pressure, 0.05, 1.0, 1.0) as f64]);
 
         let mut base_params = json!({
-            "source": [source_x as f64, source_y as f64],
+            "source": [safe_f32(source_x, 0.0) as f64, safe_f32(source_y, 0.0) as f64],
             "size": clamped_size,
             "hardness": clamped_hard,
             "opacity": clamped_op,
@@ -980,10 +963,8 @@ impl KastamonuEngine {
 
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
-            let _ = guard.session.execute(
-                "layer.setProps",
-                json!({ "layer": target_id.0, "locks": { "pixels": false } }),
-            );
+            guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
 
         let live = match LiveRetouch::begin(&guard.session, "paint.cloneStamp", &base_params) {
@@ -1027,9 +1008,7 @@ impl KastamonuEngine {
             .push(&pts)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         for s in &samples {
-            active
-                .points_json
-                .push(json!([s.x as f64, s.y as f64, s.pressure.clamp(0.05, 1.0) as f64]));
+            active.points_json.push(json!([safe_f32(s.x, 0.0) as f64, safe_f32(s.y, 0.0) as f64, safe_clamp_f32(s.pressure, 0.05, 1.0, 1.0) as f64]));
         }
         guard.mark_region_dirty(dmg);
         Ok(())
@@ -1046,17 +1025,12 @@ impl KastamonuEngine {
 
         let _ = guard.session.offer_live_retouch(active.live);
         let res = guard.session.execute("paint.cloneStamp", params);
-
-        if active.was_locked {
-            let _ = guard.session.execute(
-                "layer.setProps",
-                json!({ "layer": active.target_id.0, "locks": { "pixels": true } }),
-            );
-        }
-        if active.prev_active.is_some() {
-            guard.session.set_active_layer(active.prev_active);
-        }
+        let relock_res = if active.was_locked {
+            guard.session.execute("layer.setProps", json!({ "layer": active.target_id.0, "locks": { "pixels": true } }))
+        } else { Ok(Value::Null) };
+        if active.prev_active.is_some() { guard.session.set_active_layer(active.prev_active); }
         res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        relock_res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_region_dirty(bounds);
         self.info_from_locked(&guard)
     }
@@ -1271,10 +1245,8 @@ impl KastamonuEngine {
 
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
-            let _ = guard.session.execute(
-                "layer.setProps",
-                json!({ "layer": target_id.0, "locks": { "pixels": false } }),
-            );
+            guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
 
         let clamped_size = safe_clamp_f32(size, 1.0, 500.0, 1.0);
@@ -1358,16 +1330,12 @@ impl KastamonuEngine {
             .prepare_commit(&mut guard.session)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let res = guard.session.execute("paint.mixerBrush", params);
-        if active.was_locked {
-            let _ = guard.session.execute(
-                "layer.setProps",
-                json!({ "layer": active.target_id.0, "locks": { "pixels": true } }),
-            );
-        }
-        if active.prev_active.is_some() {
-            guard.session.set_active_layer(active.prev_active);
-        }
+        let relock_res = if active.was_locked {
+            guard.session.execute("layer.setProps", json!({ "layer": active.target_id.0, "locks": { "pixels": true } }))
+        } else { Ok(Value::Null) };
+        if active.prev_active.is_some() { guard.session.set_active_layer(active.prev_active); }
         res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        relock_res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -1433,10 +1401,8 @@ impl KastamonuEngine {
 
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
-            let _ = guard.session.execute(
-                "layer.setProps",
-                json!({ "layer": target_id.0, "locks": { "pixels": false } }),
-            );
+            guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
 
         let live = match live_color_replacement(&guard.session, &base_params) {
@@ -1493,29 +1459,20 @@ impl KastamonuEngine {
         let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
-            let _ = guard.session.execute(
-                "layer.setProps",
-                json!({ "layer": target_id.0, "locks": { "pixels": false } }),
-            );
+            guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
-        let res = guard.session.execute(
-            "paint.patch",
-            json!({
-                "offset": [dx, dy],
-                "mode": safe_mode
-            }),
-        );
-        if was_locked {
-            let _ = guard.session.execute(
-                "layer.setProps",
-                json!({ "layer": target_id.0, "locks": { "pixels": true } }),
-            );
-        }
-        if prev_active.is_some() {
-            guard.session.set_active_layer(prev_active);
-        }
+        let res = guard.session.execute("paint.patch", json!({ "offset": [dx, dy], "mode": safe_mode }));
+        let relock_res = if was_locked {
+            guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } }))
+        } else { Ok(Value::Null) };
+        if prev_active.is_some() { guard.session.set_active_layer(prev_active); }
         if let Err(e) = res {
             if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if let Err(e) = relock_res {
+            rollback_history_to(&mut guard.session, before_past_unlock);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
         if was_locked {
@@ -1552,31 +1509,28 @@ impl KastamonuEngine {
         let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
-            let _ = guard.session.execute(
-                "layer.setProps",
-                json!({ "layer": target_id.0, "locks": { "pixels": false } }),
-            );
+            guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         let res = guard.session.execute(
             "paint.redEye",
             json!({
-                "x": x.round() as i32,
-                "y": y.round() as i32,
+                "x": safe_f32(x, 0.0).round() as i32,
+                "y": safe_f32(y, 0.0).round() as i32,
                 "pupilSize": safe_clamp_f32(pupil_size, 1.0, 100.0, 1.0),
                 "darken": safe_clamp_f32(darken, 0.0, 100.0, 0.0)
             }),
         );
-        if was_locked {
-            let _ = guard.session.execute(
-                "layer.setProps",
-                json!({ "layer": target_id.0, "locks": { "pixels": true } }),
-            );
-        }
-        if prev_active.is_some() {
-            guard.session.set_active_layer(prev_active);
-        }
+        let relock_res = if was_locked {
+            guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } }))
+        } else { Ok(Value::Null) };
+        if prev_active.is_some() { guard.session.set_active_layer(prev_active); }
         if let Err(e) = res {
             if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if let Err(e) = relock_res {
+            rollback_history_to(&mut guard.session, before_past_unlock);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
         if was_locked {
@@ -1702,7 +1656,7 @@ impl KastamonuEngine {
                 "paint.setSymmetry",
                 json!({
                     "mode": valid,
-                    "rotation": rotation_deg.clamp(-180.0, 180.0) as f64
+                    "rotation": safe_clamp_f32(rotation_deg, -180.0, 180.0, 0.0) as f64
                 }),
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
@@ -1749,14 +1703,14 @@ impl KastamonuEngine {
                 "color": if color_hex.trim().is_empty() { "#000000" } else { color_hex.trim() }
             }),
         );
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } }));
-        }
-        if prev_active.is_some() {
-            guard.session.set_active_layer(prev_active);
-        }
+        let relock_res = if was_locked { guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } })) } else { Ok(Value::Null) };
+        if prev_active.is_some() { guard.session.set_active_layer(prev_active); }
         if let Err(e) = res {
             if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if let Err(e) = relock_res {
+            rollback_history_to(&mut guard.session, before_past_unlock);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
         if was_locked {
@@ -1794,8 +1748,8 @@ impl KastamonuEngine {
         let res = guard.session.execute(
             "paint.magicEraser",
             json!({
-                "x": x.round() as i32,
-                "y": y.round() as i32,
+                "x": safe_f32(x, 0.0).round() as i32,
+                "y": safe_f32(y, 0.0).round() as i32,
                 "tolerance": safe_clamp_f32(tolerance, 0.0, 255.0, 0.0).round() as u32,
                 "antiAlias": true,
                 "contiguous": contiguous,
@@ -1967,14 +1921,14 @@ impl KastamonuEngine {
                 "opacity": safe_clamp_f32(opacity, 0.05, 1.0, 1.0) as f64
             }),
         );
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } }));
-        }
-        if prev_active.is_some() {
-            guard.session.set_active_layer(prev_active);
-        }
+        let relock_res = if was_locked { guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } })) } else { Ok(Value::Null) };
+        if prev_active.is_some() { guard.session.set_active_layer(prev_active); }
         if let Err(e) = res {
             if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if let Err(e) = relock_res {
+            rollback_history_to(&mut guard.session, before_past_unlock);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
         if was_locked {
@@ -2158,17 +2112,19 @@ impl KastamonuEngine {
         let mut pts: Vec<Value> = Vec::with_capacity(samples.len() + 1);
         pts.push(json!([st.last_x as f64, st.last_y as f64, st.last_pressure as f64]));
         for s in &samples {
-            let p = s.pressure.clamp(0.1, 1.0);
-            pts.push(json!([s.x as f64, s.y as f64, p as f64]));
-            if s.x < min_x { min_x = s.x; }
-            if s.x > max_x { max_x = s.x; }
-            if s.y < min_y { min_y = s.y; }
-            if s.y > max_y { max_y = s.y; }
+            let sx = safe_f32(s.x, st.last_x);
+            let sy = safe_f32(s.y, st.last_y);
+            let p = safe_clamp_f32(s.pressure, 0.1, 1.0, 1.0);
+            pts.push(json!([sx as f64, sy as f64, p as f64]));
+            if sx < min_x { min_x = sx; }
+            if sx > max_x { max_x = sx; }
+            if sy < min_y { min_y = sy; }
+            if sy > max_y { max_y = sy; }
         }
         let last = &samples[samples.len() - 1];
-        let last_x = last.x;
-        let last_y = last.y;
-        let last_p = last.pressure.clamp(0.1, 1.0);
+        let last_x = safe_f32(last.x, st.last_x);
+        let last_y = safe_f32(last.y, st.last_y);
+        let last_p = safe_clamp_f32(last.pressure, 0.1, 1.0, 1.0);
 
         guard.session.set_active_layer(Some(target_id));
         guard
@@ -2267,14 +2223,14 @@ impl KastamonuEngine {
                 "tolerance": safe_clamp_f32(tolerance, 0.0, 100.0, 0.0) as f64
             }),
         );
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } }));
-        }
-        if prev_active.is_some() {
-            guard.session.set_active_layer(prev_active);
-        }
+        let relock_res = if was_locked { guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } })) } else { Ok(Value::Null) };
+        if prev_active.is_some() { guard.session.set_active_layer(prev_active); }
         if let Err(e) = res {
             if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if let Err(e) = relock_res {
+            rollback_history_to(&mut guard.session, before_past_unlock);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
         if was_locked {
@@ -2362,12 +2318,12 @@ impl KastamonuEngine {
             "replace" | "multiply" | "screen" | "darken" | "lighten" | "color" => mode.as_str(),
             _ => "normal",
         };
-        let pts: Vec<Value> = points.iter().map(|p| json!([p.x as f64, p.y as f64, safe_clamp_f32(p.pressure, 0.1, 1.0, 1.0) as f64])).collect();
+        let pts: Vec<Value> = points.iter().map(|p| json!([safe_f32(p.x, 0.0) as f64, safe_f32(p.y, 0.0) as f64, safe_clamp_f32(p.pressure, 0.1, 1.0, 1.0) as f64])).collect();
         let res = guard.session.execute(
             "paint.healingBrush",
             json!({
                 "points": pts,
-                "source": [src_x as f64, src_y as f64],
+                "source": [safe_f32(src_x, 0.0) as f64, safe_f32(src_y, 0.0) as f64],
                 "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64,
                 "hardness": (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round() as f64,
                 "aligned": aligned,
@@ -2375,14 +2331,14 @@ impl KastamonuEngine {
                 "mode": mode_str
             }),
         );
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } }));
-        }
-        if prev_active.is_some() {
-            guard.session.set_active_layer(prev_active);
-        }
+        let relock_res = if was_locked { guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } })) } else { Ok(Value::Null) };
+        if prev_active.is_some() { guard.session.set_active_layer(prev_active); }
         if let Err(e) = res {
             if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if let Err(e) = relock_res {
+            rollback_history_to(&mut guard.session, before_past_unlock);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
         if was_locked {
@@ -2432,14 +2388,14 @@ impl KastamonuEngine {
                 "sampleAllLayers": sample_all_layers
             }),
         );
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } }));
-        }
-        if prev_active.is_some() {
-            guard.session.set_active_layer(prev_active);
-        }
+        let relock_res = if was_locked { guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } })) } else { Ok(Value::Null) };
+        if prev_active.is_some() { guard.session.set_active_layer(prev_active); }
         if let Err(e) = res {
             if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if let Err(e) = relock_res {
+            rollback_history_to(&mut guard.session, before_past_unlock);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
         if was_locked {
@@ -2486,14 +2442,14 @@ impl KastamonuEngine {
                 "sampleAllLayers": sample_all_layers
             }),
         );
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } }));
-        }
-        if prev_active.is_some() {
-            guard.session.set_active_layer(prev_active);
-        }
+        let relock_res = if was_locked { guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } })) } else { Ok(Value::Null) };
+        if prev_active.is_some() { guard.session.set_active_layer(prev_active); }
         if let Err(e) = res {
             if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if let Err(e) = relock_res {
+            rollback_history_to(&mut guard.session, before_past_unlock);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
         if was_locked {
@@ -2548,13 +2504,10 @@ impl KastamonuEngine {
             _ => ("paint.blur", json!({ "points": pts, "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64, "hardness": (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round() as f64, "strength": s_pct, "sampleAllLayers": sample_all_layers })),
         };
         let res = guard.session.execute(cmd, params);
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } }));
-        }
-        if prev_active.is_some() {
-            guard.session.set_active_layer(prev_active);
-        }
+        let relock_res = if was_locked { guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } })) } else { Ok(Value::Null) };
+        if prev_active.is_some() { guard.session.set_active_layer(prev_active); }
         res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        relock_res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -2589,7 +2542,7 @@ impl KastamonuEngine {
         ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past_unlock)?;
         let pts: Vec<Value> = points
             .iter()
-            .map(|p| json!([p.x as f64, p.y as f64, safe_clamp_f32(p.pressure, 0.1, 1.0, 1.0) as f64]))
+            .map(|p| json!([safe_f32(p.x, 0.0) as f64, safe_f32(p.y, 0.0) as f64, safe_clamp_f32(p.pressure, 0.1, 1.0, 1.0) as f64]))
             .collect();
         let res = guard.session.execute(
             "paint.healingBrush",
@@ -2597,19 +2550,19 @@ impl KastamonuEngine {
                 "points": pts,
                 "size": safe_clamp_f32(size, 4.0, 400.0, 4.0) as f64,
                 "hardness": (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round() as f64,
-                "source": [src_x as f64, src_y as f64],
+                "source": [safe_f32(src_x, 0.0) as f64, safe_f32(src_y, 0.0) as f64],
                 "aligned": true,
                 "sampleLayer": if sample_all_layers { "all" } else { "current" }
             }),
         );
-        if was_locked {
-            let _ = guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } }));
-        }
-        if prev_active.is_some() {
-            guard.session.set_active_layer(prev_active);
-        }
+        let relock_res = if was_locked { guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": true } })) } else { Ok(Value::Null) };
+        if prev_active.is_some() { guard.session.set_active_layer(prev_active); }
         if let Err(e) = res {
             if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if let Err(e) = relock_res {
+            rollback_history_to(&mut guard.session, before_past_unlock);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
         if was_locked {
@@ -2643,18 +2596,19 @@ impl KastamonuEngine {
         }
         // If there is no active selection, select all on proxy so the user sees the canvas border stroke live!
         if ps.active().map(|ds| ds.doc().selection.is_none()).unwrap_or(false) {
-            let _ = ps.execute("select.all", json!({}));
+            ps.execute("select.all", json!({}))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
-        let _ = ps.execute(
+        ps.execute(
             "edit.stroke",
             json!({
-                "width": safe_clamp_f32(width_px * scale, 1.0, 120.0, 100.0) as f64,
+                "width": safe_clamp_f32(width_px * scale, 1.0, 120.0, 1.0) as f64,
                 "color": color_hex,
                 "location": loc,
                 "opacity": safe_clamp_f32(opacity_pct, 1.0, 100.0, 100.0) as f64,
                 "mode": blend_mode
             }),
-        );
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
         proxy.selection_only = false;
         guard.mark_full_dirty();
@@ -2784,7 +2738,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         let val = guard
             .session
-            .execute("tools.rotateBrush", json!({ "degrees": degrees.clamp(-360.0, 360.0) as f64 }))
+            .execute("tools.rotateBrush", json!({ "degrees": safe_clamp_f32(degrees, -360.0, 360.0, 0.0) as f64 }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         Ok(val.to_string())
     }
@@ -2917,8 +2871,8 @@ impl KastamonuEngine {
             .execute(
                 "paint.mixerLoad",
                 json!({
-                    "x": x as f64,
-                    "y": y as f64,
+                    "x": safe_f32(x, 0.0) as f64,
+                    "y": safe_f32(y, 0.0) as f64,
                     "sampleAllLayers": sample_all_layers
                 }),
             )
@@ -3186,8 +3140,8 @@ impl KastamonuEngine {
         }
 
         let mut map = serde_json::Map::new();
-        map.insert("from".into(), json!([x0 as f64, y0 as f64]));
-        map.insert("to".into(), json!([x1 as f64, y1 as f64]));
+        map.insert("from".into(), json!([safe_f32(x0, 0.0) as f64, safe_f32(y0, 0.0) as f64]));
+        map.insert("to".into(), json!([safe_f32(x1, 0.0) as f64, safe_f32(y1, 0.0) as f64]));
         map.insert("style".into(), json!(clean_style));
         map.insert("reverse".into(), json!(reverse));
         map.insert("dither".into(), json!(dither));

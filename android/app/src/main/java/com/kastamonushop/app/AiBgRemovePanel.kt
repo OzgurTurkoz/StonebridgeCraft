@@ -77,7 +77,7 @@ internal fun AiBgRemovePanel(
     ) {
         BottomEditorHeader(
             title = "AI Arka Plan Sil",
-            subtitle = if (aiState.isInferring) "Offline U2-NetP çıkarımı" else "Tahribatsız canlı önizleme",
+            subtitle = if (aiState.isInferring) "Çevrimdışı U2-NetP çıkarımı" else "Tahribatsız canlı önizleme",
             applyLabel = if (aiState.isPreviewReady) "Uygula" else null,
             onClose = handleCancel,
             onApply = {

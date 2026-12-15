@@ -5,7 +5,7 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, SelectionBounds, StrokeSample};
-use super::helpers::{collapse_history_since, commit_generated_doc_into_active, find_primary_photo_raster_layer, history_past_len, rollback_history_to, safe_clamp_f32};
+use super::helpers::{collapse_history_since, commit_generated_doc_into_active, find_primary_photo_raster_layer, history_past_len, rollback_history_to, safe_clamp_f32, safe_f32};
 use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked};
 
 #[uniffi::export]
@@ -42,6 +42,9 @@ impl KastamonuEngine {
         bl_x: f32,
         bl_y: f32,
     ) -> Result<DocumentInfo, EngineError> {
+        if ![tl_x, tl_y, tr_x, tr_y, br_x, br_y, bl_x, bl_y].iter().all(|v| v.is_finite()) {
+            return Err(EngineError::InvalidParams { detail: "Geçersiz perspektif köşe koordinatı".into() });
+        }
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.live_dab = None;
@@ -171,7 +174,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard
             .session
-            .execute("select.modify.feather", json!({ "radius": radius.clamp(0.5, 100.0) as f64 }))
+            .execute("select.modify.feather", json!({ "radius": safe_clamp_f32(radius, 0.5, 100.0, 0.5) as f64 }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.dismiss_compare();
         guard.mark_selection_dirty();
@@ -250,7 +253,7 @@ impl KastamonuEngine {
         let obj_res = guard.session.execute(
             "select.object",
             json!({
-                "point": [x as f64, y as f64],
+                "point": [safe_f32(x, 0.0) as f64, safe_f32(y, 0.0) as f64],
                 "sampleAllLayers": true,
                 "hardEdge": false,
                 "mode": m
@@ -391,22 +394,23 @@ impl KastamonuEngine {
         let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
-            let _ = guard.session.execute(
+            guard.session.execute(
                 "layer.setProps",
                 json!({ "layer": target_id.0, "locks": { "pixels": false } }),
-            );
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         let res = guard.session.execute("edit.clear", json!({}));
-        if was_locked {
-            let _ = guard.session.execute(
+        let relock_res = if was_locked {
+            guard.session.execute(
                 "layer.setProps",
                 json!({ "layer": target_id.0, "locks": { "pixels": true } }),
-            );
-        }
+            )
+        } else { Ok(Value::Null) };
         if let Err(e) = res {
             if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
+        relock_res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         if was_locked {
             collapse_history_since(&mut guard.session, before_past_unlock, None);
         }
@@ -433,24 +437,25 @@ impl KastamonuEngine {
         let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
-            let _ = guard.session.execute(
+            guard.session.execute(
                 "layer.setProps",
                 json!({ "layer": target_id.0, "locks": { "pixels": false } }),
-            );
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         let res = guard
             .session
             .execute("edit.fill", json!({ "contents": "color", "color": color_hex }));
-        if was_locked {
-            let _ = guard.session.execute(
+        let relock_res = if was_locked {
+            guard.session.execute(
                 "layer.setProps",
                 json!({ "layer": target_id.0, "locks": { "pixels": true } }),
-            );
-        }
+            )
+        } else { Ok(Value::Null) };
         if let Err(e) = res {
             if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
+        relock_res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         if was_locked {
             collapse_history_since(&mut guard.session, before_past_unlock, None);
         }
@@ -633,9 +638,9 @@ impl KastamonuEngine {
             _ => return Err(EngineError::InvalidParams { detail: format!("Geçersiz seçim işlemi: {op}") }),
         };
         let r = if op == "border" {
-            radius.clamp(1.0, 200.0)
+            safe_clamp_f32(radius, 1.0, 200.0, 1.0)
         } else {
-            radius.clamp(1.0, 500.0)
+            safe_clamp_f32(radius, 1.0, 500.0, 1.0)
         };
         guard
             .session
@@ -684,7 +689,7 @@ impl KastamonuEngine {
         let mut ps = Session::new();
         ps.add_document((*proxy.base_doc).clone(), None);
         ps.set_active(0);
-        let _ = ps.execute(
+        ps.execute(
             "select.sky",
             json!({
                 "threshold": safe_clamp_f32(threshold, 0.0, 100.0, 0.0) as f64,
@@ -692,7 +697,7 @@ impl KastamonuEngine {
                 "mode": match mode.as_str() { "add" | "subtract" | "intersect" => mode.as_str(), _ => "replace" },
                 "sampleAllLayers": sample_all_layers
             }),
-        );
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.selection_only = true;
         proxy.session = ps;
         guard.mark_selection_dirty();
@@ -735,7 +740,7 @@ impl KastamonuEngine {
         let mut ps = Session::new();
         ps.add_document((*proxy.base_doc).clone(), None);
         ps.set_active(0);
-        let _ = ps.execute(
+        ps.execute(
             "image.imageSize",
             json!({
                 "width": pw as u32,
@@ -743,7 +748,7 @@ impl KastamonuEngine {
                 "resample": method,
                 "constrainProportions": false
             }),
-        );
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.real_size = (width.clamp(16, 8192), height.clamp(16, 8192));
         proxy.session = ps;
         Ok(())
@@ -773,7 +778,7 @@ impl KastamonuEngine {
         let mut ps = Session::new();
         ps.add_document((*proxy.base_doc).clone(), None);
         ps.set_active(0);
-        let _ = ps.execute(cmd, json!({ "radius": scaled_r as f64 }));
+        ps.execute(cmd, json!({ "radius": scaled_r as f64 })).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.selection_only = true;
         proxy.session = ps;
         guard.mark_selection_dirty();
@@ -815,20 +820,20 @@ impl KastamonuEngine {
             ps.set_active_layer(Some(aid));
         }
         let preview_output = if view_mode == "transparent" { "layerMask" } else { "selection" };
-        let _ = ps.execute(
+        ps.execute(
             "select.refineEdge",
             json!({
                 "radius": (safe_clamp_f32(radius, 0.0, 250.0, 0.0) * scale) as f64,
                 "smartRadius": smart_radius,
                 "smooth": safe_clamp_f32(smooth, 0.0, 100.0, 0.0) as f64,
                 "feather": (safe_clamp_f32(feather, 0.0, 250.0, 0.0) * scale) as f64,
-                "contrast": safe_clamp_f32(contrast, 0.0, 100.0, 1.0) as f64,
+                "contrast": safe_clamp_f32(contrast, 0.0, 100.0, 0.0) as f64,
                 "shiftEdge": safe_clamp_f32(shift_edge, -100.0, 100.0, 0.0) as f64,
                 "decontaminate": decontaminate && view_mode == "transparent",
                 "amount": safe_clamp_f32(decontaminate_amount, 0.0, 100.0, 0.0) as f64,
                 "output": preview_output
             }),
-        );
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let _ = output;
         match view_mode.as_str() {
             "overlay" => {
@@ -940,7 +945,7 @@ impl KastamonuEngine {
         guard.session.execute(
             "select.object",
             json!({
-                "point": [x as f64, y as f64],
+                "point": [safe_f32(x, 0.0) as f64, safe_f32(y, 0.0) as f64],
                 "mode": mode,
                 "sampleAllLayers": sample_all,
                 "hardEdge": hard_edge
@@ -965,7 +970,7 @@ impl KastamonuEngine {
         guard.session.execute(
             "select.object",
             json!({
-                "rect": [x as f64, y as f64, w.max(4.0) as f64, h.max(4.0) as f64],
+                "rect": [safe_f32(x, 0.0) as f64, safe_f32(y, 0.0) as f64, safe_f32(w, 0.0).max(4.0) as f64, safe_f32(h, 0.0).max(4.0) as f64],
                 "mode": mode,
                 "sampleAllLayers": sample_all,
                 "hardEdge": hard_edge
@@ -1025,10 +1030,10 @@ impl KastamonuEngine {
                     flip_v,
                     &reference,
                 );
-                let _ = ps.execute(
+                ps.execute(
                     "select.transformSelection",
                     json!({ "rect": rect, "quad": quad }),
-                );
+                ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
             }
         }
         proxy.session = ps;
@@ -1096,7 +1101,7 @@ impl KastamonuEngine {
                 "y": y,
                 "width": width.max(1),
                 "height": height.max(1),
-                "angle": angle_deg.clamp(-45.0, 45.0) as f64,
+                "angle": safe_clamp_f32(angle_deg, -45.0, 45.0, 0.0) as f64,
                 "deleteCroppedPixels": true
             }),
         ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
@@ -1144,7 +1149,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
-        guard.session.execute("image.rotation.arbitrary", json!({ "angle": angle_deg.clamp(-180.0, 180.0) as f64 }))
+        guard.session.execute("image.rotation.arbitrary", json!({ "angle": safe_clamp_f32(angle_deg, -180.0, 180.0, 0.0) as f64 }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
@@ -1176,7 +1181,7 @@ impl KastamonuEngine {
         if extension == "color" {
             p["color"] = json!(color_hex);
         }
-        let _ = ps.execute("image.canvasSize", p);
+        ps.execute("image.canvasSize", p).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
         proxy.selection_only = false;
         guard.mark_full_dirty();

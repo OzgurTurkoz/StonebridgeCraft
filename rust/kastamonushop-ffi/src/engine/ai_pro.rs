@@ -3,12 +3,12 @@
 
 use photocraft_color::PixelFormat;
 use photocraft_doc::{LayerContent, LayerMask};
-use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::json;
 
 use super::helpers::{
     collapse_history_since, downscale_rgba_bilinear, history_past_len, rollback_history_to,
+    safe_clamp_f32,
 };
 use super::types::{AiLayerRasterInput, DocumentInfo, EngineError};
 use super::KastamonuEngine;
@@ -415,7 +415,7 @@ impl KastamonuEngine {
         }
 
         // 3. Contrast tightening around 0.5
-        let c = contrast.clamp(0.0, 2.0);
+        let c = safe_clamp_f32(contrast, 0.0, 2.0, 1.0);
         if (c - 1.0).abs() > 1e-4 {
             for v in &mut mask_f {
                 *v = ((*v - 0.5) * c + 0.5).clamp(0.0, 1.0);
@@ -423,14 +423,14 @@ impl KastamonuEngine {
         }
 
         // 4. Morphological edge shift (-5.0..=5.0 px)
-        let shift = edge_shift_px.clamp(-5.0, 5.0);
+        let shift = safe_clamp_f32(edge_shift_px, -5.0, 5.0, 0.0);
         let shift_r = shift.abs().round() as usize;
         if shift_r > 0 {
             mask_f = morph_shift_separable(&mask_f, doc_w, doc_h, shift_r, shift > 0.0);
         }
 
         // 5. Feathering (0.0..=20.0 px) via 2-pass O(N) prefix-sum box blur
-        let feather = feather_px.clamp(0.0, 20.0);
+        let feather = safe_clamp_f32(feather_px, 0.0, 20.0, 0.0);
         let feather_r = feather.round() as usize;
         if feather_r > 0 {
             mask_f = box_mean_prefix_sum(&mask_f, doc_w, doc_h, feather_r);

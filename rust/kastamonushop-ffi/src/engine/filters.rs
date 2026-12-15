@@ -1114,7 +1114,7 @@ impl KastamonuEngine {
 
     /// Tiled upstream Gaussian Blur (`filter.blur.gaussian`) with transparency, lock & selection-mask parity.
     pub fn apply_blur_fast(&self, radius: f32) -> Result<DocumentInfo, EngineError> {
-        let r = radius.clamp(0.0, 80.0);
+        let r = safe_clamp_f32(radius, 0.0, 80.0, 0.0);
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.proxy_preview = None;
@@ -1156,7 +1156,7 @@ impl KastamonuEngine {
             guard.mark_full_dirty();
             return Ok(());
         }
-        let scaled_r = (radius.clamp(0.0, 80.0) * proxy.scale).clamp(0.0, 60.0);
+        let scaled_r = safe_clamp_f32(safe_clamp_f32(radius, 0.0, 80.0, 0.0) * proxy.scale, 0.0, 60.0, 0.0);
         if scaled_r >= 0.5 {
             execute_filter_cmd_with_target(
                 &mut ps,
@@ -1181,7 +1181,7 @@ impl KastamonuEngine {
             return Ok(());
         };
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-        let amt = amount.clamp(0.0, 250.0);
+        let amt = safe_clamp_f32(amount, 0.0, 250.0, 0.0);
         if amt >= 1.0 {
             execute_filter_cmd_with_target(
                 &mut ps,
@@ -1254,13 +1254,13 @@ impl KastamonuEngine {
             return Ok(());
         };
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-        let scaled_dist = (distance.clamp(0.0, 200.0) * proxy.scale).round().clamp(0.0, 120.0);
+        let scaled_dist = safe_clamp_f32((safe_clamp_f32(distance, 0.0, 200.0, 0.0) * proxy.scale).round(), 0.0, 120.0, 0.0);
         if scaled_dist >= 1.0 {
             execute_filter_cmd_with_target(
                 &mut ps,
                 all_layers,
                 "filter.blur.motionBlur",
-                json!({ "angle": angle.clamp(-180.0, 180.0) as f64, "distance": scaled_dist as f64 }),
+                json!({ "angle": safe_clamp_f32(angle, -180.0, 180.0, 0.0) as f64, "distance": scaled_dist as f64 }),
                 None,
             )?;
         }
@@ -1281,8 +1281,8 @@ impl KastamonuEngine {
             all_layers,
             "filter.blur.motionBlur",
             json!({
-                "angle": angle.clamp(-180.0, 180.0) as f64,
-                "distance": distance.clamp(1.0, 200.0) as f64
+                "angle": safe_clamp_f32(angle, -180.0, 180.0, 0.0) as f64,
+                "distance": safe_clamp_f32(distance, 1.0, 200.0, 1.0) as f64
             }),
             Some("Hareket Bulanıklığı"),
         )?;
@@ -1301,7 +1301,7 @@ impl KastamonuEngine {
             return Ok(());
         };
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-        let amt = amount.round().clamp(0.0, 100.0);
+        let amt = safe_clamp_f32(amount, 0.0, 100.0, 0.0).round();
         if amt >= 1.0 {
             let m = if method == "spin" { "spin" } else { "zoom" };
             execute_filter_cmd_with_target(
@@ -1330,7 +1330,7 @@ impl KastamonuEngine {
             all_layers,
             "filter.blur.radialBlur",
             json!({
-                "amount": amount.round().clamp(1.0, 100.0) as i64,
+                "amount": safe_clamp_f32(amount, 1.0, 100.0, 1.0).round() as i64,
                 "method": m,
                 "quality": "good",
                 "centerX": 0.5,
@@ -1344,7 +1344,7 @@ impl KastamonuEngine {
 
     /// One-tap Smart Action: Automatically selects the main subject and blurs ONLY the background (Portrait Bokeh).
     pub fn smart_portrait_blur(&self, radius: f32) -> Result<DocumentInfo, EngineError> {
-        let r = radius.clamp(2.0, 60.0);
+        let r = safe_clamp_f32(radius, 2.0, 60.0, 2.0);
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.proxy_preview = None;
@@ -1427,7 +1427,7 @@ impl KastamonuEngine {
                 ps.set_active_layer(Some(id));
                 if preset != "none" {
                     let params = build_cinema_look_params(preset, 85.0, -20.0, 0.0);
-                    let _ = ps.execute("filter.cameraRaw", params);
+                    ps.execute("filter.cameraRaw", params).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                 }
                 if let Some(ds) = ps.active() {
                     let doc = ds.doc();
@@ -1500,7 +1500,7 @@ impl KastamonuEngine {
             if let Some(id) = tid {
                 ps.set_active_layer(Some(id));
                 if let Some((cmd, params)) = build_gallery_filter_cmd(kind, 45.0, 55.0, 0.22) {
-                    let _ = ps.execute(cmd, params);
+                    ps.execute(cmd, params).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                 }
                 if let Some(ds) = ps.active() {
                     let doc = ds.doc();
@@ -1603,7 +1603,7 @@ impl KastamonuEngine {
             if let Some(id) = tid {
                 ps.set_active_layer(Some(id));
                 if let Some((cmd, params)) = build_light_distort_cmd(kind, amt, det, px, py, var, 0.25) {
-                    let _ = ps.execute(cmd, params);
+                    ps.execute(cmd, params).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                 }
                 if let Some(ds) = ps.active() {
                     let doc = ds.doc();
@@ -1955,13 +1955,13 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         let cmd = if mode == "irisBlur" { "filter.blurGallery.irisBlur" } else { "filter.blurGallery.tiltShift" };
         let params = json!({
-            "x": f64::from(cx),
-            "y": f64::from(cy),
-            "radiusX": f64::from(radius_x).max(8.0),
-            "radiusY": f64::from(radius_y).max(8.0),
-            "angle": f64::from(angle_deg),
+            "x": f64::from(safe_clamp_f32(cx, 0.0, 1.0, 0.5)),
+            "y": f64::from(safe_clamp_f32(cy, 0.0, 1.0, 0.5)),
+            "radiusX": f64::from(safe_clamp_f32(radius_x, 0.05, 1.0, 0.3)),
+            "radiusY": f64::from(safe_clamp_f32(radius_y, 0.05, 1.0, 0.3)),
+            "angle": f64::from(safe_clamp_f32(angle_deg, -180.0, 180.0, 0.0)),
             "blur": safe_clamp_f64(f64::from(blur_px), 1.0, 100.0, 1.0),
-            "feather": f64::from(safe_clamp_f32(feather, 0.05, 1.0, 1.0))
+            "feather": f64::from(safe_clamp_f32(feather, 0.05, 1.0, 0.05))
         });
         execute_filter_cmd_with_target(&mut guard.session, all_layers, cmd, params, Some("Alan Derinliği"))?;
         guard.mark_full_dirty();
@@ -2058,7 +2058,7 @@ impl KastamonuEngine {
             ps.set_active_layer(Some(aid));
         }
         if style != "none" {
-            let _ = ps.execute(
+            ps.execute(
                 "edit.transform.warp",
                 json!({
                     "style": style,
@@ -2068,7 +2068,7 @@ impl KastamonuEngine {
                     "vertical": vertical,
                     "interpolation": interpolation
                 }),
-            );
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         proxy.session = ps;
         proxy.selection_only = false;

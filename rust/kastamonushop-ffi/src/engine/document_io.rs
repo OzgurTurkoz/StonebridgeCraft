@@ -7,7 +7,7 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::{EngineCore, KastamonuEngine};
 use super::types::{DocumentInfo, EngineError, HistogramData, HistoryPanelData, HistorySnapshotItem, HistoryStateItem, SampledColorInfo};
-use super::helpers::{clear_live_sessions_on_doc_switch, collapse_history_since, downscale_rgba_bilinear, exact_layer_bounds_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_decode, ks_b64_encode, rollback_history_to, safe_clamp_f32, safe_div_f32, sync_color_blindness_gpu_locked, unlock_initial_background_layer};
+use super::helpers::{clear_live_sessions_on_doc_switch, collapse_history_since, downscale_rgba_bilinear, exact_layer_bounds_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_decode, ks_b64_encode, rollback_history_to, safe_clamp_f32, safe_div_f32, safe_f32, sync_color_blindness_gpu_locked, unlock_initial_background_layer};
 use super::proxy::ensure_proxy_preview_locked;
 
 pub(super) fn path_to_svg_d(path: &photocraft_doc::Path) -> String {
@@ -214,7 +214,7 @@ impl KastamonuEngine {
             .session
             .execute(
                 "document.sampleColor",
-                json!({ "x": x as f64, "y": y as f64, "size": 3 }),
+                json!({ "x": safe_f32(x, 0.0) as f64, "y": safe_f32(y, 0.0) as f64, "size": 3 }),
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let arr = out
@@ -307,8 +307,8 @@ impl KastamonuEngine {
         let doc = ds.doc();
         let dw = doc.size.width.max(1) as i32;
         let dh = doc.size.height.max(1) as i32;
-        let cx = ((nx.clamp(0.0, 1.0) * (dw - 1) as f32).round() as i32).clamp(0, dw - 1);
-        let cy = ((ny.clamp(0.0, 1.0) * (dh - 1) as f32).round() as i32).clamp(0, dh - 1);
+        let cx = ((safe_clamp_f32(nx, 0.0, 1.0, 0.5) * (dw - 1) as f32).round() as i32).clamp(0, dw - 1);
+        let cy = ((safe_clamp_f32(ny, 0.0, 1.0, 0.5) * (dh - 1) as f32).round() as i32).clamp(0, dh - 1);
         let x0 = (cx - 2).clamp(0, dw - 1);
         let y0 = (cy - 2).clamp(0, dh - 1);
         let x1 = (cx + 3).clamp(x0 + 1, dw);

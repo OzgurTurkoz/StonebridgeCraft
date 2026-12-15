@@ -3,7 +3,7 @@ use photocraft_engine::Session;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, SmartFilterItem};
-use super::helpers::{collapse_history_since, history_past_len, rollback_history_to, safe_clamp_f32};
+use super::helpers::{collapse_history_since, history_past_len, rollback_history_to, safe_clamp_f32, safe_f32};
 use super::proxy::{
     apply_adjustment_clipping_if_single, ensure_proxy_preview_locked,
     ensure_proxy_preview_sized_locked,
@@ -56,10 +56,10 @@ impl KastamonuEngine {
                 flip_v,
                 &reference,
             );
-            let _ = ps.execute(
+            ps.execute(
                 "edit.transform",
                 json!({ "rect": rect, "quad": quad, "interpolation": interpolation }),
-            );
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         proxy.session = ps;
         proxy.selection_only = false;
@@ -167,18 +167,18 @@ impl KastamonuEngine {
             ps.set_active_layer(Some(aid));
         }
         let stops_json = Self::build_gradient_stops_json(&stops_hex);
-        let _ = ps.execute(
+        ps.execute(
             "gradient.fill.create",
             json!({
-                "from": [(from_x * scale) as f64, (from_y * scale) as f64],
-                "to": [(to_x * scale) as f64, (to_y * scale) as f64],
+                "from": [(safe_f32(from_x, 0.0) * scale) as f64, (safe_f32(from_y, 0.0) * scale) as f64],
+                "to": [(safe_f32(to_x, 0.0) * scale) as f64, (safe_f32(to_y, 0.0) * scale) as f64],
                 "style": style,
                 "stops": stops_json,
                 "reverse": reverse,
                 "dither": dither,
                 "opacity": safe_clamp_f32(if opacity <= 1.0 { opacity * 100.0 } else { opacity }, 1.0, 100.0, 100.0) as f64
             }),
-        );
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
         proxy.selection_only = false;
         guard.mark_full_dirty();
@@ -205,8 +205,8 @@ impl KastamonuEngine {
         guard.session.execute(
             "gradient.fill.create",
             json!({
-                "from": [from_x as f64, from_y as f64],
-                "to": [to_x as f64, to_y as f64],
+                "from": [safe_f32(from_x, 0.0) as f64, safe_f32(from_y, 0.0) as f64],
+                "to": [safe_f32(to_x, 0.0) as f64, safe_f32(to_y, 0.0) as f64],
                 "style": style,
                 "stops": stops_json,
                 "reverse": reverse,
@@ -266,7 +266,7 @@ impl KastamonuEngine {
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05) as f64;
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-        let _ = ps.execute(
+        ps.execute(
             "layer.new.frame",
             json!({
                 "x": ((x as f64) * scale).round() as i32,
@@ -275,7 +275,7 @@ impl KastamonuEngine {
                 "height": (((height as f64) * scale).round() as i32).max(4),
                 "shape": sh
             }),
-        );
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
         proxy.selection_only = false;
         guard.mark_full_dirty();

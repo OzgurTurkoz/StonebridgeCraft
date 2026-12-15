@@ -7,7 +7,7 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{AutoLevelsResult, CameraRawPresetValues, DocumentInfo, EngineError, LayerThumbnail};
-use super::helpers::{clear_live_sessions_on_doc_switch, collapse_history_since, find_primary_photo_raster_layer, history_past_len, rgba_to_hex_str, rollback_history_to, safe_clamp_f32};
+use super::helpers::{clear_live_sessions_on_doc_switch, collapse_history_since, find_primary_photo_raster_layer, history_past_len, rgba_to_hex_str, rollback_history_to, safe_clamp_f32, safe_f32};
 use super::proxy::{apply_adjustment_clipping_if_single, ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, execute_filter_cmd_with_target_and_fade, prepare_commit_target_for_adjustment, prepare_commit_targets_for_filter, prepare_proxy_session_for_target};
 
 pub(super) fn run_hsl_mixer_on_doc(doc: &mut Document, target_id: LayerId, hsl_hue: &[f32], hsl_sat: &[f32], hsl_lum: &[f32]) {
@@ -431,7 +431,7 @@ impl KastamonuEngine {
     pub fn timeline_create_pro(&self, duration: u32, fps: f32) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let d = duration.clamp(1, 300) as u64;
-        let f = fps.clamp(1.0, 60.0);
+        let f = safe_clamp_f32(fps, 1.0, 60.0, 12.0);
         let val = guard
             .session
             .execute("timeline.create", json!({ "duration": d, "fps": f }))
@@ -443,7 +443,7 @@ impl KastamonuEngine {
     pub fn timeline_set_props_pro(&self, duration: u32, fps: f32) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let d = duration.clamp(1, 300) as u64;
-        let f = fps.clamp(1.0, 60.0);
+        let f = safe_clamp_f32(fps, 1.0, 60.0, 12.0);
         let val = guard
             .session
             .execute("timeline.setProps", json!({ "duration": d, "fps": f }))
@@ -684,10 +684,10 @@ impl KastamonuEngine {
         ) {
             apply_adjustment_clipping_if_single(&mut ps, all_layers);
             if let Some(lid) = out.get("layer").and_then(Value::as_u64) {
-                let _ = ps.execute(
+                ps.execute(
                     "layer.setProps",
-                    json!({ "layer": lid, "opacity": opacity.clamp(0.0, 1.0) }),
-                );
+                    json!({ "layer": lid, "opacity": safe_clamp_f32(opacity, 0.0, 1.0, 1.0) }),
+                ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
             }
         }
         proxy.session = ps;
@@ -715,10 +715,10 @@ impl KastamonuEngine {
         ) {
             apply_adjustment_clipping_if_single(&mut ps, all_layers);
             if let Some(lid) = out.get("layer").and_then(Value::as_u64) {
-                let _ = ps.execute(
+                ps.execute(
                     "layer.setProps",
-                    json!({ "layer": lid, "opacity": opacity.clamp(0.0, 1.0) as f64 }),
-                );
+                    json!({ "layer": lid, "opacity": safe_clamp_f32(opacity, 0.0, 1.0, 1.0) as f64 }),
+                ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
             }
         }
         proxy.session = ps;
@@ -747,7 +747,7 @@ impl KastamonuEngine {
             if let Some(ds) = guard.session.active_mut() {
                 let doc = Arc::make_mut(ds.doc_mut());
                 if let Some(l) = doc.layers.iter_mut().find(|l| l.id.0 == lid) {
-                    l.opacity = opacity.clamp(0.0, 1.0);
+                    l.opacity = safe_clamp_f32(opacity, 0.0, 1.0, 1.0);
                 }
             }
         }
@@ -789,7 +789,7 @@ impl KastamonuEngine {
         if valid_preset == "sampledColors" && !color_hex.trim().is_empty() {
             params["color"] = json!(color_hex.trim());
         }
-        let _ = ps.execute("select.colorRange", params);
+        ps.execute("select.colorRange", params).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.selection_only = true;
         proxy.session = ps;
         guard.mark_selection_dirty();
@@ -812,7 +812,7 @@ impl KastamonuEngine {
         let mut ps = Session::new();
         ps.add_document((*proxy.base_doc).clone(), None);
         ps.set_active(0);
-        let _ = ps.execute(
+        ps.execute(
             "select.focusArea",
             json!({
                 "range": safe_clamp_f32(range_pct / 100.0, 0.0, 1.0, 0.0) as f64,
@@ -820,7 +820,7 @@ impl KastamonuEngine {
                 "sampleAllLayers": sample_all_layers,
                 "mode": match mode.as_str() { "add" | "subtract" | "intersect" => mode.as_str(), _ => "replace" }
             }),
-        );
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.selection_only = true;
         proxy.session = ps;
         guard.mark_selection_dirty();
@@ -844,11 +844,12 @@ impl KastamonuEngine {
         ensure_proxy_preview_sized_locked(&mut guard, 512)?;
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-        if angle_deg.abs() > 0.05 {
-            let _ = ps.execute(
+        let safe_ang = safe_clamp_f32(angle_deg, -180.0, 180.0, 0.0);
+        if safe_ang.abs() > 0.05 {
+            ps.execute(
                 "image.rotation.arbitrary",
-                json!({ "angle": angle_deg.clamp(-180.0, 180.0) as f64 }),
-            );
+                json!({ "angle": safe_ang as f64 }),
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         proxy.session = ps;
         proxy.selection_only = false;
@@ -885,7 +886,7 @@ impl KastamonuEngine {
         }
         let prev_flat = prev_s.active().map(|ds| photocraft_compose::flatten(ds.doc())).ok_or(EngineError::NoActiveDocument)?;
         let cur_flat = photocraft_compose::flatten(&cur_proxy_doc);
-        let alpha = (opacity_pct / 100.0).clamp(0.0, 1.0);
+        let alpha = safe_clamp_f32(opacity_pct, 0.0, 100.0, 100.0) / 100.0;
         let mode = blend_mode.as_str();
         let mut out_rgba = Vec::with_capacity((pw * ph * 4) as usize);
         for (p, c) in prev_flat.px.iter().zip(cur_flat.px.iter()) {
@@ -927,7 +928,7 @@ impl KastamonuEngine {
         guard.session.execute(
             "edit.fade",
             json!({
-                "opacity": opacity_pct.clamp(0.0, 100.0) as f64,
+                "opacity": safe_clamp_f32(opacity_pct, 0.0, 100.0, 100.0) as f64,
                 "mode": blend_mode
             }),
         ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
@@ -1299,8 +1300,8 @@ impl KastamonuEngine {
     ) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         let mut params = serde_json::Map::new();
-        params.insert("x".into(), json!(x as f64));
-        params.insert("y".into(), json!(y as f64));
+        params.insert("x".into(), json!(safe_f32(x, 0.0) as f64));
+        params.insert("y".into(), json!(safe_f32(y, 0.0) as f64));
         params.insert("text".into(), json!(text));
         params.insert("author".into(), json!(author.trim()));
         if !color_hex.trim().is_empty() {

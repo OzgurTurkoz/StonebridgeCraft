@@ -318,7 +318,7 @@ impl KastamonuEngine {
             };
 
             let exp_mul = 2.0f32.powf(safe_clamp_f32(exposure, -3.0, 3.0, 0.0));
-            let cont_mul = (1.0 + safe_clamp_f32(contrast, -1.0, 1.0, 1.0) * 0.85).max(0.1);
+            let cont_mul = (1.0 + safe_clamp_f32(contrast, -1.0, 1.0, 0.0) * 0.85).max(0.1);
             let warm_amt = safe_clamp_f32(warmth, -1.0, 1.0, 0.0);
             let sat_mul = (1.0 + safe_clamp_f32(saturation, -1.0, 1.0, 0.0)).max(0.0);
 

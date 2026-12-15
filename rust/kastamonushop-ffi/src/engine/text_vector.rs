@@ -5,7 +5,7 @@ use photocraft_geom::Rect;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerBounds, LayerThumbnail, TextLayerStyle, TextProExtras};
-use super::helpers::{collapse_history_since, exact_layer_bounds_locked, history_past_len, render_layer_thumbnail_from_region, rollback_history_to, safe_clamp_f32, safe_div_f32, safe_f32};
+use super::helpers::{collapse_history_since, exact_layer_bounds_locked, history_past_len, render_layer_thumbnail_from_region, rollback_history_to, safe_clamp_f32, safe_clamp_f64, safe_div_f32, safe_f32, safe_f64};
 use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target};
 
 pub(super) fn active_vector_target_is_shape_layer(session: &Session) -> bool {
@@ -1363,8 +1363,8 @@ impl KastamonuEngine {
                 _ => "normal",
             };
             let orient_str = if vertical { "vertical" } else { "horizontal" };
-            let px_x = x * sc;
-            let px_y = (y - extras.baseline_shift) * sc;
+            let px_x = safe_f32(x, 0.0) * sc;
+            let px_y = (safe_f32(y, 0.0) - safe_f32(extras.baseline_shift, 0.0)) * sc;
             let mut params = json!({
                 "text": text,
                 "x": px_x,
@@ -1406,7 +1406,7 @@ impl KastamonuEngine {
                     );
                     let ws = warp_style.trim();
                     if !ws.is_empty() && ws != "none" {
-                        let _ = ps.execute(
+                        ps.execute(
                             "type.warpText",
                             json!({
                                 "layer": lid,
@@ -1416,14 +1416,15 @@ impl KastamonuEngine {
                                 "verticalDistortion": safe_clamp_f32(warp_v_dist, -100.0, 100.0, 0.0),
                                 "orientation": orient_str,
                             }),
-                        );
+                        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                     }
                     let op = safe_clamp_f32(extras.opacity, 0.05, 1.0, 1.0);
                     let blend = match extras.blend_mode.as_str() {
                         "Normal" | "Multiply" | "Screen" | "Overlay" | "SoftLight" | "HardLight" | "Darken" | "Lighten" => extras.blend_mode.as_str(),
                         _ => "Normal",
                     };
-                    let _ = ps.execute("layer.setProps", json!({ "layer": lid, "opacity": op as f64, "blend": blend }));
+                    ps.execute("layer.setProps", json!({ "layer": lid, "opacity": op as f64, "blend": blend }))
+                        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
 
                     let mut effects: Vec<Value> = Vec::new();
                     if extras.gradient_enabled {
@@ -1476,7 +1477,8 @@ impl KastamonuEngine {
                         }));
                     }
                     if !effects.is_empty() {
-                        let _ = ps.execute("layer.layerStyle.replace", json!({ "layer": lid, "effects": effects }));
+                        ps.execute("layer.layerStyle.replace", json!({ "layer": lid, "effects": effects }))
+                            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                     }
 
                     if extras.box_width_norm < 0.05 {
@@ -1510,8 +1512,8 @@ impl KastamonuEngine {
                         }
                     }
 
-                    if extras.rotation_deg.abs() > 0.05 {
-                        let _ = ps.execute(
+                    if extras.rotation_deg.is_finite() && extras.rotation_deg.abs() > 0.05 {
+                        ps.execute(
                             "edit.transform",
                             json!({
                                 "dx": 0.0, "dy": 0.0,
@@ -1519,7 +1521,7 @@ impl KastamonuEngine {
                                 "rotate": safe_clamp_f32(extras.rotation_deg, -180.0, 180.0, 0.0) as f64,
                                 "interpolation": "bicubic"
                             }),
-                        );
+                        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                     }
 
                     if extras.bg_enabled {
@@ -1543,13 +1545,15 @@ impl KastamonuEngine {
                                 safe_clamp_f32(extras.bg_radius * sc, 0.0, 60.0, 0.0),
                                 4,
                             );
-                            let _ = ps.execute("shape.create", bg_params);
+                            ps.execute("shape.create", bg_params)
+                                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                             if let Some(ds) = ps.active() {
                                 if let Some(bg_id) = ds.active_layer() {
                                     computed_bg_lid = Some(bg_id.0);
-                                    let _ = ps.execute("layer.setProps", json!({ "layer": bg_id.0, "opacity": safe_clamp_f32(extras.bg_opacity, 0.05, 1.0, 1.0) as f64 }));
-                                    if extras.rotation_deg.abs() > 0.05 {
-                                        let _ = ps.execute(
+                                    ps.execute("layer.setProps", json!({ "layer": bg_id.0, "opacity": safe_clamp_f32(extras.bg_opacity, 0.05, 1.0, 1.0) as f64 }))
+                                        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                                    if extras.rotation_deg.is_finite() && extras.rotation_deg.abs() > 0.05 {
+                                        ps.execute(
                                             "edit.transform",
                                             json!({
                                                 "dx": 0.0, "dy": 0.0,
@@ -1557,9 +1561,10 @@ impl KastamonuEngine {
                                                 "rotate": safe_clamp_f32(extras.rotation_deg, -180.0, 180.0, 0.0) as f64,
                                                 "interpolation": "bicubic"
                                             }),
-                                        );
+                                        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                                     }
-                                    let _ = ps.execute("layer.arrange.sendBackward", json!({}));
+                                    ps.execute("layer.arrange.sendBackward", json!({}))
+                                        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                                 }
                             }
                         }
@@ -1594,17 +1599,13 @@ impl KastamonuEngine {
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             let mut changed = false;
             if let Some(lid) = lid_opt {
-                let _ = proxy.session.execute(
-                    "layer.setProps",
-                    json!({ "layer": lid, "visible": !hidden }),
-                );
+                proxy.session.execute("layer.setProps", json!({ "layer": lid, "visible": !hidden }))
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                 changed = true;
             }
             if let Some(bg_lid) = bg_lid_opt {
-                let _ = proxy.session.execute(
-                    "layer.setProps",
-                    json!({ "layer": bg_lid, "visible": !hidden }),
-                );
+                proxy.session.execute("layer.setProps", json!({ "layer": bg_lid, "visible": !hidden }))
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                 changed = true;
             }
             if changed {
@@ -1785,8 +1786,8 @@ impl KastamonuEngine {
         }
 
         let mut params = json!({
-            "x": x as f64,
-            "y": y as f64,
+            "x": safe_f32(x, 0.0) as f64,
+            "y": safe_f32(y, 0.0) as f64,
             "text": trimmed,
             "size": size_pt,
             "color": color_hex,
@@ -1806,7 +1807,7 @@ impl KastamonuEngine {
 
     /// Tiled upstream Unsharp Mask sharpen (`filter.sharpen.unsharpMask`) with transparency, lock & selection parity.
     pub fn apply_sharpen_fast(&self, amount: f32) -> Result<DocumentInfo, EngineError> {
-        let amt = amount.clamp(0.0, 250.0);
+        let amt = safe_clamp_f32(amount, 0.0, 250.0, 0.0);
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.proxy_preview = None;
@@ -1867,19 +1868,20 @@ impl KastamonuEngine {
             corner_radius * sc,
             sides,
         );
-        let _ = ps.execute("shape.create", params);
+        ps.execute("shape.create", params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         if rotation_deg.is_finite() && rotation_deg.abs() > 0.05 {
-            let _ = ps.execute(
+            ps.execute(
                 "edit.transform",
                 json!({
                     "dx": 0.0,
                     "dy": 0.0,
                     "scaleX": 100.0,
                     "scaleY": 100.0,
-                    "rotate": rotation_deg as f64,
+                    "rotate": safe_clamp_f32(rotation_deg, -360.0, 360.0, 0.0) as f64,
                     "interpolation": "bilinear"
                 }),
-            );
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -2421,7 +2423,7 @@ impl KastamonuEngine {
             let d = ds.doc();
             (id, d.size.width.max(1) as f32, d.size.height.max(1) as f32)
         };
-        let r = (doc_w.min(doc_h) * radius_norm.clamp(0.10, 0.48)).max(24.0);
+        let r = (doc_w.min(doc_h) * safe_clamp_f32(radius_norm, 0.10, 0.48, 0.35)).max(24.0);
         let cx = doc_w * 0.5;
         let cy = doc_h * 0.5;
         let circle_params = build_shape_params(
@@ -2528,7 +2530,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        let mut p = json!({ "anchors": [[subpath, knot]], "move": [dx, dy] });
+        let mut p = json!({ "anchors": [[subpath, knot]], "move": [safe_f64(dx, 0.0), safe_f64(dy, 0.0)] });
         if active_vector_target_is_shape_layer(&guard.session) {
             p["name"] = json!("layer");
         }
@@ -2556,7 +2558,7 @@ impl KastamonuEngine {
             "subpath": subpath,
             "knot": knot,
             "handle": h,
-            "to": [to_x, to_y],
+            "to": [safe_f64(to_x, 0.0), safe_f64(to_y, 0.0)],
             "independent": independent
         });
         if active_vector_target_is_shape_layer(&guard.session) {
@@ -2588,7 +2590,7 @@ impl KastamonuEngine {
     pub fn vector_add_anchor_pro(&self, subpath: u32, knot: u32, t: f64) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        let mut p = json!({ "subpath": subpath, "knot": knot, "t": t.clamp(0.05, 0.95) });
+        let mut p = json!({ "subpath": subpath, "knot": knot, "t": safe_clamp_f64(t, 0.05, 0.95, 0.5) });
         if active_vector_target_is_shape_layer(&guard.session) {
             p["name"] = json!("layer");
         }
@@ -2655,7 +2657,7 @@ impl KastamonuEngine {
                 detail: "Ofset Yol için aktif bir vektör şekil veya çalışma yolu bulunamadı".into(),
             })?;
 
-        let new_path = offset_path_knots(&src_path.1, f64::from(offset_px.clamp(-200.0, 200.0)));
+        let new_path = offset_path_knots(&src_path.1, f64::from(safe_clamp_f32(offset_px, -200.0, 200.0, 0.0)));
         guard
             .session
             .edit("Ofset Yol", |doc, active| {
@@ -2850,8 +2852,12 @@ impl KastamonuEngine {
         if let Some(aid) = active_id {
             ps.set_active_layer(Some(aid));
         }
-        let _ = ps.execute("layer.vectorMask.delete", json!({}));
-        let _ = ps.execute("layer.vectorMask.add", json!({ "path": path_json, "hide": invert }));
+        if ps.active().and_then(|ds| ds.active_layer().and_then(|id| ds.doc().layer(id))).map(|l| l.vector_mask.is_some()).unwrap_or(false) {
+            ps.execute("layer.vectorMask.delete", json!({}))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
+        ps.execute("layer.vectorMask.add", json!({ "path": path_json, "hide": invert }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
         proxy.selection_only = false;
         guard.mark_full_dirty();
@@ -2956,10 +2962,14 @@ impl KastamonuEngine {
             ps.set_active_layer(active_id);
         }
         let sc = proxy.scale;
-        let lx = x0.min(x1) * sc;
-        let ty = y0.min(y1) * sc;
-        let rw = ((x1 - x0).abs() * sc).max(2.0);
-        let rh = ((y1 - y0).abs() * sc).max(2.0);
+        let sx0 = safe_f32(x0, 0.0);
+        let sy0 = safe_f32(y0, 0.0);
+        let sx1 = safe_f32(x1, 0.0);
+        let sy1 = safe_f32(y1, 0.0);
+        let lx = sx0.min(sx1) * sc;
+        let ty = sy0.min(sy1) * sc;
+        let rw = ((sx1 - sx0).abs() * sc).max(2.0);
+        let rh = ((sy1 - sy0).abs() * sc).max(2.0);
         let mut params = serde_json::Map::new();
         params.insert("preset".into(), json!(nm));
         params.insert("keepAspect".into(), json!(keep_aspect));
@@ -2972,25 +2982,27 @@ impl KastamonuEngine {
         } else {
             params.insert("fill".into(), Value::Null);
         }
-        if stroke_width > 0.05 && !stroke_hex.trim().is_empty() {
+        let sw = safe_f32(stroke_width, 0.0);
+        if sw > 0.05 && !stroke_hex.trim().is_empty() {
             params.insert(
                 "stroke".into(),
-                json!({ "color": stroke_hex.trim(), "width": (stroke_width * sc).clamp(0.5, 200.0) as f64 }),
+                json!({ "color": stroke_hex.trim(), "width": safe_clamp_f32(sw * sc, 0.5, 200.0, 1.0) as f64 }),
             );
         }
-        let _ = ps.execute("shape.presets.place", Value::Object(params));
+        ps.execute("shape.presets.place", Value::Object(params))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         if rotation_deg.is_finite() && rotation_deg.abs() > 0.05 {
-            let _ = ps.execute(
+            ps.execute(
                 "edit.transform",
                 json!({
                     "dx": 0.0,
                     "dy": 0.0,
                     "scaleX": 100.0,
                     "scaleY": 100.0,
-                    "rotate": rotation_deg as f64,
+                    "rotate": safe_clamp_f32(rotation_deg, -360.0, 360.0, 0.0) as f64,
                     "interpolation": "bilinear"
                 }),
-            );
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -3024,11 +3036,15 @@ impl KastamonuEngine {
         let mut params = serde_json::Map::new();
         params.insert("preset".into(), json!(nm));
         params.insert("keepAspect".into(), json!(keep_aspect));
-        let rw = (x1 - x0).abs();
-        let rh = (y1 - y0).abs();
+        let sx0 = safe_f32(x0, 0.0);
+        let sy0 = safe_f32(y0, 0.0);
+        let sx1 = safe_f32(x1, 0.0);
+        let sy1 = safe_f32(y1, 0.0);
+        let rw = (sx1 - sx0).abs();
+        let rh = (sy1 - sy0).abs();
         if rw > 1.0 && rh > 1.0 {
-            let lx = x0.min(x1);
-            let ty = y0.min(y1);
+            let lx = sx0.min(sx1);
+            let ty = sy0.min(sy1);
             params.insert("rect".into(), json!([lx as f64, ty as f64, rw as f64, rh as f64]));
         }
         if !group_name.trim().is_empty() {
@@ -3039,10 +3055,11 @@ impl KastamonuEngine {
         } else {
             params.insert("fill".into(), Value::Null);
         }
-        if stroke_width > 0.05 && !stroke_hex.trim().is_empty() {
+        let sw = safe_f32(stroke_width, 0.0);
+        if sw > 0.05 && !stroke_hex.trim().is_empty() {
             params.insert(
                 "stroke".into(),
-                json!({ "color": stroke_hex.trim(), "width": stroke_width.clamp(0.5, 200.0) as f64 }),
+                json!({ "color": stroke_hex.trim(), "width": safe_clamp_f32(sw, 0.5, 200.0, 1.0) as f64 }),
             );
         }
         guard
@@ -3216,7 +3233,7 @@ impl KastamonuEngine {
             .session
             .execute(
                 "select.toWorkPath",
-                json!({"tolerance": tolerance_px.clamp(0.5, 10.0) as f64}),
+                json!({"tolerance": safe_clamp_f32(tolerance_px, 0.5, 10.0, 2.0) as f64}),
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
@@ -3231,7 +3248,7 @@ impl KastamonuEngine {
             .session
             .execute(
                 "select.convertToShape",
-                json!({"tolerance": tolerance_px.clamp(0.5, 10.0) as f64}),
+                json!({"tolerance": safe_clamp_f32(tolerance_px, 0.5, 10.0, 2.0) as f64}),
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();

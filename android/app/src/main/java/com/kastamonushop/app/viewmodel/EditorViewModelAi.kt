@@ -174,13 +174,13 @@ fun EditorViewModel.updateAiBgRemoveParams(
 }
 
 fun EditorViewModel.commitAiBgRemoveSession(onCommitted: () -> Unit) {
+    if ((aiBgRawMask == null && !_aiBgState.value.isPreviewReady) || _uiState.value.isBusy) return
     val activeJob = aiBgJob
-    aiBgJob = null
     val modeAtCommit = _aiBgState.value.mode
-    viewModelScope.launch {
-        activeJob?.join()
-        _uiState.update { it.copy(isBusy = true) }
+    _uiState.update { it.copy(isBusy = true) }
+    aiBgJob = viewModelScope.launch {
         try {
+            activeJob?.join()
             val info = runOnPaintExecutor {
                 engine.commitAiMattePro()
             }
@@ -195,9 +195,12 @@ fun EditorViewModel.commitAiBgRemoveSession(onCommitted: () -> Unit) {
             }
             showStatus(toast, 2400L)
             withContext(Dispatchers.Main) { onCommitted() }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             showStatus(translateEngineErrorTr(t), 3200L)
         } finally {
+            aiBgJob = null
             _uiState.update { it.copy(isBusy = false) }
         }
     }

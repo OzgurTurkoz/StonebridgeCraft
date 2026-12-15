@@ -279,7 +279,7 @@ impl KastamonuEngine {
             ),
             _ => return Ok(()),
         };
-        let _ = ps.execute(cmd, params);
+        ps.execute(cmd, params).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
         guard.mark_full_dirty();
         Ok(())
@@ -312,13 +312,13 @@ impl KastamonuEngine {
         }
         let sc = proxy.scale;
         let params = json!({
-            "from": [(from_x * sc) as f64, (from_y * sc) as f64],
-            "to": [(to_x * sc) as f64, (to_y * sc) as f64],
+            "from": [(safe_f32(from_x, 0.0) * sc) as f64, (safe_f32(from_y, 0.0) * sc) as f64],
+            "to": [(safe_f32(to_x, 0.0) * sc) as f64, (safe_f32(to_y, 0.0) * sc) as f64],
             "style": style,
             "stops": [[0.0, start_hex], [1.0, end_hex]],
             "opacity": safe_clamp_f32(opacity, 5.0, 100.0, 100.0) as f64
         });
-        let _ = ps.execute("gradient.fill.create", params);
+        ps.execute("gradient.fill.create", params).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
         guard.mark_full_dirty();
         Ok(())
@@ -341,8 +341,8 @@ impl KastamonuEngine {
         guard.proxy_preview = None;
         guard.dismiss_compare();
         let params = json!({
-            "from": [from_x as f64, from_y as f64],
-            "to": [to_x as f64, to_y as f64],
+            "from": [safe_f32(from_x, 0.0) as f64, safe_f32(from_y, 0.0) as f64],
+            "to": [safe_f32(to_x, 0.0) as f64, safe_f32(to_y, 0.0) as f64],
             "style": style,
             "stops": [[0.0, start_hex], [1.0, end_hex]],
             "opacity": safe_clamp_f32(opacity, 5.0, 100.0, 100.0) as f64
@@ -808,13 +808,13 @@ impl KastamonuEngine {
                     "link": true,
                     "phase": [clamped_phase.0, clamped_phase.1]
                 });
-                if fresh.execute("layer.newFillLayer.pattern", params).is_ok() {
-                    if let Some(lid) = fresh.active().and_then(|ds| ds.active_layer()) {
-                        let _ = fresh.execute("layer.setProps", json!({
-                            "layer": lid.0,
-                            "opacity": clamped_opacity
-                        }));
-                    }
+                fresh.execute("layer.newFillLayer.pattern", params)
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                if let Some(lid) = fresh.active().and_then(|ds| ds.active_layer()) {
+                    fresh.execute("layer.setProps", json!({
+                        "layer": lid.0,
+                        "opacity": clamped_opacity
+                    })).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                 }
                 proxy.session = fresh;
             }
@@ -840,7 +840,7 @@ impl KastamonuEngine {
             "scale": safe_clamp_f32(scale_pct, 1.0, 1000.0, 100.0),
             "angle": safe_clamp_f32(angle_deg, -180.0, 180.0, 0.0),
             "link": true,
-            "phase": [phase_x, phase_y]
+            "phase": [safe_f32(phase_x, 0.0), safe_f32(phase_y, 0.0)]
         });
         guard
             .session
@@ -1785,7 +1785,7 @@ impl KastamonuEngine {
             ps.set_active_layer(active_id);
         }
         let params = build_blend_if_params(this_black, this_white, under_black, under_white, feather);
-        let _ = ps.execute("layer.layerStyle.blendingOptions", params);
+        ps.execute("layer.layerStyle.blendingOptions", params).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
         guard.mark_full_dirty();
         Ok(())
@@ -1866,7 +1866,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard
             .session
-            .execute("layer.setProps", json!({ "layer": layer_id, "opacity": opacity.clamp(0.0, 1.0) }))
+            .execute("layer.setProps", json!({ "layer": layer_id, "opacity": safe_clamp_f32(opacity, 0.0, 1.0, 1.0) }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         sync_layer_props_to_active_previews_locked(&mut guard, LayerId(layer_id));
         guard.mark_full_dirty();
@@ -1942,12 +1942,15 @@ impl KastamonuEngine {
         ps.set_active(0);
         ps.set_active_layer(Some(aid));
         if effects.is_empty() {
-            let _ = ps.execute("layer.layerStyle.clear", json!({ "layer": aid.0 }));
+            let has_fx = ps.active().and_then(|ds| ds.doc().layers.iter().find(|l| l.id == aid)).map(|l| !l.effects.is_empty()).unwrap_or(false);
+            if has_fx {
+                ps.execute("layer.layerStyle.clear", json!({ "layer": aid.0 })).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            }
         } else {
-            let _ = ps.execute(
+            ps.execute(
                 "layer.layerStyle.replace",
                 json!({ "layer": aid.0, "effects": effects }),
-            );
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         proxy.session = ps;
         guard.mark_full_dirty();
@@ -2018,10 +2021,10 @@ impl KastamonuEngine {
         let before_past_unlock = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
-            let _ = guard.session.execute(
+            guard.session.execute(
                 "layer.setProps",
                 json!({ "layer": target_id.0, "locks": { "pixels": false } }),
-            );
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         let pts_json: Vec<Value> = points
             .iter()
@@ -2038,12 +2041,12 @@ impl KastamonuEngine {
                 "newLayer": new_layer
             }),
         );
-        if was_locked && !new_layer {
-            let _ = guard.session.execute(
+        let relock_res = if was_locked && !new_layer {
+            guard.session.execute(
                 "layer.setProps",
                 json!({ "layer": target_id.0, "locks": { "pixels": true } }),
-            );
-        }
+            )
+        } else { Ok(Value::Null) };
         if !new_layer && prev_active.is_some() {
             guard.session.set_active_layer(prev_active);
         }
@@ -2051,6 +2054,7 @@ impl KastamonuEngine {
             if was_locked { rollback_history_to(&mut guard.session, before_past_unlock); }
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
+        relock_res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         if was_locked {
             collapse_history_since(&mut guard.session, before_past_unlock, None);
         }
@@ -2086,7 +2090,7 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         guard.session.execute(
             "layer.setProps",
-            json!({ "layer": layer_id, "fill": fill_opacity.clamp(0.0, 1.0) as f64 }),
+            json!({ "layer": layer_id, "fill": safe_clamp_f32(fill_opacity, 0.0, 1.0, 1.0) as f64 }),
         ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         sync_layer_props_to_active_previews_locked(&mut guard, LayerId(layer_id));
         guard.mark_full_dirty();
@@ -2202,12 +2206,12 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let res = match action.as_str() {
-            "defringe" => guard.session.execute("layer.matting.defringe", json!({ "width": radius.clamp(1.0, 200.0).round() as u32 })),
+            "defringe" => guard.session.execute("layer.matting.defringe", json!({ "width": safe_clamp_f32(radius, 1.0, 200.0, 1.0).round() as u32 })),
             "removeBlackMatte" => guard.session.execute("layer.matting.removeBlackMatte", json!({})),
             "removeWhiteMatte" => guard.session.execute("layer.matting.removeWhiteMatte", json!({})),
             "colorDecontaminate" => guard.session.execute("layer.matting.colorDecontaminate", json!({
-                "amount": amount.clamp(0.0, 100.0) as f64,
-                "radius": radius.clamp(1.0, 100.0).round() as u32
+                "amount": safe_clamp_f32(amount, 0.0, 100.0, 0.0) as f64,
+                "radius": safe_clamp_f32(radius, 1.0, 100.0, 1.0).round() as u32
             })),
             _ => return Err(EngineError::InvalidParams { detail: format!("unknown matting action: {action}") }),
         };
@@ -2220,11 +2224,11 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         let res = match action.as_str() {
-            "scaleEffects" => guard.session.execute("layer.layerStyle.scaleEffects", json!({ "scale": value.clamp(1.0, 1000.0) as f64 })),
+            "scaleEffects" => guard.session.execute("layer.layerStyle.scaleEffects", json!({ "scale": safe_clamp_f32(value, 1.0, 1000.0, 100.0) as f64 })),
             "createLayer" => guard.session.execute("layer.layerStyle.createLayer", json!({})),
             "globalLight" => guard.session.execute("layer.layerStyle.globalLight", json!({
-                "angle": value.clamp(-360.0, 360.0) as f64,
-                "altitude": altitude.clamp(0.0, 90.0) as f64
+                "angle": safe_clamp_f32(value, -360.0, 360.0, 0.0) as f64,
+                "altitude": safe_clamp_f32(altitude, 0.0, 90.0, 0.0) as f64
             })),
             _ => return Err(EngineError::InvalidParams { detail: format!("unknown layer style action: {action}") }),
         };
@@ -2244,13 +2248,13 @@ impl KastamonuEngine {
         if let Some(aid) = active_id {
             ps.set_active_layer(Some(aid));
         }
-        let _ = ps.execute(
+        ps.execute(
             "layer.layerMask.edit",
             json!({
-                "density": density_pct.clamp(0.0, 100.0) as f64,
-                "feather": (feather_px.clamp(0.0, 1000.0) * scale) as f64
+                "density": safe_clamp_f32(density_pct, 0.0, 100.0, 100.0) as f64,
+                "feather": (safe_clamp_f32(feather_px, 0.0, 1000.0, 0.0) * scale) as f64
             }),
-        );
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
         proxy.selection_only = false;
         guard.mark_full_dirty();
@@ -2264,8 +2268,8 @@ impl KastamonuEngine {
         guard.session.execute(
             "layer.layerMask.edit",
             json!({
-                "density": density_pct.clamp(0.0, 100.0) as f64,
-                "feather": feather_px.clamp(0.0, 1000.0) as f64
+                "density": safe_clamp_f32(density_pct, 0.0, 100.0, 100.0) as f64,
+                "feather": safe_clamp_f32(feather_px, 0.0, 1000.0, 0.0) as f64
             }),
         ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();

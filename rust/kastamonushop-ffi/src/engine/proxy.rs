@@ -8,7 +8,7 @@ use photocraft_algo::liquify::ProxyImage as LiquifyProxyImage;
 use serde_json::{Value, json};
 use super::{EngineCore, KastamonuEngine};
 use super::types::{DocumentInfo, EngineError, LayerThumbnail, LiveAdjustmentSession, LiveFilterSession, ProxyPreviewSession};
-use super::helpers::{auto_unlock_background_if_active, collapse_history_since, collect_visible_content_layers, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, normalize_sampler_size, render_layer_thumbnail_from_region, resolve_explicit_target_layer, rollback_history_to, safe_clamp_f32};
+use super::helpers::{auto_unlock_background_if_active, collapse_history_since, collect_visible_content_layers, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, normalize_sampler_size, render_layer_thumbnail_from_region, resolve_explicit_target_layer, rollback_history_to, safe_clamp_f32, safe_f32};
 
 /// Ensures a 512px alpha- & layer-preserving ProxyPreviewSession exists on `guard`.
 /// If `undo()`, `redo()`, or another action cleared `proxy_preview`, this rebuilds it
@@ -183,10 +183,10 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
     }
     // NOTE: NEVER call layer.flattenImage here — flattening destroys transparent backgrounds by filling solid white!
     if pw < real_w || ph < real_h {
-        let _ = ps.execute(
+        ps.execute(
             "image.imageSize",
             json!({ "width": pw, "height": ph, "resample": "bilinear" }),
-        );
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         // PhotoCraft's image.imageSize intentionally clears doc.selection (Photoshop behavior #13856).
         // Resample the original selection into the downscaled proxy so Refine Edge, Transform Selection,
         // and Modify Selection live previews work on high-resolution phone photos!
@@ -564,10 +564,10 @@ impl KastamonuEngine {
         }
         // NOTE: NEVER call layer.flattenImage here — flattening destroys transparent backgrounds by filling solid white!
         if pw < real_w || ph < real_h {
-            let _ = ps.execute(
+            ps.execute(
                 "image.imageSize",
                 json!({ "width": pw, "height": ph, "resample": "bilinear" }),
-            );
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         // Unlock pixel locks on proxy clone once so ALL 17+ live proxy filters work on locked Background layers
         if let Some(locked_ids) = ps.active().map(|ds| {
@@ -641,10 +641,10 @@ impl KastamonuEngine {
             ps.set_active_layer(active_id);
         }
         if pw < real_w || ph < real_h {
-            let _ = ps.execute(
+            ps.execute(
                 "image.imageSize",
                 json!({ "width": pw, "height": ph, "resample": "bilinear" }),
-            );
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         // Unlock pixel locks on proxy clone once so ALL 17+ live proxy filters work on locked Background layers
         if let Some(locked_ids) = ps.active().map(|ds| {
@@ -779,17 +779,16 @@ impl KastamonuEngine {
         let mut ps = Session::new();
         ps.add_document((*real_doc).clone(), None);
         ps.set_active(0);
-        let _ = ps.execute(
+        ps.execute(
             "image.imageSize",
             json!({ "width": tw, "height": th, "resample": "bilinear" }),
-        );
+        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let _ = ps.execute("layer.flattenImage", json!({}));
         let params: serde_json::Value =
             serde_json::from_str(&params_json).unwrap_or_else(|_| json!({}));
         if !cmd_id.is_empty() && cmd_id != "original" {
-            let _ = ps.execute(&cmd_id, params);
+            ps.execute(&cmd_id, params).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
-        let ds = ps.active().ok_or(EngineError::NoActiveDocument)?;
         let _ = ps.execute("layer.flattenImage", json!({}));
         let ds = ps.active().ok_or(EngineError::NoActiveDocument)?;
         let out_doc = ds.doc();
@@ -930,10 +929,10 @@ impl KastamonuEngine {
 
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
-            let _ = guard.session.execute(
+            guard.session.execute(
                 "layer.setProps",
                 json!({ "layer": target_id.0, "locks": { "pixels": false } }),
-            );
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
 
         guard.live_filter = Some(LiveFilterSession {
@@ -987,10 +986,10 @@ impl KastamonuEngine {
         };
         if lf.was_locked {
             if lf.has_applied_preview {
-                let _ = guard.session.execute(
+                guard.session.execute(
                     "layer.setProps",
                     json!({ "layer": lf.target_id.0, "locks": { "pixels": true } }),
-                );
+                ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
             } else {
                 let _ = guard.session.execute("edit.undo", json!({}));
             }
@@ -1115,7 +1114,7 @@ impl KastamonuEngine {
         let sz = normalize_sampler_size(sample_size);
         let val = guard
             .session
-            .execute("view.colorSamplers.add", json!({ "x": x as f64, "y": y as f64, "size": sz }))
+            .execute("view.colorSamplers.add", json!({ "x": safe_f32(x, 0.0) as f64, "y": safe_f32(y, 0.0) as f64, "size": sz }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         Ok(val.to_string())
     }
@@ -1133,7 +1132,7 @@ impl KastamonuEngine {
             .session
             .execute(
                 "view.colorSamplers.move",
-                json!({ "index": index, "x": x as f64, "y": y as f64, "size": sz }),
+                json!({ "index": index, "x": safe_f32(x, 0.0) as f64, "y": safe_f32(y, 0.0) as f64, "size": sz }),
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         Ok(val.to_string())
