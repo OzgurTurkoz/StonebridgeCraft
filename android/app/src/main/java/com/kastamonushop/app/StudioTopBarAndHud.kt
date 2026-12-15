@@ -78,7 +78,8 @@ internal fun BoxScope.StudioTopBarAndHud(
     onFitToSafeArea: (Int, BottomPanel) -> Unit,
     onExportDoc: (String) -> Unit,
     onPickGalleryImage: () -> Unit,
-    onOpenDocument: () -> Unit
+    onOpenDocument: () -> Unit,
+    hasDirectSelection: Boolean
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -825,7 +826,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                     .padding(
                         start = 16.dp,
                         end = 16.dp,
-                        bottom = if (s.measuredBottomBarPx > 10f) with(density) { s.measuredBottomBarPx.toDp() + 18.dp } else if (s.activePanel == BottomPanel.DOCK) 114.dp else 210.dp
+                        bottom = if (s.measuredBottomBarPx > 10f) with(density) { s.measuredBottomBarPx.toDp() + 54.dp } else if (s.activePanel == BottomPanel.DOCK) 142.dp else 244.dp
                     )
                     .widthIn(max = 360.dp)
                     .clickable { vm.clearStatus() },
@@ -866,31 +867,47 @@ internal fun BoxScope.StudioTopBarAndHud(
                     )
             )
         }
-        // Parça A2: Interactive Zoom/Angle + Lock + Hold-to-Compare HUD Row
-        if (!focusMode && !s.showLayers && !s.showHistoryDrawer && !s.showOpenMenu && !s.showExportProDialog && s.activeWorkspaceV2 == null) {
+        // v4.0.4 Split Bottom HUD: Zoom/Lock (bottom-left) + Hold-to-Compare (bottom-right)
+        val hudBottomDp = if (s.measuredBottomBarPx > 10f) {
+            with(density) { s.measuredBottomBarPx.toDp() + 6.dp }
+        } else if (s.activePanel == BottomPanel.DOCK) {
+            94.dp
+        } else {
+            196.dp
+        }
+        val showBottomHud = !focusMode && !s.showLayers && !s.showHistoryDrawer && !s.showOpenMenu && !s.showExportProDialog && s.activeWorkspaceV2 == null
+        if (showBottomHud) {
             val zPct = remember(s.cameraTick, state.docInfo) {
                 ((s.canvasViewRef?.getCurrentZoom() ?: 1f) * 100f).roundToInt().coerceIn(5, 2400)
             }
             val rotDeg = remember(s.cameraTick) {
                 s.canvasViewRef?.getCurrentRotationDeg() ?: 0
             }
-            StudioCanvasHudRow(
+            StudioZoomLockPill(
                 zoomPercent = zPct,
                 rotationDeg = rotDeg,
                 cameraLocked = cameraLocked,
-                compareActive = state.compareOriginal,
                 onResetView = { onFitToSafeArea(s.pendingQuarterTurns, s.activePanel) },
                 onToggleCameraLock = {
                     val nextLocked = !cameraLocked
                     onCameraLockedChange(nextLocked)
                     vm.showActionHud(if (nextLocked) "Zoom & Döndürme Kilitlendi" else "Kamera Kilidi Açıldı")
                 },
-                onCompareHold = { hold -> vm.setCompareOriginalHold(hold) },
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(top = topHudOffset, end = 12.dp)
+                    .align(Alignment.BottomStart)
+                    .navigationBarsPadding()
+                    .padding(start = 12.dp, bottom = hudBottomDp)
             )
+            if (!hasDirectSelection) {
+                StudioComparePill(
+                    compareActive = state.compareOriginal,
+                    onCompareHold = { hold -> vm.setCompareOriginalHold(hold) },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 12.dp, bottom = hudBottomDp)
+                )
+            }
         }
 
         // Parça A2 + v2.9.40: Stacked Hidden Active Layer Banner & Paint Recovery Banner (never overlap!)
@@ -905,7 +922,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .padding(
-                        top = topHudOffset + if (state.selectionBounds != null) 100.dp else 48.dp,
+                        top = topHudOffset + if (state.selectionBounds != null) 56.dp else 6.dp,
                         start = 12.dp,
                         end = 12.dp
                     ),

@@ -241,7 +241,7 @@ fun StonebridgeStudioScreen(
     }
 
     fun fitToSafeArea(turns: Int = s.pendingQuarterTurns, panel: BottomPanel = s.activePanel) {
-        val topPx = with(density) { 96.dp.toPx() }
+        val topPx = with(density) { 68.dp.toPx() }
         val botPx = bottomInsetPxForPanel(panel)
         s.canvasViewRef?.fitToDocument(turns, topPx, botPx)
         s.cameraTick++
@@ -1305,7 +1305,7 @@ fun StonebridgeStudioScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 14.dp, bottom = 86.dp)
+                .padding(end = 12.dp, bottom = if (s.measuredBottomBarPx > 10f) with(density) { s.measuredBottomBarPx.toDp() + 6.dp } else 94.dp)
         ) {
             val isPending = directHasPendingTransform
             Surface(
@@ -1430,7 +1430,8 @@ fun StonebridgeStudioScreen(
             onFitToSafeArea = { turns, panel -> fitToSafeArea(turns, panel) },
             onExportDoc = { filename -> launchers.exportDocLauncher.launch(filename) },
             onPickGalleryImage = { launchers.imageChooserLauncher.launch(buildDirectGalleryPickIntent(context)) },
-            onOpenDocument = { launchers.openDocLauncher.launch(arrayOf("*/*")) }
+            onOpenDocument = { launchers.openDocLauncher.launch(arrayOf("*/*")) },
+            hasDirectSelection = directSelectedLayerId != null
         )
 
         StudioLayerDrawer(

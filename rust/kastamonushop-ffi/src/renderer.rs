@@ -69,6 +69,11 @@ pub struct VulkanRenderer {
     last_rendered_gen: u64,
     last_sel_gen: u64,
     sel_upload_buf: Vec<u8>,
+    overview_texture: wgpu::Texture,
+    overview_tex_size: (u32, u32),
+    has_overview: bool,
+    last_overview_gen: u64,
+    overview_upload_buf: Vec<u8>,
 }
 
 impl VulkanRenderer {
@@ -102,7 +107,7 @@ impl VulkanRenderer {
             adapter.get_info().backend
         );
 
-        let acc_format = Compositor::preferred_acc_format(&adapter);
+        let acc_format = choose_mobile_acc_format(&adapter);
         let sampling = resolve_doc_sampling_config(acc_format, adapter.features());
 
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
@@ -191,6 +196,16 @@ impl VulkanRenderer {
                         },
                         count: None,
                     },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 4,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
                 ],
             });
 
@@ -272,6 +287,28 @@ impl VulkanRenderer {
             wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
         );
 
+        let overview_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("stonebridgecraft_doc_overview"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &overview_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &[0u8, 0, 0, 0],
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
+            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        );
+
         Ok(Self {
             _instance: instance,
             surface,
@@ -296,6 +333,11 @@ impl VulkanRenderer {
             last_rendered_gen: 0,
             last_sel_gen: u64::MAX,
             sel_upload_buf: Vec::new(),
+            overview_texture,
+            overview_tex_size: (1, 1),
+            has_overview: false,
+            last_overview_gen: 0,
+            overview_upload_buf: Vec::new(),
         })
     }
 
@@ -346,7 +388,7 @@ impl VulkanRenderer {
                 if preview.flip_x { 1.0 } else { 0.0 },
                 if preview.flip_y { 1.0 } else { 0.0 },
             ],
-            preview_flags: [preview.color_blindness_mode as f32, 0.0, 0.0, 0.0],
+            preview_flags: [preview.color_blindness_mode as f32, if self.has_overview { 1.0 } else { 0.0 }, 0.0, 0.0],
             sel_info: [
                 if self.has_selection { 1.0 } else { 0.0 },
                 self.sel_tex_size.0 as f32,
@@ -569,6 +611,11 @@ impl VulkanRenderer {
                 }
             }
         }
+        if tex_w < doc_w || tex_h < doc_h {
+            self.sync_overview_texture(doc, generation);
+        } else {
+            self.has_overview = false;
+        }
         if self.last_sel_gen != sel_generation {
             self.sync_selection_texture(sel_doc);
             self.last_sel_gen = sel_generation;
@@ -583,6 +630,7 @@ impl VulkanRenderer {
         };
         let doc_view = doc_tex.create_view(&wgpu::TextureViewDescriptor::default());
         let sel_view = self.sel_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let overview_view = self.overview_texture.create_view(&wgpu::TextureViewDescriptor::default());
         self.cached_blit_bg = Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cached_blit_bg"),
             layout: &self.blit_bind_group_layout,
@@ -602,6 +650,10 @@ impl VulkanRenderer {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(&sel_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&overview_view),
                 },
             ],
         }));
@@ -690,8 +742,113 @@ impl VulkanRenderer {
         );
         self.has_selection = true;
     }
+
+    fn sync_overview_texture(&mut self, doc: &Document, generation: u64) {
+        if self.has_overview && self.last_overview_gen == generation {
+            return;
+        }
+        let doc_w = doc.size.width.max(1);
+        let doc_h = doc.size.height.max(1);
+        let max_ov = self.device.limits().max_texture_dimension_2d.clamp(1, 1024);
+        let scale = (max_ov as f32 / doc_w.max(doc_h) as f32).min(1.0);
+        let ow = ((doc_w as f32 * scale).round() as u32).clamp(1, max_ov);
+        let oh = ((doc_h as f32 * scale).round() as u32).clamp(1, max_ov);
+
+        if self.overview_tex_size != (ow, oh) {
+            self.overview_texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("stonebridgecraft_doc_overview"),
+                size: wgpu::Extent3d {
+                    width: ow,
+                    height: oh,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            self.overview_tex_size = (ow, oh);
+            self.rebuild_blit_bind_group();
+        }
+
+        let flat = photocraft_compose::flatten(doc);
+        let sw = doc_w as usize;
+        let sh = doc_h as usize;
+        let dw = ow as usize;
+        let dh = oh as usize;
+        let needed = dw * dh * 4;
+        self.overview_upload_buf.resize(needed, 0);
+        if flat.px.is_empty() {
+            self.overview_upload_buf.fill(0);
+        } else {
+            let last_idx = flat.px.len() - 1;
+            let max_sx = sw.saturating_sub(1);
+            let max_sy = sh.saturating_sub(1);
+            for y in 0..dh {
+                let sy = ((y as f32 + 0.5) * (sh as f32 / dh as f32) - 0.5)
+                    .clamp(0.0, max_sy as f32);
+                let y0 = sy.floor() as usize;
+                let y1 = (y0 + 1).min(max_sy);
+                let fy = sy - y0 as f32;
+                for x in 0..dw {
+                    let sx = ((x as f32 + 0.5) * (sw as f32 / dw as f32) - 0.5)
+                        .clamp(0.0, max_sx as f32);
+                    let x0 = sx.floor() as usize;
+                    let x1 = (x0 + 1).min(max_sx);
+                    let fx = sx - x0 as f32;
+                    let p00 = flat.px[(y0 * sw + x0).min(last_idx)];
+                    let p10 = flat.px[(y0 * sw + x1).min(last_idx)];
+                    let p01 = flat.px[(y1 * sw + x0).min(last_idx)];
+                    let p11 = flat.px[(y1 * sw + x1).min(last_idx)];
+                    let di = (y * dw + x) * 4;
+                    for c in 0..4 {
+                        let top = p00[c] * (1.0 - fx) + p10[c] * fx;
+                        let bot = p01[c] * (1.0 - fx) + p11[c] * fx;
+                        self.overview_upload_buf[di + c] =
+                            ((top * (1.0 - fy) + bot * fy).clamp(0.0, 1.0) * 255.0).round() as u8;
+                    }
+                }
+            }
+        }
+
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.overview_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &self.overview_upload_buf,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(ow * 4),
+                rows_per_image: Some(oh),
+            },
+            wgpu::Extent3d {
+                width: ow,
+                height: oh,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.has_overview = true;
+        self.last_overview_gen = generation;
+    }
 }
 
+pub(crate) fn choose_mobile_acc_format(adapter: &wgpu::Adapter) -> wgpu::TextureFormat {
+    let features = adapter.get_texture_format_features(wgpu::TextureFormat::Rgba16Float);
+    let needed = wgpu::TextureUsages::RENDER_ATTACHMENT
+        | wgpu::TextureUsages::TEXTURE_BINDING
+        | wgpu::TextureUsages::COPY_SRC
+        | wgpu::TextureUsages::COPY_DST;
+    if features.allowed_usages.contains(needed) {
+        wgpu::TextureFormat::Rgba16Float
+    } else {
+        Compositor::preferred_acc_format(adapter)
+    }
+}
 
 pub(crate) fn compute_vram_safe_doc_tex_size(
     doc_w: u32,
@@ -828,5 +985,42 @@ mod v2999_renderer_tests {
             budget,
         );
         assert!(tw3 <= 1024 && th3 <= 1024, "must respect hw_max_dim=1024, got {tw3}x{th3}");
+    }
+
+    #[test]
+    fn test_rgba16float_fits_12mp_and_16mp_without_windowing() {
+        let budget = 128u64 << 20;
+        assert_eq!(
+            compute_vram_safe_doc_tex_size(4000, 3000, 8192, wgpu::TextureFormat::Rgba16Float, budget),
+            (4000, 3000)
+        );
+        assert_eq!(
+            compute_vram_safe_doc_tex_size(4032, 3024, 8192, wgpu::TextureFormat::Rgba16Float, budget),
+            (4032, 3024)
+        );
+        assert_eq!(
+            compute_vram_safe_doc_tex_size(4096, 4096, 8192, wgpu::TextureFormat::Rgba16Float, budget),
+            (4096, 4096)
+        );
+    }
+
+    #[test]
+    fn test_giant_doc_triggers_windowing_and_needs_overview() {
+        let budget = 128u64 << 20;
+        let (tw, th) = compute_vram_safe_doc_tex_size(
+            6000,
+            4000,
+            8192,
+            wgpu::TextureFormat::Rgba16Float,
+            budget,
+        );
+        assert!(
+            tw < 6000 || th < 4000,
+            "24MP doc must trigger viewport windowing, got {tw}x{th}"
+        );
+        assert!(
+            (tw as u64) * (th as u64) * 8 <= budget,
+            "windowed Rgba16Float doc texture must stay within 128 MiB budget, got {tw}x{th}"
+        );
     }
 }

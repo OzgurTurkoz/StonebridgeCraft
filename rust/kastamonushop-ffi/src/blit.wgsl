@@ -10,7 +10,7 @@ struct ViewportUniforms {
     style: vec4<f32>,
     // [unused, unused, flip_x, flip_y]
     preview: vec4<f32>,
-    // [color_blindness_mode (0=off, 1=protanopia, 2=deuteranopia), 0.0, 0.0, 0.0]
+    // [color_blindness_mode (0=off, 1=protanopia, 2=deuteranopia), has_overview (0/1), 0.0, 0.0]
     preview_flags: vec4<f32>,
     // [has_selection (0/1), sel_tex_w, sel_tex_h, is_quick_mask (0/1)]
     sel_info: vec4<f32>,
@@ -29,6 +29,9 @@ var doc_sampler: sampler;
 
 @group(0) @binding(3)
 var sel_tex: texture_2d<f32>;
+
+@group(0) @binding(4)
+var overview_tex: texture_2d<f32>;
 
 struct VertexOut {
     @builtin(position) clip_pos: vec4<f32>,
@@ -97,7 +100,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let raw_uv = (doc_uv - u.doc_tex_window.xy) / win_span;
     let in_window = raw_uv.x >= 0.0 && raw_uv.y >= 0.0 && raw_uv.x <= 1.0 && raw_uv.y <= 1.0;
     let tex_uv = clamp(raw_uv, vec2<f32>(0.0), vec2<f32>(1.0));
-    let sampled = select(vec4<f32>(0.0, 0.0, 0.0, 0.0), textureSampleLevel(doc_tex, doc_sampler, tex_uv, 0.0), in_window);
+    let fallback_col = select(vec4<f32>(0.0, 0.0, 0.0, 0.0), textureSampleLevel(overview_tex, doc_sampler, doc_uv, 0.0), u.preview_flags.y > 0.5);
+    let sampled = select(fallback_col, textureSampleLevel(doc_tex, doc_sampler, tex_uv, 0.0), in_window);
 
     var col = sampled.rgb;
 

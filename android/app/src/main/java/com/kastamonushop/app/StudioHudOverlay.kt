@@ -24,28 +24,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
- * Compact interactive Zoom % / Angle ° capsule + Camera Lock + Hold-to-Compare ("Önce") pill.
+ * Compact interactive Zoom % / Angle ° + Camera Lock pill (44.dp touch targets, bottom-left HUD).
  */
 @Composable
-internal fun StudioCanvasHudRow(
+internal fun StudioZoomLockPill(
     zoomPercent: Int,
     rotationDeg: Int,
     cameraLocked: Boolean,
-    compareActive: Boolean,
     onResetView: () -> Unit,
     onToggleCameraLock: () -> Unit,
-    onCompareHold: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    Box(
+        modifier = modifier.heightIn(min = 44.dp),
+        contentAlignment = Alignment.CenterStart
     ) {
-        // Zoom % & Angle ° Pill (tap to reset to Fit/0°) + Lock toggle
         Surface(
             shape = RoundedCornerShape(StudioDesignTokens.RadiusPill),
             color = StudioDesignTokens.Surface1.copy(alpha = 0.88f),
@@ -55,14 +50,15 @@ internal fun StudioCanvasHudRow(
             )
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     modifier = Modifier
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(StudioDesignTokens.RadiusPill))
                         .clickable(onClick = onResetView)
-                        .padding(horizontal = 9.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -75,7 +71,7 @@ internal fun StudioCanvasHudRow(
                 }
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
                         .clip(RoundedCornerShape(StudioDesignTokens.RadiusPill))
                         .clickable(onClick = onToggleCameraLock),
                     contentAlignment = Alignment.Center
@@ -89,26 +85,41 @@ internal fun StudioCanvasHudRow(
                 }
             }
         }
+    }
+}
 
-        // Hold-to-Compare ("Önce") pill — press & hold shows original, release returns immediately
+/**
+ * Hold-to-Compare ("Önce") pill (44.dp touch target, bottom-right HUD).
+ */
+@Composable
+internal fun StudioComparePill(
+    compareActive: Boolean,
+    onCompareHold: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(StudioDesignTokens.RadiusPill))
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        onCompareHold(true)
+                        tryAwaitRelease()
+                        onCompareHold(false)
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
         Surface(
-            modifier = Modifier
-                .clip(RoundedCornerShape(StudioDesignTokens.RadiusPill))
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = {
-                            onCompareHold(true)
-                            tryAwaitRelease()
-                            onCompareHold(false)
-                        }
-                    )
-                },
+            modifier = Modifier.heightIn(min = 36.dp),
             shape = RoundedCornerShape(StudioDesignTokens.RadiusPill),
             color = if (compareActive) StudioDesignTokens.Accent else StudioDesignTokens.Surface1.copy(alpha = 0.88f),
             border = BorderStroke(1.dp, if (compareActive) StudioDesignTokens.Accent else StudioDesignTokens.HairlineBorder)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
