@@ -146,6 +146,16 @@ pub(super) fn sync_layer_props_to_active_previews_locked(guard: &mut EngineCore,
     }
 }
 
+pub(super) struct CachedProxyBase {
+    pub render_generation: u64,
+    pub selection_generation: u64,
+    pub active_layer: Option<LayerId>,
+    pub target_max: u32,
+    pub real_size: (u32, u32),
+    pub scale: f32,
+    pub base_doc: Arc<Document>,
+}
+
 pub(super) fn ensure_proxy_preview_locked(guard: &mut EngineCore) -> Result<(), EngineError> {
     ensure_proxy_preview_sized_locked(guard, 1024)
 }
@@ -170,6 +180,36 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
             return Ok(());
         }
         guard.proxy_preview = None;
+    }
+    if let Some(ref cache) = guard.cached_proxy_base {
+        if cache.render_generation == guard.render_generation
+            && cache.selection_generation == guard.selection_generation
+            && cache.active_layer == active_id
+            && cache.real_size == (real_w, real_h)
+            && (cache.target_max == target_max
+                || (cache.target_max <= target_max && cache.target_max + 2 >= target_max))
+        {
+            let base_doc = Arc::clone(&cache.base_doc);
+            let scale = cache.scale;
+            let mut ps = Session::new();
+            ps.add_document((*base_doc).clone(), None);
+            ps.set_active(0);
+            if active_id.is_some() {
+                ps.set_active_layer(active_id);
+            }
+            guard.proxy_preview = Some(ProxyPreviewSession {
+                base_doc,
+                session: ps,
+                scale,
+                real_size: (real_w, real_h),
+                selection_only: false,
+                tilt_base_rgba: None,
+                tilt_blur_cache: None,
+                clarity_blur_cache: None,
+                fs_blur_cache: None,
+            });
+            return Ok(());
+        }
     }
     let scale = (effective_max as f32 / real_w.max(real_h) as f32).min(1.0);
     let pw = ((real_w as f32 * scale).round() as u32).clamp(1, effective_max);
@@ -231,6 +271,15 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
         .active()
         .map(|ds| Arc::clone(ds.doc()))
         .ok_or(EngineError::NoActiveDocument)?;
+    guard.cached_proxy_base = Some(CachedProxyBase {
+        render_generation: guard.render_generation,
+        selection_generation: guard.selection_generation,
+        active_layer: active_id,
+        target_max,
+        real_size: (real_w, real_h),
+        scale,
+        base_doc: Arc::clone(&base_doc),
+    });
     guard.proxy_preview = Some(ProxyPreviewSession {
         base_doc,
         session: ps,
@@ -539,60 +588,27 @@ pub(super) fn execute_filter_cmd_with_target_and_fade(
 impl KastamonuEngine {
     /// Starts a 60 FPS exact-parity alpha- & layer-preserving Proxy Preview (~512px) so EVERY PhotoCraft
     /// adjustment and filter preserves transparency, layers, and selection masks identically to `Uygula`.
+    pub fn prewarm_proxy_cache(&self) {
+        let mut guard = self.core.lock();
+        if guard.proxy_preview.is_some() {
+            return;
+        }
+        if let Err(e) = ensure_proxy_preview_sized_locked(&mut guard, 1024) {
+            eprintln!("[prewarm_proxy_cache] skipped: {e}");
+            return;
+        }
+        // Sadece cached_proxy_base dolsun; aktif proxy_preview oturumu açık kalmasın
+        guard.proxy_preview = None;
+    }
+
     pub fn begin_proxy_preview(&self) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.live_dab = None;
         guard.live_clone = None;
         guard.dismiss_compare();
-        let (real_doc, active_id) = {
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            (Arc::clone(ds.doc()), ds.active_layer())
-        };
-        let real_w = real_doc.size.width.max(1);
-        let real_h = real_doc.size.height.max(1);
-        let max_proxy = 1024u32;
-        let scale = (max_proxy as f32 / real_w.max(real_h) as f32).min(1.0);
-        let pw = ((real_w as f32 * scale).round() as u32).clamp(1, max_proxy);
-        let ph = ((real_h as f32 * scale).round() as u32).clamp(1, max_proxy);
-
-        let mut ps = Session::new();
-        ps.add_document((*real_doc).clone(), None);
-        ps.set_active(0);
-        if active_id.is_some() {
-            ps.set_active_layer(active_id);
-        }
-        // NOTE: NEVER call layer.flattenImage here — flattening destroys transparent backgrounds by filling solid white!
-        if pw < real_w || ph < real_h {
-            ps.execute(
-                "image.imageSize",
-                json!({ "width": pw, "height": ph, "resample": "bilinear" }),
-            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        }
-        // Unlock pixel locks on proxy clone once so ALL 17+ live proxy filters work on locked Background layers
-        if let Some(locked_ids) = ps.active().map(|ds| {
-            ds.doc().layers.iter().filter(|l| l.locks.pixels).map(|l| l.id.0).collect::<Vec<_>>()
-        }) {
-            for lid in locked_ids {
-                let _ = ps.execute("layer.setProps", json!({ "layer": lid, "locks": { "pixels": false } }));
-            }
-        }
-        let base_doc = ps
-            .active()
-            .map(|ds| Arc::clone(ds.doc()))
-            .ok_or(EngineError::NoActiveDocument)?;
-        guard.proxy_preview = Some(ProxyPreviewSession {
-            base_doc,
-            session: ps,
-            scale,
-            real_size: (real_w, real_h),
-        selection_only: false,
-            tilt_base_rgba: None,
-            tilt_blur_cache: None,
-            clarity_blur_cache: None,
-            fs_blur_cache: None,
-        });
-        guard.mark_full_dirty();
+        ensure_proxy_preview_sized_locked(&mut guard, 1024)?;
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -611,7 +627,7 @@ impl KastamonuEngine {
             }
             proxy.session = ps;
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -707,7 +723,7 @@ impl KastamonuEngine {
         });
         execute_filter_cmd_with_target(&mut ps, all_layers, "filter.cameraRaw", params, None)?;
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -751,7 +767,7 @@ impl KastamonuEngine {
         guard.live_text_bg_proxy_layer_id = None;
         guard.live_text_hidden_in_proxy = false;
         if guard.proxy_preview.take().is_some() {
-            guard.mark_full_dirty();
+            guard.mark_proxy_frame_dirty();
         }
     }
 
@@ -1071,7 +1087,7 @@ impl KastamonuEngine {
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         execute_filter_cmd_with_target(&mut ps, all_layers, "filter.cameraRaw", params, None)?;
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 

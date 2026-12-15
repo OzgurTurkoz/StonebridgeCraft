@@ -36,6 +36,7 @@ use photocraft_raster::Surface;
 use serde_json::json;
 use self::types::{ActiveLiquifySession, ActiveLiveClone, ActiveLiveDab, ActiveLiveMixer, ActiveLivePaintEraser, ActiveLiveStroke, LiveAdjustmentSession, LiveFilterSession, ProxyPreviewSession, RadialSymmetryConfig};
 use self::helpers::unlock_initial_background_layer;
+use self::proxy::CachedProxyBase;
 
 pub(crate) struct EngineCore {
     pub session: Session,
@@ -52,6 +53,7 @@ pub(crate) struct EngineCore {
     pub(super) live_adjustment: Option<LiveAdjustmentSession>,
     pub(super) live_filter: Option<LiveFilterSession>,
     pub(super) proxy_preview: Option<ProxyPreviewSession>,
+    pub(super) cached_proxy_base: Option<CachedProxyBase>,
     pub proxy_max_dim: u32,
     pub copied_effects: Option<photocraft_doc::Effects>,
     pub(super) live_liquify: Option<ActiveLiquifySession>,
@@ -118,6 +120,7 @@ impl EngineCore {
             live_adjustment: None,
             live_filter: None,
             proxy_preview: None,
+            cached_proxy_base: None,
             proxy_max_dim: 768,
             copied_effects: None,
             live_liquify: None,
@@ -257,6 +260,7 @@ impl EngineCore {
     }
 
     pub fn mark_full_dirty(&mut self) {
+        self.cached_proxy_base = None;
         self.force_full_redraw = true;
         self.pending_dirty = None;
         self.render_generation = self.render_generation.wrapping_add(1);
@@ -265,7 +269,23 @@ impl EngineCore {
         }
     }
 
+    pub fn mark_proxy_frame_dirty(&mut self) {
+        self.force_full_redraw = true;
+        self.pending_dirty = None;
+        self.render_generation = self.render_generation.wrapping_add(1);
+        if let Some(ref mut c) = self.cached_proxy_base {
+            c.render_generation = self.render_generation;
+        }
+        if self.session.active().is_some_and(|ds| ds.doc().quick_mask.is_some()) {
+            self.selection_generation = self.selection_generation.wrapping_add(1);
+            if let Some(ref mut c) = self.cached_proxy_base {
+                c.selection_generation = self.selection_generation;
+            }
+        }
+    }
+
     pub fn mark_region_dirty(&mut self, rect: Rect) {
+        self.cached_proxy_base = None;
         if !rect.is_empty() && !self.force_full_redraw {
             self.pending_dirty = Some(match self.pending_dirty {
                 Some(prev) => prev.union(&rect),
@@ -286,10 +306,19 @@ impl EngineCore {
     }
 }
 
+pub(super) struct ProgressResetGuard<'a>(&'a std::sync::atomic::AtomicU32);
+
+impl Drop for ProgressResetGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct KastamonuEngine {
     pub(super) core: Arc<Mutex<EngineCore>>,
     cancel_requested: Arc<std::sync::atomic::AtomicBool>,
+    progress_permille: Arc<std::sync::atomic::AtomicU32>,
 }
 
 impl KastamonuEngine {
@@ -297,6 +326,26 @@ impl KastamonuEngine {
         Self {
             core,
             cancel_requested: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            progress_permille: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         }
+    }
+
+    pub(super) fn start_progress_scope(&self) -> ProgressResetGuard<'_> {
+        self.progress_permille.store(0, std::sync::atomic::Ordering::Relaxed);
+        ProgressResetGuard(&self.progress_permille)
+    }
+
+    pub(super) fn set_progress_permille(&self, val: u32) {
+        self.progress_permille
+            .store(val.min(1000), std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+#[uniffi::export]
+impl KastamonuEngine {
+    pub fn get_progress_permille(&self) -> u32 {
+        self.progress_permille
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .min(1000)
     }
 }

@@ -194,6 +194,7 @@ pub(super) fn clear_live_sessions_on_doc_switch(guard: &mut EngineCore) {
     guard.live_adjustment = None;
     guard.live_filter = None;
     guard.proxy_preview = None;
+    guard.cached_proxy_base = None;
     guard.transform_hidden_layer = None;
     guard.dismiss_compare();
     guard.original_snapshot = guard.session.active().map(|ds| Arc::clone(ds.doc()));

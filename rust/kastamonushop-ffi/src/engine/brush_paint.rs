@@ -772,6 +772,8 @@ impl KastamonuEngine {
     }
 
     /// Quick Selection Brush with configurable `enhanceEdge` (true = soft/refined edge, false = crisp hard edge for graphics/icons).
+    /// v4.0.6: High-res documents (>1280px) run on a 1280px working copy (reusing `cached_proxy_base` when warm)
+    /// and bilinearly upscale only the resulting selection bounding box, cutting 12MP latency ~10x while reporting progress.
     pub fn select_quick_stroke_pro(
         &self,
         samples: Vec<StrokeSample>,
@@ -782,28 +784,231 @@ impl KastamonuEngine {
         if samples.is_empty() {
             return Ok(self.get_selection_bounds());
         }
+        let _progress_guard = self.start_progress_scope();
+        self.set_progress_permille(50);
+
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        let pts: Vec<Value> = samples
-            .iter()
-            .map(|s| json!([s.x as f64, s.y as f64]))
-            .collect();
+
+        let (real_doc, active_id) = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            (std::sync::Arc::clone(ds.doc()), ds.active_layer())
+        };
+        let doc_w = real_doc.size.width.max(1);
+        let doc_h = real_doc.size.height.max(1);
+        let is_multilayer = real_doc.layers.len() > 1;
         let mode = if subtract { "subtract" } else { "add" };
-        guard
-            .session
-            .execute(
+        let clamped_size = safe_clamp_f32(size, 1.0, 400.0, 1.0);
+        const MAX_QUICK_DIM: u32 = 1280;
+
+        if doc_w.max(doc_h) <= MAX_QUICK_DIM {
+            self.set_progress_permille(200);
+            let pts: Vec<Value> = samples
+                .iter()
+                .map(|s| json!([s.x as f64, s.y as f64]))
+                .collect();
+            guard
+                .session
+                .execute(
+                    "select.quick",
+                    json!({
+                        "points": pts,
+                        "size": clamped_size as f64,
+                        "mode": mode,
+                        "sampleAllLayers": is_multilayer,
+                        "enhanceEdge": enhance_edge
+                    }),
+                )
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            self.set_progress_permille(950);
+            guard.dismiss_compare();
+            guard.mark_selection_dirty();
+        } else {
+            let mut qs = Session::new();
+            let mut needs_sel_resample = false;
+            let reused_cache = guard
+                .cached_proxy_base
+                .as_ref()
+                .filter(|c| {
+                    c.render_generation == guard.render_generation
+                        && c.active_layer == active_id
+                        && c.real_size == (doc_w, doc_h)
+                        && c.base_doc.size.width.max(c.base_doc.size.height) >= 768
+                })
+                .map(|c| {
+                    let sel_stale = c.selection_generation != guard.selection_generation;
+                    (std::sync::Arc::clone(&c.base_doc), sel_stale)
+                });
+
+            if let Some((cached_doc, sel_stale)) = reused_cache {
+                qs.add_document((*cached_doc).clone(), None);
+                qs.set_active(0);
+                if active_id.is_some() {
+                    qs.set_active_layer(active_id);
+                }
+                needs_sel_resample = sel_stale;
+            } else {
+                let scale = MAX_QUICK_DIM as f32 / doc_w.max(doc_h) as f32;
+                let qw = ((doc_w as f32 * scale).round() as u32).clamp(1, MAX_QUICK_DIM);
+                let qh = ((doc_h as f32 * scale).round() as u32).clamp(1, MAX_QUICK_DIM);
+                qs.add_document((*real_doc).clone(), None);
+                qs.set_active(0);
+                if active_id.is_some() {
+                    qs.set_active_layer(active_id);
+                }
+                qs.execute(
+                    "image.imageSize",
+                    json!({ "width": qw, "height": qh, "resample": "bilinear" }),
+                )
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                needs_sel_resample = real_doc.selection.is_some();
+            }
+
+            let (qw, qh) = qs
+                .active()
+                .map(|ds| (ds.doc().size.width.max(1), ds.doc().size.height.max(1)))
+                .ok_or(EngineError::NoActiveDocument)?;
+            let sx = qw as f32 / doc_w as f32;
+            let sy = qh as f32 / doc_h as f32;
+
+            if needs_sel_resample {
+                let resampled = real_doc.selection.as_ref().and_then(|orig_sel| {
+                    let ob = orig_sel.content_bounds();
+                    if ob.is_empty() {
+                        return None;
+                    }
+                    let qx0 = ((ob.x0 as f32 * sx).floor() as i32).clamp(0, qw as i32);
+                    let qy0 = ((ob.y0 as f32 * sy).floor() as i32).clamp(0, qh as i32);
+                    let qx1 = ((ob.x1 as f32 * sx).ceil() as i32).clamp(qx0, qw as i32);
+                    let qy1 = ((ob.y1 as f32 * sy).ceil() as i32).clamp(qy0, qh as i32);
+                    let qrect = Rect::new(qx0, qy0, qx1, qy1);
+                    if qrect.is_empty() {
+                        return None;
+                    }
+                    let src_w = ob.width() as usize;
+                    let src_h = ob.height() as usize;
+                    let src_buf = orig_sel.read_region(ob);
+                    if src_buf.len() < src_w * src_h {
+                        return None;
+                    }
+                    let dst_w = qrect.width() as usize;
+                    let dst_h = qrect.height() as usize;
+                    let mut dst_buf = vec![0.0f32; dst_w * dst_h];
+                    let inv_sx = doc_w as f32 / qw as f32;
+                    let inv_sy = doc_h as f32 / qh as f32;
+                    for dy in 0..dst_h {
+                        let fy = ((qy0 + dy as i32) as f32 + 0.5) * inv_sy - 0.5 - ob.y0 as f32;
+                        let y0 = (fy.floor() as i32).clamp(0, src_h.saturating_sub(1) as i32) as usize;
+                        let y1 = (y0 + 1).min(src_h.saturating_sub(1));
+                        let ty = (fy - y0 as f32).clamp(0.0, 1.0);
+                        for dx in 0..dst_w {
+                            let fx = ((qx0 + dx as i32) as f32 + 0.5) * inv_sx - 0.5 - ob.x0 as f32;
+                            let x0 = (fx.floor() as i32).clamp(0, src_w.saturating_sub(1) as i32) as usize;
+                            let x1 = (x0 + 1).min(src_w.saturating_sub(1));
+                            let tx = (fx - x0 as f32).clamp(0.0, 1.0);
+                            let v00 = src_buf[y0 * src_w + x0];
+                            let v10 = src_buf[y0 * src_w + x1];
+                            let v01 = src_buf[y1 * src_w + x0];
+                            let v11 = src_buf[y1 * src_w + x1];
+                            let top = v00 + (v10 - v00) * tx;
+                            let bot = v01 + (v11 - v01) * tx;
+                            dst_buf[dy * dst_w + dx] = (top + (bot - top) * ty).clamp(0.0, 1.0);
+                        }
+                    }
+                    let mut surf = Surface::new(PixelFormat::GRAY8);
+                    surf.write_region(qrect, &dst_buf);
+                    Some(surf)
+                });
+                if let Some(ds) = qs.active_mut() {
+                    std::sync::Arc::make_mut(ds.doc_mut()).selection = resampled;
+                }
+            }
+
+            self.set_progress_permille(200);
+            let q_pts: Vec<Value> = samples
+                .iter()
+                .map(|s| json!([(s.x * sx) as f64, (s.y * sy) as f64]))
+                .collect();
+            let q_size = (clamped_size * sx.min(sy)).clamp(1.0, 400.0);
+            qs.execute(
                 "select.quick",
                 json!({
-                    "points": pts,
-                    "size": safe_clamp_f32(size, 1.0, 400.0, 1.0) as f64,
+                    "points": q_pts,
+                    "size": q_size as f64,
                     "mode": mode,
-                    "sampleAllLayers": true,
+                    "sampleAllLayers": is_multilayer,
                     "enhanceEdge": enhance_edge
                 }),
             )
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        guard.dismiss_compare();
-        guard.mark_selection_dirty();
+
+            self.set_progress_permille(750);
+            let upscaled_sel = qs
+                .active()
+                .and_then(|ds| ds.doc().selection.as_ref())
+                .and_then(|q_sel| {
+                    let qb = q_sel.content_bounds();
+                    if qb.is_empty() {
+                        return None;
+                    }
+                    let inv_sx = doc_w as f32 / qw as f32;
+                    let inv_sy = doc_h as f32 / qh as f32;
+                    let tx0 = ((qb.x0 as f32 * inv_sx).floor() as i32).clamp(0, doc_w as i32);
+                    let ty0 = ((qb.y0 as f32 * inv_sy).floor() as i32).clamp(0, doc_h as i32);
+                    let tx1 = ((qb.x1 as f32 * inv_sx).ceil() as i32).clamp(tx0, doc_w as i32);
+                    let ty1 = ((qb.y1 as f32 * inv_sy).ceil() as i32).clamp(ty0, doc_h as i32);
+                    let target_bbox = Rect::new(tx0, ty0, tx1, ty1);
+                    if target_bbox.is_empty() {
+                        return None;
+                    }
+                    let qw_b = qb.width() as usize;
+                    let qh_b = qb.height() as usize;
+                    let q_buf = q_sel.read_region(qb);
+                    if q_buf.len() < qw_b * qh_b {
+                        return None;
+                    }
+                    let tw = target_bbox.width() as usize;
+                    let th = target_bbox.height() as usize;
+                    let mut out = vec![0.0f32; tw * th];
+                    for dy in 0..th {
+                        let fy = ((ty0 + dy as i32) as f32 + 0.5) * sy - 0.5 - qb.y0 as f32;
+                        let y0 = (fy.floor() as i32).clamp(0, qh_b.saturating_sub(1) as i32) as usize;
+                        let y1 = (y0 + 1).min(qh_b.saturating_sub(1));
+                        let ty_f = (fy - y0 as f32).clamp(0.0, 1.0);
+                        for dx in 0..tw {
+                            let fx = ((tx0 + dx as i32) as f32 + 0.5) * sx - 0.5 - qb.x0 as f32;
+                            let x0 = (fx.floor() as i32).clamp(0, qw_b.saturating_sub(1) as i32) as usize;
+                            let x1 = (x0 + 1).min(qw_b.saturating_sub(1));
+                            let tx_f = (fx - x0 as f32).clamp(0.0, 1.0);
+                            let v00 = q_buf[y0 * qw_b + x0];
+                            let v10 = q_buf[y0 * qw_b + x1];
+                            let v01 = q_buf[y1 * qw_b + x0];
+                            let v11 = q_buf[y1 * qw_b + x1];
+                            let top = v00 + (v10 - v00) * tx_f;
+                            let bot = v01 + (v11 - v01) * tx_f;
+                            out[dy * tw + dx] = (top + (bot - top) * ty_f).clamp(0.0, 1.0);
+                        }
+                    }
+                    let mut surf = Surface::new(PixelFormat::GRAY8);
+                    surf.write_region(target_bbox, &out);
+                    Some(surf)
+                });
+
+            self.set_progress_permille(950);
+            let before_past = history_past_len(&guard.session);
+            let mut sel_holder = upscaled_sel;
+            guard
+                .session
+                .edit("Hızlı Seçim", |doc, _| {
+                    doc.selection = sel_holder.take();
+                    Ok(())
+                })
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            collapse_history_since(&mut guard.session, before_past, Some("Hızlı Seçim"));
+            guard.dismiss_compare();
+            guard.mark_selection_dirty();
+        }
+
         let b = guard
             .active_document()
             .and_then(|d| d.selection.as_ref().map(|s| s.content_bounds()))

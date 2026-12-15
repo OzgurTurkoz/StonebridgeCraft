@@ -961,12 +961,14 @@ fn test_v2979_select_mask_part2_vector_mask_workpath_and_linked() {
     let target_after = eng.get_layers().expect("layers").into_iter().find(|l| l.id == target_id).expect("target");
     assert!(target_after.has_mask, "target layer must have copied mask");
 
-    // 4. layer_via_cut_pro clears selection_bounds and marks selection dirty
+    // 4. v4.0.6: layer_via_cut_pro preserves active selection until explicit select_deselect
     eng.add_layer("CutSrc".into()).expect("add cut src");
     eng.fill_selection_pixels("#88CC22".into()).expect("fill cut src");
     eng.select_rect(20, 20, 60, 60, false, "replace".into()).expect("select for cut");
     eng.layer_via_cut_pro().expect("layer_via_cut_pro");
-    assert!(eng.get_selection_bounds().is_none(), "selection_bounds must be None after layer_via_cut_pro");
+    assert!(eng.get_selection_bounds().is_some(), "selection_bounds must persist after layer_via_cut_pro until explicit deselect");
+    eng.select_deselect().expect("explicit deselect");
+    assert!(eng.get_selection_bounds().is_none(), "selection_bounds must be None after explicit select_deselect");
 }
 
 #[test]

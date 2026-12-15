@@ -940,9 +940,10 @@ class EditorViewModel : ViewModel() {
     fun cancelActiveJobsPro() {
         val wasBusy = _uiState.value.isBusy || pendingProxyJob.get() != null
         invalidateProxyQueue()
+        cancelPrewarmProxyJob()
         // Lock-free instant cancel — NEVER queues behind paintExecutor or waits for engine mutex!
         runCatching { engine.requestCancelPro() }
-        _uiState.update { it.copy(isBusy = false) }
+        _uiState.update { it.copy(isBusy = false, busyProgress = null, busyLabel = "İşleniyor...") }
         viewModelScope.launch(Dispatchers.Default) {
             val raw = runCatching { engine.cancelActiveJobsPro(null) }.getOrNull()
             val cancelledCount = runCatching {

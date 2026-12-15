@@ -389,3 +389,87 @@ fn test_v2999_photo_mirror_respects_locks_and_selection() {
         "unlocked layer right-bottom outside selection must remain BLUE"
     );
 }
+
+#[test]
+fn test_v406_proxy_base_cache_reused_and_invalidated_on_edit() {
+    let eng = test_engine();
+    eng.new_document("ProxyCache.png".into(), 2000, 1500).unwrap();
+    eng.prewarm_proxy_cache();
+    let ptr1 = {
+        let g = eng.core.lock();
+        assert!(g.proxy_preview.is_none(), "prewarm must not leave proxy_preview active");
+        let cache = g.cached_proxy_base.as_ref().expect("cached_proxy_base must be populated");
+        std::sync::Arc::as_ptr(&cache.base_doc) as usize
+    };
+    eng.begin_proxy_preview().unwrap();
+    {
+        let g = eng.core.lock();
+        let p = g.proxy_preview.as_ref().expect("proxy_preview active");
+        assert_eq!(
+            std::sync::Arc::as_ptr(&p.base_doc) as usize,
+            ptr1,
+            "begin_proxy_preview must reuse prewarmed Arc<Document> without re-downscaling"
+        );
+    }
+    eng.end_proxy_preview();
+    {
+        let g = eng.core.lock();
+        assert!(g.cached_proxy_base.is_some(), "end_proxy_preview must preserve cached_proxy_base");
+    }
+    eng.begin_proxy_preview().unwrap();
+    {
+        let g = eng.core.lock();
+        let p = g.proxy_preview.as_ref().expect("proxy_preview active again");
+        assert_eq!(
+            std::sync::Arc::as_ptr(&p.base_doc) as usize,
+            ptr1,
+            "second begin_proxy_preview must hit cached_proxy_base"
+        );
+    }
+    eng.end_proxy_preview();
+    // Real edit must invalidate cached_proxy_base
+    eng.add_layer("EditLayer".into()).unwrap();
+    {
+        let g = eng.core.lock();
+        assert!(g.cached_proxy_base.is_none(), "real document edit must invalidate cached_proxy_base");
+    }
+}
+
+#[test]
+fn test_v406_quick_select_highres_downscale_and_progress_reset() {
+    let eng = test_engine();
+    eng.new_document("QuickHiRes.png".into(), 1600, 1200).unwrap();
+    eng.select_rect(300, 300, 500, 500, false, "replace".into()).unwrap();
+    eng.fill_selection_pixels("#FF2222".into()).unwrap();
+    eng.select_deselect().unwrap();
+
+    let samples = vec![
+        StrokeSample { x: 450.0, y: 450.0, pressure: 1.0 },
+        StrokeSample { x: 520.0, y: 520.0, pressure: 1.0 },
+    ];
+    let bounds = eng.select_quick_stroke_pro(samples, 40.0, false, true).unwrap();
+    assert!(bounds.is_some(), "high-res quick select must produce selection bounds");
+    let b = bounds.unwrap();
+    assert!(b.x0 >= 0 && b.y0 >= 0 && b.x1 <= 1600 && b.y1 <= 1200, "bounds must be in full document coordinates");
+    assert_eq!(eng.get_progress_permille(), 0, "progress_permille must reset to 0 after completion");
+}
+
+#[test]
+fn test_v406_selection_persists_until_explicit_deselect() {
+    let eng = test_engine();
+    eng.new_document("SelPersist.png".into(), 256, 256).unwrap();
+    eng.select_rect(30, 30, 100, 100, false, "replace".into()).unwrap();
+    eng.fill_selection_pixels("#3399FF".into()).unwrap();
+
+    eng.layer_via_copy().unwrap();
+    assert!(eng.get_selection_bounds().is_some(), "selection must persist after layer_via_copy");
+
+    eng.copy_merged_to_new_layer_pro().unwrap();
+    assert!(eng.get_selection_bounds().is_some(), "selection must persist after copy_merged_to_new_layer_pro");
+
+    eng.layer_via_cut_pro().unwrap();
+    assert!(eng.get_selection_bounds().is_some(), "selection must persist after layer_via_cut_pro");
+
+    eng.select_deselect().unwrap();
+    assert!(eng.get_selection_bounds().is_none(), "selection must clear only on explicit select_deselect");
+}

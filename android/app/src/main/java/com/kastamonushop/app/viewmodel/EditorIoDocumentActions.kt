@@ -12,9 +12,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
 import com.kastamonushop.app.bridge.NativeSurfaceBridge
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.WeakHashMap
 import androidx.compose.ui.graphics.ImageBitmap
 import android.content.ContentValues
 import android.provider.MediaStore
@@ -28,6 +31,30 @@ import java.io.File
 import com.kastamonushop.app.data.SavedPhotoItem
 import com.kastamonushop.app.viewmodel.EditorViewModel.Tuple4
 import com.kastamonushop.app.viewmodel.EditorViewModel.Quadruple
+
+private val prewarmProxyJobs = WeakHashMap<EditorViewModel, Job>()
+
+internal fun EditorViewModel.cancelPrewarmProxyJob() {
+    synchronized(prewarmProxyJobs) {
+        prewarmProxyJobs.remove(this)?.cancel()
+    }
+}
+
+internal fun EditorViewModel.schedulePrewarmProxyCache() {
+    cancelPrewarmProxyJob()
+    val job = viewModelScope.launch(Dispatchers.Default) {
+        delay(200L)
+        paintExecutor.execute {
+            runCatching { engine.prewarmProxyCache() }
+        }
+    }
+    synchronized(prewarmProxyJobs) {
+        prewarmProxyJobs[this] = job
+    }
+}
+
+fun EditorViewModel.getEngineProgressPermille(): Int =
+    runCatching { engine.getProgressPermille().toInt().coerceIn(0, 1000) }.getOrDefault(0)
 
 fun EditorViewModel.loadGalleryThumbs() {
     paintExecutor.execute {
@@ -1724,7 +1751,7 @@ fun EditorViewModel.layerViaCutPro() {
                         docInfo = info,
                         layers = layers,
                         allLayerBounds = bounds,
-                        selectionBounds = null,
+                        selectionBounds = runCatching { engine.getSelectionBounds() }.getOrNull(),
                         isBusy = false
                     )
                 }
@@ -1771,7 +1798,7 @@ fun EditorViewModel.copyMergedToNewLayerPro() {
                         docInfo = info,
                         layers = layers,
                         allLayerBounds = bounds,
-                        selectionBounds = null,
+                        selectionBounds = runCatching { engine.getSelectionBounds() }.getOrNull(),
                         isBusy = false
                     )
                 }
@@ -1848,7 +1875,7 @@ fun EditorViewModel.openPcraftFile(file: File) {
     currentSavedPhotoId = null
     currentSavedDisplayName = file.nameWithoutExtension
     viewModelScope.launch(Dispatchers.IO) {
-        _uiState.update { it.copy(isBusy = true) }
+        _uiState.update { it.copy(isBusy = true, busyProgress = null, busyLabel = "Proje açılıyor...") }
         try {
             runCatching {
                 val bytes = file.readBytes()
@@ -1877,11 +1904,12 @@ fun EditorViewModel.openPcraftFile(file: File) {
                     )
                 }
                 invalidateFilterThumbCache()
+                schedulePrewarmProxyCache()
             }.onFailure { err ->
                 showStatus("Proje açılamadı: ${translateEngineErrorTr(err)}", 3200L)
             }
         } finally {
-            _uiState.update { it.copy(isBusy = false) }
+            _uiState.update { it.copy(isBusy = false, busyProgress = null, busyLabel = "İşleniyor...") }
         }
     }
 }
@@ -1932,7 +1960,7 @@ fun EditorViewModel.openSavedPhoto(item: SavedPhotoItem) {
     currentSavedPhotoId = item.id
     currentSavedDisplayName = item.displayName
     viewModelScope.launch(Dispatchers.IO) {
-        _uiState.update { it.copy(isBusy = true) }
+        _uiState.update { it.copy(isBusy = true, busyProgress = null, busyLabel = "Fotoğraf açılıyor...") }
         try {
             runCatching {
                 val f = File(item.filePath)
@@ -1960,12 +1988,13 @@ fun EditorViewModel.openSavedPhoto(item: SavedPhotoItem) {
                     )
                 }
                 invalidateFilterThumbCache()
+                schedulePrewarmProxyCache()
                 showStatus("Açıldı: ${item.displayName}", 2000L)
             }.onFailure { err ->
                 showStatus("Açma hatası: ${translateEngineErrorTr(err)}", 4500L)
             }
         } finally {
-            _uiState.update { it.copy(isBusy = false) }
+            _uiState.update { it.copy(isBusy = false, busyProgress = null, busyLabel = "İşleniyor...") }
         }
     }
 }
@@ -1977,7 +2006,7 @@ fun EditorViewModel.openDocumentFromUri(resolver: ContentResolver, uri: Uri, asL
     }
     viewModelScope.launch(Dispatchers.IO) {
         try {
-        _uiState.update { it.copy(isBusy = true) }
+        _uiState.update { it.copy(isBusy = true, busyProgress = null, busyLabel = "Fotoğraf açılıyor...") }
         runCatching {
             val fileName = resolveDisplayName(resolver, uri) ?: "image.png"
             val lower = fileName.lowercase()
@@ -2047,14 +2076,15 @@ fun EditorViewModel.openDocumentFromUri(resolver: ContentResolver, uri: Uri, asL
                 )
             }
             invalidateFilterThumbCache()
+            schedulePrewarmProxyCache()
             val suffix = if (downscaledNote) " · bellek koruması" else ""
             showStatus("Açıldı: ${info.name} (${info.width}×${info.height}$suffix)", 2400L)
         }.onFailure { err ->
-            _uiState.update { it.copy(isBusy = false) }
+            _uiState.update { it.copy(isBusy = false, busyProgress = null, busyLabel = "İşleniyor...") }
             showStatus("Açma hatası: ${translateEngineErrorTr(err)}", 5000L)
         }
         } finally {
-            _uiState.update { it.copy(isBusy = false) }
+            _uiState.update { it.copy(isBusy = false, busyProgress = null, busyLabel = "İşleniyor...") }
         }
     }
 }

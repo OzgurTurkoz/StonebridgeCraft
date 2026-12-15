@@ -1097,7 +1097,6 @@ impl KastamonuEngine {
             .session
             .execute("layer.new.layerViaCopy", json!({}))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        let _ = guard.session.execute("select.deselect", json!({}));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -2004,9 +2003,6 @@ impl KastamonuEngine {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
-        if let Err(e) = guard.session.execute("select.deselect", json!({})) {
-            eprintln!("[layer_via_cut_pro] select.deselect warning: {e}");
-        }
         collapse_history_since(&mut guard.session, before_past, Some("Katmana Kes"));
         guard.mark_selection_dirty();
         guard.mark_full_dirty();
@@ -2058,7 +2054,6 @@ impl KastamonuEngine {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
-        let _ = guard.session.execute("select.deselect", json!({}));
         collapse_history_since(&mut guard.session, before_past, Some("Birleştirip Kopyala"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)

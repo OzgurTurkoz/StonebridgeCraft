@@ -143,6 +143,8 @@ data class EditorUiState(
     val objectSelectSampleAll: Boolean = true,
     val statusMessage: String? = null,
     val isBusy: Boolean = false,
+    val busyProgress: Float? = null,
+    val busyLabel: String = "İşleniyor...",
     val openDocuments: List<OpenDocumentTab> = emptyList(),
     val paintRecoveryHint: String? = null,
     val proxyEditTick: Long = 0L,

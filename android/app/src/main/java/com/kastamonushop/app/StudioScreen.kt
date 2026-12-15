@@ -1062,8 +1062,9 @@ fun StonebridgeStudioScreen(
                                 entry.locked ||
                                 matchedLayer?.locked == true ||
                                 matchedLayer?.lockPosition == true
-                            // Never directly select locked layers or locked Background on canvas tap
-                            directSelectedLayerId = if (!isProtectedLockedBg && (layers.size > 1 || entry!!.layerKind == "text")) {
+                            // Never directly select locked layers or locked Background on canvas tap;
+                            // v4.0.6: allow single-tap selection on unlocked single-layer photos too.
+                            directSelectedLayerId = if (!isProtectedLockedBg) {
                                 entry!!.layerId
                             } else {
                                 null

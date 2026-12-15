@@ -124,7 +124,7 @@ fun EditorViewModel.applySelectionStroke(samples: List<StrokeSample>, enhanceEdg
     val size = s.brushSize
     val sub = (tool == ActiveTool.SELECT_BRUSH_SUB) || (tool == ActiveTool.SELECT_QUICK && s.selectSubtractMode)
     if (tool == ActiveTool.SELECT_QUICK) {
-        _uiState.update { it.copy(isBusy = true) }
+        _uiState.update { it.copy(isBusy = true, busyProgress = null, busyLabel = "Seçim hesaplanıyor...") }
     }
     paintExecutor.execute {
         try {
@@ -137,13 +137,13 @@ fun EditorViewModel.applySelectionStroke(samples: List<StrokeSample>, enhanceEdg
             }
             val info = engine.getDocumentInfo()
             NativeSurfaceBridge.nativeRenderFrame()
-            _uiState.update { it.copy(docInfo = info, selectionBounds = b, isBusy = false) }
+            _uiState.update { it.copy(docInfo = info, selectionBounds = b, isBusy = false, busyProgress = null, busyLabel = "İşleniyor...") }
         }.onFailure { err ->
-            _uiState.update { it.copy(isBusy = false) }
+            _uiState.update { it.copy(isBusy = false, busyProgress = null, busyLabel = "İşleniyor...") }
             showStatus("Seçim fırçası hatası: ${translateEngineErrorTr(err)}", 3000L)
         }
         } finally {
-            _uiState.update { it.copy(isBusy = false) }
+            _uiState.update { it.copy(isBusy = false, busyProgress = null, busyLabel = "İşleniyor...") }
         }
     }
 }
@@ -155,7 +155,8 @@ fun EditorViewModel.contentAwareRemove() {
         runCatching {
             val info = engine.contentAwareRemove()
             val layers = engine.getLayers()
-            _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = null, isBusy = false) }
+            val selBounds = runCatching { engine.getSelectionBounds() }.getOrNull()
+            _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = selBounds, isBusy = false) }
             NativeSurfaceBridge.nativeRenderFrame()
             showStatus("Nesne içeriğe duyarlı olarak silindi", 2200L)
         }.onFailure { err ->

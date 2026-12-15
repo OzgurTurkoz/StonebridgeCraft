@@ -126,7 +126,7 @@ fun EditorViewModel.smartRemoveBackground() {
         runCatching {
             val info = engine.smartRemoveBackground()
             val layers = engine.getLayers()
-            _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = null, isBusy = false) }
+            _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = runCatching { engine.getSelectionBounds() }.getOrNull(), isBusy = false) }
             NativeSurfaceBridge.nativeRenderFrame()
             refreshLayerThumbnails()
             showStatus("Arka plan tek dokunuşla silindi", 2200L)
@@ -640,7 +640,7 @@ fun EditorViewModel.layerViaCopy() {
         runCatching {
             val info = engine.layerViaCopy()
             val layers = engine.getLayers()
-            _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = null, isBusy = false) }
+            _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = runCatching { engine.getSelectionBounds() }.getOrNull(), isBusy = false) }
             NativeSurfaceBridge.nativeRenderFrame()
             showStatus("Seçim yeni katmana kopyalandı — artık bağımsız taşıyabilirsin", 2600L)
         }.onFailure { err ->

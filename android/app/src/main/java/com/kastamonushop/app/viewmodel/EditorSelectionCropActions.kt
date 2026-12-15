@@ -142,7 +142,7 @@ fun EditorViewModel.deselect() {
     paintExecutor.execute {
         runCatching {
             val info = engine.selectDeselect()
-            _uiState.update { it.copy(docInfo = info, selectionBounds = null) }
+            _uiState.update { it.copy(docInfo = info, selectionBounds = runCatching { engine.getSelectionBounds() }.getOrNull()) }
             NativeSurfaceBridge.nativeRenderFrame()
             showStatus("Seçim kaldırıldı", 1500L)
         }
@@ -206,7 +206,7 @@ fun EditorViewModel.perspectiveCrop(
                 it.copy(
                     docInfo = info,
                     layers = layers,
-                    selectionBounds = null,
+                    selectionBounds = runCatching { engine.getSelectionBounds() }.getOrNull(),
                     isBusy = false,
                     fitCameraSignal = it.fitCameraSignal + 1
                 )

@@ -2747,6 +2747,7 @@ impl KastamonuEngine {
                     .execute("edit.fill", json!({ "color": color_hex, "opacity": 1.0 }))
                     .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                 let _ = guard.session.execute("select.deselect", json!({}));
+                guard.mark_selection_dirty();
             }
             _ => {
                 // "stroke": paint along path using PhotoCraft brush tool

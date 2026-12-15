@@ -33,6 +33,8 @@ import com.kastamonushop.app.viewmodel.addLayer
 import com.kastamonushop.app.viewmodel.applySymmetryPro
 import com.kastamonushop.app.viewmodel.closeDocumentTabPro
 import com.kastamonushop.app.viewmodel.deselect
+import com.kastamonushop.app.viewmodel.getEngineProgressPermille
+import kotlinx.coroutines.delay
 import com.kastamonushop.app.viewmodel.dismissPaintRecoveryHint
 import com.kastamonushop.app.viewmodel.dropFloatingSelectionPro
 import com.kastamonushop.app.viewmodel.exitMaskPaintMode
@@ -83,8 +85,17 @@ internal fun BoxScope.StudioTopBarAndHud(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
-        // Clean loading indicator while decoding/baking heavy 12MP images
+        // Clean loading indicator while decoding/baking heavy 12MP images (v4.0.6: live % + progress bar)
         if (state.isBusy) {
+            var engineProgress by remember { mutableStateOf<Float?>(null) }
+            LaunchedEffect(state.isBusy) {
+                while (true) {
+                    val pm = vm.getEngineProgressPermille()
+                    engineProgress = if (pm > 0) (pm / 1000f).coerceIn(0f, 1f) else null
+                    delay(80L)
+                }
+            }
+            val effectiveProgress = state.busyProgress ?: engineProgress
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -96,22 +107,65 @@ internal fun BoxScope.StudioTopBarAndHud(
                     color = Color(0xEE1E2028),
                     tonalElevation = 10.dp
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    Column(
+                        modifier = Modifier
+                            .widthIn(min = 220.dp, max = 280.dp)
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.5.dp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text("İşleniyor...", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        TextButton(
-                            onClick = { vm.cancelActiveJobsPro() },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("İptal", color = Color(0xFFFF8A8A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.5.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = state.busyLabel.ifBlank { "İşleniyor..." },
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (effectiveProgress != null) {
+                                Text(
+                                    text = "${(effectiveProgress * 100f).toInt()}%",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            TextButton(
+                                onClick = { vm.cancelActiveJobsPro() },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("İptal", color = Color(0xFFFF8A8A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (effectiveProgress != null) {
+                            LinearProgressIndicator(
+                                progress = { effectiveProgress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp)),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = Color(0x33FFFFFF)
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp)),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = Color(0x33FFFFFF)
+                            )
                         }
                     }
                 }
