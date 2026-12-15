@@ -253,7 +253,7 @@ impl KastamonuEngine {
         let obj_res = guard.session.execute(
             "select.object",
             json!({
-                "point": [safe_f32(x, 0.0) as f64, safe_f32(y, 0.0) as f64],
+                "point": [x as f64, y as f64],
                 "sampleAllLayers": true,
                 "hardEdge": false,
                 "mode": m

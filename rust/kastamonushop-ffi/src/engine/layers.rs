@@ -1942,7 +1942,7 @@ impl KastamonuEngine {
         ps.set_active(0);
         ps.set_active_layer(Some(aid));
         if effects.is_empty() {
-            let has_fx = ps.active().and_then(|ds| ds.doc().layers.iter().find(|l| l.id == aid)).map(|l| !l.effects.is_empty()).unwrap_or(false);
+            let has_fx = ps.active().and_then(|ds| ds.doc().layers.iter().find(|l| l.id == aid)).map(|l| !l.effects.items.is_empty()).unwrap_or(false);
             if has_fx {
                 ps.execute("layer.layerStyle.clear", json!({ "layer": aid.0 })).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
             }
