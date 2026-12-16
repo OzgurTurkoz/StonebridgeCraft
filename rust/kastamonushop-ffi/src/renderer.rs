@@ -1287,7 +1287,7 @@ mod v2999_renderer_tests {
         top_layer.opacity = 0.5;
         doc.layers.push(top_layer);
 
-        assert!(can_use_fast_raster_overview(&doc), "2 normal RGBA raster layers must use fast overview path");
+        assert!(super::can_use_fast_raster_overview(&doc), "2 normal RGBA raster layers must use fast overview path");
 
         let (ow, oh) = (160u32, 120u32);
         let mut buf = Vec::new();
@@ -1321,7 +1321,7 @@ mod v2999_renderer_tests {
         layer.blend = BlendMode::Multiply;
         doc.layers.push(layer);
 
-        assert!(!can_use_fast_raster_overview(&doc), "Multiply blend must fall back to render_bands");
+        assert!(!super::can_use_fast_raster_overview(&doc), "Multiply blend must fall back to render_bands");
 
         let mut buf = Vec::new();
         render_overview_rgba8_banded(&doc, 64, 64, &mut buf);
@@ -1331,6 +1331,6 @@ mod v2999_renderer_tests {
         // Also verify effects.enabled forces fallback
         doc.layers[0].blend = BlendMode::Normal;
         doc.layers[0].effects.enabled = true;
-        assert!(!can_use_fast_raster_overview(&doc), "effects.enabled must fall back to render_bands");
+        assert!(!super::can_use_fast_raster_overview(&doc), "effects.enabled must fall back to render_bands");
     }
 }
