@@ -44,7 +44,7 @@ internal fun EditorViewModel.schedulePrewarmProxyCache() {
         delay(200L)
         ensureActive()
         executeAux {
-            if (!isActive) return@execute
+            if (!isActive) return@executeAux
             runCatching { engine.prewarmProxyCache() }
                 .onFailure { err ->
                     android.util.Log.w("EditorIoDocumentActions", "prewarmProxyCache failed", err)
