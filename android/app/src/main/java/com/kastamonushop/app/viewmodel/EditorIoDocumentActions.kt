@@ -33,6 +33,31 @@ import com.kastamonushop.app.data.SavedPhotoItem
 import com.kastamonushop.app.viewmodel.EditorViewModel.Tuple4
 import com.kastamonushop.app.viewmodel.EditorViewModel.Quadruple
 
+internal fun readUriBytesBounded(
+    contentResolver: android.content.ContentResolver,
+    uri: android.net.Uri,
+    maxBytes: Int,
+    label: String
+): ByteArray {
+    val stream = contentResolver.openInputStream(uri) ?: error("$label okunamadı")
+    return stream.use { input ->
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) {
+                val maxMb = maxBytes / (1024 * 1024)
+                error("$label boyutu çok büyük (maksimum ${maxMb} MB)")
+            }
+            out.write(buf, 0, n)
+        }
+        out.toByteArray()
+    }
+}
+
 internal fun EditorViewModel.cancelPrewarmProxyJob() {
     prewarmProxyJob?.cancel()
     prewarmProxyJob = null
