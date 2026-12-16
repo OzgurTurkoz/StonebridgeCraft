@@ -455,6 +455,43 @@ fun EditorViewModel.refreshAllLayerBounds() {
     }
 }
 
+internal fun rgbaStraightToPremulBitmap(w: Int, h: Int, rgba: ByteArray): Bitmap {
+    val count = w * h
+    val premul = ByteArray(count * 4)
+    val limit = minOf(rgba.size, premul.size)
+    var i = 0
+    while (i + 3 < limit) {
+        val a = rgba[i + 3].toInt() and 0xFF
+        when {
+            a <= 1 -> {
+                premul[i] = 0
+                premul[i + 1] = 0
+                premul[i + 2] = 0
+                premul[i + 3] = 0
+            }
+            a == 255 -> {
+                premul[i] = rgba[i]
+                premul[i + 1] = rgba[i + 1]
+                premul[i + 2] = rgba[i + 2]
+                premul[i + 3] = -1
+            }
+            else -> {
+                val r = rgba[i].toInt() and 0xFF
+                val g = rgba[i + 1].toInt() and 0xFF
+                val b = rgba[i + 2].toInt() and 0xFF
+                premul[i] = ((r * a + 127) / 255).toByte()
+                premul[i + 1] = ((g * a + 127) / 255).toByte()
+                premul[i + 2] = ((b * a + 127) / 255).toByte()
+                premul[i + 3] = a.toByte()
+            }
+        }
+        i += 4
+    }
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    bmp.copyPixelsFromBuffer(ByteBuffer.wrap(premul))
+    return bmp
+}
+
 fun EditorViewModel.loadActiveLayerPreview(hideOriginal: Boolean = true) {
     paintExecutor.execute {
         runCatching {
@@ -462,14 +499,16 @@ fun EditorViewModel.loadActiveLayerPreview(hideOriginal: Boolean = true) {
             val active = engine.getLayers().firstOrNull { it.isActive }
             var bmpImg: ImageBitmap? = null
             if (active != null) {
-                val thumb = runCatching { engine.getLayerBoundsPreview(active.id, 768u) }.getOrNull()
+                val thumb = runCatching { engine.getLayerBoundsPreview(active.id, 768u) }
+                    .onFailure { err ->
+                        android.util.Log.w("EditorLayerActions", "getLayerBoundsPreview failed", err)
+                    }
+                    .getOrNull()
                 if (thumb != null) {
                     val w = thumb.width.toInt()
                     val h = thumb.height.toInt()
                     if (w > 0 && h > 0 && thumb.rgba.size >= w * h * 4) {
-                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                        bmp.copyPixelsFromBuffer(ByteBuffer.wrap(thumb.rgba))
-                        bmpImg = bmp.asImageBitmap()
+                        bmpImg = rgbaStraightToPremulBitmap(w, h, thumb.rgba).asImageBitmap()
                     }
                 }
                 if (hideOriginal) {
@@ -483,6 +522,8 @@ fun EditorViewModel.loadActiveLayerPreview(hideOriginal: Boolean = true) {
             } else {
                 _activeLayerPreview.value = null
             }
+        }.onFailure { err ->
+            android.util.Log.w("EditorLayerActions", "loadActiveLayerPreview failed", err)
         }
     }
 }
@@ -493,6 +534,8 @@ fun EditorViewModel.clearActiveLayerPreview() {
         runCatching {
             engine.setTransformHiddenLayer(null)
             NativeSurfaceBridge.nativeRenderFrame()
+        }.onFailure { err ->
+            android.util.Log.w("EditorLayerActions", "clearActiveLayerPreview failed", err)
         }
     }
 }
@@ -517,8 +560,8 @@ fun EditorViewModel.transformActiveLayerXY(
                 val info = engine.transformActiveLayerXy(dx, dy, scaleXPct, scaleYPct, rotateDeg)
                 val layers = engine.getLayers()
                 val newActiveId = layers.firstOrNull { it.isActive }?.id
-                _activeLayerPreview.value = null
                 NativeSurfaceBridge.nativeRenderFrame()
+                _activeLayerPreview.value = null
                 val bounds = runCatching { engine.getAllLayerBounds() }
                     .onFailure { err ->
                         android.util.Log.w("EditorLayerActions", "getAllLayerBounds after transform failed", err)

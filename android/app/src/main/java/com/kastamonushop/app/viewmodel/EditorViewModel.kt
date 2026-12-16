@@ -1,7 +1,6 @@
 package com.kastamonushop.app.viewmodel
 
 import android.graphics.Bitmap
-import java.nio.ByteBuffer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
 import com.kastamonushop.app.bridge.NativeSurfaceBridge
@@ -535,9 +534,7 @@ class EditorViewModel : ViewModel() {
                         val w = thumb.width.toInt()
                         val h = thumb.height.toInt()
                         if (w > 0 && h > 0 && thumb.rgba.size >= w * h * 4) {
-                            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                            bmp.copyPixelsFromBuffer(ByteBuffer.wrap(thumb.rgba))
-                            out[layer.id] = bmp.asImageBitmap()
+                            out[layer.id] = rgbaStraightToPremulBitmap(w, h, thumb.rgba).asImageBitmap()
                         }
                     }
                     _layerThumbnails.value = out

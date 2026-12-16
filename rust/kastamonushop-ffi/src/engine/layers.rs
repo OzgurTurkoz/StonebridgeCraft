@@ -1092,7 +1092,47 @@ impl KastamonuEngine {
     /// Temporarily hides a layer in the GPU composite while dragging its floating preview (zero undo steps).
     pub fn set_transform_hidden_layer(&self, layer_id: Option<u64>) {
         let mut guard = self.core.lock();
-        guard.transform_hidden_layer = layer_id.map(LayerId);
+        let old_hidden = guard.transform_hidden_layer;
+        let new_hidden = layer_id.map(LayerId);
+        if old_hidden == new_hidden {
+            return;
+        }
+        guard.transform_hidden_layer = new_hidden;
+
+        let mut dirty: Option<Rect> = None;
+        let mut need_full = false;
+        if let Some(ds) = guard.session.active() {
+            let doc = ds.doc();
+            for target_id in [old_hidden, new_hidden].into_iter().flatten() {
+                if let Some(layer) = doc.layers.iter().find(|l| l.id == target_id) {
+                    if layer.effects.enabled && !layer.effects.items.is_empty() {
+                        need_full = true;
+                        break;
+                    }
+                    if let Some(b) = exact_layer_bounds_locked(&doc, layer) {
+                        dirty = Some(match dirty {
+                            Some(acc) => acc.union(&b),
+                            None => b,
+                        });
+                    } else {
+                        need_full = true;
+                        break;
+                    }
+                } else {
+                    need_full = true;
+                    break;
+                }
+            }
+        } else {
+            need_full = true;
+        }
+
+        if !need_full {
+            if let Some(r) = dirty {
+                guard.mark_region_dirty(r.inflate(4));
+                return;
+            }
+        }
         guard.mark_full_dirty();
     }
 
@@ -1145,35 +1185,54 @@ impl KastamonuEngine {
         guard.live_dab = None;
         guard.live_clone = None;
         guard.proxy_preview = None;
-        guard.transform_hidden_layer = None;
+        let prev_hidden = guard.transform_hidden_layer.take();
 
-        let (is_locked, is_raster, smart_local_info) = {
+        let (active_id, is_locked, is_raster, has_selection, has_effects, old_bounds, smart_local_info) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let id = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
                 detail: "Taşınacak aktif katman seçili değil".into(),
             })?;
             let doc = ds.doc();
-            doc.layers
+            let has_sel = doc
+                .selection
+                .as_ref()
+                .is_some_and(|s| !s.content_bounds().is_empty());
+            let (locked, raster, effects, ob, smart_info) = doc
+                .layers
                 .iter()
                 .find(|l| l.id == id)
                 .map(|l| {
                     let locked = l.locks.pixels || l.locks.position || l.locks.all;
                     let raster = matches!(l.content, LayerContent::Raster(_));
+                    let effects = l.effects.enabled && !l.effects.items.is_empty();
+                    let bounds = exact_layer_bounds_locked(&doc, l);
                     let smart_info = match &l.content {
                         LayerContent::Smart(sm) => {
                             let theta = sm.transform.m[1].atan2(sm.transform.m[0]);
-                            exact_layer_bounds_locked(&doc, l).map(|b| {
+                            bounds.map(|b| {
                                 (theta, (b.x0 + b.x1) as f64 * 0.5, (b.y0 + b.y1) as f64 * 0.5)
                             })
                         }
                         _ => None,
                     };
-                    (locked, raster, smart_info)
+                    (locked, raster, effects, bounds, smart_info)
                 })
-                .unwrap_or((false, false, None))
+                .unwrap_or((false, false, false, None, None));
+            (id, locked, raster, has_sel, effects, ob, smart_info)
         };
 
         if is_locked {
+            if prev_hidden.is_some() {
+                if !has_effects {
+                    if let Some(ob) = old_bounds {
+                        guard.mark_region_dirty(ob.inflate(4));
+                    } else {
+                        guard.mark_full_dirty();
+                    }
+                } else {
+                    guard.mark_full_dirty();
+                }
+            }
             return Err(EngineError::CommandFailed {
                 detail: "Katman kilitli — taşımak veya boyutlandırmak için önce Katmanlar panelinden kilidi açın".into(),
             });
@@ -1189,22 +1248,46 @@ impl KastamonuEngine {
             let ix = (dx as f64).round();
             let iy = (dy as f64).round();
             if ix == 0.0 && iy == 0.0 {
+                if prev_hidden.is_some() {
+                    if !has_effects {
+                        if let Some(ob) = old_bounds {
+                            guard.mark_region_dirty(ob.inflate(4));
+                        } else {
+                            guard.mark_full_dirty();
+                        }
+                    } else {
+                        guard.mark_full_dirty();
+                    }
+                }
                 return self.info_from_locked(&guard);
             }
-            guard
-                .session
-                .execute(
-                    "edit.transform",
-                    json!({
-                        "dx": ix,
-                        "dy": iy,
-                        "scaleX": 100.0,
-                        "scaleY": 100.0,
-                        "rotate": 0.0,
-                        "interpolation": "nearest"
-                    }),
-                )
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            if !has_selection {
+                guard
+                    .session
+                    .execute(
+                        "layer.translate",
+                        json!({
+                            "dx": ix as i32,
+                            "dy": iy as i32
+                        }),
+                    )
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            } else {
+                guard
+                    .session
+                    .execute(
+                        "edit.transform",
+                        json!({
+                            "dx": ix,
+                            "dy": iy,
+                            "scaleX": 100.0,
+                            "scaleY": 100.0,
+                            "rotate": 0.0,
+                            "interpolation": "nearest"
+                        }),
+                    )
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            }
         } else if is_raster {
             let before_past = history_past_len(&guard.session);
             let _ = guard
@@ -1268,7 +1351,22 @@ impl KastamonuEngine {
                 )
                 .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
-        guard.mark_full_dirty();
+        let new_bounds = guard.session.active().and_then(|ds| {
+            let doc = ds.doc();
+            doc.layers
+                .iter()
+                .find(|l| l.id == active_id)
+                .and_then(|l| exact_layer_bounds_locked(&doc, l))
+        });
+        if !has_effects {
+            if let (Some(ob), Some(nb)) = (old_bounds, new_bounds) {
+                guard.mark_region_dirty(ob.union(&nb).inflate(4));
+            } else {
+                guard.mark_full_dirty();
+            }
+        } else {
+            guard.mark_full_dirty();
+        }
         self.info_from_locked(&guard)
     }
 

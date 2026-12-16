@@ -655,3 +655,70 @@ fn test_v410_clear_and_fill_selection_preserve_selection_and_single_undo() {
         after_clear_undo
     );
 }
+
+#[test]
+fn test_v412_pure_translation_uses_lossless_translate_and_single_undo() {
+    let eng = PhotoCraftEngine::new();
+    eng.new_document("V412Translate".into(), 128, 128).unwrap();
+    eng.add_layer("Patch".into()).unwrap();
+    eng.select_rect(20, 20, 20, 20, false, "replace".into())
+        .unwrap();
+    eng.fill_selection_pixels("#FF0000".into()).unwrap();
+    eng.select_deselect().unwrap();
+
+    let before_bounds = eng.get_active_layer_bounds().unwrap();
+    assert_eq!(
+        (before_bounds.x0, before_bounds.y0, before_bounds.x1, before_bounds.y1),
+        (20, 20, 40, 40)
+    );
+    let before_px = sample_rgba(&eng, 30, 30);
+    assert!(before_px[0] > 0.9 && before_px[1] < 0.1 && before_px[2] < 0.1);
+
+    // Pure translation without selection must use lossless layer.translate (stay Raster, 1 undo step)
+    eng.transform_active_layer_xy(30.0, 20.0, 100.0, 100.0, 0.0)
+        .unwrap();
+
+    let after_bounds = eng.get_active_layer_bounds().unwrap();
+    assert_eq!(
+        (after_bounds.x0, after_bounds.y0, after_bounds.x1, after_bounds.y1),
+        (50, 40, 70, 60)
+    );
+    let moved_px = sample_rgba(&eng, 60, 50);
+    let old_spot_px = sample_rgba(&eng, 30, 30);
+    assert!(
+        moved_px[0] > 0.9 && moved_px[1] < 0.1 && moved_px[2] < 0.1,
+        "translated pixel must be red at (60, 50), got {:?}",
+        moved_px
+    );
+    assert!(
+        old_spot_px[0] > 0.9 && old_spot_px[1] > 0.9 && old_spot_px[2] > 0.9,
+        "old position (30, 30) must show white background after translate, got {:?}",
+        old_spot_px
+    );
+
+    // Verify layer remained Raster (not converted to SmartObject)
+    {
+        let guard = eng.core.lock();
+        let ds = guard.session.active().unwrap();
+        let active_id = ds.active_layer().unwrap();
+        let layer = ds.doc().layers.iter().find(|l| l.id == active_id).unwrap();
+        assert!(
+            matches!(layer.content, photocraft_doc::LayerContent::Raster(_)),
+            "pure translation must keep raster layer lossless without SmartObject conversion"
+        );
+    }
+
+    // Single undo must restore exact original position
+    eng.undo().unwrap();
+    let undone_bounds = eng.get_active_layer_bounds().unwrap();
+    assert_eq!(
+        (undone_bounds.x0, undone_bounds.y0, undone_bounds.x1, undone_bounds.y1),
+        (20, 20, 40, 40)
+    );
+    let restored_px = sample_rgba(&eng, 30, 30);
+    assert!(
+        restored_px[0] > 0.9 && restored_px[1] < 0.1 && restored_px[2] < 0.1,
+        "single undo must restore red patch at (30, 30), got {:?}",
+        restored_px
+    );
+}

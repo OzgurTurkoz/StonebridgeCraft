@@ -816,11 +816,16 @@ pub(crate) fn can_use_fast_raster_overview(doc: &Document) -> bool {
         return false;
     }
     doc.layers.iter().filter(|l| l.visible).all(|layer| {
-        let is_rgba_raster = matches!(
-            &layer.content,
-            photocraft_doc::LayerContent::Raster(s) if s.format().channels() == 4
-        );
-        is_rgba_raster
+        let is_fast_rgba_surface = match &layer.content {
+            photocraft_doc::LayerContent::Raster(s) => s.format().channels() == 4,
+            photocraft_doc::LayerContent::Smart(sm) => {
+                sm.cache.as_ref().is_some_and(|c| c.format().channels() == 4)
+                    && !(sm.filters_enabled && !sm.smart_filters.is_empty())
+                    && sm.filter_mask.is_none()
+            }
+            _ => false,
+        };
+        is_fast_rgba_surface
             && layer.blend == photocraft_doc::BlendMode::Normal
             && !(layer.effects.enabled && !layer.effects.items.is_empty())
             && !layer.clipped
@@ -840,6 +845,8 @@ pub(crate) fn render_overview_rgba8_banded(
     oh: u32,
     out: &mut Vec<u8>,
 ) {
+    use rayon::prelude::*;
+
     let doc_w = doc.size.width.max(1);
     let doc_h = doc.size.height.max(1);
     let dw = ow.max(1) as usize;
@@ -867,13 +874,17 @@ pub(crate) fn render_overview_rgba8_banded(
                 if opacity <= 0.001 {
                     return None;
                 }
-                if let photocraft_doc::LayerContent::Raster(ref surf) = layer.content {
-                    let cb = surf.content_bounds();
-                    if !cb.is_empty() {
-                        return Some((surf, cb, opacity));
-                    }
+                let surf = match &layer.content {
+                    photocraft_doc::LayerContent::Raster(s) => s,
+                    photocraft_doc::LayerContent::Smart(sm) => sm.cache.as_ref()?,
+                    _ => return None,
+                };
+                let cb = surf.content_bounds();
+                if !cb.is_empty() {
+                    Some((surf, cb, opacity))
+                } else {
+                    None
                 }
-                None
             })
             .collect();
 
@@ -891,82 +902,78 @@ pub(crate) fn render_overview_rgba8_banded(
             if x < cb.x0 || x >= cb.x1 || y < cb.y0 || y >= cb.y1 {
                 return [0.0; 4];
             }
-            [
-                surf.sample_channel(x, y, 0),
-                surf.sample_channel(x, y, 1),
-                surf.sample_channel(x, y, 2),
-                surf.sample_channel(x, y, 3),
-            ]
+            surf.rgba(x, y)
         }
 
-        for y in 0..dh {
-            let sy = ((y as f32 + 0.5) * scale_y - 0.5).clamp(0.0, max_sy_f);
-            let y0 = sy.floor() as i32;
-            let y1 = (y0 + 1).min(max_sy as i32);
-            let fy = sy - y0 as f32;
-            let inv_fy = 1.0 - fy;
-            let row_off = y * dw;
+        out.par_chunks_mut(dw * 4)
+            .enumerate()
+            .for_each(|(y, row_out)| {
+                let sy = ((y as f32 + 0.5) * scale_y - 0.5).clamp(0.0, max_sy_f);
+                let y0 = sy.floor() as i32;
+                let y1 = (y0 + 1).min(max_sy as i32);
+                let fy = sy - y0 as f32;
+                let inv_fy = 1.0 - fy;
 
-            for x in 0..dw {
-                let sx = ((x as f32 + 0.5) * scale_x - 0.5).clamp(0.0, max_sx_f);
-                let x0 = sx.floor() as i32;
-                let x1 = (x0 + 1).min(max_sx as i32);
-                let fx = sx - x0 as f32;
-                let inv_fx = 1.0 - fx;
+                for x in 0..dw {
+                    let sx = ((x as f32 + 0.5) * scale_x - 0.5).clamp(0.0, max_sx_f);
+                    let x0 = sx.floor() as i32;
+                    let x1 = (x0 + 1).min(max_sx as i32);
+                    let fx = sx - x0 as f32;
+                    let inv_fx = 1.0 - fx;
 
-                let w00 = inv_fx * inv_fy;
-                let w10 = fx * inv_fy;
-                let w01 = inv_fx * fy;
-                let w11 = fx * fy;
+                    let w00 = inv_fx * inv_fy;
+                    let w10 = fx * inv_fy;
+                    let w01 = inv_fx * fy;
+                    let w11 = fx * fy;
 
-                let mut acc_r = 0.0f32;
-                let mut acc_g = 0.0f32;
-                let mut acc_b = 0.0f32;
-                let mut acc_a = 0.0f32;
+                    let mut acc_r = 0.0f32;
+                    let mut acc_g = 0.0f32;
+                    let mut acc_b = 0.0f32;
+                    let mut acc_a = 0.0f32;
 
-                for &(surf, cb, opacity) in &raster_layers {
-                    if x1 < cb.x0 || x0 >= cb.x1 || y1 < cb.y0 || y0 >= cb.y1 {
-                        continue;
-                    }
-                    let p00 = sample_rgba_at(surf, cb, x0, y0);
-                    let p10 = sample_rgba_at(surf, cb, x1, y0);
-                    let p01 = sample_rgba_at(surf, cb, x0, y1);
-                    let p11 = sample_rgba_at(surf, cb, x1, y1);
+                    for &(surf, cb, opacity) in &raster_layers {
+                        if x1 < cb.x0 || x0 >= cb.x1 || y1 < cb.y0 || y0 >= cb.y1 {
+                            continue;
+                        }
+                        let p00 = sample_rgba_at(surf, cb, x0, y0);
+                        let p10 = sample_rgba_at(surf, cb, x1, y0);
+                        let p01 = sample_rgba_at(surf, cb, x0, y1);
+                        let p11 = sample_rgba_at(surf, cb, x1, y1);
 
-                    let sr = p00[0] * w00 + p10[0] * w10 + p01[0] * w01 + p11[0] * w11;
-                    let sg = p00[1] * w00 + p10[1] * w10 + p01[1] * w01 + p11[1] * w11;
-                    let sb = p00[2] * w00 + p10[2] * w10 + p01[2] * w01 + p11[2] * w11;
-                    let sa_raw = p00[3] * w00 + p10[3] * w10 + p01[3] * w01 + p11[3] * w11;
-                    let sa = if sa_raw.is_finite() {
-                        (sa_raw * opacity).clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    };
-                    if sa <= 1e-6 {
-                        continue;
-                    }
-                    let inv_sa = 1.0 - sa;
-                    acc_r = sr * sa + acc_r * inv_sa;
-                    acc_g = sg * sa + acc_g * inv_sa;
-                    acc_b = sb * sa + acc_b * inv_sa;
-                    acc_a = sa + acc_a * inv_sa;
-                }
-
-                let di = (row_off + x) * 4;
-                if acc_a > 1e-6 {
-                    let inv_a = 1.0 / acc_a;
-                    let vals = [acc_r * inv_a, acc_g * inv_a, acc_b * inv_a, acc_a];
-                    for c in 0..4 {
-                        let safe = if vals[c].is_finite() {
-                            vals[c].clamp(0.0, 1.0)
+                        let sr = p00[0] * w00 + p10[0] * w10 + p01[0] * w01 + p11[0] * w11;
+                        let sg = p00[1] * w00 + p10[1] * w10 + p01[1] * w01 + p11[1] * w11;
+                        let sb = p00[2] * w00 + p10[2] * w10 + p01[2] * w01 + p11[2] * w11;
+                        let sa_raw = p00[3] * w00 + p10[3] * w10 + p01[3] * w01 + p11[3] * w11;
+                        let sa = if sa_raw.is_finite() {
+                            (sa_raw * opacity).clamp(0.0, 1.0)
                         } else {
                             0.0
                         };
-                        out[di + c] = (safe * 255.0).round() as u8;
+                        if sa <= 1e-6 {
+                            continue;
+                        }
+                        let inv_sa = 1.0 - sa;
+                        acc_r = sr * sa + acc_r * inv_sa;
+                        acc_g = sg * sa + acc_g * inv_sa;
+                        acc_b = sb * sa + acc_b * inv_sa;
+                        acc_a = sa + acc_a * inv_sa;
+                    }
+
+                    let di = x * 4;
+                    if acc_a > 1e-6 {
+                        let inv_a = 1.0 / acc_a;
+                        let vals = [acc_r * inv_a, acc_g * inv_a, acc_b * inv_a, acc_a];
+                        for c in 0..4 {
+                            let safe = if vals[c].is_finite() {
+                                vals[c].clamp(0.0, 1.0)
+                            } else {
+                                0.0
+                            };
+                            row_out[di + c] = (safe * 255.0).round() as u8;
+                        }
                     }
                 }
-            }
-        }
+            });
         return;
     }
 
@@ -1427,5 +1434,100 @@ mod v2999_renderer_tests {
         adv.layers[1].advanced.knockout = Knockout::Shallow;
         assert!(!adv.layers[1].advanced.is_default());
         assert!(!super::can_use_fast_raster_overview(&adv), "non-default AdvancedBlending must fall back");
+    }
+
+    #[test]
+    fn test_v412_fast_overview_supports_cached_smart_object_and_rejects_filtered_smart() {
+        use std::sync::Arc;
+        use photocraft_color::{ColorMode, PixelFormat, SampleType};
+        use photocraft_doc::{
+            BlendMode, Document, Layer, LayerContent, LayerMask, SmartFilter, SmartObject,
+            SmartSource,
+        };
+        use photocraft_geom::{Affine, Rect, Size};
+        use photocraft_raster::Surface;
+
+        let fmt = PixelFormat::rgba(SampleType::U8);
+        let mut doc = Document::new("SmartFast", Size::new(64, 64), ColorMode::Rgb, SampleType::U8);
+
+        let mut base = Surface::new(fmt);
+        let mut white = vec![0u8; 64 * 64 * 4];
+        for px in white.chunks_exact_mut(4) {
+            px.copy_from_slice(&[255, 255, 255, 255]);
+        }
+        base.write_region(Rect::new(0, 0, 64, 64), &white);
+        doc.layers.push(Layer::new("Base", LayerContent::Raster(base)));
+
+        let mut smart_surf = Surface::new(fmt);
+        let mut blue = vec![0u8; 32 * 32 * 4];
+        for px in blue.chunks_exact_mut(4) {
+            px.copy_from_slice(&[20, 80, 220, 255]);
+        }
+        smart_surf.write_region(Rect::new(16, 16, 48, 48), &blue);
+        let sm = SmartObject::new(
+            SmartSource::Embedded {
+                file_name: "patch.png".into(),
+                bytes: Arc::new(Vec::new()),
+            },
+            Affine::IDENTITY,
+            Some(smart_surf),
+        );
+        doc.layers.push(Layer::new("SmartPatch", LayerContent::Smart(sm)));
+
+        // 1. Cached SmartObject without smart filters or filter mask passes fast path with pixel parity
+        assert!(
+            super::can_use_fast_raster_overview(&doc),
+            "cached RGBA SmartObject without filters must use fast overview path"
+        );
+        let mut ov_buf = Vec::new();
+        render_overview_rgba8_banded(&doc, 32, 32, &mut ov_buf);
+        let flat = photocraft_compose::flatten(&doc);
+        let flat_mid = flat.get(32, 32);
+        let idx = (16 * 32 + 16) * 4;
+        for c in 0..4 {
+            let expected = (flat_mid[c].clamp(0.0, 1.0) * 255.0).round() as i32;
+            let actual = ov_buf[idx + c] as i32;
+            assert!(
+                (actual - expected).abs() <= 2,
+                "smart fast overview pixel mismatch on channel {c}: actual={actual}, expected={expected}"
+            );
+        }
+
+        // 2. Enabled smart filter -> must fall back
+        let mut filtered = doc.clone();
+        if let LayerContent::Smart(ref mut sm) = filtered.layers[1].content {
+            sm.filters_enabled = true;
+            sm.smart_filters.push(SmartFilter {
+                command: "filter.blur.gaussianBlur".into(),
+                params: serde_json::json!({ "radius": 4.0 }),
+                blend: BlendMode::Normal,
+                opacity: 1.0,
+                visible: true,
+            });
+        }
+        assert!(
+            !super::can_use_fast_raster_overview(&filtered),
+            "SmartObject with enabled smart_filters must fall back"
+        );
+
+        // 3. Smart filter_mask -> must fall back
+        let mut masked = doc.clone();
+        if let LayerContent::Smart(ref mut sm) = masked.layers[1].content {
+            sm.filter_mask = Some(LayerMask::reveal_all());
+        }
+        assert!(
+            !super::can_use_fast_raster_overview(&masked),
+            "SmartObject with filter_mask must fall back"
+        );
+
+        // 4. Uncached SmartObject -> must fall back
+        let mut uncached = doc.clone();
+        if let LayerContent::Smart(ref mut sm) = uncached.layers[1].content {
+            sm.cache = None;
+        }
+        assert!(
+            !super::can_use_fast_raster_overview(&uncached),
+            "SmartObject without cache must fall back"
+        );
     }
 }
