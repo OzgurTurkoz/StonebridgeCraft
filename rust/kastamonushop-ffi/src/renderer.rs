@@ -1264,11 +1264,12 @@ mod v2999_renderer_tests {
 
     #[test]
     fn test_v408_fast_raster_overview_blends_semitransparent_layers() {
-        use photocraft_color::PixelFormat;
-        use photocraft_doc::{Layer, LayerContent, Size};
+        use photocraft_color::{ColorMode, PixelFormat, SampleType};
+        use photocraft_doc::{Document, Layer, LayerContent, Size};
+        use photocraft_geom::Rect;
         use photocraft_raster::Surface;
 
-        let mut doc = Document::new(Size::new(1600, 1200));
+        let mut doc = Document::new("fast_overview", Size::new(1600, 1200), ColorMode::Rgb, SampleType::U8);
 
         // Base layer: left half red, right half blue
         let mut base_surf = Surface::new(PixelFormat::RGBA8);
@@ -1276,15 +1277,13 @@ mod v2999_renderer_tests {
         base_surf.write_region(Rect::new(0, 0, 800, 1200), &left);
         let right = vec![0.0f32, 0.0, 1.0, 1.0].repeat(800 * 1200);
         base_surf.write_region(Rect::new(800, 0, 1600, 1200), &right);
-        let base_id = doc.alloc_id();
-        doc.layers.push(Layer::new(base_id, "Base", LayerContent::Raster(base_surf)));
+        doc.layers.push(Layer::new("Base", LayerContent::Raster(base_surf)));
 
         // Top layer: 50% opaque green over entire canvas
         let mut top_surf = Surface::new(PixelFormat::RGBA8);
         let green = vec![0.0f32, 1.0, 0.0, 1.0].repeat(1600 * 1200);
         top_surf.write_region(Rect::new(0, 0, 1600, 1200), &green);
-        let top_id = doc.alloc_id();
-        let mut top_layer = Layer::new(top_id, "Green50", LayerContent::Raster(top_surf));
+        let mut top_layer = Layer::new("Green50", LayerContent::Raster(top_surf));
         top_layer.opacity = 0.5;
         doc.layers.push(top_layer);
 
@@ -1309,16 +1308,16 @@ mod v2999_renderer_tests {
 
     #[test]
     fn test_v408_fast_raster_overview_fallback_on_non_normal_blend_and_effects() {
-        use photocraft_color::PixelFormat;
-        use photocraft_doc::{BlendMode, Layer, LayerContent, Size};
+        use photocraft_color::{ColorMode, PixelFormat, SampleType};
+        use photocraft_doc::{BlendMode, Document, Layer, LayerContent, Size};
+        use photocraft_geom::Rect;
         use photocraft_raster::Surface;
 
-        let mut doc = Document::new(Size::new(256, 256));
+        let mut doc = Document::new("fallback_overview", Size::new(256, 256), ColorMode::Rgb, SampleType::U8);
         let mut surf = Surface::new(PixelFormat::RGBA8);
         let red = vec![1.0f32, 0.2, 0.2, 1.0].repeat(256 * 256);
         surf.write_region(Rect::new(0, 0, 256, 256), &red);
-        let lid = doc.alloc_id();
-        let mut layer = Layer::new(lid, "MultiplyLayer", LayerContent::Raster(surf));
+        let mut layer = Layer::new("MultiplyLayer", LayerContent::Raster(surf));
         layer.blend = BlendMode::Multiply;
         doc.layers.push(layer);
 
