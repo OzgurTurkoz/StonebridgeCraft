@@ -583,7 +583,7 @@ fn test_v410_clear_and_fill_selection_preserve_selection_and_single_undo() {
     eng.select_rect(20, 20, 40, 40, false, "replace".into()).unwrap();
     assert!(eng.get_selection_bounds().is_some(), "initial selection must exist");
 
-    let sample_rgba = |eng: &KastamonuShopEngine, x: usize, y: usize| -> [f32; 4] {
+    let sample_rgba = |eng: &KastamonuEngine, x: usize, y: usize| -> [f32; 4] {
         let g = eng.core.lock();
         let ds = g.session.active().expect("active doc");
         let flat = photocraft_compose::flatten(ds.doc().as_ref());
