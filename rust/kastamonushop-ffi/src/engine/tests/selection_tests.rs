@@ -658,7 +658,7 @@ fn test_v410_clear_and_fill_selection_preserve_selection_and_single_undo() {
 
 #[test]
 fn test_v412_pure_translation_uses_lossless_translate_and_single_undo() {
-    let eng = KastamonuEngine::new();
+    let eng = test_engine();
     let sample_rgba = |eng: &KastamonuEngine, x: usize, y: usize| -> [f32; 4] {
         let g = eng.core.lock();
         let ds = g.session.active().expect("active doc");
