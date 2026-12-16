@@ -54,7 +54,7 @@ import com.kastamonushop.app.viewmodel.toggleQuickMaskMode
 import com.kastamonushop.app.viewmodel.updateProxyMaskProps
 import com.kastamonushop.app.viewmodel.vectorMaskActionPro
 import com.kastamonushop.app.viewmodel.vectorPathSelectionPro
-import uniffi.kastamonushop_ffi.LayerInfo
+import uniffi.kastamonushop_ffi.LayerSummary
 import kotlin.math.roundToInt
 
 @Composable
@@ -287,7 +287,7 @@ internal fun SelectProMaskSubTab(
     vm: EditorViewModel,
     state: EditorUiState,
     s: StudioSessionState,
-    activeLayer: LayerInfo?,
+    activeLayer: LayerSummary?,
     hasSelection: Boolean,
     maskSub: Int,
     onSelectMaskSub: (Int) -> Unit,
