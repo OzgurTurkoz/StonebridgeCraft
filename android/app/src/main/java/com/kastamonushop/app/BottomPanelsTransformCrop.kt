@@ -36,6 +36,7 @@ import com.kastamonushop.app.viewmodel.updateProxyLayerStyleStack
 import com.kastamonushop.app.viewmodel.updateProxyPuppetWarp
 import com.kastamonushop.app.viewmodel.updateProxyRotateArbitrary
 import com.kastamonushop.app.viewmodel.pasteLayerStyleToActive
+import com.kastamonushop.app.viewmodel.resetEngineStylePresetsPro
 import uniffi.kastamonushop_ffi.PuppetPinPoint
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -544,6 +545,9 @@ internal fun BottomPanelsTransformCrop(
                             vm.pasteLayerStyleToActive {
                                 s.activePanel = BottomPanel.DOCK
                             }
+                        },
+                        onResetStylePresets = {
+                            vm.resetEngineStylePresetsPro()
                         },
                         engineStyleStrip = {
                             val satinSlot = fxSlots.firstOrNull { it.kind == "satin" }

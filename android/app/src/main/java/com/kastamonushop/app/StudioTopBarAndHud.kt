@@ -33,6 +33,7 @@ import com.kastamonushop.app.viewmodel.addLayer
 import com.kastamonushop.app.viewmodel.applySymmetryPro
 import com.kastamonushop.app.viewmodel.closeDocumentTabPro
 import com.kastamonushop.app.viewmodel.deselect
+import com.kastamonushop.app.viewmodel.clearSelection
 import com.kastamonushop.app.viewmodel.getEngineProgressPermille
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -215,6 +216,18 @@ internal fun BoxScope.StudioTopBarAndHud(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0x1EFF5252))
+                                    .clickable { vm.clearSelection() }
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Sil", color = Color(0xFFFF8A8A), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            }
+                            Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
                             Box(
                                 modifier = Modifier
                                     .heightIn(min = 44.dp)

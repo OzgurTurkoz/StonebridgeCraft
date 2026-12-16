@@ -1281,22 +1281,45 @@ fun EditorViewModel.updateProxyStrokePro(widthPx: Float, colorHex: String, locat
     enqueueProxyJob(ProxyJob.StrokePro(widthPx, colorHex, location, opacityPct, blendMode))
 }
 
+fun EditorViewModel.importAbrBrushBytes(
+    fileName: String,
+    bytes: ByteArray,
+    onDone: (Int) -> Unit = {}
+) {
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val imported = engine.importAbrBytes(fileName, bytes)
+                val count = imported.size
+                _uiState.update { it.copy(brushPresets = imported, isBusy = false) }
+                showStatus(".abr fırça paketi yüklendi ($count fırça)", 2800L)
+                viewModelScope.launch(Dispatchers.Main) { onDone(count) }
+            }.onFailure { err ->
+                android.util.Log.w("EditorDrawRetouchActions", "importAbrBrushBytes failed", err)
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus(".abr yükleme hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
 fun EditorViewModel.importBrushAbrFromUri(context: Context, uri: Uri, onDone: () -> Unit = {}) {
     viewModelScope.launch(Dispatchers.IO) {
         try {
-        _uiState.update { it.copy(isBusy = true) }
-        runCatching {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: error(".abr fırça dosyası okunamadı")
-            val raw = runOnEngineBlocking { engine.importBrushAbrBytes(bytes, "Özel .abr Fırçalar", true) }
-            val count = runCatching { org.json.JSONObject(raw).optInt("count", 1) }.getOrDefault(1)
-            _uiState.update { it.copy(isBusy = false) }
-            showStatus(".abr fırça paketi yüklendi ($count fırça — ilki seçildi)", 2800L)
-            withContext(Dispatchers.Main) { onDone() }
-        }.onFailure { err ->
-            _uiState.update { it.copy(isBusy = false) }
-            showStatus(".abr yükleme hatası: ${translateEngineErrorTr(err)}", 4200L)
-        }
+            _uiState.update { it.copy(isBusy = true) }
+            runCatching {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error(".abr fırça dosyası okunamadı")
+                val fileName = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "custom.abr" } ?: "custom.abr"
+                importAbrBrushBytes(fileName, bytes) { _ -> onDone() }
+            }.onFailure { err ->
+                android.util.Log.w("EditorDrawRetouchActions", "importBrushAbrFromUri failed", err)
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus(".abr yükleme hatası: ${translateEngineErrorTr(err)}", 4200L)
+            }
         } finally {
             _uiState.update { it.copy(isBusy = false) }
         }

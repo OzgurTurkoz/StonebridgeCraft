@@ -575,3 +575,83 @@ fn test_v409_prewarm_proxy_cache_rejects_stale_snapshot_commit() {
     assert_eq!(c.render_generation, gen_v2, "fresh render_generation must be preserved");
     assert_eq!(Arc::as_ptr(&c.base_doc) as usize, fresh_ptr, "fresh base_doc Arc must not be overwritten");
 }
+
+#[test]
+fn test_v410_clear_and_fill_selection_preserve_selection_and_single_undo() {
+    let eng = test_engine();
+    eng.new_document("V410SelOps.png".into(), 128, 128).unwrap();
+    eng.select_rect(20, 20, 40, 40, false, "replace".into()).unwrap();
+    assert!(eng.get_selection_bounds().is_some(), "initial selection must exist");
+
+    let sample_rgba = |eng: &KastamonuShopEngine, x: usize, y: usize| -> [f32; 4] {
+        let g = eng.core.lock();
+        let ds = g.session.active().expect("active doc");
+        let flat = photocraft_compose::flatten(ds.doc().as_ref());
+        let w = flat.rect.width() as usize;
+        flat.px[y * w + x]
+    };
+
+    let before_px = sample_rgba(&eng, 40, 40);
+    assert!(before_px[3] > 0.9, "initial pixel must be opaque");
+
+    // 1. Fill selection with #FF0000 -> selection preserved, inside red, single undo reverts
+    eng.fill_selection_pixels("#FF0000".into()).unwrap();
+    assert!(
+        eng.get_selection_bounds().is_some(),
+        "selection must be preserved after fill_selection_pixels"
+    );
+    let filled_in = sample_rgba(&eng, 40, 40);
+    let filled_out = sample_rgba(&eng, 5, 5);
+    assert!(
+        filled_in[0] > 0.9 && filled_in[1] < 0.1 && filled_in[2] < 0.1 && filled_in[3] > 0.9,
+        "selected pixel must be filled red, got {:?}",
+        filled_in
+    );
+    assert!(
+        (filled_out[0] - before_px[0]).abs() < 0.05 && (filled_out[1] - before_px[1]).abs() < 0.05,
+        "unselected pixel must remain unchanged, got {:?}",
+        filled_out
+    );
+
+    eng.undo().unwrap();
+    let after_fill_undo = sample_rgba(&eng, 40, 40);
+    assert!(
+        (after_fill_undo[0] - before_px[0]).abs() < 0.05
+            && (after_fill_undo[1] - before_px[1]).abs() < 0.05
+            && (after_fill_undo[2] - before_px[2]).abs() < 0.05
+            && (after_fill_undo[3] - before_px[3]).abs() < 0.05,
+        "single undo must revert fill_selection_pixels, got {:?}",
+        after_fill_undo
+    );
+    assert!(
+        eng.get_selection_bounds().is_some(),
+        "selection must still be active after undoing fill_selection_pixels"
+    );
+
+    // 2. Clear selection pixels -> selection preserved, inside alpha=0, single undo reverts
+    eng.clear_selection_pixels().unwrap();
+    assert!(
+        eng.get_selection_bounds().is_some(),
+        "selection must be preserved after clear_selection_pixels"
+    );
+    let cleared_in = sample_rgba(&eng, 40, 40);
+    let cleared_out = sample_rgba(&eng, 5, 5);
+    assert!(
+        cleared_in[3] < 0.01,
+        "cleared selected pixel must have alpha=0, got {:?}",
+        cleared_in
+    );
+    assert!(
+        cleared_out[3] > 0.9,
+        "unselected pixel must remain opaque after clear, got {:?}",
+        cleared_out
+    );
+
+    eng.undo().unwrap();
+    let after_clear_undo = sample_rgba(&eng, 40, 40);
+    assert!(
+        after_clear_undo[3] > 0.9 && (after_clear_undo[0] - before_px[0]).abs() < 0.05,
+        "single undo must revert clear_selection_pixels, got {:?}",
+        after_clear_undo
+    );
+}

@@ -290,6 +290,22 @@ internal fun BottomPanelsDrawSelectText(
                         s.c2aPickingColor = false
                         s.activePanel = BottomPanel.COLOR_TO_ALPHA_PRO_EDIT
                     },
+                    onOpenAiBgRemove = {
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.AI_BG_REMOVE_EDIT
+                    },
+                    onOpenContentAwareFill = {
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.CONTENT_AWARE_FILL_EDIT
+                    },
+                    onOpenContentAwareMove = {
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.CONTENT_AWARE_MOVE_EDIT
+                    },
+                    onOpenLayerMatting = {
+                        vm.setTool(ActiveTool.NONE)
+                        s.activePanel = BottomPanel.LAYER_MATTING_EDIT
+                    },
                     onClose = {
                         s.requestCloseActivePanelAction?.invoke() ?: run {
                             vm.setTool(ActiveTool.NONE)

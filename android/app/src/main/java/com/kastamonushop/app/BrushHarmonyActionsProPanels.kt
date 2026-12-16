@@ -735,7 +735,19 @@ private fun BrushDynamicsProPanel(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ProPill(selected = true, onClick = onImportAbr, label = { Text("+ .abr Fırça", fontSize = 10.sp) })
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = StudioV2Colors.AmberSoft,
+                border = androidx.compose.foundation.BorderStroke(1.dp, StudioV2Colors.Amber),
+                modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onImportAbr)
+            ) {
+                Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    Text("+ .abr Fırça", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = StudioV2Colors.Amber, maxLines = 1, softWrap = false)
+                }
+            }
             ProPill(selected = false, onClick = onImportBrushImage, label = { Text("+ Görselden Uç", fontSize = 10.sp) })
             ProPill(selected = false, onClick = { showDefineFromSelDialog = true }, label = { Text("+ Seçimden İmza", fontSize = 10.sp) })
             ProPill(selected = false, onClick = { vm.rotateBrushTipPro(-15f) }, label = { Text("↺ -15°", fontSize = 10.sp) })

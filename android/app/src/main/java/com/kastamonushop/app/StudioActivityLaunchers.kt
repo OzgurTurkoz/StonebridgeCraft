@@ -35,6 +35,7 @@ import com.kastamonushop.app.viewmodel.importSwatchesFromUri
 import com.kastamonushop.app.viewmodel.importXmpPreset
 import com.kastamonushop.app.viewmodel.listPatternsAsync
 import com.kastamonushop.app.viewmodel.openDocumentFromUri
+import com.kastamonushop.app.viewmodel.replaceSmartObjectContentsBytesPro
 import com.kastamonushop.app.viewmodel.placeImageUriIntoFramePro
 import com.kastamonushop.app.viewmodel.saveTextToUriAsync
 import com.kastamonushop.app.viewmodel.updateProxyCameraRawJson
@@ -285,7 +286,24 @@ internal fun rememberStudioActivityLaunchers(
     ) { res ->
         val uri = if (res.resultCode == Activity.RESULT_OK) res.data?.data else null
         if (uri != null) {
-            if (s.activePanel == BottomPanel.VANISHING_POINT_EDIT) {
+            if (s.replaceSmartObjectPending) {
+                s.replaceSmartObjectPending = false
+                runCatching {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("Görsel okunamadı")
+                    val mime = context.contentResolver.getType(uri)?.lowercase().orEmpty()
+                    val ext = when {
+                        mime.contains("jpeg") || mime.contains("jpg") -> "jpg"
+                        mime.contains("webp") -> "webp"
+                        mime.contains("psd") -> "psd"
+                        else -> "png"
+                    }
+                    vm.replaceSmartObjectContentsBytesPro(bytes, ext)
+                }.onFailure { err ->
+                    android.util.Log.w("StudioActivityLaunchers", "replaceSmartObject read failed", err)
+                    vm.showStatus("Akıllı Nesne görseli okunamadı", 2600L)
+                }
+            } else if (s.activePanel == BottomPanel.VANISHING_POINT_EDIT) {
                 vm.endProxyPreview()
                 vm.openDocumentFromUri(context.contentResolver, uri, asLayer = true)
                 s.openAsLayer = false

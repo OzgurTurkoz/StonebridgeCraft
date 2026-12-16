@@ -51,6 +51,7 @@ import com.kastamonushop.app.viewmodel.moveLayerDown
 import com.kastamonushop.app.viewmodel.moveLayerUp
 import com.kastamonushop.app.viewmodel.pasteLayerStyleToActive
 import com.kastamonushop.app.viewmodel.rasterizeActiveTextLayer
+import com.kastamonushop.app.viewmodel.refreshActiveSmartFilters
 import com.kastamonushop.app.viewmodel.selectLayer
 import com.kastamonushop.app.viewmodel.setLayerBlendMode
 import com.kastamonushop.app.viewmodel.setLayerOpacity
@@ -79,6 +80,19 @@ internal fun BoxScope.StudioLayerDrawer(
         // Right Floating Layers Drawer (v2.5.1: 2-tab layout so layers list is ALWAYS spacious & visible)
         if (s.showLayers) {
             val activeLayer = state.layers.firstOrNull { it.isActive }
+            var editingDrawerSmartFilter by remember { mutableStateOf<uniffi.kastamonushop_ffi.SmartFilterItem?>(null) }
+            LaunchedEffect(activeLayer?.id, activeLayer?.isSmartObject) {
+                if (activeLayer?.isSmartObject == true) {
+                    vm.refreshActiveSmartFilters()
+                }
+            }
+            editingDrawerSmartFilter?.let { sf ->
+                SmartFilterEditDialog(
+                    item = sf,
+                    vm = vm,
+                    onDismiss = { editingDrawerSmartFilter = null }
+                )
+            }
             var layersDrawerTab by remember { mutableIntStateOf(0) } // 0: Katmanlar, 1: Özellikler
             Surface(
                 modifier = Modifier
@@ -306,6 +320,41 @@ internal fun BoxScope.StudioLayerDrawer(
                                 )
                                 if (activeLayer?.isText == true) {
                                     ProPill(selected = false, onClick = { vm.rasterizeActiveTextLayer() }, label = { Text("Rasterleştir", fontSize = 10.sp) })
+                                }
+                                if (activeLayer?.isSmartObject == true) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = Color(0x2638BDF8),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x8838BDF8)),
+                                        modifier = Modifier
+                                            .heightIn(min = 44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                s.replaceSmartObjectPending = true
+                                                onPickReplaceSmartObjectImage()
+                                            }
+                                    ) {
+                                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                            Text("İçerik Değiştir", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF7DD3FC), maxLines = 1, softWrap = false)
+                                        }
+                                    }
+                                    if (state.activeSmartFilters.isNotEmpty()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = StudioV2Colors.AmberSoft,
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, StudioV2Colors.Amber),
+                                            modifier = Modifier
+                                                .heightIn(min = 44.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    editingDrawerSmartFilter = state.activeSmartFilters.first()
+                                                }
+                                        ) {
+                                            Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                                Text("Akıllı Filtre (${state.activeSmartFilters.size})", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = StudioV2Colors.Amber, maxLines = 1, softWrap = false)
+                                            }
+                                        }
+                                    }
                                 }
                                 if (state.selectionBounds != null) {
                                     ProPill(selected = false, onClick = { vm.layerViaCopy() }, label = { Text("Seçimden Katman", fontSize = 10.sp) })

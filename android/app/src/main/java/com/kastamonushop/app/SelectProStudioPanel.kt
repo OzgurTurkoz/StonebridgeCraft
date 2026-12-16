@@ -40,6 +40,8 @@ import com.kastamonushop.app.viewmodel.copyMergedToNewLayerPro
 import com.kastamonushop.app.viewmodel.deleteActiveLayerMask
 import com.kastamonushop.app.viewmodel.deleteChannelPro
 import com.kastamonushop.app.viewmodel.deleteVectorMaskPro
+import com.kastamonushop.app.viewmodel.defineBrushFromSelectionPro
+import com.kastamonushop.app.viewmodel.nextUniqueStampBrushName
 import com.kastamonushop.app.viewmodel.deselect
 import com.kastamonushop.app.viewmodel.editVectorMaskPropsPro
 import com.kastamonushop.app.viewmodel.featherSelection
@@ -77,7 +79,7 @@ import kotlin.math.roundToInt
 // =============================================================================
 
 @Composable
-private fun StudioIconToolItem(
+internal fun StudioIconToolItem(
     icon: ImageVector,
     label: String,
     selected: Boolean = false,
@@ -145,7 +147,7 @@ private fun StudioIconToolItem(
 }
 
 @Composable
-private fun FadedIconToolStrip(
+internal fun FadedIconToolStrip(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
@@ -178,7 +180,7 @@ private fun FadedIconToolStrip(
 }
 
 @Composable
-private fun SelectInlineSubTabs(
+internal fun SelectInlineSubTabs(
     labels: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
@@ -284,6 +286,10 @@ internal fun SelectProStudioPanel(
     onOpenTransformSelection: () -> Unit,
     onOpenVectorMask: () -> Unit,
     onOpenColorToAlpha: () -> Unit,
+    onOpenAiBgRemove: () -> Unit = {},
+    onOpenContentAwareFill: () -> Unit = {},
+    onOpenContentAwareMove: () -> Unit = {},
+    onOpenLayerMatting: () -> Unit = {},
     onClose: () -> Unit
 ) {
     var mainTab by remember { mutableIntStateOf(0) } // 0=Akıllı, 1=Manuel, 2=İncelt, 3=Maske, 4=Gelişmiş
@@ -637,7 +643,7 @@ internal fun SelectProStudioPanel(
         }
 
         // Brush size compact strip when brush-based selection tools are active on Manuel tab
-        if (mainTab == 1 && (state.activeTool == ActiveTool.SELECT_BRUSH_ADD || state.activeTool == ActiveTool.SELECT_BRUSH_SUB || state.activeTool == ActiveTool.SELECT_QUICK)) {
+        if ((mainTab == 0 && state.activeTool == ActiveTool.SELECT_QUICK) || (mainTab == 1 && (state.activeTool == ActiveTool.SELECT_BRUSH_ADD || state.activeTool == ActiveTool.SELECT_BRUSH_SUB || state.activeTool == ActiveTool.SELECT_QUICK))) {
             CompactSliderRow(
                 label = "Boyut",
                 valueText = "${state.brushSize.roundToInt()}px",
@@ -672,6 +678,11 @@ internal fun SelectProStudioPanel(
                         icon = Icons.Default.AutoFixHigh,
                         label = "Arka Plan",
                         onClick = onOpenRemoveBg
+                    )
+                    StudioIconToolItem(
+                        icon = Icons.Default.AutoAwesome,
+                        label = "AI Arka Plan",
+                        onClick = onOpenAiBgRemove
                     )
                     StudioIconToolItem(
                         icon = Icons.Default.CenterFocusWeak,
@@ -727,497 +738,65 @@ internal fun SelectProStudioPanel(
                         label = "Tümünü Seç",
                         onClick = { vm.selectAllCanvas() }
                     )
+                    StudioIconToolItem(
+                        icon = Icons.Default.AutoFixNormal,
+                        label = "Arka Plan Silgi",
+                        selected = state.activeTool == ActiveTool.BG_ERASER,
+                        onClick = { vm.setTool(ActiveTool.BG_ERASER) }
+                    )
+                    StudioIconToolItem(
+                        icon = Icons.Default.CleaningServices,
+                        label = "Sihirli Silgi",
+                        selected = state.activeTool == ActiveTool.MAGIC_ERASER,
+                        onClick = { vm.setTool(ActiveTool.MAGIC_ERASER) }
+                    )
                 }
             }
 
             // =================================================================
-            // SEKME 2: İNCELT (Temel | Kenar | Benzer)
+            // SEKME 2: İNCELT (İşlem | Temel | Kenar | Benzer)
             // =================================================================
             2 -> {
-                SelectInlineSubTabs(
-                    labels = listOf("Temel", "Kenar", "Benzer"),
-                    selectedIndex = refineSub,
-                    onSelect = { refineSub = it }
+                SelectProRefineSubTab(
+                    vm = vm,
+                    state = state,
+                    hasSelection = hasSelection,
+                    refineSub = refineSub,
+                    onSelectRefineSub = { refineSub = it },
+                    growTol = growTol,
+                    onChangeGrowTol = { growTol = it },
+                    sampleAll = sampleAll,
+                    onChangeSampleAll = { sampleAll = it },
+                    onOpenSelectModify = onOpenSelectModify,
+                    onOpenRefineEdge = onOpenRefineEdge,
+                    onOpenTransformSelection = onOpenTransformSelection,
+                    onOpenContentAwareFill = onOpenContentAwareFill,
+                    onOpenContentAwareMove = onOpenContentAwareMove,
+                    onOpenLayerMatting = onOpenLayerMatting
                 )
-
-                when (refineSub) {
-                    0 -> {
-                        FadedIconToolStrip {
-                            StudioIconToolItem(
-                                icon = Icons.Default.Tune,
-                                label = "İncelt",
-                                enabledLook = hasSelection,
-                                onClick = onOpenSelectModify
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.AutoAwesome,
-                                label = "Seç&Maskele",
-                                enabledLook = hasSelection,
-                                onClick = onOpenRefineEdge
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.SwapHoriz,
-                                label = "Ters Çevir",
-                                enabledLook = hasSelection,
-                                onClick = { vm.selectInverse() }
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.Transform,
-                                label = "Dönüştür",
-                                enabledLook = hasSelection,
-                                onClick = onOpenTransformSelection
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.Gesture,
-                                label = "Yola Çevir",
-                                enabledLook = hasSelection,
-                                onClick = { vm.selectionToWorkPathPro(2f) }
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.Category,
-                                label = "Şekle Çevir",
-                                enabledLook = hasSelection,
-                                onClick = { vm.selectionToShapeLayerPro(2f) }
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.Replay,
-                                label = "Son Seçim",
-                                onClick = { vm.reselectPro() }
-                            )
-                        }
-                    }
-                    1 -> {
-                        FadedIconToolStrip {
-                            StudioIconToolItem(
-                                icon = Icons.Default.BlurOn,
-                                label = "Yumuşat",
-                                enabledLook = hasSelection,
-                                onClick = { vm.featherSelection(6f) }
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.UnfoldMore,
-                                label = "Genişlet",
-                                enabledLook = hasSelection,
-                                onClick = { vm.applyModifySelection("expand", 4f) }
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.UnfoldLess,
-                                label = "Daralt",
-                                enabledLook = hasSelection,
-                                onClick = { vm.applyModifySelection("contract", 4f) }
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.AutoFixNormal,
-                                label = "Pürüzsüz",
-                                enabledLook = hasSelection,
-                                onClick = { vm.applyModifySelection("smooth", 4f) }
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.AutoAwesome,
-                                label = "Kenar Editör",
-                                enabledLook = hasSelection,
-                                onClick = onOpenRefineEdge
-                            )
-                        }
-                    }
-                    else -> {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            CompactSliderRow(
-                                label = "Tolerans",
-                                valueText = "${growTol.roundToInt()}",
-                                value = growTol,
-                                range = 0f..100f,
-                                defaultValue = 32f,
-                                onChange = { growTol = it }
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 40.dp)
-                                    .padding(horizontal = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Tüm Katmanlar",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = StudioV2Colors.TextPrimary
-                                )
-                                Switch(
-                                    checked = sampleAll,
-                                    onCheckedChange = { sampleAll = it },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color(0xFF111318),
-                                        checkedTrackColor = StudioV2Colors.Amber
-                                    )
-                                )
-                            }
-                            FadedIconToolStrip {
-                                StudioIconToolItem(
-                                    icon = Icons.Default.OpenInFull,
-                                    label = "Bitişik Büyüt",
-                                    enabledLook = hasSelection,
-                                    onClick = {
-                                        vm.applyGrowOrSimilarSelection(
-                                            similar = false,
-                                            tolerance = growTol,
-                                            sampleAllLayers = sampleAll
-                                        )
-                                    }
-                                )
-                                StudioIconToolItem(
-                                    icon = Icons.Default.Colorize,
-                                    label = "Benzer Renkler",
-                                    enabledLook = hasSelection,
-                                    onClick = {
-                                        vm.applyGrowOrSimilarSelection(
-                                            similar = true,
-                                            tolerance = growTol,
-                                            sampleAllLayers = sampleAll
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
             }
 
             // =================================================================
             // SEKME 3: MASKE (Katman | Özellik | Vektör)
             // =================================================================
             3 -> {
-                SelectInlineSubTabs(
-                    labels = listOf("Katman", "Özellik", "Vektör"),
-                    selectedIndex = maskSub,
-                    onSelect = { maskSub = it }
+                SelectProMaskSubTab(
+                    vm = vm,
+                    state = state,
+                    s = s,
+                    activeLayer = activeLayer,
+                    hasSelection = hasSelection,
+                    maskSub = maskSub,
+                    onSelectMaskSub = { maskSub = it },
+                    inMaskPropsTab = inMaskPropsTab,
+                    onSetMaskProxyActive = { maskProxyActive = it },
+                    onShowMoveMaskDialog = { showMoveMaskDialog = true },
+                    vmEnabled = vmEnabled,
+                    vmLinked = vmLinked,
+                    vmExists = vmExists,
+                    onReloadVectorMaskInfo = { reloadVectorMaskInfo() },
+                    onOpenVectorMask = onOpenVectorMask
                 )
-
-                when (maskSub) {
-                    0 -> {
-                        FadedIconToolStrip {
-                            StudioIconToolItem(
-                                icon = Icons.Default.Masks,
-                                label = "Hızlı Maske",
-                                selected = state.quickMaskMode,
-                                onClick = { vm.toggleQuickMaskMode(!state.quickMaskMode) }
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.FilterFrames,
-                                label = "Maskele",
-                                enabledLook = hasSelection,
-                                onClick = { vm.addLayerMask("revealSelection") }
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.ContentCut,
-                                label = "Katmana Kes",
-                                enabledLook = hasSelection,
-                                onClick = { vm.layerViaCutPro() }
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.Layers,
-                                label = "Kopyala",
-                                onClick = { vm.copyMergedToNewLayerPro() }
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.VisibilityOff,
-                                label = "Seçimi Gizle",
-                                enabledLook = hasSelection,
-                                onClick = { vm.maskHideSelection() }
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.CheckBoxOutlineBlank,
-                                label = "Beyaz Maske",
-                                onClick = { vm.addLayerMask("revealAll") }
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.IndeterminateCheckBox,
-                                label = "Siyah Maske",
-                                onClick = { vm.addLayerMask("hideAll") }
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.Opacity,
-                                label = "Şeffaflık",
-                                onClick = { vm.maskFromTransparency() }
-                            )
-                            StudioIconToolItem(
-                                icon = Icons.Default.AutoAwesome,
-                                label = "Tüm Nesneler",
-                                onClick = { vm.maskAllObjects() }
-                            )
-                            if (activeLayer?.hasMask == true) {
-                                StudioIconToolItem(
-                                    icon = if (activeLayer.maskEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                    label = "Aç/Kapa",
-                                    selected = activeLayer.maskEnabled,
-                                    onClick = { vm.toggleLayerMaskEnabled(activeLayer.id, !activeLayer.maskEnabled) }
-                                )
-                                StudioIconToolItem(
-                                    icon = Icons.Default.InvertColors,
-                                    label = "Ters Çevir",
-                                    onClick = { vm.invertActiveLayerMask() }
-                                )
-                                StudioIconToolItem(
-                                    icon = Icons.Default.Link,
-                                    label = "Zincir",
-                                    onClick = { vm.toggleLayerMaskLinkedPro() }
-                                )
-                                StudioIconToolItem(
-                                    icon = Icons.Default.DriveFileMove,
-                                    label = "Aktar",
-                                    enabledLook = state.layers.count { it.id != activeLayer.id && !it.isGroup } > 0,
-                                    onClick = {
-                                        if (state.layers.any { it.id != activeLayer.id && !it.isGroup }) {
-                                            showMoveMaskDialog = true
-                                        } else {
-                                            vm.showActionHud("Maskeyi aktaracak başka katman yok")
-                                        }
-                                    }
-                                )
-                                StudioIconToolItem(
-                                    icon = Icons.Default.Check,
-                                    label = "Uygula",
-                                    onClick = {
-                                        if (state.maskViewMode != "off") vm.setMaskViewMode("off")
-                                        vm.applyActiveLayerMask()
-                                    }
-                                )
-                                StudioIconToolItem(
-                                    icon = Icons.Default.DeleteOutline,
-                                    label = "Maskeyi Sil",
-                                    destructive = true,
-                                    onClick = {
-                                        if (state.maskViewMode != "off") vm.setMaskViewMode("off")
-                                        vm.deleteActiveLayerMask()
-                                    }
-                                )
-                            }
-                            StudioIconToolItem(
-                                icon = Icons.Default.Close,
-                                label = "Bırak",
-                                enabledLook = hasSelection,
-                                destructive = true,
-                                onClick = { vm.deselect() }
-                            )
-                        }
-                    }
-                    1 -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 220.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (activeLayer?.hasMask != true) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 42.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(StudioV2Colors.AmberSoft)
-                                        .padding(horizontal = 10.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "Aktif katmanda maske yok",
-                                        fontSize = 11.sp,
-                                        color = StudioV2Colors.Amber,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = StudioV2Colors.Amber,
-                                        modifier = Modifier
-                                            .heightIn(min = 36.dp)
-                                            .clickable {
-                                                vm.addLayerMask(if (hasSelection) "revealSelection" else "revealAll")
-                                            }
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.padding(horizontal = 10.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text("Maske Ekle", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF111318))
-                                        }
-                                    }
-                                }
-                            }
-
-                            val viewIdx = when (state.maskViewMode) {
-                                "overlay", "rubylith" -> 1
-                                "gray", "maskOnly" -> 2
-                                else -> 0
-                            }
-                            SelectInlineSubTabs(
-                                labels = listOf("Normal", "Kırmızı", "Siyah/Beyaz"),
-                                selectedIndex = viewIdx,
-                                onSelect = { idx ->
-                                    if (idx == viewIdx) return@SelectInlineSubTabs
-                                    when (idx) {
-                                        0 -> vm.setMaskViewMode("off")
-                                        1 -> vm.setMaskViewMode("toggleOverlay")
-                                        else -> vm.setMaskViewMode("toggleGray")
-                                    }
-                                }
-                            )
-                            CompactSliderRow(
-                                label = "Yoğunluk",
-                                valueText = "${s.maskDensity.roundToInt()}%",
-                                value = s.maskDensity,
-                                range = 0f..100f,
-                                defaultValue = 100f,
-                                onChange = {
-                                    s.maskDensity = it
-                                    vm.updateProxyMaskProps(s.maskDensity, s.maskFeather)
-                                }
-                            )
-                            CompactSliderRow(
-                                label = "Yumuşatma",
-                                valueText = "${s.maskFeather.roundToInt()}px",
-                                value = s.maskFeather,
-                                range = 0f..100f,
-                                defaultValue = 0f,
-                                onChange = {
-                                    s.maskFeather = it
-                                    vm.updateProxyMaskProps(s.maskDensity, s.maskFeather)
-                                }
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = StudioV2Colors.Amber,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 44.dp)
-                                    .alpha(if (activeLayer?.hasMask == true) 1f else 0.5f)
-                                    .clickable {
-                                        vm.applyLayerMaskProps(s.maskDensity, s.maskFeather) {
-                                            if (inMaskPropsTab && activeLayer?.hasMask == true) {
-                                                vm.beginProxyPreview()
-                                                maskProxyActive = true
-                                            }
-                                        }
-                                    }
-                            ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                                    Text(
-                                        text = "Özellikleri Uygula",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF111318)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    else -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 220.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            FadedIconToolStrip {
-                                StudioIconToolItem(
-                                    icon = Icons.Default.CropFree,
-                                    label = "Vektör Pro",
-                                    onClick = onOpenVectorMask
-                                )
-                                StudioIconToolItem(
-                                    icon = Icons.Default.Visibility,
-                                    label = "Tümünü Göster",
-                                    onClick = { vm.vectorMaskActionPro("revealAll") { reloadVectorMaskInfo() } }
-                                )
-                                StudioIconToolItem(
-                                    icon = Icons.Default.VisibilityOff,
-                                    label = "Tümünü Gizle",
-                                    onClick = { vm.vectorMaskActionPro("hideAll") { reloadVectorMaskInfo() } }
-                                )
-                                StudioIconToolItem(
-                                    icon = Icons.Default.Gesture,
-                                    label = "Yoldan Maske",
-                                    onClick = { vm.vectorMaskActionPro("currentPath") { reloadVectorMaskInfo() } }
-                                )
-                                StudioIconToolItem(
-                                    icon = Icons.Default.InvertColors,
-                                    label = "Ters Çevir",
-                                    onClick = { vm.vectorMaskActionPro("invert") { reloadVectorMaskInfo() } }
-                                )
-                                StudioIconToolItem(
-                                    icon = if (vmEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                    label = "Aç/Kapa",
-                                    selected = vmExists && vmEnabled,
-                                    onClick = { vm.vectorMaskActionPro("toggleEnabled") { reloadVectorMaskInfo() } }
-                                )
-                                StudioIconToolItem(
-                                    icon = Icons.Default.Link,
-                                    label = "Zincir",
-                                    selected = vmExists && vmLinked,
-                                    onClick = { vm.vectorMaskActionPro("toggleLinked") { reloadVectorMaskInfo() } }
-                                )
-                                StudioIconToolItem(
-                                    icon = Icons.Default.AutoAwesome,
-                                    label = "Yoldan Seçim",
-                                    onClick = { vm.vectorPathSelectionPro("replace") }
-                                )
-                                StudioIconToolItem(
-                                    icon = Icons.Default.FilterFrames,
-                                    label = "Maskeyi Ters",
-                                    onClick = { vm.invertActiveLayerMask() }
-                                )
-                                StudioIconToolItem(
-                                    icon = Icons.Default.DeleteOutline,
-                                    label = "Vektör Sil",
-                                    destructive = true,
-                                    enabledLook = vmExists,
-                                    onClick = { vm.deleteVectorMaskPro(onSuccess = { reloadVectorMaskInfo() }) }
-                                )
-                            }
-                            CompactSliderRow(
-                                label = "Vektör Yoğunluk",
-                                valueText = "${s.vectorMaskDensity.roundToInt()}%",
-                                value = s.vectorMaskDensity,
-                                range = 0f..100f,
-                                defaultValue = 100f,
-                                onChange = { s.vectorMaskDensity = it }
-                            )
-                            CompactSliderRow(
-                                label = "Vektör Yumuşatma",
-                                valueText = "${s.vectorMaskFeather.roundToInt()}px",
-                                value = s.vectorMaskFeather,
-                                range = 0f..100f,
-                                defaultValue = 0f,
-                                onChange = { s.vectorMaskFeather = it }
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = StudioV2Colors.Amber,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 44.dp)
-                                    .alpha(if (vmExists) 1f else 0.5f)
-                                    .clickable {
-                                        vm.editVectorMaskPropsPro(s.vectorMaskDensity, s.vectorMaskFeather)
-                                    }
-                            ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                                    Text(
-                                        text = "Vektör Ayarını Uygula",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF111318)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             // =================================================================
@@ -1251,6 +830,16 @@ internal fun SelectProStudioPanel(
                             icon = Icons.Default.Opacity,
                             label = "Şeffaflığa",
                             onClick = onOpenColorToAlpha
+                        )
+                        StudioIconToolItem(
+                            icon = Icons.Default.Brush,
+                            label = "Seçimden Fırça",
+                            enabledLook = hasSelection,
+                            onClick = {
+                                vm.defineBrushFromSelectionPro(vm.nextUniqueStampBrushName()) {
+                                    vm.setTool(ActiveTool.BRUSH)
+                                }
+                            }
                         )
                     }
                 } else {

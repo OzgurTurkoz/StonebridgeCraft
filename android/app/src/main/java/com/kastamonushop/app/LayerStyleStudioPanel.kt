@@ -173,6 +173,7 @@ internal fun MultiFxLayerStyleStudioPanel(
     hasCopiedStyle: Boolean = false,
     onCopyStyle: () -> Unit = {},
     onPasteStyle: () -> Unit = {},
+    onResetStylePresets: (() -> Unit)? = null,
     engineStyleStrip: (@Composable () -> Unit)? = null,
     onPreviewStack: (String) -> Unit,
     onClearAll: () -> Unit,
@@ -289,6 +290,28 @@ internal fun MultiFxLayerStyleStudioPanel(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                }
+            }
+            if (onResetStylePresets != null) {
+                Surface(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onResetStylePresets() },
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0x22FF5252),
+                    border = BorderStroke(1.dp, Color(0x66FF5252))
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                        Text(
+                            "Varsayılanları Sıfırla",
+                            color = Color(0xFFFF8A8A),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
             val stylePresets = remember {

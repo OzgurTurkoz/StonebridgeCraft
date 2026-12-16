@@ -2407,3 +2407,79 @@ fun EditorViewModel.applyPerspectiveWarpPro(
         }
     }
 }
+
+fun EditorViewModel.replaceSmartObjectContentsBytesPro(bytes: ByteArray, ext: String) {
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.replaceSmartObjectContentsBytes(bytes, ext)
+                val layers = engine.getLayers()
+                val sfs = runCatching { engine.getActiveSmartFilters() }
+                    .onFailure { err -> android.util.Log.w("EditorLayerActions", "getActiveSmartFilters failed", err) }
+                    .getOrDefault(emptyList())
+                layerBoundsDirty.set(true)
+                _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs, isBusy = false) }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = false)
+                showStatus("Akıllı Nesne içeriği güncellendi", 2200L)
+            }.onFailure { err ->
+                android.util.Log.w("EditorLayerActions", "replaceSmartObjectContentsBytesPro failed", err)
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Akıllı Nesne içerik hatası: ${translateEngineErrorTr(err)}", 3200L)
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.setSmartFilterBlendingPro(
+    index: UInt,
+    blendMode: String,
+    opacityPct: Float,
+    onDone: () -> Unit = {}
+) {
+    paintExecutor.execute {
+        runCatching {
+            val info = engine.setSmartFilterBlendingPro(index, blendMode, opacityPct)
+            val layers = engine.getLayers()
+            val sfs = runCatching { engine.getActiveSmartFilters() }
+                .onFailure { err -> android.util.Log.w("EditorLayerActions", "getActiveSmartFilters failed", err) }
+                .getOrDefault(emptyList())
+            layerBoundsDirty.set(true)
+            _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs) }
+            NativeSurfaceBridge.nativeRenderFrame()
+            refreshLayerThumbnails(force = false)
+            viewModelScope.launch(Dispatchers.Main) { onDone() }
+        }.onFailure { err ->
+            android.util.Log.w("EditorLayerActions", "setSmartFilterBlendingPro failed", err)
+            showStatus("Akıllı filtre harmanlama hatası: ${translateEngineErrorTr(err)}", 3000L)
+        }
+    }
+}
+
+fun EditorViewModel.setSmartFilterParamsPro(
+    index: UInt,
+    paramsJson: String,
+    replace: Boolean,
+    onDone: () -> Unit = {}
+) {
+    paintExecutor.execute {
+        runCatching {
+            val info = engine.setSmartFilterParamsPro(index, paramsJson, replace)
+            val layers = engine.getLayers()
+            val sfs = runCatching { engine.getActiveSmartFilters() }
+                .onFailure { err -> android.util.Log.w("EditorLayerActions", "getActiveSmartFilters failed", err) }
+                .getOrDefault(emptyList())
+            layerBoundsDirty.set(true)
+            _uiState.update { it.copy(docInfo = info, layers = layers, activeSmartFilters = sfs) }
+            NativeSurfaceBridge.nativeRenderFrame()
+            refreshLayerThumbnails(force = false)
+            viewModelScope.launch(Dispatchers.Main) { onDone() }
+        }.onFailure { err ->
+            android.util.Log.w("EditorLayerActions", "setSmartFilterParamsPro failed", err)
+            showStatus("Akıllı filtre parametre hatası: ${translateEngineErrorTr(err)}", 3000L)
+        }
+    }
+}

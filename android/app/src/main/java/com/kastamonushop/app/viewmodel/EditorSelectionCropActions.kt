@@ -155,16 +155,58 @@ fun EditorViewModel.clearSelection() {
     _uiState.update { it.copy(isBusy = true) }
     paintExecutor.execute {
         try {
-        runCatching {
-            val info = engine.clearSelectionPixels()
-            val layers = engine.getLayers()
-            _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
-            NativeSurfaceBridge.nativeRenderFrame()
-            showStatus("Seçili alan silindi", 1800L)
-        }.onFailure { err ->
+            runCatching {
+                val info = engine.clearSelectionPixels()
+                val layers = engine.getLayers()
+                val selBounds = readSelectionBoundsSafe("EditorSelectionCropActions")
+                layerBoundsDirty.set(true)
+                _uiState.update {
+                    it.copy(
+                        docInfo = info,
+                        layers = layers,
+                        selectionBounds = selBounds,
+                        isBusy = false
+                    )
+                }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = false)
+                showStatus("Seçili alan silindi", 1800L)
+            }.onFailure { err ->
+                android.util.Log.w("EditorSelectionCropActions", "clearSelection failed", err)
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Silme hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+        } finally {
             _uiState.update { it.copy(isBusy = false) }
-            showStatus("Silme hatası: ${translateEngineErrorTr(err)}", 3000L)
         }
+    }
+}
+
+fun EditorViewModel.fillSelectionWithColor(colorHex: String) {
+    _uiState.update { it.copy(isBusy = true) }
+    paintExecutor.execute {
+        try {
+            runCatching {
+                val info = engine.fillSelectionPixels(colorHex)
+                val layers = engine.getLayers()
+                val selBounds = readSelectionBoundsSafe("EditorSelectionCropActions")
+                layerBoundsDirty.set(true)
+                _uiState.update {
+                    it.copy(
+                        docInfo = info,
+                        layers = layers,
+                        selectionBounds = selBounds,
+                        isBusy = false
+                    )
+                }
+                NativeSurfaceBridge.nativeRenderFrame()
+                refreshLayerThumbnails(force = false)
+                showStatus("Seçili alan renkle dolduruldu", 1800L)
+            }.onFailure { err ->
+                android.util.Log.w("EditorSelectionCropActions", "fillSelectionWithColor failed", err)
+                _uiState.update { it.copy(isBusy = false) }
+                showStatus("Doldurma hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
         } finally {
             _uiState.update { it.copy(isBusy = false) }
         }

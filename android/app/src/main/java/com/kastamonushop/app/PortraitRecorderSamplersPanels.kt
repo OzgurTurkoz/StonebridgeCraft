@@ -131,16 +131,24 @@ internal fun ActionsRecorderProPanel(
                     label = { Text("● Kayıt Başlat", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
                 )
             } else {
-                ProPill(
-                    selected = true,
-                    onClick = {
-                        vm.actionsRecordStopPro {
-                            s.actionsRecordingName = null
-                            s.actionsRefreshTick++
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0x33FF5252),
+                    border = BorderStroke(1.dp, Color(0xAAFF5252)),
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            vm.actionsRecordStopPro {
+                                s.actionsRecordingName = null
+                                s.actionsRefreshTick++
+                            }
                         }
-                    },
-                    label = { Text("■ Kaydı Durdur", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF8A8A)) }
-                )
+                ) {
+                    Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                        Text("■ Kaydı Durdur", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF8A8A), maxLines = 1, softWrap = false)
+                    }
+                }
             }
             ProPill(
                 selected = false,
@@ -594,14 +602,22 @@ internal fun ColorSamplersProPanel(
                 )
             }
             if (s.colorSamplers.isNotEmpty()) {
-                ProPill(
-                    selected = false,
-                    onClick = {
-                        s.movingColorSamplerIdx = -1
-                        vm.colorSamplersClearPro { s.colorSamplers = it }
-                    },
-                    label = { Text("Tümünü Temizle", fontSize = 10.sp, color = Color(0xFFFF8A8A)) }
-                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0x26FF5252),
+                    border = BorderStroke(1.dp, Color(0x88FF5252)),
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            s.movingColorSamplerIdx = -1
+                            vm.colorSamplersClearPro { s.colorSamplers = it }
+                        }
+                ) {
+                    Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                        Text("Tümünü Temizle", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFF8A8A), maxLines = 1, softWrap = false)
+                    }
+                }
             }
         }
 
