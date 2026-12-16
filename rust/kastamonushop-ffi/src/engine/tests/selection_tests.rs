@@ -522,3 +522,56 @@ fn test_v408_prewarm_proxy_cache_lock_split_and_stale_invalidation() {
         assert!(g.cached_proxy_base.is_none(), "mutation must invalidate cached_proxy_base");
     }
 }
+
+#[test]
+fn test_v409_prewarm_proxy_cache_rejects_stale_snapshot_commit() {
+    use super::super::proxy::{
+        CachedProxyBase, build_downscaled_proxy_session, commit_prewarm_cache_if_fresh_locked,
+    };
+
+    let eng = test_engine();
+    eng.new_document("StaleSnapshot.png".into(), 1600, 1200).unwrap();
+
+    // Capture stale v1 snapshot & build its downscaled base_doc
+    let (doc_v1, active_v1, gen_v1, sel_gen_v1) = {
+        let g = eng.core.lock();
+        let ds = g.session.active().expect("active doc");
+        (Arc::clone(ds.doc()), ds.active_layer(), g.render_generation, g.selection_generation)
+    };
+    let (_, stale_base_doc, stale_scale, stale_target) =
+        build_downscaled_proxy_session(&doc_v1, active_v1, 1024).expect("build v1 proxy");
+
+    // Mutate document to v2 and prewarm fresh v2 cache
+    eng.add_layer("FreshV2Layer".into()).unwrap();
+    eng.prewarm_proxy_cache();
+
+    let (gen_v2, fresh_ptr) = {
+        let g = eng.core.lock();
+        let c = g.cached_proxy_base.as_ref().expect("fresh v2 cache must exist");
+        assert_ne!(c.render_generation, gen_v1, "v2 generation must differ from v1");
+        (c.render_generation, Arc::as_ptr(&c.base_doc) as usize)
+    };
+
+    // Attempt to commit stale v1 snapshot: must be rejected and fresh v2 cache must remain intact
+    let committed = {
+        let mut g = eng.core.lock();
+        commit_prewarm_cache_if_fresh_locked(
+            &mut g,
+            CachedProxyBase {
+                render_generation: gen_v1,
+                selection_generation: sel_gen_v1,
+                active_layer: active_v1,
+                target_max: stale_target,
+                real_size: (1600, 1200),
+                scale: stale_scale,
+                base_doc: stale_base_doc,
+            },
+        )
+    };
+    assert!(!committed, "stale snapshot commit must be rejected");
+
+    let g = eng.core.lock();
+    let c = g.cached_proxy_base.as_ref().expect("fresh v2 cache must remain present");
+    assert_eq!(c.render_generation, gen_v2, "fresh render_generation must be preserved");
+    assert_eq!(Arc::as_ptr(&c.base_doc) as usize, fresh_ptr, "fresh base_doc Arc must not be overwritten");
+}

@@ -812,6 +812,9 @@ impl VulkanRenderer {
 }
 
 pub(crate) fn can_use_fast_raster_overview(doc: &Document) -> bool {
+    if doc.mode != photocraft_color::ColorMode::Rgb {
+        return false;
+    }
     doc.layers.iter().filter(|l| l.visible).all(|layer| {
         let is_rgba_raster = matches!(
             &layer.content,
@@ -821,7 +824,12 @@ pub(crate) fn can_use_fast_raster_overview(doc: &Document) -> bool {
             && layer.blend == photocraft_doc::BlendMode::Normal
             && !(layer.effects.enabled && !layer.effects.items.is_empty())
             && !layer.clipped
-            && (layer.mask.is_none() || layer.mask.as_ref().is_some_and(|m| !m.enabled))
+            && layer.mask.as_ref().is_none_or(|m| !m.enabled)
+            && layer.vector_mask.as_ref().is_none_or(|m| !m.enabled)
+            && layer.frame.is_none()
+            && layer.excluded_channels == 0
+            && layer.blend_if.is_default()
+            && layer.advanced.is_default()
             && layer.fill_opacity >= 0.999
     })
 }
@@ -1335,5 +1343,89 @@ mod v2999_renderer_tests {
         doc.layers[0].clipped = false;
         doc.layers[0].fill_opacity = 0.5;
         assert!(!super::can_use_fast_raster_overview(&doc), "fill_opacity < 0.999 must fall back to render_bands");
+    }
+
+    #[test]
+    fn test_v409_fast_raster_overview_rejects_cmyk_and_all_wysiwyg_guards_with_pixel_parity() {
+        use photocraft_color::{ColorMode, PixelFormat, SampleType};
+        use photocraft_doc::{
+            BlendIf, BlendRange, Document, Frame, Knockout, Layer, LayerContent, Path as DocPath,
+            Size, VectorMask,
+        };
+        use photocraft_geom::{Affine, Rect};
+        use photocraft_raster::Surface;
+
+        let make_rgb_doc = || {
+            let mut doc = Document::new("v409_guard", Size::new(64, 64), ColorMode::Rgb, SampleType::U8);
+            let mut base = Surface::new(PixelFormat::RGBA8);
+            let blue = vec![0.0f32, 0.0, 1.0, 1.0].repeat(64 * 64);
+            base.write_region(Rect::new(0, 0, 64, 64), &blue);
+            doc.layers.push(Layer::new("Base", LayerContent::Raster(base)));
+
+            let mut top = Surface::new(PixelFormat::RGBA8);
+            let red = vec![1.0f32, 0.0, 0.0, 1.0].repeat(64 * 64);
+            top.write_region(Rect::new(0, 0, 64, 64), &red);
+            doc.layers.push(Layer::new("Top", LayerContent::Raster(top)));
+            doc
+        };
+
+        // Sanity: plain RGB 2-layer doc passes fast path
+        let clean = make_rgb_doc();
+        assert!(super::can_use_fast_raster_overview(&clean), "plain RGB raster doc must pass");
+
+        // 1. ColorMode::Cmyk -> false
+        let mut cmyk = make_rgb_doc();
+        cmyk.mode = ColorMode::Cmyk;
+        assert!(!super::can_use_fast_raster_overview(&cmyk), "CMYK document must fall back");
+
+        // 2. Enabled vector_mask -> false
+        let mut vmask = make_rgb_doc();
+        vmask.layers[1].vector_mask = Some(VectorMask::new(DocPath::default()));
+        assert!(!super::can_use_fast_raster_overview(&vmask), "enabled vector_mask must fall back");
+
+        // 3. layer.frame = Some(...) -> false
+        let mut framed = make_rgb_doc();
+        framed.layers[1].frame = Some(Box::new(Frame {
+            path: DocPath::default(),
+            transform: Affine::IDENTITY,
+            stroke: None,
+        }));
+        assert!(!super::can_use_fast_raster_overview(&framed), "layer.frame must fall back");
+
+        // 4. layer.excluded_channels = 1 -> false (+ pixel parity with full flatten)
+        let mut excl = make_rgb_doc();
+        excl.layers[1].excluded_channels = 1; // exclude Red channel of top layer
+        assert!(!super::can_use_fast_raster_overview(&excl), "excluded_channels != 0 must fall back");
+
+        let mut ov_buf = Vec::new();
+        render_overview_rgba8_banded(&excl, 64, 64, &mut ov_buf);
+        let flat = photocraft_compose::flatten(&excl);
+        let flat_mid = flat.get(32, 32);
+        let idx = (32 * 64 + 32) * 4;
+        for c in 0..4 {
+            let expected = (flat_mid[c].clamp(0.0, 1.0) * 255.0).round() as i32;
+            let actual = ov_buf[idx + c] as i32;
+            assert!(
+                (actual - expected).abs() <= 2,
+                "fallback pixel mismatch on channel {c}: actual={actual}, expected={expected}"
+            );
+        }
+
+        // 5. Non-default BlendIf -> false
+        let mut bif = make_rgb_doc();
+        bif.layers[1].blend_if = BlendIf {
+            ranges: vec![[
+                BlendRange { black: [64, 64], white: [255, 255] },
+                BlendRange::FULL,
+            ]],
+        };
+        assert!(!bif.layers[1].blend_if.is_default());
+        assert!(!super::can_use_fast_raster_overview(&bif), "non-default BlendIf must fall back");
+
+        // 6. Non-default AdvancedBlending (Knockout::Shallow) -> false
+        let mut adv = make_rgb_doc();
+        adv.layers[1].advanced.knockout = Knockout::Shallow;
+        assert!(!adv.layers[1].advanced.is_default());
+        assert!(!super::can_use_fast_raster_overview(&adv), "non-default AdvancedBlending must fall back");
     }
 }

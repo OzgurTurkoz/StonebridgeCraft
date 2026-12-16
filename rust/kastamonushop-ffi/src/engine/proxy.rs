@@ -156,7 +156,7 @@ pub(super) struct CachedProxyBase {
     pub base_doc: Arc<Document>,
 }
 
-fn build_downscaled_proxy_session(
+pub(super) fn build_downscaled_proxy_session(
     real_doc: &Document,
     active_id: Option<LayerId>,
     effective_max: u32,
@@ -233,6 +233,21 @@ fn build_downscaled_proxy_session(
         .map(|ds| Arc::clone(ds.doc()))
         .ok_or(EngineError::NoActiveDocument)?;
     Ok((ps, base_doc, scale, target_max))
+}
+
+pub(super) fn commit_prewarm_cache_if_fresh_locked(
+    guard: &mut EngineCore,
+    candidate: CachedProxyBase,
+) -> bool {
+    if guard.render_generation == candidate.render_generation
+        && guard.selection_generation == candidate.selection_generation
+        && guard.proxy_preview.is_none()
+    {
+        guard.cached_proxy_base = Some(candidate);
+        true
+    } else {
+        false
+    }
 }
 
 pub(super) fn ensure_proxy_preview_locked(guard: &mut EngineCore) -> Result<(), EngineError> {
@@ -659,11 +674,9 @@ impl KastamonuEngine {
             };
 
         let mut guard = self.core.lock();
-        if guard.render_generation == snap_gen
-            && guard.selection_generation == snap_sel_gen
-            && guard.proxy_preview.is_none()
-        {
-            guard.cached_proxy_base = Some(CachedProxyBase {
+        let _committed = commit_prewarm_cache_if_fresh_locked(
+            &mut guard,
+            CachedProxyBase {
                 render_generation: snap_gen,
                 selection_generation: snap_sel_gen,
                 active_layer: active_id,
@@ -671,8 +684,8 @@ impl KastamonuEngine {
                 real_size,
                 scale,
                 base_doc,
-            });
-        }
+            },
+        );
     }
 
     pub fn begin_proxy_preview(&self) -> Result<(), EngineError> {

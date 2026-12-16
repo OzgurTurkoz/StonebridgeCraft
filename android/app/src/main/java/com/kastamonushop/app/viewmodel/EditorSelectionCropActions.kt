@@ -19,10 +19,12 @@ fun EditorViewModel.resizeImage(width: Int, height: Int, resample: String, onSuc
         runCatching {
             val info = engine.resizeImage(width.coerceIn(16, 8192).toUInt(), height.coerceIn(16, 8192).toUInt(), resample)
             val layers = engine.getLayers()
+            layerBoundsDirty.set(true)
             _uiState.update {
                 it.copy(
                     docInfo = info,
                     layers = layers,
+                    allLayerBounds = emptyList(),
                     isBusy = false,
                     fitCameraSignal = it.fitCameraSignal + 1
                 )
@@ -600,7 +602,16 @@ fun EditorViewModel.applyRefineEdgePro(
             )
             val layers = engine.getLayers()
             val bounds = engine.getSelectionBounds()
-            _uiState.update { it.copy(docInfo = info, layers = layers, selectionBounds = bounds, isBusy = false) }
+            layerBoundsDirty.set(true)
+            _uiState.update {
+                it.copy(
+                    docInfo = info,
+                    layers = layers,
+                    allLayerBounds = emptyList(),
+                    selectionBounds = bounds,
+                    isBusy = false
+                )
+            }
             NativeSurfaceBridge.nativeRenderFrame()
             showStatus("Kenar İnceltme uygulandı", 1800L)
             viewModelScope.launch(Dispatchers.Main) { onSuccess() }

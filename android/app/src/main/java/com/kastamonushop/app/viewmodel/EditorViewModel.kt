@@ -44,6 +44,7 @@ class EditorViewModel : ViewModel() {
 
     @InternalEditorVmApi internal val paintExecutor = Executors.newSingleThreadExecutor()
     @InternalEditorVmApi internal val auxExecutor = Executors.newSingleThreadExecutor()
+    @InternalEditorVmApi internal val layerBoundsDirty = AtomicBoolean(true)
 
     @InternalEditorVmApi internal var lastLiveRenderMs = 0L
 
@@ -482,6 +483,9 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    @InternalEditorVmApi internal fun executeAux(task: () -> Unit): Boolean =
+        if (auxExecutor.isShutdown) false else try { auxExecutor.execute(task); true } catch (_: java.util.concurrent.RejectedExecutionException) { false }
+
     override fun onCleared() {
         super.onCleared()
         prewarmProxyJob?.cancel()
@@ -515,17 +519,19 @@ class EditorViewModel : ViewModel() {
         invalidateFilterThumbs: Boolean = true
     ) {
         if (invalidateFilterThumbs) {
+            layerBoundsDirty.set(true)
             invalidateFilterThumbCache()
         }
         if (!force && !layersDrawerOpen) return
         if (!thumbRefreshScheduled.compareAndSet(false, true)) return
-        auxExecutor.execute {
+        val queued = executeAux {
             try {
                 runCatching {
                     val layers = engine.getLayers()
                     val out = LinkedHashMap<ULong, ImageBitmap>(layers.size)
                     for (layer in layers) {
-                        val thumb = runCatching { engine.getLayerThumbnail(layer.id, 88u) }.getOrNull() ?: continue
+                        val thumb = runCatching { engine.getLayerThumbnail(layer.id, 88u) }
+                            .onFailure { android.util.Log.w("EditorViewModel", "getLayerThumbnail failed", it) }.getOrNull() ?: continue
                         val w = thumb.width.toInt()
                         val h = thumb.height.toInt()
                         if (w > 0 && h > 0 && thumb.rgba.size >= w * h * 4) {
@@ -535,11 +541,10 @@ class EditorViewModel : ViewModel() {
                         }
                     }
                     _layerThumbnails.value = out
-                }
-            } finally {
-                thumbRefreshScheduled.set(false)
-            }
+                }.onFailure { android.util.Log.w("EditorViewModel", "refreshLayerThumbnails failed", it) }
+            } finally { thumbRefreshScheduled.set(false) }
         }
+        if (!queued) thumbRefreshScheduled.set(false)
     }
 
     fun setTool(tool: ActiveTool) {

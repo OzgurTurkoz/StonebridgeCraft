@@ -43,7 +43,7 @@ internal fun EditorViewModel.schedulePrewarmProxyCache() {
     prewarmProxyJob = viewModelScope.launch(Dispatchers.Default) {
         delay(200L)
         ensureActive()
-        auxExecutor.execute {
+        executeAux {
             if (!isActive) return@execute
             runCatching { engine.prewarmProxyCache() }
                 .onFailure { err ->

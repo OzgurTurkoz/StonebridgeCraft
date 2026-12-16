@@ -519,9 +519,21 @@ fun EditorViewModel.transformActiveLayerXY(
                 val newActiveId = layers.firstOrNull { it.isActive }?.id
                 _activeLayerPreview.value = null
                 NativeSurfaceBridge.nativeRenderFrame()
-                val bounds = runCatching { engine.getAllLayerBounds() }.getOrElse { _uiState.value.allLayerBounds }
-                _uiState.update {
-                    it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false)
+                val bounds = runCatching { engine.getAllLayerBounds() }
+                    .onFailure { err ->
+                        android.util.Log.w("EditorLayerActions", "getAllLayerBounds after transform failed", err)
+                    }
+                    .getOrNull()
+                if (bounds != null) {
+                    _uiState.update {
+                        it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false)
+                    }
+                    layerBoundsDirty.set(false)
+                } else {
+                    layerBoundsDirty.set(true)
+                    _uiState.update {
+                        it.copy(docInfo = info, layers = layers, isBusy = false)
+                    }
                 }
                 refreshLayerThumbnails(force = false)
                 showStatus("Katman taşındı / boyutlandırıldı", 1800L)
@@ -2145,7 +2157,11 @@ fun EditorViewModel.hitTestAndSelectLayer(docX: Float, docY: Float, onResult: (L
                     android.util.Log.w("EditorLayerActions", "getLayers failed", err)
                 }
                 .getOrNull()
-            val cachedEntry = _uiState.value.allLayerBounds.firstOrNull { it.layerId == hitId }
+            val cachedEntry = if (!layerBoundsDirty.get()) {
+                _uiState.value.allLayerBounds.firstOrNull { it.layerId == hitId }
+            } else {
+                null
+            }
             val entry = if (cachedEntry != null) {
                 if (layers != null) {
                     _uiState.update { it.copy(layers = layers) }
@@ -2156,14 +2172,22 @@ fun EditorViewModel.hitTestAndSelectLayer(docX: Float, docY: Float, onResult: (L
                     .onFailure { err ->
                         android.util.Log.w("EditorLayerActions", "getAllLayerBounds failed", err)
                     }
-                    .getOrDefault(emptyList())
-                _uiState.update {
-                    it.copy(
-                        layers = layers ?: it.layers,
-                        allLayerBounds = bounds
-                    )
+                    .getOrNull()
+                if (bounds != null) {
+                    _uiState.update {
+                        it.copy(
+                            layers = layers ?: it.layers,
+                            allLayerBounds = bounds
+                        )
+                    }
+                    layerBoundsDirty.set(false)
+                    bounds.firstOrNull { it.layerId == hitId }
+                } else {
+                    if (layers != null) {
+                        _uiState.update { it.copy(layers = layers) }
+                    }
+                    null
                 }
-                bounds.firstOrNull { it.layerId == hitId }
             }
             viewModelScope.launch(Dispatchers.Main) { onResult(entry) }
         } else {
