@@ -819,7 +819,7 @@ pub(crate) fn can_use_fast_raster_overview(doc: &Document) -> bool {
         );
         is_rgba_raster
             && layer.blend == photocraft_doc::BlendMode::Normal
-            && !layer.effects.enabled
+            && !(layer.effects.enabled && !layer.effects.items.is_empty())
             && !layer.clipped
             && (layer.mask.is_none() || layer.mask.as_ref().is_some_and(|m| !m.enabled))
             && layer.fill_opacity >= 0.999
@@ -1328,9 +1328,12 @@ mod v2999_renderer_tests {
         assert_eq!(buf.len(), 64 * 64 * 4);
         assert!(buf.iter().any(|&v| v > 0), "fallback render_bands must produce non-zero pixels");
 
-        // Also verify effects.enabled forces fallback
+        // Also verify clipped / reduced fill_opacity force fallback
         doc.layers[0].blend = BlendMode::Normal;
-        doc.layers[0].effects.enabled = true;
-        assert!(!super::can_use_fast_raster_overview(&doc), "effects.enabled must fall back to render_bands");
+        doc.layers[0].clipped = true;
+        assert!(!super::can_use_fast_raster_overview(&doc), "clipped layer must fall back to render_bands");
+        doc.layers[0].clipped = false;
+        doc.layers[0].fill_opacity = 0.5;
+        assert!(!super::can_use_fast_raster_overview(&doc), "fill_opacity < 0.999 must fall back to render_bands");
     }
 }
