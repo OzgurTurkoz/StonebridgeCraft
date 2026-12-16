@@ -1447,21 +1447,18 @@ mod v2999_renderer_tests {
         use photocraft_geom::{Affine, Rect, Size};
         use photocraft_raster::Surface;
 
-        let fmt = PixelFormat::rgba(SampleType::U8);
+        let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
         let mut doc = Document::new("SmartFast", Size::new(64, 64), ColorMode::Rgb, SampleType::U8);
 
         let mut base = Surface::new(fmt);
-        let mut white = vec![0u8; 64 * 64 * 4];
-        for px in white.chunks_exact_mut(4) {
-            px.copy_from_slice(&[255, 255, 255, 255]);
-        }
+        let white = vec![1.0f32; 64 * 64 * 4];
         base.write_region(Rect::new(0, 0, 64, 64), &white);
         doc.layers.push(Layer::new("Base", LayerContent::Raster(base)));
 
         let mut smart_surf = Surface::new(fmt);
-        let mut blue = vec![0u8; 32 * 32 * 4];
+        let mut blue = vec![0.0f32; 32 * 32 * 4];
         for px in blue.chunks_exact_mut(4) {
-            px.copy_from_slice(&[20, 80, 220, 255]);
+            px.copy_from_slice(&[20.0 / 255.0, 80.0 / 255.0, 220.0 / 255.0, 1.0]);
         }
         smart_surf.write_region(Rect::new(16, 16, 48, 48), &blue);
         let sm = SmartObject::new(

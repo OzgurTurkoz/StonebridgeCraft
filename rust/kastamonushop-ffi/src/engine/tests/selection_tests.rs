@@ -658,7 +658,14 @@ fn test_v410_clear_and_fill_selection_preserve_selection_and_single_undo() {
 
 #[test]
 fn test_v412_pure_translation_uses_lossless_translate_and_single_undo() {
-    let eng = PhotoCraftEngine::new();
+    let eng = KastamonuEngine::new();
+    let sample_rgba = |eng: &KastamonuEngine, x: usize, y: usize| -> [f32; 4] {
+        let g = eng.core.lock();
+        let ds = g.session.active().expect("active doc");
+        let flat = photocraft_compose::flatten(ds.doc().as_ref());
+        let w = flat.rect.width() as usize;
+        flat.px[y * w + x]
+    };
     eng.new_document("V412Translate".into(), 128, 128).unwrap();
     eng.add_layer("Patch".into()).unwrap();
     eng.select_rect(20, 20, 20, 20, false, "replace".into())
