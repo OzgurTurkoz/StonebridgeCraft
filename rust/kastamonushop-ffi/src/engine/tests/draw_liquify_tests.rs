@@ -2023,3 +2023,119 @@ fn test_v341_perspective_warp_all_layers_wysiwyg_and_single_undo() {
     assert_eq!(read_layer(lid0), orig0, "single undo must restore bottom layer");
     assert_eq!(read_layer(lid1), orig1, "single undo must restore top layer");
 }
+
+#[test]
+fn test_v415_puppet_warp_with_mesh_single_pass_sync_single_and_all_layers() {
+    let eng = test_engine();
+    eng.new_document("V415PuppetSync".into(), 128, 128).unwrap();
+
+    let layers1 = eng.add_layer("L1".into()).unwrap();
+    let l1_id = layers1.iter().find(|l| l.name == "L1").expect("L1").id;
+    eng.select_rect(16, 16, 48, 48, false, "replace".into())
+        .unwrap();
+    eng.fill_selection_pixels("#FF0000".into()).unwrap();
+
+    let layers2 = eng.add_layer("L2".into()).unwrap();
+    let l2_id = layers2.iter().find(|l| l.name == "L2").expect("L2").id;
+    eng.select_rect(32, 32, 64, 64, false, "replace".into())
+        .unwrap();
+    eng.fill_selection_pixels("#00AAFF".into()).unwrap();
+    eng.select_deselect().unwrap();
+    eng.select_layer(l2_id).unwrap();
+    let _ = l1_id;
+
+    let mean_x = |segs: &[f32]| -> f64 {
+        let mut sum = 0.0f64;
+        let mut cnt = 0usize;
+        for chunk in segs.chunks_exact(4) {
+            sum += chunk[0] as f64 + chunk[2] as f64;
+            cnt += 2;
+        }
+        sum / (cnt.max(1) as f64)
+    };
+
+    for all_layers in [false, true] {
+        eng.set_effect_target_all_layers(all_layers).unwrap();
+        let rest_pins = vec![
+            PuppetPinPoint {
+                src_x: 40.0,
+                src_y: 48.0,
+                dst_x: 40.0,
+                dst_y: 48.0,
+                rotate_deg: None,
+                depth: 0,
+            },
+            PuppetPinPoint {
+                src_x: 80.0,
+                src_y: 72.0,
+                dst_x: 80.0,
+                dst_y: 72.0,
+                rotate_deg: None,
+                depth: 0,
+            },
+        ];
+        let segs_rest = eng
+            .update_proxy_puppet_warp_with_mesh(
+                rest_pins,
+                "normal".into(),
+                "normal".into(),
+                2.0,
+                true,
+            )
+            .unwrap();
+        assert!(!segs_rest.is_empty(), "rest mesh segments must not be empty (all_layers={all_layers})");
+        assert_eq!(segs_rest.len() % 4, 0, "segments length must be multiple of 4");
+        assert!(segs_rest.iter().all(|v| v.is_finite()), "all rest mesh values must be finite");
+        let proxy_before = {
+            let g = eng.core.lock();
+            let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+            photocraft_compose::flatten(pdoc.as_ref()).px
+        };
+
+        let moved_pins = vec![
+            PuppetPinPoint {
+                src_x: 40.0,
+                src_y: 48.0,
+                dst_x: 40.0,
+                dst_y: 48.0,
+                rotate_deg: None,
+                depth: 0,
+            },
+            PuppetPinPoint {
+                src_x: 80.0,
+                src_y: 72.0,
+                dst_x: 104.0,
+                dst_y: 72.0,
+                rotate_deg: None,
+                depth: 0,
+            },
+        ];
+        let segs_moved = eng
+            .update_proxy_puppet_warp_with_mesh(
+                moved_pins,
+                "normal".into(),
+                "normal".into(),
+                2.0,
+                true,
+            )
+            .unwrap();
+        assert!(!segs_moved.is_empty(), "deformed mesh segments must not be empty");
+        assert_eq!(segs_moved.len() % 4, 0);
+        assert!(segs_moved.iter().all(|v| v.is_finite()));
+        assert!(
+            mean_x(&segs_moved) > mean_x(&segs_rest) + 1.0,
+            "dragging pin +24px right must shift mesh mean X positively (all_layers={all_layers}): rest={} moved={}",
+            mean_x(&segs_rest),
+            mean_x(&segs_moved)
+        );
+        let proxy_after = {
+            let g = eng.core.lock();
+            let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+            photocraft_compose::flatten(pdoc.as_ref()).px
+        };
+        assert_ne!(
+            proxy_before, proxy_after,
+            "proxy pixels must deform in the same pass as mesh segments (all_layers={all_layers})"
+        );
+    }
+}

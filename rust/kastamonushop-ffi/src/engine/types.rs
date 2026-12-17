@@ -410,6 +410,8 @@ pub(super) struct ProxyPreviewSession {
     pub(super) tilt_blur_cache: Option<(usize, Vec<[f32; 4]>)>,
     pub(super) clarity_blur_cache: Option<(usize, Vec<[f32; 4]>)>,
     pub(super) fs_blur_cache: Option<(usize, Vec<[f32; 4]>)>,
+    pub(super) mesh_warp_base_cache: Option<(Option<LayerId>, bool, photocraft_raster::Surface)>,
+    pub(super) puppet_mesh_segments: Vec<f32>,
 }
 
 pub(super) struct ActiveLiquifySession {

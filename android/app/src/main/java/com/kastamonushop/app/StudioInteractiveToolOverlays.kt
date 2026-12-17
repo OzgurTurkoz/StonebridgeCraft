@@ -37,7 +37,7 @@ import com.kastamonushop.app.viewmodel.ActiveTool
 import com.kastamonushop.app.viewmodel.EditorUiState
 import com.kastamonushop.app.viewmodel.EditorViewModel
 import com.kastamonushop.app.viewmodel.applySymmetryPro
-import com.kastamonushop.app.viewmodel.fetchPuppetMeshSegments
+import com.kastamonushop.app.viewmodel.updateProxyMeshWarpPro
 import com.kastamonushop.app.viewmodel.liquifyLassoMask
 import com.kastamonushop.app.viewmodel.onLiquifyEnd
 import com.kastamonushop.app.viewmodel.onLiquifyMove
@@ -152,6 +152,7 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                         val copy = s.meshWarpPoints.toMutableList()
                         copy[idx] = nx to ny
                         s.meshWarpPoints = copy
+                        vm.updateProxyMeshWarpPro(s.meshWarpRect, s.meshWarpCols, s.meshWarpRows, copy, s.meshWarpInterp)
                     }
                 }
             )
@@ -934,6 +935,7 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
             }
         }
         if (s.activePanel == BottomPanel.PUPPET_WARP_EDIT) {
+            val puppetMeshSegments by vm.puppetMeshSegments.collectAsState()
             PuppetWarpCanvasOverlay(
                 canvasViewRef = s.canvasViewRef,
                 cameraTick = s.cameraTick,
@@ -942,7 +944,7 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                 pins = s.puppetPins,
                 selectedIdx = s.puppetSelectedIdx,
                 showMesh = s.puppetShowMesh,
-                meshSegments = s.puppetMeshSegments,
+                meshSegments = puppetMeshSegments,
                 handPanEnabled = s.singleFingerPanMode,
                 onSelectPin = { s.puppetSelectedIdx = it },
                 onPushUndo = { snapshot ->
@@ -963,7 +965,11 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                         val next = s.puppetPins.toMutableList().apply { removeAt(idx) }
                         s.puppetPins = next
                         s.puppetSelectedIdx = if (next.isEmpty()) -1 else (idx.coerceAtMost(next.lastIndex))
-                        if (next.isEmpty()) vm.resetProxyPreview() else vm.updateProxyPuppetWarp(next, s.puppetMode, s.puppetDensity, s.puppetExpansion)
+                        if (next.isEmpty() && !s.puppetShowMesh) {
+                            vm.resetProxyPreview()
+                        } else {
+                            vm.updateProxyPuppetWarp(next, s.puppetMode, s.puppetDensity, s.puppetExpansion, includeMesh = s.puppetShowMesh)
+                        }
                     }
                 },
                 onMovePin = { idx, nx, ny ->
@@ -972,13 +978,16 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                         val old = updated[idx]
                         updated[idx] = PuppetPinPoint(old.srcX, old.srcY, nx, ny, old.rotateDeg, old.depth)
                         s.puppetPins = updated
-                        vm.updateProxyPuppetWarp(updated, s.puppetMode, s.puppetDensity, s.puppetExpansion)
-                        if (s.puppetShowMesh) vm.fetchPuppetMeshSegments(updated, s.puppetMode, s.puppetDensity, s.puppetExpansion) { s.puppetMeshSegments = it }
+                        vm.updateProxyPuppetWarp(updated, s.puppetMode, s.puppetDensity, s.puppetExpansion, includeMesh = s.puppetShowMesh)
                     }
                 },
                 onRestorePins = { prev ->
                     s.puppetPins = prev
-                    if (prev.isEmpty()) vm.resetProxyPreview() else vm.updateProxyPuppetWarp(prev, s.puppetMode, s.puppetDensity, s.puppetExpansion)
+                    if (prev.isEmpty() && !s.puppetShowMesh) {
+                        vm.resetProxyPreview()
+                    } else {
+                        vm.updateProxyPuppetWarp(prev, s.puppetMode, s.puppetDensity, s.puppetExpansion, includeMesh = s.puppetShowMesh)
+                    }
                 },
                 onPinchPan = { dPanX, dPanY, zoomScale, cx, cy, dRotRad ->
                     s.canvasViewRef?.applyExternalPinchPan(zoomScale, dPanX, dPanY, cx, cy, dRotRad)

@@ -187,7 +187,8 @@ class EditorViewModel : ViewModel() {
             val warpHDist: Float,
             val warpVDist: Float
         ) : ProxyJob()
-        data class PuppetWarp(val pins: List<PuppetPinPoint>, val mode: String, val density: String, val expansion: Float) : ProxyJob()
+        data class PuppetWarp(val pins: List<PuppetPinPoint>, val mode: String, val density: String, val expansion: Float, val includeMesh: Boolean = false) : ProxyJob()
+        data class MeshWarp(val rect: List<Float>, val cols: Int, val rows: Int, val points: List<Float>) : ProxyJob()
         data class BlendIf(val thisBlack: Int, val thisWhite: Int, val underBlack: Int, val underWhite: Int, val feather: Int) : ProxyJob()
         data class CameraRawJson(val paramsJson: String) : ProxyJob()
         data class LensCorrection(
@@ -333,6 +334,8 @@ class EditorViewModel : ViewModel() {
     val activeLayerPreview: StateFlow<Pair<SelectionBounds, ImageBitmap?>?> = _activeLayerPreview.asStateFlow()
 
     @InternalEditorVmApi internal val _liveTextPreviewBitmap = MutableStateFlow<ImageBitmap?>(null)
+    @InternalEditorVmApi internal val _puppetMeshSegments = MutableStateFlow<List<Float>>(emptyList())
+    val puppetMeshSegments: StateFlow<List<Float>> = _puppetMeshSegments.asStateFlow()
 
     val liveTextPreviewBitmap: StateFlow<ImageBitmap?> = _liveTextPreviewBitmap.asStateFlow()
 
@@ -635,7 +638,11 @@ class EditorViewModel : ViewModel() {
                         job.caps, job.hScale, job.vScale, job.tracking, job.lineHeight, job.vertical,
                         job.warpStyle, job.warpBend, job.warpHDist, job.warpVDist
                     )
-                    is ProxyJob.PuppetWarp -> engine.updateProxyPuppetWarp(job.pins, job.mode, job.density, job.expansion)
+                    is ProxyJob.PuppetWarp -> {
+                        val segs = engine.updateProxyPuppetWarpWithMesh(job.pins, job.mode, job.density, job.expansion, job.includeMesh)
+                        if (job.includeMesh) _puppetMeshSegments.value = segs
+                    }
+                    is ProxyJob.MeshWarp -> engine.updateProxyMeshWarpFast(job.rect, job.cols.toUInt(), job.rows.toUInt(), job.points)
                     is ProxyJob.BlendIf -> engine.updateProxyBlendIf(
                         job.thisBlack.coerceIn(0, 255).toUByte(),
                         job.thisWhite.coerceIn(0, 255).toUByte(),
@@ -778,6 +785,7 @@ class EditorViewModel : ViewModel() {
         invalidateProxyQueue()
         histogramRefreshPending.set(false)
         _liveTextPreviewBitmap.value = null
+        _puppetMeshSegments.value = emptyList()
         _uiState.update { it.copy(liveTextBoundsDoc = null) }
         paintExecutor.execute {
             runCatching {

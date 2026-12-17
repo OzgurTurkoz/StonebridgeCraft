@@ -7,8 +7,8 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerBoundsEntry, LayerSummary, LayerThumbnail, SelectionBounds, StrokeSample};
-use super::helpers::{collapse_history_since, commit_generated_doc_into_active, exact_layer_bounds_locked, find_primary_photo_raster_layer, history_past_len, render_layer_thumbnail_from_region, rollback_history_to, safe_clamp_f32, safe_f32};
-use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, prepare_proxy_session_for_target, sync_layer_props_to_active_previews_locked};
+use super::helpers::{collapse_history_since, commit_generated_doc_into_active, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, render_layer_thumbnail_from_region, rollback_history_to, safe_clamp_f32, safe_f32};
+use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, prepare_proxy_session_for_target, sync_layer_props_to_active_previews_locked, write_proxy_target_surface};
 
 pub(super) fn apply_radial_array_on_session(
     session: &mut Session,
@@ -586,6 +586,205 @@ impl KastamonuEngine {
             execute_filter_cmd_with_target(&mut fresh, all_layers, "edit.transform.warp", params, None)?;
             proxy.session = fresh;
         }
+        guard.mark_full_dirty();
+        Ok(())
+    }
+
+    pub fn update_proxy_mesh_warp_fast(
+        &self,
+        rect: Vec<f32>,
+        cols: u32,
+        rows: u32,
+        points: Vec<f32>,
+    ) -> Result<(), EngineError> {
+        let cols_usize = cols as usize;
+        let rows_usize = rows as usize;
+        if rect.len() != 4 || cols_usize < 2 || rows_usize < 2 {
+            return Err(EngineError::CommandFailed {
+                detail: "Geçersiz kafes bükme boyutları".into(),
+            });
+        }
+        let expected_len = cols_usize.saturating_mul(rows_usize).saturating_mul(2);
+        if points.len() != expected_len {
+            return Err(EngineError::CommandFailed {
+                detail: "Kafes nokta sayısı ızgara boyutuyla uyuşmuyor".into(),
+            });
+        }
+        if !rect.iter().all(|v| v.is_finite()) || !points.iter().all(|v| v.is_finite()) {
+            return Err(EngineError::CommandFailed {
+                detail: "Kafes bükme koordinatları geçersiz (NaN/Inf)".into(),
+            });
+        }
+
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
+
+        let Some(proxy) = guard.proxy_preview.as_mut() else {
+            return Ok(());
+        };
+        let scale = proxy.scale as f64;
+        let scaled_rect_f = [
+            rect[0] as f64 * scale,
+            rect[1] as f64 * scale,
+            rect[2] as f64 * scale,
+            rect[3] as f64 * scale,
+        ];
+        if (scaled_rect_f[2] - scaled_rect_f[0]).abs() < 1.0
+            || (scaled_rect_f[3] - scaled_rect_f[1]).abs() < 1.0
+        {
+            return Err(EngineError::CommandFailed {
+                detail: "Kafes bükme alanı çok küçük".into(),
+            });
+        }
+        let scaled_rect = Rect::new(
+            scaled_rect_f[0].floor() as i32,
+            scaled_rect_f[1].floor() as i32,
+            scaled_rect_f[2].ceil() as i32,
+            scaled_rect_f[3].ceil() as i32,
+        );
+
+        let patch_c = (cols_usize - 1).max(1);
+        let patch_r = (rows_usize - 1).max(1);
+        let bw = 3 * patch_c + 1;
+        let bh = 3 * patch_r + 1;
+        let us: Vec<f64> = (0..=patch_c)
+            .map(|i| i as f64 / patch_c as f64)
+            .collect();
+        let vs: Vec<f64> = (0..=patch_r)
+            .map(|i| i as f64 / patch_r as f64)
+            .collect();
+        let mut bez_pts = vec![[0.0f64; 2]; bw * bh];
+        for r in 0..bh {
+            let cell_r = (r / 3).min(patch_r - 1);
+            let tr = (r - cell_r * 3) as f64 / 3.0;
+            for c in 0..bw {
+                let cell_c = (c / 3).min(patch_c - 1);
+                let tc = (c - cell_c * 3) as f64 / 3.0;
+                let idx00 = (cell_r * cols_usize + cell_c) * 2;
+                let idx10 = (cell_r * cols_usize + cell_c + 1) * 2;
+                let idx01 = ((cell_r + 1) * cols_usize + cell_c) * 2;
+                let idx11 = ((cell_r + 1) * cols_usize + cell_c + 1) * 2;
+                let p00 = [points[idx00] as f64 * scale, points[idx00 + 1] as f64 * scale];
+                let p10 = [points[idx10] as f64 * scale, points[idx10 + 1] as f64 * scale];
+                let p01 = [points[idx01] as f64 * scale, points[idx01 + 1] as f64 * scale];
+                let p11 = [points[idx11] as f64 * scale, points[idx11 + 1] as f64 * scale];
+                let top_x = p00[0] + (p10[0] - p00[0]) * tc;
+                let top_y = p00[1] + (p10[1] - p00[1]) * tc;
+                let bot_x = p01[0] + (p11[0] - p01[0]) * tc;
+                let bot_y = p01[1] + (p11[1] - p01[1]) * tc;
+                bez_pts[r * bw + c] = [
+                    top_x + (bot_x - top_x) * tr,
+                    top_y + (bot_y - top_y) * tr,
+                ];
+            }
+        }
+        let warp = photocraft_geom::warp::Warp::custom(
+            photocraft_geom::warp::BezierMesh {
+                us,
+                vs,
+                points: bez_pts,
+            },
+            scaled_rect_f,
+        );
+
+        let cache_hit = proxy
+            .mesh_warp_base_cache
+            .as_ref()
+            .is_some_and(|(cached_id, cached_all, _)| *cached_id == active_id && *cached_all == all_layers);
+        if !cache_hit {
+            let baked = if all_layers {
+                flatten_to_surface(&proxy.base_doc)
+            } else {
+                let ps = prepare_proxy_session_for_target(proxy, active_id, false, false);
+                let ds = ps.active().ok_or(EngineError::NoActiveDocument)?;
+                let tid = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
+                    detail: "Kafes bükme için aktif katman bulunamadı".into(),
+                })?;
+                let layer = ds.doc().layer(tid).ok_or_else(|| EngineError::CommandFailed {
+                    detail: "Kafes bükme hedef katmanı bulunamadı".into(),
+                })?;
+                match &layer.content {
+                    LayerContent::Raster(s) => s.clone(),
+                    _ => {
+                        return Err(EngineError::CommandFailed {
+                            detail: "Kafes bükme hedef katmanı raster yüzey içermiyor".into(),
+                        });
+                    }
+                }
+            };
+            proxy.mesh_warp_base_cache = Some((active_id, all_layers, baked));
+        }
+
+        let base_surf = proxy
+            .mesh_warp_base_cache
+            .as_ref()
+            .map(|(_, _, s)| s.clone())
+            .ok_or_else(|| EngineError::CommandFailed {
+                detail: "Kafes bükme önizleme önbelleği hazırlanamadı".into(),
+            })?;
+
+        let map = |x: f64, y: f64| warp.map(x, y);
+        let warped = photocraft_algo::warp::warp_mesh_surface_with(
+            &base_surf,
+            scaled_rect,
+            &map,
+            photocraft_algo::warp::Fold::IN_PLACE,
+            photocraft_algo::transform::Interp::Bilinear,
+            &photocraft_raster::Interrupt::NONE,
+        )
+        .ok_or_else(|| EngineError::CommandFailed {
+            detail: "Kafes bükme hesaplaması iptal edildi".into(),
+        })?;
+
+        let base_cb = base_surf.content_bounds();
+        let final_surf = if base_cb.is_empty()
+            || (base_cb.x0 >= scaled_rect.x0
+                && base_cb.y0 >= scaled_rect.y0
+                && base_cb.x1 <= scaled_rect.x1
+                && base_cb.y1 <= scaled_rect.y1)
+        {
+            warped
+        } else {
+            let fmt = base_surf.format();
+            let mut rest = if fmt.alpha {
+                base_surf.clone()
+            } else {
+                base_surf.convert(PixelFormat::new(fmt.mode, fmt.sample, true))
+            };
+            rest.fill_rect(scaled_rect, &[0.0, 0.0, 0.0, 0.0]);
+            let wb = warped.content_bounds();
+            if !wb.is_empty() {
+                let w = wb.width() as usize;
+                let h = wb.height() as usize;
+                let mut dst_px = vec![[0.0f32; 4]; w * h];
+                let mut src_px = vec![[0.0f32; 4]; w * h];
+                rest.read_rgba_into(wb, &mut dst_px);
+                warped.read_rgba_into(wb, &mut src_px);
+                let mut out_flat = Vec::with_capacity(w * h * 4);
+                for (d, s) in dst_px.iter().zip(src_px.iter()) {
+                    let sa = s[3].clamp(0.0, 1.0);
+                    let da = d[3].clamp(0.0, 1.0);
+                    let out_a = sa + da * (1.0 - sa);
+                    if out_a > 1e-6 {
+                        let inv = 1.0 / out_a;
+                        out_flat.push((s[0] * sa + d[0] * da * (1.0 - sa)) * inv);
+                        out_flat.push((s[1] * sa + d[1] * da * (1.0 - sa)) * inv);
+                        out_flat.push((s[2] * sa + d[2] * da * (1.0 - sa)) * inv);
+                        out_flat.push(out_a);
+                    } else {
+                        out_flat.extend_from_slice(&[0.0, 0.0, 0.0, 0.0]);
+                    }
+                }
+                rest.write_region(wb, &out_flat);
+            }
+            rest.prune();
+            rest
+        };
+
+        write_proxy_target_surface(proxy, active_id, all_layers, final_surf, "Mesh Warp Preview");
         guard.mark_full_dirty();
         Ok(())
     }

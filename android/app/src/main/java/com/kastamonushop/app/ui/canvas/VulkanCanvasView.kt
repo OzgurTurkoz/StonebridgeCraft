@@ -229,6 +229,30 @@ class VulkanCanvasView(
         return (px + cx + panX) to (py + cy + panY)
     }
 
+    fun fillDocSegmentsPath(segments: List<Float>, outPath: androidx.compose.ui.graphics.Path) {
+        outPath.reset()
+        val limit = segments.size - 3
+        if (limit <= 0) return
+        val (docW, docH) = getDocSize()
+        val halfDocW = docW * 0.5f
+        val halfDocH = docH * 0.5f
+        val cx = width * 0.5f + panX
+        val cy = height * 0.5f + panY
+        val z = zoom
+        val c = cos(rotationRad) * z
+        val s = sin(rotationRad) * z
+        var i = 0
+        while (i < limit) {
+            val rx0 = segments[i] - halfDocW
+            val ry0 = segments[i + 1] - halfDocH
+            val rx1 = segments[i + 2] - halfDocW
+            val ry1 = segments[i + 3] - halfDocH
+            outPath.moveTo(rx0 * c - ry0 * s + cx, rx0 * s + ry0 * c + cy)
+            outPath.lineTo(rx1 * c - ry1 * s + cx, rx1 * s + ry1 * c + cy)
+            i += 4
+        }
+    }
+
     fun screenToDoc(sx: Float, sy: Float): Pair<Float, Float> {
         val (docW, docH) = getDocSize()
         val cx = width * 0.5f

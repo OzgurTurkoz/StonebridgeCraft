@@ -480,16 +480,15 @@ fun EditorViewModel.updateProxyMeshWarpPro(
     cols: Int,
     rows: Int,
     points: List<Pair<Float, Float>>,
-    interpolation: String
+    @Suppress("UNUSED_PARAMETER") interpolation: String
 ) {
     if (rect.size != 4 || points.size != cols * rows) return
-    val jsonStr = buildMeshWarpJson(rect, cols, rows, points, interpolation)
-    launchLatestProxy(24L) {
-        runCatching {
-            engine.updateProxyMeshWarpPro(jsonStr)
-            NativeSurfaceBridge.nativeRenderFrame()
-        }
+    val flat = ArrayList<Float>(points.size * 2)
+    for (p in points) {
+        flat.add(p.first)
+        flat.add(p.second)
     }
+    enqueueProxyJob(EditorViewModel.ProxyJob.MeshWarp(rect, cols, rows, flat))
 }
 
 fun EditorViewModel.applyMeshWarpPro(

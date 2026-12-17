@@ -87,7 +87,6 @@ import com.kastamonushop.app.viewmodel.exportDocumentToUri
 import com.kastamonushop.app.viewmodel.exportLayerToUri
 import com.kastamonushop.app.viewmodel.exportPatternPatToUri
 import com.kastamonushop.app.viewmodel.exportSwatchesToUri
-import com.kastamonushop.app.viewmodel.fetchPuppetMeshSegments
 import com.kastamonushop.app.viewmodel.finishLiveStroke
 import com.kastamonushop.app.viewmodel.hideLoupe
 import com.kastamonushop.app.viewmodel.hitTestAndSelectLayer
@@ -366,13 +365,8 @@ fun StonebridgeStudioScreen(
                 }
             }
             BottomPanel.PUPPET_WARP_EDIT -> {
-                if (s.puppetPins.isNotEmpty()) {
-                    vm.updateProxyPuppetWarp(s.puppetPins, s.puppetMode, s.puppetDensity, s.puppetExpansion)
-                }
-                if (s.puppetShowMesh) {
-                    vm.fetchPuppetMeshSegments(s.puppetPins, s.puppetMode, s.puppetDensity, s.puppetExpansion) {
-                        s.puppetMeshSegments = it
-                    }
+                if (s.puppetPins.isNotEmpty() || s.puppetShowMesh) {
+                    vm.updateProxyPuppetWarp(s.puppetPins, s.puppetMode, s.puppetDensity, s.puppetExpansion, includeMesh = s.puppetShowMesh)
                 }
             }
             BottomPanel.COLOR_BAL_LIVE,
@@ -1006,8 +1000,7 @@ fun StonebridgeStudioScreen(
                             s.puppetUndoStack = s.puppetUndoStack.dropLast(1)
                             s.puppetPins = prev
                             s.puppetSelectedIdx = s.puppetSelectedIdx.coerceIn(-1, prev.lastIndex)
-                            if (prev.isEmpty()) vm.resetProxyPreview() else vm.updateProxyPuppetWarp(prev, s.puppetMode, s.puppetDensity, s.puppetExpansion)
-                            if (s.puppetShowMesh) vm.fetchPuppetMeshSegments(prev, s.puppetMode, s.puppetDensity, s.puppetExpansion) { s.puppetMeshSegments = it }
+                            if (prev.isEmpty() && !s.puppetShowMesh) vm.resetProxyPreview() else vm.updateProxyPuppetWarp(prev, s.puppetMode, s.puppetDensity, s.puppetExpansion, includeMesh = s.puppetShowMesh)
                         } else {
                             vm.undo()
                         }
@@ -1019,8 +1012,7 @@ fun StonebridgeStudioScreen(
                             s.puppetRedoStack = s.puppetRedoStack.dropLast(1)
                             s.puppetPins = next
                             s.puppetSelectedIdx = s.puppetSelectedIdx.coerceIn(-1, next.lastIndex)
-                            if (next.isEmpty()) vm.resetProxyPreview() else vm.updateProxyPuppetWarp(next, s.puppetMode, s.puppetDensity, s.puppetExpansion)
-                            if (s.puppetShowMesh) vm.fetchPuppetMeshSegments(next, s.puppetMode, s.puppetDensity, s.puppetExpansion) { s.puppetMeshSegments = it }
+                            if (next.isEmpty() && !s.puppetShowMesh) vm.resetProxyPreview() else vm.updateProxyPuppetWarp(next, s.puppetMode, s.puppetDensity, s.puppetExpansion, includeMesh = s.puppetShowMesh)
                         } else {
                             vm.redo()
                         }

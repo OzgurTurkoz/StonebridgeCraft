@@ -23,9 +23,10 @@ fun EditorViewModel.updateProxyPuppetWarp(
     pins: List<PuppetPinPoint>,
     mode: String,
     density: String = "normal",
-    expansion: Float = 2f
+    expansion: Float = 2f,
+    includeMesh: Boolean = false
 ) {
-    enqueueProxyJob(ProxyJob.PuppetWarp(pins, mode, density, expansion))
+    enqueueProxyJob(ProxyJob.PuppetWarp(pins, mode, density, expansion, includeMesh))
 }
 
 fun EditorViewModel.fetchPuppetMeshSegments(
@@ -33,14 +34,19 @@ fun EditorViewModel.fetchPuppetMeshSegments(
     mode: String,
     density: String,
     expansion: Float,
-    onResult: (List<Float>) -> Unit
+    onResult: ((List<Float>) -> Unit)? = null
 ) {
-    paintExecutor.execute {
+    launchLatestProxy(markDirty = false) {
         val segs = runCatching {
             engine.getPuppetMeshSegments(pins, mode, density, expansion)
+        }.onFailure { err ->
+            android.util.Log.w("EditorDrawRetouchActions", "getPuppetMeshSegments failed", err)
         }.getOrDefault(emptyList())
-        viewModelScope.launch(Dispatchers.Main) {
-            onResult(segs)
+        _puppetMeshSegments.value = segs
+        if (onResult != null) {
+            viewModelScope.launch(Dispatchers.Main) {
+                onResult(segs)
+            }
         }
     }
 }

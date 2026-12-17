@@ -1848,7 +1848,11 @@ internal object ToolRegistryV2 {
             vm.setTool(ActiveTool.NONE)
             val w = (state.docInfo?.width ?: 2048u).toFloat()
             val h = (state.docInfo?.height ?: 2048u).toFloat()
-            vm.loadActiveLayerBoundsAsync { bounds -> s.resetMeshWarpGrid(w, h, 4, 4, bounds) }
+            if (state.effectTargetAllLayers) {
+                s.resetMeshWarpGrid(w, h, 4, 4, null)
+            } else {
+                vm.loadActiveLayerBoundsAsync { bounds -> s.resetMeshWarpGrid(w, h, 4, 4, bounds) }
+            }
             s.activePanel = BottomPanel.MESH_WARP_PRO_EDIT
         },
         StudioToolSpec(

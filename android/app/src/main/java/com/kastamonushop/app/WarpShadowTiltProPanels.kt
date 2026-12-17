@@ -113,13 +113,33 @@ private fun MeshWarpProPanel(
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (s.meshWarpPoints.size != s.meshWarpCols * s.meshWarpRows) {
-            vm.loadActiveLayerBoundsAsync { bounds -> s.resetMeshWarpGrid(docW, docH, s.meshWarpCols, s.meshWarpRows, bounds) }
+    val activeLayerId = state.layers.firstOrNull { it.isActive }?.id
+    var lastTargetKey by remember { mutableStateOf(state.effectTargetAllLayers to activeLayerId) }
+
+    fun resetGridForCurrentTarget(cols: Int = s.meshWarpCols, rows: Int = s.meshWarpRows) {
+        if (state.effectTargetAllLayers) {
+            s.resetMeshWarpGrid(docW, docH, cols, rows, null)
+        } else {
+            vm.loadActiveLayerBoundsAsync { bounds -> s.resetMeshWarpGrid(docW, docH, cols, rows, bounds) }
         }
     }
 
-    LaunchedEffect(s.meshWarpPoints, s.meshWarpCols, s.meshWarpRows, s.meshWarpInterp) {
+    LaunchedEffect(Unit) {
+        if (s.meshWarpPoints.size != s.meshWarpCols * s.meshWarpRows) {
+            resetGridForCurrentTarget()
+        }
+    }
+
+    LaunchedEffect(state.effectTargetAllLayers, activeLayerId) {
+        val key = state.effectTargetAllLayers to activeLayerId
+        if (key != lastTargetKey) {
+            lastTargetKey = key
+            vm.resetProxyPreview()
+            resetGridForCurrentTarget()
+        }
+    }
+
+    LaunchedEffect(s.meshWarpCols, s.meshWarpRows, s.meshWarpRect) {
         if (s.meshWarpPoints.size == s.meshWarpCols * s.meshWarpRows && s.meshWarpRect.size == 4) {
             vm.updateProxyMeshWarpPro(
                 rect = s.meshWarpRect,
@@ -168,13 +188,13 @@ private fun MeshWarpProPanel(
             ).forEach { (c, r, lbl) ->
                 ProPill(
                     selected = s.meshWarpCols == c && s.meshWarpRows == r,
-                    onClick = { s.resetMeshWarpGrid(docW, docH, c, r) },
+                    onClick = { resetGridForCurrentTarget(c, r) },
                     label = { Text(lbl, fontSize = 10.5.sp) }
                 )
             }
             ProPill(
                 selected = false,
-                onClick = { vm.loadActiveLayerBoundsAsync { bounds -> s.resetMeshWarpGrid(docW, docH, s.meshWarpCols, s.meshWarpRows, bounds) } },
+                onClick = { resetGridForCurrentTarget() },
                 label = { Text("Ağı Sıfırla", fontSize = 10.5.sp) }
             )
         }

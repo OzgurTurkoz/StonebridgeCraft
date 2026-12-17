@@ -142,6 +142,7 @@ fun EditorViewModel.smartRemoveBackground() {
 
 fun EditorViewModel.resetProxyPreview() {
     dismissCompareOriginal()
+    _puppetMeshSegments.value = emptyList()
     val gen = invalidateProxyQueue()
     paintExecutor.execute {
         if (gen != proxyGeneration.get()) return@execute

@@ -26,12 +26,53 @@ pub(super) fn parse_liquify_tool(name: &str) -> LiquifyTool {
     }
 }
 
+fn extract_unique_mesh_segments(
+    verts: &[[f64; 2]],
+    tris: &[[usize; 3]],
+    inv_scale: f64,
+) -> Vec<f32> {
+    let mut seen = std::collections::HashSet::with_capacity(tris.len() * 2);
+    let mut out = Vec::with_capacity(tris.len() * 8);
+    for &[a, b, c] in tris {
+        for (u, v) in [(a, b), (b, c), (c, a)] {
+            let key = if u < v { (u, v) } else { (v, u) };
+            if seen.insert(key) {
+                if let (Some(p0), Some(p1)) = (verts.get(u), verts.get(v)) {
+                    let x0 = (p0[0] * inv_scale) as f32;
+                    let y0 = (p0[1] * inv_scale) as f32;
+                    let x1 = (p1[0] * inv_scale) as f32;
+                    let y1 = (p1[1] * inv_scale) as f32;
+                    if x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite() {
+                        out.push(x0);
+                        out.push(y0);
+                        out.push(x1);
+                        out.push(y1);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 pub(super) fn run_puppet_warp_all_layers_on_session(
     session: &mut Session,
     warp: &photocraft_algo::puppet::PuppetWarp,
     iterations: usize,
     interp: photocraft_algo::transform::Interp,
     history_label: Option<&str>,
+) -> Result<(), EngineError> {
+    run_puppet_warp_all_layers_with_mesh(session, warp, iterations, interp, history_label, None, 1.0)
+}
+
+fn run_puppet_warp_all_layers_with_mesh(
+    session: &mut Session,
+    warp: &photocraft_algo::puppet::PuppetWarp,
+    iterations: usize,
+    interp: photocraft_algo::transform::Interp,
+    history_label: Option<&str>,
+    out_mesh_segments: Option<&mut Vec<f32>>,
+    inv_scale: f64,
 ) -> Result<(), EngineError> {
     let prev_active = session.active().and_then(|ds| ds.active_layer());
     let (targets, union_bounds, doc_w, doc_h, doc_clone_opt) = {
@@ -140,6 +181,9 @@ pub(super) fn run_puppet_warp_all_layers_on_session(
         }
         (s_solver, s_def, s_ord)
     };
+    if let Some(out_segs) = out_mesh_segments {
+        *out_segs = extract_unique_mesh_segments(&deformed, &solver.mesh.tris, inv_scale);
+    }
     let before_past = history_past_len(session);
     for lid in targets {
         let needs_rasterize = session
@@ -259,88 +303,143 @@ impl KastamonuEngine {
         density: String,
         expansion: f32,
     ) -> Result<(), EngineError> {
+        self.update_proxy_puppet_warp_with_mesh(pins, mode, density, expansion, false)?;
+        Ok(())
+    }
+
+    pub fn update_proxy_puppet_warp_with_mesh(
+        &self,
+        pins: Vec<PuppetPinPoint>,
+        mode: String,
+        density: String,
+        expansion: f32,
+        include_mesh: bool,
+    ) -> Result<Vec<f32>, EngineError> {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
-            return Ok(());
+            return Ok(Vec::new());
         };
         let scale = proxy.scale as f64;
+        let inv_scale = if scale > 1e-5 { 1.0 / scale } else { 1.0 };
         let any_changed = pins.iter().any(|p| {
             (p.dst_x - p.src_x).hypot(p.dst_y - p.src_y) > 0.5
                 || p.rotate_deg.is_some_and(|r| r.abs() > 0.1)
         });
+        let warp = photocraft_algo::puppet::PuppetWarp {
+            pins: pins
+                .iter()
+                .map(|p| photocraft_algo::puppet::PuppetPin {
+                    src: [(p.src_x as f64) * scale, (p.src_y as f64) * scale],
+                    dst: [(p.dst_x as f64) * scale, (p.dst_y as f64) * scale],
+                    rotate: p.rotate_deg.filter(|r| r.abs() > 0.05).map(|r| r as f64),
+                    depth: p.depth,
+                })
+                .collect(),
+            mode: photocraft_algo::puppet::PuppetMode::parse(&mode)
+                .unwrap_or(photocraft_algo::puppet::PuppetMode::Normal),
+            density: photocraft_algo::puppet::PuppetDensity::parse(&density)
+                .unwrap_or(photocraft_algo::puppet::PuppetDensity::Normal),
+            expansion: safe_clamp_f64((expansion as f64) * scale, -20.0, 60.0, 0.0),
+        };
+
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-        if !pins.is_empty() && any_changed {
-            if all_layers {
-                let warp = photocraft_algo::puppet::PuppetWarp {
-                    pins: pins
-                        .iter()
-                        .map(|p| photocraft_algo::puppet::PuppetPin {
-                            src: [(p.src_x as f64) * scale, (p.src_y as f64) * scale],
-                            dst: [(p.dst_x as f64) * scale, (p.dst_y as f64) * scale],
-                            rotate: p.rotate_deg.filter(|r| r.abs() > 0.05).map(|r| r as f64),
-                            depth: p.depth,
-                        })
-                        .collect(),
-                    mode: photocraft_algo::puppet::PuppetMode::parse(&mode)
-                        .unwrap_or(photocraft_algo::puppet::PuppetMode::Normal),
-                    density: photocraft_algo::puppet::PuppetDensity::parse(&density)
-                        .unwrap_or(photocraft_algo::puppet::PuppetDensity::Normal),
-                    expansion: safe_clamp_f64((expansion as f64) * scale, -20.0, 60.0, 0.0),
-                };
-                let _ = run_puppet_warp_all_layers_on_session(
+        let mut segments: Vec<f32> = Vec::new();
+
+        if all_layers {
+            if !pins.is_empty() && any_changed {
+                run_puppet_warp_all_layers_with_mesh(
                     &mut ps,
                     &warp,
                     6,
                     photocraft_algo::transform::Interp::Bilinear,
                     None,
-                );
-            } else {
-                let mode_str = match mode.as_str() {
-                    "rigid" | "distort" | "normal" => mode.as_str(),
-                    _ => "normal",
+                    if include_mesh { Some(&mut segments) } else { None },
+                    inv_scale,
+                )?;
+            } else if include_mesh {
+                if let Some(ds) = ps.active() {
+                    let flat = flatten_to_surface(ds.doc());
+                    let ub = flat.content_bounds();
+                    if !ub.is_empty() {
+                        let mesh = photocraft_algo::puppet::build_mesh(
+                            &flat,
+                            ub,
+                            warp.density,
+                            warp.expansion,
+                        );
+                        segments = extract_unique_mesh_segments(&mesh.verts, &mesh.tris, inv_scale);
+                    }
+                }
+            }
+        } else if let Some(tid) = ps.active().and_then(|ds| ds.active_layer()) {
+            let target_info = ps.active().and_then(|ds| {
+                let layer = ds.doc().layer(tid)?;
+                let LayerContent::Raster(ref s) = layer.content else {
+                    return None;
                 };
-                let dens_str = match density.as_str() {
-                    "fewer" | "more" | "normal" => density.as_str(),
-                    _ => "normal",
-                };
-                let pin_json: Vec<Value> = pins
-                    .iter()
-                    .map(|p| {
-                        let mut obj = serde_json::Map::new();
-                        obj.insert("src".into(), json!([(p.src_x as f64) * scale, (p.src_y as f64) * scale]));
-                        obj.insert("dst".into(), json!([(p.dst_x as f64) * scale, (p.dst_y as f64) * scale]));
-                        if let Some(rot) = p.rotate_deg {
-                            if rot.abs() > 0.05 {
-                                obj.insert("rotate".into(), json!(rot as f64));
+                let cb = s.content_bounds();
+                if cb.is_empty() {
+                    None
+                } else {
+                    Some((s.clone(), cb))
+                }
+            });
+            if let Some((surf, bounds)) = target_info {
+                if !pins.is_empty() && any_changed {
+                    let (solver, deformed, order) =
+                        photocraft_algo::puppet::deform(&surf, bounds, &warp, 6);
+                    if include_mesh {
+                        segments =
+                            extract_unique_mesh_segments(&deformed, &solver.mesh.tris, inv_scale);
+                    }
+                    let warped = photocraft_algo::puppet::render(
+                        &surf,
+                        bounds,
+                        &solver.mesh,
+                        &deformed,
+                        &order,
+                        photocraft_algo::transform::Interp::Bilinear,
+                    );
+                    ps.edit("Kukla Bükme Önizleme", |doc, _| {
+                        if let Some(layer) = doc.layer_mut(tid) {
+                            layer.content = LayerContent::Raster(warped);
+                            if let Some(ref mut mask) = layer.mask {
+                                if mask.linked {
+                                    mask.surface = photocraft_algo::puppet::render_mask(
+                                        &mask.surface,
+                                        &solver.mesh,
+                                        &deformed,
+                                        &order,
+                                        photocraft_algo::transform::Interp::Bilinear,
+                                    );
+                                }
                             }
                         }
-                        if p.depth != 0 {
-                            obj.insert("depth".into(), json!(p.depth));
-                        }
-                        Value::Object(obj)
+                        Ok(())
                     })
-                    .collect();
-                if let Some(tid) = ps.active().and_then(|ds| ds.active_layer()) {
-                    ps.set_active_layer(Some(tid));
-                    ps.execute(
-                        "edit.puppetWarp",
-                        json!({
-                            "pins": pin_json,
-                            "mode": mode_str,
-                            "density": dens_str,
-                            "expansion": safe_clamp_f64((expansion as f64) * scale, -20.0, 60.0, 0.0),
-                        }),
-                    ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                } else if include_mesh {
+                    let mesh = photocraft_algo::puppet::build_mesh(
+                        &surf,
+                        bounds,
+                        warp.density,
+                        warp.expansion,
+                    );
+                    segments = extract_unique_mesh_segments(&mesh.verts, &mesh.tris, inv_scale);
                 }
             }
         }
+
         proxy.session = ps;
+        if include_mesh {
+            proxy.puppet_mesh_segments = segments.clone();
+        }
         guard.mark_full_dirty();
-        Ok(())
+        Ok(segments)
     }
 
     pub fn get_puppet_mesh_segments(
@@ -382,7 +481,11 @@ impl KastamonuEngine {
             let LayerContent::Raster(ref s) = layer.content else {
                 return Ok(Vec::new());
             };
-            (s, doc.bounds())
+            let cb = s.content_bounds();
+            if cb.is_empty() {
+                return Ok(Vec::new());
+            }
+            (s, cb)
         };
         let warp = photocraft_algo::puppet::PuppetWarp {
             pins: pins
@@ -402,25 +505,10 @@ impl KastamonuEngine {
             let mesh = photocraft_algo::puppet::build_mesh(surf, bounds, warp.density, warp.expansion);
             (mesh.verts, mesh.tris)
         } else {
-            let (solver, deformed, _) = photocraft_algo::puppet::deform(surf, bounds, &warp, 8);
+            let (solver, deformed, _) = photocraft_algo::puppet::deform(surf, bounds, &warp, 6);
             (deformed, solver.mesh.tris)
         };
-        let mut seen = std::collections::HashSet::with_capacity(tris.len() * 2);
-        let mut out = Vec::with_capacity(tris.len() * 8);
-        for [a, b, c] in tris {
-            for (u, v) in [(a, b), (b, c), (c, a)] {
-                let key = if u < v { (u, v) } else { (v, u) };
-                if seen.insert(key) {
-                    if let (Some(p0), Some(p1)) = (verts.get(u), verts.get(v)) {
-                        out.push((p0[0] * inv_scale) as f32);
-                        out.push((p0[1] * inv_scale) as f32);
-                        out.push((p1[0] * inv_scale) as f32);
-                        out.push((p1[1] * inv_scale) as f32);
-                    }
-                }
-            }
-        }
-        Ok(out)
+        Ok(extract_unique_mesh_segments(&verts, &tris, inv_scale))
     }
 
     pub fn apply_puppet_warp(

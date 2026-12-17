@@ -912,3 +912,127 @@ fn test_v414_transform_error_restores_hidden_layer_dirty_state() {
         );
     }
 }
+
+#[test]
+fn test_v415_mesh_warp_fast_all_layers_and_single_layer_cache_invalidation() {
+    let eng = test_engine();
+    eng.new_document("V415MeshWarpFast".into(), 128, 128)
+        .unwrap();
+
+    // L1: top-left (8..48, 8..48) red
+    let layers1 = eng.add_layer("L1".into()).unwrap();
+    let l1_id = layers1.iter().find(|l| l.name == "L1").expect("L1").id;
+    eng.select_rect(8, 8, 40, 40, false, "replace".into())
+        .unwrap();
+    eng.fill_selection_pixels("#FF0000".into()).unwrap();
+
+    // L2: bottom-right (80..120, 80..120) blue
+    let layers2 = eng.add_layer("L2".into()).unwrap();
+    let l2_id = layers2.iter().find(|l| l.name == "L2").expect("L2").id;
+    eng.select_rect(80, 80, 40, 40, false, "replace".into())
+        .unwrap();
+    eng.fill_selection_pixels("#0000FF".into()).unwrap();
+    eng.select_deselect().unwrap();
+
+    let make_grid = |dx_mid: f32, dy_mid: f32| -> Vec<f32> {
+        let mut pts = Vec::with_capacity(3 * 3 * 2);
+        for r in 0..3 {
+            for c in 0..3 {
+                let mut x = (c as f32) * 64.0;
+                let mut y = (r as f32) * 64.0;
+                if r == 1 && c == 1 {
+                    x += dx_mid;
+                    y += dy_mid;
+                }
+                pts.push(x);
+                pts.push(y);
+            }
+        }
+        pts
+    };
+
+    // 1. all_layers = true -> fast mesh warp populates cache and warps proxy composite
+    eng.set_effect_target_all_layers(true).unwrap();
+    let base_pts = make_grid(0.0, 0.0);
+    eng.update_proxy_mesh_warp_fast(vec![0.0, 0.0, 128.0, 128.0], 3, 3, base_pts)
+        .unwrap();
+    let proxy_before = {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        assert!(
+            proxy.mesh_warp_base_cache.is_some(),
+            "mesh_warp_base_cache must be populated after fast mesh warp"
+        );
+        let pdoc = proxy.session.active().expect("proxy doc").doc();
+        photocraft_compose::flatten(pdoc.as_ref()).px
+    };
+
+    let warped_pts = make_grid(28.0, 24.0);
+    eng.update_proxy_mesh_warp_fast(vec![0.0, 0.0, 128.0, 128.0], 3, 3, warped_pts.clone())
+        .unwrap();
+    let proxy_after = {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        assert!(proxy.mesh_warp_base_cache.is_some());
+        let pdoc = proxy.session.active().expect("proxy doc").doc();
+        photocraft_compose::flatten(pdoc.as_ref()).px
+    };
+    assert_ne!(
+        proxy_before, proxy_after,
+        "all_layers fast mesh warp must visually deform the proxy composite"
+    );
+
+    // 2. Layer visibility change invalidates mesh_warp_base_cache
+    eng.set_layer_visibility(l1_id, false).unwrap();
+    {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        assert!(
+            proxy.mesh_warp_base_cache.is_none(),
+            "set_layer_visibility must invalidate mesh_warp_base_cache"
+        );
+    }
+    eng.set_layer_visibility(l1_id, true).unwrap();
+
+    // 3. all_layers = false -> only active layer (L2) warps; L1 stays untouched
+    eng.set_effect_target_all_layers(false).unwrap();
+    eng.select_layer(l2_id).unwrap();
+    let l1_orig_proxy = {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        let pdoc = proxy.base_doc.as_ref();
+        let mut buf = vec![[0.0f32; 4]; 128 * 128];
+        pdoc.layer(photocraft_doc::LayerId(l1_id))
+            .unwrap()
+            .surface()
+            .unwrap()
+            .read_rgba_into(Rect::new(0, 0, 128, 128), &mut buf);
+        buf
+    };
+    eng.update_proxy_mesh_warp_fast(vec![0.0, 0.0, 128.0, 128.0], 3, 3, warped_pts)
+        .unwrap();
+    {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        let pdoc = proxy.session.active().expect("proxy doc").doc();
+        let mut l1_after = vec![[0.0f32; 4]; 128 * 128];
+        pdoc.layer(photocraft_doc::LayerId(l1_id))
+            .unwrap()
+            .surface()
+            .unwrap()
+            .read_rgba_into(Rect::new(0, 0, 128, 128), &mut l1_after);
+        assert_eq!(
+            l1_after, l1_orig_proxy,
+            "single-layer fast mesh warp must leave non-active layer untouched"
+        );
+    }
+
+    // 4. NaN guard must return Err
+    let mut bad_pts = make_grid(0.0, 0.0);
+    bad_pts[0] = f32::NAN;
+    assert!(
+        eng.update_proxy_mesh_warp_fast(vec![0.0, 0.0, 128.0, 128.0], 3, 3, bad_pts)
+            .is_err(),
+        "NaN coordinates must be rejected by update_proxy_mesh_warp_fast"
+    );
+}

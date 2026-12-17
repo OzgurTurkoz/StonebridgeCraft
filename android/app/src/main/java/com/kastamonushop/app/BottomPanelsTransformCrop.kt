@@ -285,8 +285,11 @@ internal fun BottomPanelsTransformCrop(
 
                 BottomPanel.PUPPET_WARP_EDIT -> {
                     fun refreshPuppet(pins: List<PuppetPinPoint> = s.puppetPins, mode: String = s.puppetMode, dens: String = s.puppetDensity, exp: Float = s.puppetExpansion, showM: Boolean = s.puppetShowMesh) {
-                        if (pins.isEmpty()) vm.resetProxyPreview() else vm.updateProxyPuppetWarp(pins, mode, dens, exp)
-                        if (showM) vm.fetchPuppetMeshSegments(pins, mode, dens, exp) { s.puppetMeshSegments = it }
+                        if (pins.isEmpty() && !showM) {
+                            vm.resetProxyPreview()
+                        } else {
+                            vm.updateProxyPuppetWarp(pins, mode, dens, exp, includeMesh = showM)
+                        }
                     }
                     PuppetWarpPanel(
                         pinCount = s.puppetPins.size,
@@ -310,7 +313,7 @@ internal fun BottomPanelsTransformCrop(
                         onToggleMesh = {
                             val nextM = !s.puppetShowMesh
                             s.puppetShowMesh = nextM
-                            if (nextM) vm.fetchPuppetMeshSegments(s.puppetPins, s.puppetMode, s.puppetDensity, s.puppetExpansion) { s.puppetMeshSegments = it }
+                            if (nextM) vm.fetchPuppetMeshSegments(s.puppetPins, s.puppetMode, s.puppetDensity, s.puppetExpansion)
                         },
                         onRotateSelected = { deg ->
                             val idx = s.puppetSelectedIdx
@@ -363,8 +366,11 @@ internal fun BottomPanelsTransformCrop(
                             }
                             s.puppetPins = emptyList()
                             s.puppetSelectedIdx = -1
-                            vm.resetProxyPreview()
-                            if (s.puppetShowMesh) vm.fetchPuppetMeshSegments(emptyList(), s.puppetMode, s.puppetDensity, s.puppetExpansion) { s.puppetMeshSegments = it }
+                            if (s.puppetShowMesh) {
+                                vm.updateProxyPuppetWarp(emptyList(), s.puppetMode, s.puppetDensity, s.puppetExpansion, includeMesh = true)
+                            } else {
+                                vm.resetProxyPreview()
+                            }
                         },
                         onClose = {
                             s.requestCloseActivePanelAction?.invoke() ?: run {

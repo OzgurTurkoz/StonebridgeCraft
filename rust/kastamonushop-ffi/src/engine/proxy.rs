@@ -43,6 +43,8 @@ pub(super) fn sync_layer_props_to_active_previews_locked(guard: &mut EngineCore,
         proxy.tilt_blur_cache = None;
         proxy.clarity_blur_cache = None;
         proxy.fs_blur_cache = None;
+        proxy.mesh_warp_base_cache = None;
+        proxy.puppet_mesh_segments.clear();
 
         let updated_in_place = proxy
             .session
@@ -301,6 +303,8 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
                 tilt_blur_cache: None,
                 clarity_blur_cache: None,
                 fs_blur_cache: None,
+                mesh_warp_base_cache: None,
+                puppet_mesh_segments: Vec::new(),
             });
             return Ok(());
         }
@@ -326,6 +330,8 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
         tilt_blur_cache: None,
         clarity_blur_cache: None,
         fs_blur_cache: None,
+                mesh_warp_base_cache: None,
+                puppet_mesh_segments: Vec::new(),
     });
     Ok(())
 }
@@ -771,6 +777,8 @@ impl KastamonuEngine {
             tilt_blur_cache: None,
             clarity_blur_cache: None,
             fs_blur_cache: None,
+                mesh_warp_base_cache: None,
+                puppet_mesh_segments: Vec::new(),
         });
         guard.mark_full_dirty();
         Ok(())

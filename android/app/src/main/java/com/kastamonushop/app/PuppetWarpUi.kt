@@ -272,23 +272,17 @@ internal fun PuppetWarpCanvasOverlay(
             )
     ) {
         if (canvasViewRef != null) {
+            val meshPath = remember { Path() }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val _camTick = cameraTick
                 if (_camTick < 0) return@Canvas
                 if (showMesh && meshSegments.size >= 4) {
-                    var i = 0
-                    val limit = meshSegments.size - 3
-                    while (i < limit) {
-                        val (x0, y0) = canvasViewRef.docToScreen(meshSegments[i], meshSegments[i + 1])
-                        val (x1, y1) = canvasViewRef.docToScreen(meshSegments[i + 2], meshSegments[i + 3])
-                        drawLine(
-                            color = Color(0x664FC3F7),
-                            start = Offset(x0, y0),
-                            end = Offset(x1, y1),
-                            strokeWidth = 1.2f
-                        )
-                        i += 4
-                    }
+                    canvasViewRef.fillDocSegmentsPath(meshSegments, meshPath)
+                    drawPath(
+                        path = meshPath,
+                        color = Color(0x664FC3F7),
+                        style = Stroke(width = 1.2f)
+                    )
                 }
                 pins.forEachIndexed { idx, pin ->
                     val (sx, sy) = canvasViewRef.docToScreen(pin.srcX, pin.srcY)
