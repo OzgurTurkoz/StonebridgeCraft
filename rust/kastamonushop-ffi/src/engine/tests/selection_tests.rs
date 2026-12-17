@@ -997,7 +997,7 @@ fn test_v415_mesh_warp_fast_all_layers_and_single_layer_cache_invalidation() {
     // 3. all_layers = false -> only active layer (L2) warps; L1 stays untouched
     eng.set_effect_target_all_layers(false).unwrap();
     eng.select_layer(l2_id).unwrap();
-    eng.begin_proxy_preview(512).unwrap();
+    eng.begin_proxy_preview().unwrap();
     let l1_orig_proxy = {
         let g = eng.core.lock();
         let proxy = g.proxy_preview.as_ref().expect("proxy active");
