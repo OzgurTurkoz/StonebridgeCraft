@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, GalleryFilterMeta, GalleryParamMeta, GalleryThumbEntry};
 use super::helpers::{apply_render_transform_if_needed, box_blur_rgba_f32, collapse_history_since, extract_render_transform_params, history_past_len, safe_clamp_f32, smoothstep01};
-use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, write_proxy_target_surface};
+use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, write_proxy_target_surface};
 
 pub(super) fn apply_local_light_mask_on_session(
     session: &mut Session,
@@ -169,7 +169,7 @@ impl KastamonuEngine {
         let (render_ox, render_oy, render_scale) = extract_render_transform_params(&cmd_id, &mut params);
         let mut guard = self.core.lock();
         let all_layers = guard.effect_target_all_layers;
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05) as f64;
@@ -291,7 +291,7 @@ impl KastamonuEngine {
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
+        ensure_proxy_preview_heavy_locked(&mut guard)?;
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             if proxy.tilt_base_rgba.is_none() {
                 proxy.tilt_base_rgba = Some(extract_proxy_target_rgba(proxy, active_id, all_layers));
@@ -1066,7 +1066,7 @@ impl KastamonuEngine {
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };

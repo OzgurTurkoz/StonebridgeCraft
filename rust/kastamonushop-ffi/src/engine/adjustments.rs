@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{AutoLevelsResult, CameraRawPresetValues, DocumentInfo, EngineError, LayerThumbnail};
 use super::helpers::{clear_live_sessions_on_doc_switch, collapse_history_since, find_primary_photo_raster_layer, history_past_len, rgba_to_hex_str, rollback_history_to, safe_clamp_f32, safe_f32};
-use super::proxy::{apply_adjustment_clipping_if_single, ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, execute_filter_cmd_with_target_and_fade, prepare_commit_target_for_adjustment, prepare_commit_targets_for_filter, prepare_proxy_session_for_target};
+use super::proxy::{apply_adjustment_clipping_if_single, ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, execute_filter_cmd_with_target_and_fade, prepare_commit_target_for_adjustment, prepare_commit_targets_for_filter, prepare_proxy_session_for_target};
 
 pub(super) fn run_hsl_mixer_on_doc(doc: &mut Document, target_id: LayerId, hsl_hue: &[f32], hsl_sat: &[f32], hsl_lum: &[f32]) {
     let mut h_adj = [0.0f32; 8];
@@ -380,7 +380,7 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
+        ensure_proxy_preview_heavy_locked(&mut guard)?;
         let params = json!({
             "color": color_hex,
             "transparencyThreshold": f64::from(safe_clamp_f32(trans_thresh, 0.0, 0.98, 0.0)),
@@ -598,6 +598,7 @@ impl KastamonuEngine {
         if guard.proxy_max_dim != clamped {
             guard.proxy_max_dim = clamped;
             guard.proxy_preview = None;
+            guard.cached_proxy_base = None;
             guard.mark_full_dirty();
         }
     }
@@ -841,7 +842,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let safe_ang = safe_clamp_f32(angle_deg, -180.0, 180.0, 0.0);
@@ -864,7 +865,7 @@ impl KastamonuEngine {
         if !has_prev {
             return Ok(());
         }
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let cur_proxy_doc = guard.proxy_preview.as_ref().ok_or(EngineError::NoActiveDocument)?.base_doc.as_ref().clone();
         // Temporarily step back 1 state on real session, snapshot downscaled prev doc, then step forward 1 state
         let prev_doc_opt = if guard.session.execute("edit.undo", json!({})).is_ok() {

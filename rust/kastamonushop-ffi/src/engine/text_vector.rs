@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerBounds, LayerThumbnail, TextLayerStyle, TextProExtras};
 use super::helpers::{collapse_history_since, exact_layer_bounds_locked, history_past_len, render_layer_thumbnail_from_region, rollback_history_to, safe_clamp_f32, safe_clamp_f64, safe_div_f32, safe_f32, safe_f64};
-use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target};
+use super::proxy::{ensure_proxy_preview_locked, execute_filter_cmd_with_target};
 
 pub(super) fn active_vector_target_is_shape_layer(session: &Session) -> bool {
     session
@@ -2836,7 +2836,7 @@ impl KastamonuEngine {
         invert: bool,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let pw = proxy.base_doc.size.width.max(1) as f64;

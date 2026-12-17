@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{AbrBrushSummary, ActiveLiveClone, ActiveLiveDab, ActiveLiveMixer, ActiveLivePaintEraser, ActiveLiveStroke, DocumentInfo, EngineError, RadialSymmetryConfig, SelectionBounds, StrokeSample};
 use super::helpers::{collapse_history_since, ensure_paint_target_unlocked_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_encode, resample_gray8_selection_surface, rollback_history_to, safe_clamp_f32, safe_f32};
-use super::proxy::ensure_proxy_preview_sized_locked;
+use super::proxy::ensure_proxy_preview_locked;
 
 pub(super) fn transform_stroke_points_json(
     points_json: &[Value],
@@ -2721,7 +2721,7 @@ impl KastamonuEngine {
             _ => "inside",
         };
         let mut guard = self.core.lock();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05);

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{ActiveLiquifySession, CafSamplingStrokeInput, DocumentInfo, EngineError, LiquifyHistoryState, PuppetPinPoint, StrokeSample};
 use super::helpers::{auto_unlock_background_if_active, collapse_history_since, collect_visible_content_layers, ensure_paint_target_unlocked_locked, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, is_layer_effectively_editable, rollback_history_to, safe_clamp_f32, safe_clamp_f64, safe_f32, set_only_layer_visible_recursive};
-use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, execute_single_layer_filter_with_fallback, prepare_proxy_session_for_target};
+use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, execute_single_layer_filter_with_fallback, prepare_proxy_session_for_target, proxy_standard_cap};
 
 pub(super) fn parse_liquify_tool(name: &str) -> LiquifyTool {
     match name {
@@ -115,13 +115,13 @@ fn run_puppet_warp_all_layers_with_mesh(
         return Ok(());
     };
     let max_side = doc_w.max(doc_h);
-    let (solver, deformed, order) = if max_side <= 1024 {
+    let (solver, deformed, order) = if max_side <= 1280 {
         let flat = flatten_to_surface(&doc_clone);
         photocraft_algo::puppet::deform(&flat, union_bounds, warp, iterations)
     } else {
-        let scale = 1024.0 / (max_side as f64);
-        let sw = ((doc_w as f64) * scale).round().clamp(16.0, 1024.0) as u32;
-        let sh = ((doc_h as f64) * scale).round().clamp(16.0, 1024.0) as u32;
+        let scale = 1280.0 / (max_side as f64);
+        let sw = ((doc_w as f64) * scale).round().clamp(16.0, 1280.0) as u32;
+        let sh = ((doc_h as f64) * scale).round().clamp(16.0, 1280.0) as u32;
         let sx = (sw as f64) / (doc_w as f64);
         let sy = (sh as f64) / (doc_h as f64);
         let mut tmp_s = Session::new();
@@ -607,6 +607,7 @@ impl KastamonuEngine {
         guard.dismiss_compare();
 
         let all_layers = guard.effect_target_all_layers;
+        let liq_max = proxy_standard_cap(guard.proxy_max_dim) as f64;
         let (target_id, bounds, real_size, proxy, full_doc_clone) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let doc = ds.doc();
@@ -618,14 +619,16 @@ impl KastamonuEngine {
                     detail: "Sıvılaştırma uygulanacak görünür katman bulunamadı".into(),
                 })?;
                 let side = bounds.width().max(bounds.height()).max(1) as f64;
-                let scale = (side / 640.0).max(1.0).ceil();
-                let pw = ((f64::from(bounds.width()) / scale).ceil() as usize).max(1);
-                let ph = ((f64::from(bounds.height()) / scale).ceil() as usize).max(1);
+                let scale = (side / liq_max).max(1.0);
+                let pw = ((f64::from(bounds.width()) / scale).round() as usize)
+                    .clamp(1, liq_max as usize);
+                let ph = ((f64::from(bounds.height()) / scale).round() as usize)
+                    .clamp(1, liq_max as usize);
                 let small_surf = if pw as u32 == real_size.0 && ph as u32 == real_size.1 {
                     flatten_to_surface(doc)
                 } else {
                     let mut tmp_s = Session::new();
-                    let _ = tmp_s.open_document((**doc).clone(), None);
+                    let _doc_id = tmp_s.open_document((**doc).clone(), None);
                     tmp_s
                         .execute(
                             "image.imageSize",
@@ -652,7 +655,8 @@ impl KastamonuEngine {
                     pw.max(ph),
                 );
                 lp.bounds = bounds;
-                lp.scale = scale;
+                lp.scale = (f64::from(bounds.width()) / pw as f64)
+                    .max(f64::from(bounds.height()) / ph as f64);
                 (first_id, bounds, real_size, lp, (**doc).clone())
             } else {
                 let tid = match ds.active_layer() {
@@ -709,7 +713,51 @@ impl KastamonuEngine {
                         });
                     }
                 };
-                let lp = LiquifyProxyImage::new(&target_surf, bounds, 640);
+                let side = bounds.width().max(bounds.height()).max(1) as f64;
+                let lp = if side <= liq_max {
+                    LiquifyProxyImage::new(&target_surf, bounds, side.round().max(1.0) as usize)
+                } else {
+                    let scale = (side / liq_max).max(1.0);
+                    let pw = ((f64::from(bounds.width()) / scale).round() as usize)
+                        .clamp(1, liq_max as usize);
+                    let ph = ((f64::from(bounds.height()) / scale).round() as usize)
+                        .clamp(1, liq_max as usize);
+                    let mut tmp_doc = Document::new(
+                        "LiquifySrc",
+                        Size::new(real_size.0, real_size.1),
+                        ColorMode::Rgb,
+                        SampleType::U8,
+                    );
+                    tmp_doc.layers.clear();
+                    tmp_doc
+                        .layers
+                        .push(Layer::new("LiquifySrc", LayerContent::Raster(target_surf)));
+                    let mut tmp_s = Session::new();
+                    let _doc_id = tmp_s.open_document(tmp_doc, None);
+                    tmp_s
+                        .execute(
+                            "image.imageSize",
+                            json!({ "width": pw as u32, "height": ph as u32, "resample": "bilinear" }),
+                        )
+                        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                    let scaled_surf = tmp_s
+                        .active()
+                        .and_then(|d| d.doc().layers.first())
+                        .and_then(|l| match &l.content {
+                            LayerContent::Raster(s) => Some(s.clone()),
+                            _ => None,
+                        })
+                        .ok_or(EngineError::NoActiveDocument)?;
+                    let mut lp = LiquifyProxyImage::new(
+                        &scaled_surf,
+                        Rect::new(0, 0, pw as i32, ph as i32),
+                        pw.max(ph),
+                    );
+                    lp.bounds = bounds;
+                    lp.scale = (f64::from(bounds.width()) / pw as f64)
+                        .max(f64::from(bounds.height()) / ph as f64);
+                    lp
+                };
                 (tid, bounds, real_size, lp, (**doc).clone())
             }
         };
@@ -1795,7 +1843,7 @@ impl KastamonuEngine {
                 .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
         };
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 480)?;
+        ensure_proxy_preview_heavy_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
@@ -1969,7 +2017,7 @@ impl KastamonuEngine {
                 .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
         };
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };

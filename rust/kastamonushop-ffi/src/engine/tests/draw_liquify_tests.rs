@@ -2192,3 +2192,57 @@ fn test_v416_puppet_warp_rejects_non_finite_pin_coords() {
         );
     }
 }
+
+#[test]
+fn test_v417_liquify_and_puppet_respect_high_proxy_quality_1280() {
+    let eng = test_engine();
+    eng.new_document("v417_hi_res.png".into(), 1600, 1200).unwrap();
+    eng.set_proxy_quality(1280);
+
+    for all_layers in [false, true] {
+        eng.set_effect_target_all_layers(all_layers).unwrap();
+        eng.begin_liquify_session().unwrap();
+        {
+            let g = eng.core.lock();
+            let live = g.live_liquify.as_ref().expect("live liquify active");
+            assert_eq!(
+                live.proxy.w, 1280,
+                "liquify proxy width must be 1280 (all_layers={all_layers})"
+            );
+            assert_eq!(
+                live.proxy.h, 960,
+                "liquify proxy height must be 960 (all_layers={all_layers})"
+            );
+        }
+        eng.cancel_liquify_session();
+    }
+
+    let pins = vec![
+        PuppetPinPoint {
+            src_x: 400.0,
+            src_y: 600.0,
+            dst_x: 400.0,
+            dst_y: 600.0,
+            rotate_deg: None,
+            depth: 0,
+        },
+        PuppetPinPoint {
+            src_x: 1200.0,
+            src_y: 600.0,
+            dst_x: 1240.0,
+            dst_y: 600.0,
+            rotate_deg: None,
+            depth: 0,
+        },
+    ];
+    let segs = eng
+        .update_proxy_puppet_warp_with_mesh(pins, "normal".into(), "normal".into(), 2.0, true)
+        .unwrap();
+    assert!(!segs.is_empty());
+    let g = eng.core.lock();
+    let proxy = g.proxy_preview.as_ref().expect("puppet proxy active");
+    assert_eq!(
+        proxy.base_doc.size.width, 1280,
+        "puppet warp proxy base_doc width must be 1280 under High quality"
+    );
+}

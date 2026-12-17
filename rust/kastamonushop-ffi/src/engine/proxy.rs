@@ -251,17 +251,28 @@ pub(super) fn commit_prewarm_cache_if_fresh_locked(
     }
 }
 
+pub(super) fn proxy_standard_cap(proxy_max_dim: u32) -> u32 {
+    proxy_max_dim.clamp(320, 1536)
+}
+
+pub(super) fn proxy_heavy_cap(proxy_max_dim: u32) -> u32 {
+    let user_cap = proxy_standard_cap(proxy_max_dim);
+    ((user_cap.saturating_mul(3)) / 4).clamp(320, 960)
+}
+
 pub(super) fn ensure_proxy_preview_locked(guard: &mut EngineCore) -> Result<(), EngineError> {
-    ensure_proxy_preview_sized_locked(guard, 1024)
+    let cap = proxy_standard_cap(guard.proxy_max_dim);
+    ensure_proxy_preview_sized_locked(guard, cap)
+}
+
+pub(super) fn ensure_proxy_preview_heavy_locked(guard: &mut EngineCore) -> Result<(), EngineError> {
+    let cap = proxy_heavy_cap(guard.proxy_max_dim);
+    ensure_proxy_preview_sized_locked(guard, cap)
 }
 
 pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_proxy: u32) -> Result<(), EngineError> {
-    let user_cap = guard.proxy_max_dim.clamp(256, 1536);
-    let effective_max = if max_proxy == 512 {
-        user_cap
-    } else {
-        max_proxy.min(user_cap)
-    };
+    let user_cap = proxy_standard_cap(guard.proxy_max_dim);
+    let effective_max = max_proxy.clamp(320, user_cap);
     let (real_doc, active_id) = {
         let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
         (Arc::clone(ds.doc()), ds.active_layer())
@@ -643,8 +654,7 @@ impl KastamonuEngine {
             let active_id = ds.active_layer();
             let real_w = real_doc.size.width.max(1);
             let real_h = real_doc.size.height.max(1);
-            let user_cap = guard.proxy_max_dim.clamp(256, 1536);
-            let effective_max = 1024u32.min(user_cap);
+            let effective_max = proxy_standard_cap(guard.proxy_max_dim);
             let target_max = effective_max.min(real_w.max(real_h));
             if let Some(ref cache) = guard.cached_proxy_base {
                 if cache.render_generation == guard.render_generation
@@ -697,7 +707,7 @@ impl KastamonuEngine {
         guard.live_dab = None;
         guard.live_clone = None;
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 1024)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         guard.mark_proxy_frame_dirty();
         Ok(())
     }
@@ -1171,7 +1181,7 @@ impl KastamonuEngine {
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };

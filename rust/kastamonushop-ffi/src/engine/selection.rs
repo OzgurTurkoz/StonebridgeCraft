@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, SelectionBounds, StrokeSample};
 use super::helpers::{collapse_history_since, commit_generated_doc_into_active, find_primary_photo_raster_layer, history_past_len, rollback_history_to, safe_clamp_f32, safe_f32};
-use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked};
+use super::proxy::ensure_proxy_preview_locked;
 
 #[uniffi::export]
 impl KastamonuEngine {
@@ -810,7 +810,7 @@ impl KastamonuEngine {
         view_mode: String,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05);
@@ -1006,7 +1006,7 @@ impl KastamonuEngine {
         reference: String,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05);
         let mut ps = Session::new();
@@ -1164,7 +1164,7 @@ impl KastamonuEngine {
         color_hex: String,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05) as f64;
         let pw = ((width as f64) * scale).round().clamp(16.0, 1024.0) as u32;

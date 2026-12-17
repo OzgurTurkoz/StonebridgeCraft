@@ -55,6 +55,8 @@ pub struct VulkanRenderer {
     blit_pipeline: wgpu::RenderPipeline,
     blit_bind_group_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    sampler_linear: wgpu::Sampler,
+    cached_blit_uses_linear: bool,
     uniform_buf: wgpu::Buffer,
     doc_texture: Option<wgpu::Texture>,
     sel_texture: wgpu::Texture,
@@ -249,6 +251,17 @@ impl VulkanRenderer {
             ..Default::default()
         });
 
+        let sampler_linear = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("doc_linear_proxy_sampler"),
+            mag_filter: if sampling.can_filter_doc {
+                wgpu::FilterMode::Linear
+            } else {
+                wgpu::FilterMode::Nearest
+            },
+            min_filter: sampling.min_filter,
+            ..Default::default()
+        });
+
         let initial_uniforms = ViewportUniforms {
             dims: [config.width as f32, config.height as f32, 1.0, 1.0],
             camera: [0.0, 0.0, 1.0, 0.0],
@@ -320,6 +333,8 @@ impl VulkanRenderer {
             blit_pipeline,
             blit_bind_group_layout,
             sampler,
+            sampler_linear,
+            cached_blit_uses_linear: false,
             uniform_buf,
             doc_texture: None,
             sel_texture,
@@ -629,6 +644,12 @@ impl VulkanRenderer {
             self.last_sel_gen = sel_generation;
         }
 
+        let want_linear = self.doc_tex_size.0 < self.display_doc_size.0
+            || self.doc_tex_size.1 < self.display_doc_size.1;
+        if self.cached_blit_bg.is_none() || self.cached_blit_uses_linear != want_linear {
+            self.rebuild_blit_bind_group();
+        }
+
         self.present_cached_only(camera, preview)
     }
 
@@ -636,6 +657,10 @@ impl VulkanRenderer {
         let Some(doc_tex) = &self.doc_texture else {
             return;
         };
+        let use_linear = self.doc_tex_size.0 < self.display_doc_size.0
+            || self.doc_tex_size.1 < self.display_doc_size.1;
+        let active_sampler = if use_linear { &self.sampler_linear } else { &self.sampler };
+        self.cached_blit_uses_linear = use_linear;
         let doc_view = doc_tex.create_view(&wgpu::TextureViewDescriptor::default());
         let sel_view = self.sel_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let overview_view = self.overview_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -653,7 +678,7 @@ impl VulkanRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    resource: wgpu::BindingResource::Sampler(active_sampler),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,

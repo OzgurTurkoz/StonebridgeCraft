@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerBoundsEntry, LayerSummary, LayerThumbnail, SelectionBounds, StrokeSample};
 use super::helpers::{collapse_history_since, commit_generated_doc_into_active, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, render_layer_thumbnail_from_region, rollback_history_to, safe_clamp_f32, safe_f32};
-use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, prepare_proxy_session_for_target, sync_layer_props_to_active_previews_locked, write_proxy_target_surface};
+use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, prepare_proxy_session_for_target, sync_layer_props_to_active_previews_locked, write_proxy_target_surface};
 
 pub(super) fn apply_radial_array_on_session(
     session: &mut Session,
@@ -580,7 +580,7 @@ impl KastamonuEngine {
 
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
+        ensure_proxy_preview_heavy_locked(&mut guard)?;
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
 
@@ -792,7 +792,7 @@ impl KastamonuEngine {
         }
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
+        ensure_proxy_preview_heavy_locked(&mut guard)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0) as f64;
         if let Some(rect) = params.get_mut("rect").and_then(Value::as_array_mut) {
             for v in rect.iter_mut() {
@@ -920,7 +920,7 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
+        ensure_proxy_preview_heavy_locked(&mut guard)?;
         let scale_factor = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         let clamped_scale_pct = safe_clamp_f32(scale_pct * scale_factor, 25.0, 1000.0, 100.0);
         let clamped_angle = safe_clamp_f32(angle_deg, -180.0, 180.0, 0.0);
@@ -1097,7 +1097,7 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
+        ensure_proxy_preview_heavy_locked(&mut guard)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             let base = Arc::clone(&proxy.base_doc);
@@ -2587,7 +2587,7 @@ impl KastamonuEngine {
 
     pub fn update_proxy_mask_props(&self, density_pct: f32, feather_px: f32) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05);

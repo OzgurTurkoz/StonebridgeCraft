@@ -6,7 +6,6 @@ use super::types::{DocumentInfo, EngineError, SmartFilterItem};
 use super::helpers::{collapse_history_since, history_past_len, rollback_history_to, safe_clamp_f32, safe_f32};
 use super::proxy::{
     apply_adjustment_clipping_if_single, ensure_proxy_preview_locked,
-    ensure_proxy_preview_sized_locked,
     prepare_commit_target_for_adjustment, prepare_proxy_session_for_target,
 };
 
@@ -30,7 +29,7 @@ impl KastamonuEngine {
         interpolation: String,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05);
@@ -157,7 +156,7 @@ impl KastamonuEngine {
         opacity: f32,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05);
@@ -225,7 +224,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|d| d.active_layer());
         let all_layers = guard.effect_target_all_layers;
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, true);
         if ps.execute(&cmd, params).is_ok() {
@@ -262,7 +261,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         let active_id = guard.session.active().and_then(|d| d.active_layer());
         let all_layers = guard.effect_target_all_layers;
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05) as f64;
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);

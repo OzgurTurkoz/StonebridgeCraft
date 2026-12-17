@@ -9,7 +9,7 @@ use serde_json::json;
 use super::super::{EngineCore, KastamonuEngine};
 use super::super::types::StrokeSample;
 use super::super::helpers::history_past_len;
-use super::super::proxy::ensure_proxy_preview_sized_locked;
+use super::super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked};
 
 #[test]
 fn test_v08_curves_adjustment_layer_and_thumbnail() {
@@ -589,24 +589,48 @@ fn test_a2_proxy_quality_tier_scales_preview_resolution() {
     let eng = test_engine();
     eng.new_document("a2_quality".into(), 1600, 1200).expect("new_document");
 
-    // Potato tier: 320px
+    // Potato tier: 320px (standard & heavy both 320x240)
     eng.set_proxy_quality(320);
     {
         let mut guard = eng.core.lock();
-        ensure_proxy_preview_sized_locked(&mut guard, 512).expect("potato proxy");
+        ensure_proxy_preview_locked(&mut guard).expect("potato standard proxy");
         let p = guard.proxy_preview.as_ref().expect("proxy exists");
         assert_eq!(p.base_doc.size.width, 320);
         assert_eq!(p.base_doc.size.height, 240);
+        ensure_proxy_preview_heavy_locked(&mut guard).expect("potato heavy proxy");
+        let p_h = guard.proxy_preview.as_ref().expect("heavy proxy exists");
+        assert_eq!(p_h.base_doc.size.width, 320);
+        assert_eq!(p_h.base_doc.size.height, 240);
     }
 
-    // High tier: 1280px — must invalidate 320px proxy and rebuild at 1280x960
+    // Medium tier: 768px -> heavy = 576x432
+    eng.set_proxy_quality(768);
+    {
+        let mut guard = eng.core.lock();
+        ensure_proxy_preview_heavy_locked(&mut guard).expect("medium heavy proxy");
+        let p_h = guard.proxy_preview.as_ref().expect("medium heavy proxy exists");
+        assert_eq!(p_h.base_doc.size.width, 576);
+        assert_eq!(p_h.base_doc.size.height, 432);
+    }
+
+    // Populate prewarm cache, then switch to High tier (1280px) -> must clear cached_proxy_base
+    eng.prewarm_proxy_cache();
     eng.set_proxy_quality(1280);
     {
         let mut guard = eng.core.lock();
-        ensure_proxy_preview_sized_locked(&mut guard, 512).expect("high proxy");
-        let p = guard.proxy_preview.as_ref().expect("proxy exists");
+        assert!(
+            guard.cached_proxy_base.is_none(),
+            "set_proxy_quality must invalidate cached_proxy_base"
+        );
+        ensure_proxy_preview_locked(&mut guard).expect("high standard proxy");
+        let p = guard.proxy_preview.as_ref().expect("high proxy exists");
         assert_eq!(p.base_doc.size.width, 1280);
         assert_eq!(p.base_doc.size.height, 960);
+
+        ensure_proxy_preview_heavy_locked(&mut guard).expect("high heavy proxy");
+        let p_h = guard.proxy_preview.as_ref().expect("high heavy proxy exists");
+        assert_eq!(p_h.base_doc.size.width, 960);
+        assert_eq!(p_h.base_doc.size.height, 720);
     }
 }
 

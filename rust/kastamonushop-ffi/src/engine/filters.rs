@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerThumbnail};
 use super::helpers::{box_blur_rgba_f32, collapse_history_since, collect_visible_content_layers, ellipse_mask, find_primary_photo_raster_layer, has_visible_content_recursive, hide_layer_and_above_recursive, history_past_len, insert_layer_below_recursive, is_layer_effectively_editable, resolve_explicit_target_layer, rollback_history_to, safe_clamp_f32, safe_clamp_f64, smoothstep01};
-use super::proxy::{ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, write_proxy_target_surface};
+use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, write_proxy_target_surface};
 
 pub(super) fn apply_frequency_separation_on_session(
     session: &mut Session,
@@ -1689,7 +1689,7 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0) as f64;
 
         // Scale plane corners into proxy pixel space
@@ -1772,7 +1772,7 @@ impl KastamonuEngine {
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
+        ensure_proxy_preview_heavy_locked(&mut guard)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             if proxy.tilt_base_rgba.is_none() {
@@ -1871,7 +1871,7 @@ impl KastamonuEngine {
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         // Fast 384px interactive proxy + cached separable blur for 60 FPS handle & slider response
-        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
+        ensure_proxy_preview_heavy_locked(&mut guard)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             if proxy.tilt_base_rgba.is_none() {
@@ -2049,7 +2049,7 @@ impl KastamonuEngine {
         interpolation: String,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let mut ps = Session::new();
@@ -2245,7 +2245,7 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
+        ensure_proxy_preview_heavy_locked(&mut guard)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         if let Some(proxy) = guard.proxy_preview.as_mut() {
@@ -2276,7 +2276,7 @@ impl KastamonuEngine {
     pub fn update_proxy_light_wrap_pro(&self, radius_px: f32, strength: f32) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
+        ensure_proxy_preview_heavy_locked(&mut guard)?;
         let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         if let Some(proxy) = guard.proxy_preview.as_mut() {
