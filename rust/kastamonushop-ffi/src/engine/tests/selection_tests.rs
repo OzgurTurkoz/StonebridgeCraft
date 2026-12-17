@@ -964,7 +964,7 @@ fn test_v415_mesh_warp_fast_all_layers_and_single_layer_cache_invalidation() {
             "mesh_warp_base_cache must be populated after fast mesh warp"
         );
         let pdoc = proxy.session.active().expect("proxy doc").doc();
-        photocraft_compose::flatten(pdoc.as_ref()).px
+        photocraft_compose::flatten(pdoc.as_ref()).px.clone()
     };
 
     let warped_pts = make_grid(28.0, 24.0);
@@ -975,7 +975,7 @@ fn test_v415_mesh_warp_fast_all_layers_and_single_layer_cache_invalidation() {
         let proxy = g.proxy_preview.as_ref().expect("proxy active");
         assert!(proxy.mesh_warp_base_cache.is_some());
         let pdoc = proxy.session.active().expect("proxy doc").doc();
-        photocraft_compose::flatten(pdoc.as_ref()).px
+        photocraft_compose::flatten(pdoc.as_ref()).px.clone()
     };
     assert_ne!(
         proxy_before, proxy_after,

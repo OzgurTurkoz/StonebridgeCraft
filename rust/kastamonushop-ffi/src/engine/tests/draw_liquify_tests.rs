@@ -2089,7 +2089,7 @@ fn test_v415_puppet_warp_with_mesh_single_pass_sync_single_and_all_layers() {
         let proxy_before = {
             let g = eng.core.lock();
             let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
-            photocraft_compose::flatten(pdoc.as_ref()).px
+            photocraft_compose::flatten(pdoc.as_ref()).px.clone()
         };
 
         let moved_pins = vec![
@@ -2131,7 +2131,7 @@ fn test_v415_puppet_warp_with_mesh_single_pass_sync_single_and_all_layers() {
         let proxy_after = {
             let g = eng.core.lock();
             let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
-            photocraft_compose::flatten(pdoc.as_ref()).px
+            photocraft_compose::flatten(pdoc.as_ref()).px.clone()
         };
         assert_ne!(
             proxy_before, proxy_after,
