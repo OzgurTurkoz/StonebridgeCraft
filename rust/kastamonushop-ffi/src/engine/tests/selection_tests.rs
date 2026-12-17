@@ -1037,3 +1037,91 @@ fn test_v415_mesh_warp_fast_all_layers_and_single_layer_cache_invalidation() {
         "NaN coordinates must be rejected by update_proxy_mesh_warp_fast"
     );
 }
+
+#[test]
+fn test_v416_mesh_warp_fast_supports_non_raster_layer() {
+    let eng = test_engine();
+    eng.new_document("v416_non_raster_mesh.png".into(), 128, 128)
+        .unwrap();
+    eng.add_or_edit_text_layer(
+        None,
+        "Warp".into(),
+        64.0,
+        64.0,
+        36.0,
+        "#EF4444".into(),
+        "center".into(),
+        "".into(),
+        true,
+        false,
+        false,
+        false,
+        "normal".into(),
+        100.0,
+        100.0,
+        0.0,
+        1.2,
+        false,
+        "none".into(),
+        0.0,
+        0.0,
+        0.0,
+    )
+    .unwrap();
+    eng.set_effect_target_all_layers(false).unwrap();
+    eng.begin_proxy_preview().unwrap();
+
+    let make_grid = |dx_center: f32, dy_center: f32| -> Vec<f32> {
+        let mut pts = Vec::with_capacity(3 * 3 * 2);
+        for r in 0..3 {
+            for c in 0..3 {
+                let mut x = (c as f32) * 64.0;
+                let mut y = (r as f32) * 64.0;
+                if r == 1 && c == 1 {
+                    x += dx_center;
+                    y += dy_center;
+                }
+                pts.push(x);
+                pts.push(y);
+            }
+        }
+        pts
+    };
+
+    let proxy_before = {
+        let g = eng.core.lock();
+        let pdoc = g
+            .proxy_preview
+            .as_ref()
+            .expect("proxy active")
+            .session
+            .active()
+            .expect("proxy doc")
+            .doc();
+        photocraft_compose::flatten(pdoc.as_ref()).px.clone()
+    };
+
+    eng.update_proxy_mesh_warp_fast(
+        vec![0.0, 0.0, 128.0, 128.0],
+        3,
+        3,
+        make_grid(24.0, 20.0),
+    )
+    .unwrap();
+
+    let proxy_after = {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        assert!(
+            proxy.mesh_warp_base_cache.is_some(),
+            "mesh_warp_base_cache must be populated for non-raster active layer"
+        );
+        let pdoc = proxy.session.active().expect("proxy doc").doc();
+        photocraft_compose::flatten(pdoc.as_ref()).px.clone()
+    };
+
+    assert_ne!(
+        proxy_before, proxy_after,
+        "fast mesh warp on non-raster layer must deform proxy pixels"
+    );
+}

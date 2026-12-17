@@ -292,21 +292,50 @@ pub(super) fn paint_cas_protect_channel(sess: &mut Session, strokes: &[CafSampli
     false
 }
 
+fn build_puppet_warp_checked(
+    pins: &[PuppetPinPoint],
+    mode: &str,
+    density: &str,
+    expansion: f32,
+    scale: f64,
+) -> Result<photocraft_algo::puppet::PuppetWarp, EngineError> {
+    let mut out_pins = Vec::with_capacity(pins.len());
+    for p in pins {
+        if !p.src_x.is_finite()
+            || !p.src_y.is_finite()
+            || !p.dst_x.is_finite()
+            || !p.dst_y.is_finite()
+            || p.rotate_deg.is_some_and(|r| !r.is_finite())
+        {
+            return Err(EngineError::CommandFailed {
+                detail: "Kukla bükme pin koordinatları geçersiz (NaN/Inf)".into(),
+            });
+        }
+        let rot = p
+            .rotate_deg
+            .map(|r| safe_clamp_f64(r as f64, -3600.0, 3600.0, 0.0))
+            .filter(|r| r.abs() > 0.05);
+        out_pins.push(photocraft_algo::puppet::PuppetPin {
+            src: [(p.src_x as f64) * scale, (p.src_y as f64) * scale],
+            dst: [(p.dst_x as f64) * scale, (p.dst_y as f64) * scale],
+            rotate: rot,
+            depth: p.depth,
+        });
+    }
+    Ok(photocraft_algo::puppet::PuppetWarp {
+        pins: out_pins,
+        mode: photocraft_algo::puppet::PuppetMode::parse(mode)
+            .unwrap_or(photocraft_algo::puppet::PuppetMode::Normal),
+        density: photocraft_algo::puppet::PuppetDensity::parse(density)
+            .unwrap_or(photocraft_algo::puppet::PuppetDensity::Normal),
+        expansion: safe_clamp_f64((expansion as f64) * scale, -20.0, 60.0, 0.0),
+    })
+}
+
 #[uniffi::export]
 impl KastamonuEngine {
     /// 60 FPS live proxy preview for PhotoCraft Puppet Warp (`edit.puppetWarp`).
     /// Scales pin coordinates into the 512px proxy space and warps target layer(s) smoothly.
-    pub fn update_proxy_puppet_warp(
-        &self,
-        pins: Vec<PuppetPinPoint>,
-        mode: String,
-        density: String,
-        expansion: f32,
-    ) -> Result<(), EngineError> {
-        self.update_proxy_puppet_warp_with_mesh(pins, mode, density, expansion, false)?;
-        Ok(())
-    }
-
     pub fn update_proxy_puppet_warp_with_mesh(
         &self,
         pins: Vec<PuppetPinPoint>,
@@ -325,26 +354,11 @@ impl KastamonuEngine {
         };
         let scale = proxy.scale as f64;
         let inv_scale = if scale > 1e-5 { 1.0 / scale } else { 1.0 };
+        let warp = build_puppet_warp_checked(&pins, &mode, &density, expansion, scale)?;
         let any_changed = pins.iter().any(|p| {
             (p.dst_x - p.src_x).hypot(p.dst_y - p.src_y) > 0.5
                 || p.rotate_deg.is_some_and(|r| r.abs() > 0.1)
         });
-        let warp = photocraft_algo::puppet::PuppetWarp {
-            pins: pins
-                .iter()
-                .map(|p| photocraft_algo::puppet::PuppetPin {
-                    src: [(p.src_x as f64) * scale, (p.src_y as f64) * scale],
-                    dst: [(p.dst_x as f64) * scale, (p.dst_y as f64) * scale],
-                    rotate: p.rotate_deg.filter(|r| r.abs() > 0.05).map(|r| r as f64),
-                    depth: p.depth,
-                })
-                .collect(),
-            mode: photocraft_algo::puppet::PuppetMode::parse(&mode)
-                .unwrap_or(photocraft_algo::puppet::PuppetMode::Normal),
-            density: photocraft_algo::puppet::PuppetDensity::parse(&density)
-                .unwrap_or(photocraft_algo::puppet::PuppetDensity::Normal),
-            expansion: safe_clamp_f64((expansion as f64) * scale, -20.0, 60.0, 0.0),
-        };
 
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let mut segments: Vec<f32> = Vec::new();
@@ -435,9 +449,6 @@ impl KastamonuEngine {
         }
 
         proxy.session = ps;
-        if include_mesh {
-            proxy.puppet_mesh_segments = segments.clone();
-        }
         guard.mark_full_dirty();
         Ok(segments)
     }
@@ -458,6 +469,7 @@ impl KastamonuEngine {
         };
         let scale = proxy.scale as f64;
         let inv_scale = if scale > 1e-5 { 1.0 / scale } else { 1.0 };
+        let warp = build_puppet_warp_checked(&pins, &mode, &density, expansion, scale)?;
         let ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let Some(ds) = ps.active() else {
             return Ok(Vec::new());
@@ -486,20 +498,6 @@ impl KastamonuEngine {
                 return Ok(Vec::new());
             }
             (s, cb)
-        };
-        let warp = photocraft_algo::puppet::PuppetWarp {
-            pins: pins
-                .iter()
-                .map(|p| photocraft_algo::puppet::PuppetPin {
-                    src: [(p.src_x as f64) * scale, (p.src_y as f64) * scale],
-                    dst: [(p.dst_x as f64) * scale, (p.dst_y as f64) * scale],
-                    rotate: p.rotate_deg.filter(|r| r.abs() > 0.05).map(|r| r as f64),
-                    depth: p.depth,
-                })
-                .collect(),
-            mode: photocraft_algo::puppet::PuppetMode::parse(&mode).unwrap_or(photocraft_algo::puppet::PuppetMode::Normal),
-            density: photocraft_algo::puppet::PuppetDensity::parse(&density).unwrap_or(photocraft_algo::puppet::PuppetDensity::Normal),
-            expansion: safe_clamp_f64((expansion as f64) * scale, -20.0, 60.0, 0.0),
         };
         let (verts, tris) = if warp.pins.is_empty() || warp.is_identity() {
             let mesh = photocraft_algo::puppet::build_mesh(surf, bounds, warp.density, warp.expansion);

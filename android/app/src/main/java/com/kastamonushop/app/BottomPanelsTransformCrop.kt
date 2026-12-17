@@ -377,7 +377,6 @@ internal fun BottomPanelsTransformCrop(
                                 s.puppetPins = emptyList()
                                 s.puppetSelectedIdx = -1
                                 s.puppetShowMesh = false
-                                s.puppetMeshSegments = emptyList()
                                 vm.endProxyPreview()
                                 s.activePanel = BottomPanel.DOCK
                             }
@@ -387,7 +386,6 @@ internal fun BottomPanelsTransformCrop(
                                 vm.applyPuppetWarp(s.puppetPins, s.puppetMode, s.puppetDensity, s.puppetExpansion)
                                 s.puppetPins = emptyList()
                                 s.puppetSelectedIdx = -1
-                                s.puppetMeshSegments = emptyList()
                                 vm.beginProxyPreview()
                             }
                         }

@@ -1449,11 +1449,14 @@ fn test_v307_mesh_warp_and_free_distort_text_layer_single_mode_proxy_commit_pari
         false, false, false, false, "normal".into(), 100.0, 100.0, 0.0, 1.2, false, "none".into(), 0.0, 0.0, 0.0
     ).unwrap();
     let mut pts = Vec::new();
+    let mut flat_pts = Vec::with_capacity(32);
     for r in 0..4 {
         for c in 0..4 {
             let x = 20.0 + (c as f64) * 80.0 / 3.0;
             let y = 20.0 + (r as f64) * 80.0 / 3.0 + if r == 1 && c == 1 { 6.0 } else { 0.0 };
             pts.push(json!([x, y]));
+            flat_pts.push(x as f32);
+            flat_pts.push(y as f32);
         }
     }
     let warp_json = json!({
@@ -1462,7 +1465,7 @@ fn test_v307_mesh_warp_and_free_distort_text_layer_single_mode_proxy_commit_pari
         "mesh": { "us": [0.0, 1.0], "vs": [0.0, 1.0], "points": pts },
         "interpolation": "bicubic"
     }).to_string();
-    eng.update_proxy_mesh_warp_pro(warp_json.clone()).unwrap();
+    eng.update_proxy_mesh_warp_fast(vec![20.0, 20.0, 100.0, 100.0], 4, 4, flat_pts).unwrap();
     let info_mw = eng.apply_mesh_warp_pro(warp_json).unwrap();
     assert!(info_mw.can_undo, "apply_mesh_warp_pro on Text layer in single mode must succeed");
 

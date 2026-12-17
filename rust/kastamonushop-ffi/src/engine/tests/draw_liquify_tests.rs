@@ -250,7 +250,7 @@ fn test_puppet_warp_proxy_and_apply_succeeds() {
         PuppetPinPoint { rotate_deg: None, depth: 0, src_x: 64.0, src_y: 96.0, dst_x: 78.0, dst_y: 84.0 },
     ];
     eng.begin_proxy_preview().unwrap();
-    eng.update_proxy_puppet_warp(pins.clone(), "normal".into(), "normal".into(), 2.0).unwrap();
+    eng.update_proxy_puppet_warp_with_mesh(pins.clone(), "normal".into(), "normal".into(), 2.0, false).unwrap();
     let info = eng.apply_puppet_warp(pins, "normal".into(), "normal".into(), 2.0).unwrap();
     assert!(info.can_undo, "apply_puppet_warp must push an undo step");
 }
@@ -397,7 +397,7 @@ fn test_v176_puppet_warp_rotate_depth_density_expansion() {
         PuppetPinPoint { src_x: 48.0, src_y: 32.0, dst_x: 42.0, dst_y: 26.0, rotate_deg: None, depth: -1 },
     ];
     eng.begin_proxy_preview().unwrap();
-    eng.update_proxy_puppet_warp(pins.clone(), "rigid".into(), "more".into(), 4.0).unwrap();
+    eng.update_proxy_puppet_warp_with_mesh(pins.clone(), "rigid".into(), "more".into(), 4.0, false).unwrap();
     let info = eng.apply_puppet_warp(pins, "rigid".into(), "more".into(), 4.0).unwrap();
     assert!(info.can_undo);
 }
@@ -1271,7 +1271,7 @@ fn test_v2988_puppet_warp_targets_selected_smart_object_not_background() {
         PuppetPinPoint { src_x: 22.0, src_y: 30.0, dst_x: 22.0, dst_y: 30.0, rotate_deg: None, depth: 0 },
         PuppetPinPoint { src_x: 38.0, src_y: 30.0, dst_x: 52.0, dst_y: 30.0, rotate_deg: None, depth: 0 },
     ];
-    e.update_proxy_puppet_warp(pins, "normal".into(), "normal".into(), 2.0).expect("proxy puppet");
+    e.update_proxy_puppet_warp_with_mesh(pins, "normal".into(), "normal".into(), 2.0, false).expect("proxy puppet");
 
     let (bg_corners_intact, green_moved_right) = {
         let g = e.core.lock();
@@ -1336,7 +1336,7 @@ fn test_v2989_all_layers_puppet_warp_has_no_ghost_underneath() {
         PuppetPinPoint { src_x: 16.0, src_y: 16.0, dst_x: 16.0, dst_y: 44.0, rotate_deg: None, depth: 0 },
         PuppetPinPoint { src_x: 48.0, src_y: 16.0, dst_x: 48.0, dst_y: 44.0, rotate_deg: None, depth: 0 },
     ];
-    e.update_proxy_puppet_warp(pins, "normal".into(), "normal".into(), 2.0).expect("proxy puppet all");
+    e.update_proxy_puppet_warp_with_mesh(pins, "normal".into(), "normal".into(), 2.0, false).expect("proxy puppet all");
 
     let top_alpha = {
         let g = e.core.lock();
@@ -2136,6 +2136,59 @@ fn test_v415_puppet_warp_with_mesh_single_pass_sync_single_and_all_layers() {
         assert_ne!(
             proxy_before, proxy_after,
             "proxy pixels must deform in the same pass as mesh segments (all_layers={all_layers})"
+        );
+    }
+}
+
+#[test]
+fn test_v416_puppet_warp_rejects_non_finite_pin_coords() {
+    let eng = test_engine();
+    eng.new_document("v416_puppet_nan.png".into(), 64, 64).unwrap();
+    eng.begin_proxy_preview().unwrap();
+
+    let cases = [
+        vec![PuppetPinPoint {
+            src_x: f32::NAN,
+            src_y: 32.0,
+            dst_x: 32.0,
+            dst_y: 32.0,
+            rotate_deg: None,
+            depth: 0,
+        }],
+        vec![PuppetPinPoint {
+            src_x: 32.0,
+            src_y: 32.0,
+            dst_x: 32.0,
+            dst_y: f32::INFINITY,
+            rotate_deg: None,
+            depth: 0,
+        }],
+        vec![PuppetPinPoint {
+            src_x: 32.0,
+            src_y: 32.0,
+            dst_x: 32.0,
+            dst_y: 32.0,
+            rotate_deg: Some(f32::NAN),
+            depth: 0,
+        }],
+    ];
+
+    for (idx, pins) in cases.into_iter().enumerate() {
+        assert!(
+            eng.update_proxy_puppet_warp_with_mesh(
+                pins.clone(),
+                "normal".into(),
+                "normal".into(),
+                2.0,
+                true,
+            )
+            .is_err(),
+            "update_proxy_puppet_warp_with_mesh must reject non-finite pin case #{idx}"
+        );
+        assert!(
+            eng.get_puppet_mesh_segments(pins, "normal".into(), "normal".into(), 2.0)
+                .is_err(),
+            "get_puppet_mesh_segments must reject non-finite pin case #{idx}"
         );
     }
 }

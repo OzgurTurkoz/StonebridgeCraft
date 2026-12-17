@@ -552,44 +552,6 @@ impl KastamonuEngine {
         self.info_from_locked(&guard)
     }
 
-    pub fn update_proxy_mesh_warp_pro(&self, params_json: String) -> Result<(), EngineError> {
-        let mut params: Value = serde_json::from_str(&params_json)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        if let Some(obj) = params.as_object_mut() {
-            obj.insert("interpolation".into(), json!("bilinear"));
-        }
-        let mut guard = self.core.lock();
-        guard.dismiss_compare();
-        ensure_proxy_preview_sized_locked(&mut guard, 384)?;
-        let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0) as f64;
-        if let Some(rect) = params.get_mut("rect").and_then(Value::as_array_mut) {
-            for v in rect.iter_mut() {
-                if let Some(f) = v.as_f64() { *v = json!(f * scale); }
-            }
-        }
-        if let Some(pts) = params.get_mut("mesh").and_then(|m| m.get_mut("points")).and_then(Value::as_array_mut) {
-            for pt in pts.iter_mut() {
-                if let Some(xy) = pt.as_array_mut() {
-                    if xy.len() == 2 {
-                        if let (Some(x), Some(y)) = (xy[0].as_f64(), xy[1].as_f64()) {
-                            xy[0] = json!(x * scale);
-                            xy[1] = json!(y * scale);
-                        }
-                    }
-                }
-            }
-        }
-        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
-        let all_layers = guard.effect_target_all_layers;
-        if let Some(proxy) = guard.proxy_preview.as_mut() {
-            let mut fresh = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-            execute_filter_cmd_with_target(&mut fresh, all_layers, "edit.transform.warp", params, None)?;
-            proxy.session = fresh;
-        }
-        guard.mark_full_dirty();
-        Ok(())
-    }
-
     pub fn update_proxy_mesh_warp_fast(
         &self,
         rect: Vec<f32>,
@@ -709,9 +671,24 @@ impl KastamonuEngine {
                 match &layer.content {
                     LayerContent::Raster(s) => s.clone(),
                     _ => {
-                        return Err(EngineError::CommandFailed {
-                            detail: "Kafes bükme hedef katmanı raster yüzey içermiyor".into(),
-                        });
+                        if let Some(s) = layer.surface() {
+                            s.clone()
+                        } else {
+                            let buf = photocraft_compose::render_layer_in(
+                                ds.doc(),
+                                layer,
+                                ds.doc().bounds(),
+                            );
+                            let mut bytes = Vec::with_capacity(buf.px.len() * 4);
+                            for p in &buf.px {
+                                bytes.push((p[0].clamp(0.0, 1.0) * 255.0).round() as u8);
+                                bytes.push((p[1].clamp(0.0, 1.0) * 255.0).round() as u8);
+                                bytes.push((p[2].clamp(0.0, 1.0) * 255.0).round() as u8);
+                                bytes.push((p[3].clamp(0.0, 1.0) * 255.0).round() as u8);
+                            }
+                            let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                            Surface::from_interleaved(fmt, buf.rect, &bytes)
+                        }
                     }
                 }
             };

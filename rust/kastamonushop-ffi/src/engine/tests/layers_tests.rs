@@ -645,11 +645,14 @@ fn test_v2910_mesh_warp_and_free_distort_pro() {
     assert!(info.can_undo);
 
     let mut pts = Vec::new();
+    let mut flat_pts = Vec::with_capacity(32);
     for r in 0..4 {
         for c in 0..4 {
             let x = 20.0 + (c as f64) * 80.0 / 3.0;
             let y = 20.0 + (r as f64) * 80.0 / 3.0 + if r == 1 && c == 1 { 8.0 } else { 0.0 };
             pts.push(json!([x, y]));
+            flat_pts.push(x as f32);
+            flat_pts.push(y as f32);
         }
     }
     let warp_json = json!({
@@ -658,7 +661,7 @@ fn test_v2910_mesh_warp_and_free_distort_pro() {
         "mesh": { "us": [0.0, 1.0], "vs": [0.0, 1.0], "points": pts },
         "interpolation": "bicubic"
     }).to_string();
-    eng.update_proxy_mesh_warp_pro(warp_json.clone()).unwrap();
+    eng.update_proxy_mesh_warp_fast(vec![20.0, 20.0, 100.0, 100.0], 4, 4, flat_pts).unwrap();
     let info2 = eng.apply_mesh_warp_pro(warp_json).unwrap();
     assert!(info2.can_undo);
 }
@@ -720,11 +723,14 @@ fn test_v2911_mesh_warp_and_free_distort_auto_unlock_background() {
     let _ = test_exec(&eng, "layer.new.backgroundFromLayer", "{}");
 
     let mut pts = Vec::new();
+    let mut flat_pts = Vec::with_capacity(32);
     for r in 0..4 {
         for c in 0..4 {
             let x = 10.0 + (c as f64) * 108.0 / 3.0;
             let y = 10.0 + (r as f64) * 108.0 / 3.0 + if r == 1 && c == 1 { 6.0 } else { 0.0 };
             pts.push(json!([x, y]));
+            flat_pts.push(x as f32);
+            flat_pts.push(y as f32);
         }
     }
     let warp_params = json!({
@@ -733,7 +739,7 @@ fn test_v2911_mesh_warp_and_free_distort_auto_unlock_background() {
         "mesh": { "us": [0.0, 1.0], "vs": [0.0, 1.0], "points": pts },
         "interpolation": "bicubic"
     }).to_string();
-    eng.update_proxy_mesh_warp_pro(warp_params.clone()).expect("proxy mesh warp on bg");
+    eng.update_proxy_mesh_warp_fast(vec![10.0, 10.0, 118.0, 118.0], 4, 4, flat_pts).expect("proxy mesh warp on bg");
     let info = eng.apply_mesh_warp_pro(warp_params).expect("apply mesh warp on bg");
     assert!(info.can_undo);
 

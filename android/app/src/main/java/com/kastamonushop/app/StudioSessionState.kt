@@ -113,7 +113,6 @@ internal class StudioSessionState {
     var puppetDensity by mutableStateOf("normal")
     var puppetExpansion by mutableFloatStateOf(2f)
     var puppetShowMesh by mutableStateOf(false)
-    var puppetMeshSegments by mutableStateOf<List<Float>>(emptyList())
     var puppetUndoStack by mutableStateOf<List<List<PuppetPinPoint>>>(emptyList())
     var puppetRedoStack by mutableStateOf<List<List<PuppetPinPoint>>>(emptyList())
     var resizeWidthText by mutableStateOf("1080")

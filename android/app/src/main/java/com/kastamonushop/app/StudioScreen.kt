@@ -426,7 +426,7 @@ fun StonebridgeStudioScreen(
             }
             BottomPanel.PERSPECTIVE_CROP_EDIT -> { s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
             BottomPanel.PUPPET_WARP_EDIT -> {
-                s.puppetPins = emptyList(); s.puppetSelectedIdx = -1; s.puppetShowMesh = false; s.puppetMeshSegments = emptyList()
+                s.puppetPins = emptyList(); s.puppetSelectedIdx = -1; s.puppetShowMesh = false
                 vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
             }
             BottomPanel.IMAGE_RESIZE_EDIT -> { vm.endProxyPreview(); s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2 }
