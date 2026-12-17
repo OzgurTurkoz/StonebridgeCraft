@@ -582,7 +582,14 @@ fun EditorViewModel.transformActiveLayerXY(
                 showStatus("Katman taşındı / boyutlandırıldı", 1800L)
                 viewModelScope.launch(Dispatchers.Main) { onFinished?.invoke(newActiveId) }
             }.onFailure { err ->
-                NativeSurfaceBridge.nativeRenderFrame()
+                runCatching { NativeSurfaceBridge.nativeRenderFrame() }
+                    .onFailure { renderErr ->
+                        android.util.Log.w(
+                            "EditorLayerActions",
+                            "nativeRenderFrame after transform failure failed",
+                            renderErr
+                        )
+                    }
                 _activeLayerPreview.value = null
                 if (showBusyDialog) _uiState.update { it.copy(isBusy = false) }
                 showStatus("Katman dönüştürme hatası: ${translateEngineErrorTr(err)}", 3800L)

@@ -729,3 +729,186 @@ fn test_v412_pure_translation_uses_lossless_translate_and_single_undo() {
         restored_px
     );
 }
+
+#[test]
+fn test_v414_linked_layer_pure_translate_marks_full_dirty_and_single_undo() {
+    let eng = test_engine();
+    let sample_rgba = |eng: &KastamonuEngine, x: usize, y: usize| -> [f32; 4] {
+        let g = eng.core.lock();
+        let ds = g.session.active().expect("active doc");
+        let flat = photocraft_compose::flatten(ds.doc().as_ref());
+        let w = flat.rect.width() as usize;
+        flat.px[y * w + x]
+    };
+
+    eng.new_document("V414LinkedTranslate".into(), 128, 128)
+        .unwrap();
+
+    // L1: top-left (0..16, 0..16) red
+    let layers1 = eng.add_layer("L1".into()).unwrap();
+    let l1_id = layers1.iter().find(|l| l.name == "L1").expect("L1").id;
+    eng.select_rect(0, 0, 16, 16, false, "replace".into())
+        .unwrap();
+    eng.fill_selection_pixels("#FF0000".into()).unwrap();
+
+    // L2: bottom-right (96..112, 96..112) blue
+    let layers2 = eng.add_layer("L2".into()).unwrap();
+    let l2_id = layers2.iter().find(|l| l.name == "L2").expect("L2").id;
+    eng.select_rect(96, 96, 16, 16, false, "replace".into())
+        .unwrap();
+    eng.fill_selection_pixels("#0000FF".into()).unwrap();
+    eng.select_deselect().unwrap();
+
+    // Link L1 and L2 in the same link_group and make L1 active
+    {
+        let mut guard = eng.core.lock();
+        guard
+            .session
+            .edit("link L1+L2", |doc, _| {
+                doc.layer_mut(photocraft_doc::LayerId(l1_id))
+                    .expect("L1")
+                    .link_group = Some(1);
+                doc.layer_mut(photocraft_doc::LayerId(l2_id))
+                    .expect("L2")
+                    .link_group = Some(1);
+                Ok(())
+            })
+            .unwrap();
+    }
+    eng.select_layer(l1_id).unwrap();
+
+    let before_gen = {
+        let mut guard = eng.core.lock();
+        guard.force_full_redraw = false;
+        guard.pending_dirty = None;
+        guard.render_generation
+    };
+
+    eng.transform_active_layer_xy(10.0, 0.0, 100.0, 100.0, 0.0)
+        .unwrap();
+
+    {
+        let guard = eng.core.lock();
+        assert!(
+            guard.force_full_redraw,
+            "linked/multi-selected pure translate must mark full dirty"
+        );
+        assert!(
+            guard.render_generation > before_gen,
+            "render_generation must advance after linked translate"
+        );
+    }
+
+    // Both linked layers must have moved +10 px in X
+    let l1_moved = sample_rgba(&eng, 18, 8);
+    let l1_old = sample_rgba(&eng, 4, 8);
+    assert!(
+        l1_moved[0] > 0.9 && l1_moved[1] < 0.1 && l1_moved[2] < 0.1,
+        "L1 red pixel must move to (18, 8), got {:?}",
+        l1_moved
+    );
+    assert!(
+        l1_old[0] > 0.9 && l1_old[1] > 0.9 && l1_old[2] > 0.9,
+        "L1 old spot (4, 8) must be white background, got {:?}",
+        l1_old
+    );
+
+    let l2_moved = sample_rgba(&eng, 114, 104);
+    let l2_old = sample_rgba(&eng, 100, 104);
+    assert!(
+        l2_moved[0] < 0.1 && l2_moved[1] < 0.1 && l2_moved[2] > 0.9,
+        "L2 blue pixel must move to (114, 104), got {:?}",
+        l2_moved
+    );
+    assert!(
+        l2_old[0] > 0.9 && l2_old[1] > 0.9 && l2_old[2] > 0.9,
+        "L2 old spot (100, 104) must be white background, got {:?}",
+        l2_old
+    );
+
+    // Single undo restores both linked layers
+    eng.undo().unwrap();
+    let l1_restored = sample_rgba(&eng, 8, 8);
+    let l2_restored = sample_rgba(&eng, 104, 104);
+    assert!(
+        l1_restored[0] > 0.9 && l1_restored[1] < 0.1 && l1_restored[2] < 0.1,
+        "single undo must restore L1 red pixel at (8, 8), got {:?}",
+        l1_restored
+    );
+    assert!(
+        l2_restored[0] < 0.1 && l2_restored[1] < 0.1 && l2_restored[2] > 0.9,
+        "single undo must restore L2 blue pixel at (104, 104), got {:?}",
+        l2_restored
+    );
+}
+
+#[test]
+fn test_v414_transform_error_restores_hidden_layer_dirty_state() {
+    let eng = test_engine();
+    eng.new_document("V414HiddenRestore".into(), 64, 64)
+        .unwrap();
+
+    let layers1 = eng.add_layer("L1".into()).unwrap();
+    let l1_id = layers1.iter().find(|l| l.name == "L1").expect("L1").id;
+    eng.select_rect(8, 8, 16, 16, false, "replace".into())
+        .unwrap();
+    eng.fill_selection_pixels("#FF0000".into()).unwrap();
+    eng.select_deselect().unwrap();
+
+    let layers2 = eng.add_layer("L2".into()).unwrap();
+    let l2_id = layers2.iter().find(|l| l.name == "L2").expect("L2").id;
+    eng.select_layer(l1_id).unwrap();
+
+    // Scenario A: prev_hidden == Some(active_id) when transform fails (locked layer)
+    eng.set_layer_locked(l1_id, true).unwrap();
+    eng.set_transform_hidden_layer(Some(l1_id));
+    let before_gen_a = {
+        let mut guard = eng.core.lock();
+        guard.force_full_redraw = false;
+        guard.pending_dirty = None;
+        guard.render_generation
+    };
+    let res_a = eng.transform_active_layer_xy(12.0, 0.0, 100.0, 100.0, 0.0);
+    assert!(res_a.is_err(), "locked layer transform must return Err");
+    {
+        let guard = eng.core.lock();
+        assert!(
+            guard.transform_hidden_layer.is_none(),
+            "transform_hidden_layer must be cleared on error"
+        );
+        assert!(
+            guard.render_generation > before_gen_a,
+            "render_generation must advance on error restore (Scenario A)"
+        );
+        assert!(
+            guard.force_full_redraw || guard.pending_dirty.is_some(),
+            "dirty state must be marked on error restore (Scenario A)"
+        );
+    }
+
+    // Scenario B: prev_hidden != Some(active_id) when transform fails -> must mark full dirty
+    eng.set_transform_hidden_layer(Some(l2_id));
+    let before_gen_b = {
+        let mut guard = eng.core.lock();
+        guard.force_full_redraw = false;
+        guard.pending_dirty = None;
+        guard.render_generation
+    };
+    let res_b = eng.transform_active_layer_xy(12.0, 0.0, 100.0, 100.0, 0.0);
+    assert!(res_b.is_err(), "locked layer transform must return Err");
+    {
+        let guard = eng.core.lock();
+        assert!(
+            guard.transform_hidden_layer.is_none(),
+            "transform_hidden_layer must be cleared on error (Scenario B)"
+        );
+        assert!(
+            guard.render_generation > before_gen_b,
+            "render_generation must advance on error restore (Scenario B)"
+        );
+        assert!(
+            guard.force_full_redraw,
+            "mismatched prev_hidden error restore must mark force_full_redraw"
+        );
+    }
+}
