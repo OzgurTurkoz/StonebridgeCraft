@@ -1256,7 +1256,8 @@ fn test_v418_ai_smart_erase_selection_stroke_removes_spillover_preserves_subject
 
     let (left_alpha, right_alpha, after_past) = {
         let g = eng.core.lock();
-        let sel = g.active_document().unwrap().selection.as_ref().unwrap();
+        let doc = g.active_document().unwrap();
+        let sel = doc.selection.as_ref().unwrap();
         (
             sel.sample_channel(14, 32, 0),
             sel.sample_channel(48, 32, 0),
