@@ -364,7 +364,7 @@ internal fun TextCharRangeEditor(
                             TypographyTouchPill(
                                 selected = isSelFont,
                                 onClick = { upsertRun(activeRun.copy(fontFamily = fontOpt.family)) },
-                                label = { Text(fontOpt.label, fontSize = 10.sp) }
+                                label = { Text(fontOpt.displayName, fontSize = 10.sp) }
                             )
                         }
                     }

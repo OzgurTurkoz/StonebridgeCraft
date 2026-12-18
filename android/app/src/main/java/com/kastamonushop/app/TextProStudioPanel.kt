@@ -266,7 +266,7 @@ private fun StudioActionCard(
 }
 
 @Composable
-private fun FadedHorizontalRow(
+internal fun FadedHorizontalRow(
     modifier: Modifier = Modifier,
     spacedBy: androidx.compose.ui.unit.Dp = 6.dp,
     content: @Composable RowScope.() -> Unit
@@ -1259,7 +1259,7 @@ internal fun TextProStudioPanel(
 }
 
 @Composable
-private fun TypographyTouchPill(
+internal fun TypographyTouchPill(
     selected: Boolean,
     onClick: () -> Unit,
     label: @Composable () -> Unit,
