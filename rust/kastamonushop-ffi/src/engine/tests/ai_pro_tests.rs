@@ -300,7 +300,7 @@ fn test_v418_render_active_layer_rgba_for_ai_sample_all_layers() {
 
 #[test]
 fn test_v419_render_generation_advances_on_pixel_edit_and_undo() {
-    let eng = KastamonuEngine::new();
+    let eng = test_engine();
     eng.new_document("v419_gen.png".into(), 64, 64).expect("new doc");
     let g0 = eng.get_render_generation();
 
