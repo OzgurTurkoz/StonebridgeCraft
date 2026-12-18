@@ -175,105 +175,31 @@ internal fun BoxScope.StudioTopBarAndHud(
                 }
             }
         }
-        // v2.4.0 Parça 3 (Blok 1): Global 1-Tap Floating Selection Pill — clear or invert selection from ANY tool!
-        if (state.selectionBounds != null) {
+        // v4.2.2: Compact Icon Selection Pill — auto-hidden during active drawing/loupe or modal overlays
+        val showSelectionPill = state.selectionBounds != null &&
+            s.loupeScreenPos == null &&
+            !focusMode &&
+            !s.showLayers &&
+            !s.showHistoryDrawer &&
+            !s.showOpenMenu &&
+            !s.showExportProDialog &&
+            s.activeWorkspaceV2 == null
+        if (showSelectionPill) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
-                    .padding(top = topHudOffset + 48.dp, start = 12.dp, end = 12.dp),
+                    .padding(top = topHudOffset + 4.dp, start = 12.dp, end = 12.dp),
                 contentAlignment = Alignment.TopCenter
             ) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color(0xE6141720),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66F59E0B)),
-                    shadowElevation = 6.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Pinned left: × Bırak never scrolls off-screen
-                        Row(
-                            modifier = Modifier
-                                .heightIn(min = 44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0x2EFF5252))
-                                .clickable { vm.deselect() }
-                                .padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = "Bırak", tint = Color(0xFFFF8A8A), modifier = Modifier.size(14.dp))
-                            Text("Bırak", color = Color(0xFFFFB4B4), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                        }
-                        Spacer(Modifier.width(4.dp))
-                        Box(Modifier.width(1.dp).height(16.dp).background(Color(0x33FFFFFF)))
-                        Spacer(Modifier.width(4.dp))
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .heightIn(min = 44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0x1EFF5252))
-                                    .clickable { vm.clearSelection() }
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("Sil", color = Color(0xFFFF8A8A), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                            }
-                            Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
-                            Box(
-                                modifier = Modifier
-                                    .heightIn(min = 44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { vm.selectInverse() }
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("Ters Çevir", color = Color(0xFFF59E0B), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
-                            }
-                            Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
-                            Box(
-                                modifier = Modifier
-                                    .heightIn(min = 44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { vm.floatSelectionPro(copy = false) }
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("Yüzdür", color = Color(0xFF93C5FD), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
-                            }
-                            Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
-                            Box(
-                                modifier = Modifier
-                                    .heightIn(min = 44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { vm.floatSelectionPro(copy = true) }
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("Kopya", color = Color(0xFF6EE7B7), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
-                            }
-                            Box(Modifier.width(1.dp).height(14.dp).background(Color(0x33FFFFFF)))
-                            Box(
-                                modifier = Modifier
-                                    .heightIn(min = 44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { vm.dropFloatingSelectionPro() }
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("Sabitle", color = Color(0xFFE2E8F0), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
-                            }
-                        }
-                    }
-                }
+                StudioSelectionActionPill(
+                    onDeselect = { vm.deselect() },
+                    onClearSelection = { vm.clearSelection() },
+                    onInvertSelection = { vm.selectInverse() },
+                    onFloatMove = { vm.floatSelectionPro(copy = false) },
+                    onFloatCopy = { vm.floatSelectionPro(copy = true) },
+                    onDropFloating = { vm.dropFloatingSelectionPro() }
+                )
             }
         }
 
@@ -992,7 +918,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .padding(
-                        top = topHudOffset + if (state.selectionBounds != null) 56.dp else 6.dp,
+                        top = topHudOffset + if (state.selectionBounds != null && s.loupeScreenPos == null) 54.dp else 6.dp,
                         start = 12.dp,
                         end = 12.dp
                     ),

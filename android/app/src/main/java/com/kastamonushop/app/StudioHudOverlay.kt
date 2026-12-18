@@ -12,14 +12,21 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -264,5 +271,104 @@ internal fun FocusModeExitPill(
                 fontWeight = FontWeight.SemiBold
             )
         }
+    }
+}
+
+/**
+ * Compact Selection Action Pill (~184.dp wide, 44.dp touch targets, auto-hidden during drawing/loupe).
+ */
+@Composable
+internal fun StudioSelectionActionPill(
+    onDeselect: () -> Unit,
+    onClearSelection: () -> Unit,
+    onInvertSelection: () -> Unit,
+    onFloatMove: () -> Unit,
+    onFloatCopy: () -> Unit,
+    onDropFloating: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var moreMenuOpen by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        Surface(
+            shape = RoundedCornerShape(StudioDesignTokens.RadiusPill),
+            color = StudioDesignTokens.Surface1.copy(alpha = 0.86f),
+            border = BorderStroke(1.dp, Color(0x55F59E0B)),
+            shadowElevation = 4.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .height(44.dp)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SelectionPillIconButton(
+                    icon = Icons.Default.Close,
+                    description = "Seçimi Bırak",
+                    tint = Color(0xFFFF9E9E),
+                    onClick = onDeselect
+                )
+                SelectionPillIconButton(
+                    icon = Icons.Default.DeleteOutline,
+                    description = "Seçili Alanı Sil",
+                    tint = Color(0xFFFF7A7A),
+                    onClick = onClearSelection
+                )
+                SelectionPillIconButton(
+                    icon = Icons.Default.Contrast,
+                    description = "Seçimi Ters Çevir",
+                    tint = StudioDesignTokens.Accent,
+                    onClick = onInvertSelection
+                )
+                SelectionPillIconButton(
+                    icon = Icons.Default.MoreHoriz,
+                    description = "Diğer Seçim İşlemleri",
+                    tint = StudioDesignTokens.TextPrimary,
+                    onClick = { moreMenuOpen = true }
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = moreMenuOpen,
+            onDismissRequest = { moreMenuOpen = false }
+        ) {
+            DropdownMenuItem(
+                text = { Text("Yüzdür (Taşı)", fontSize = 12.sp) },
+                leadingIcon = { Icon(Icons.Default.OpenWith, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                onClick = { moreMenuOpen = false; onFloatMove() }
+            )
+            DropdownMenuItem(
+                text = { Text("Katmana Kopyala", fontSize = 12.sp) },
+                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                onClick = { moreMenuOpen = false; onFloatCopy() }
+            )
+            DropdownMenuItem(
+                text = { Text("Sabitle", fontSize = 12.sp) },
+                leadingIcon = { Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                onClick = { moreMenuOpen = false; onDropFloating() }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectionPillIconButton(
+    icon: ImageVector,
+    description: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(StudioDesignTokens.RadiusPill))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = tint,
+            modifier = Modifier.size(17.dp)
+        )
     }
 }
