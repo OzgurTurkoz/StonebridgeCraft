@@ -6,7 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import uniffi.kastamonushop_ffi.AiLayerRasterInput
-import java.nio.FloatBuffer
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
 
@@ -39,29 +40,36 @@ internal object AiBackgroundRemover {
             val nchw = preprocessToNchw(rgba, sw, sh)
             coroutineContext.ensureActive()
 
-            // 2. Run ONNX session with dynamic input/output names (u2netp uses "input.1")
-            val env = AiRuntime.environment()
-            val session = AiRuntime.getOrCreateU2NetPSession(context)
-            val inputName = session.inputNames.firstOrNull()
-                ?: error("AI model giriş tensörü bulunamadı.")
-            val outputName = session.outputNames.firstOrNull()
-                ?: error("AI model çıkış tensörü bulunamadı.")
+            // 2. Run ONNX session with direct native ByteBuffer and single primary saliency output
+            val directBuf = ByteBuffer
+                .allocateDirect(nchw.size * 4)
+                .order(ByteOrder.nativeOrder())
+                .asFloatBuffer()
+            directBuf.put(nchw)
+            directBuf.rewind()
 
             coroutineContext.ensureActive()
-            val rawOut = OnnxTensor.createTensor(
-                env,
-                FloatBuffer.wrap(nchw),
-                longArrayOf(1L, 3L, MODEL_DIM.toLong(), MODEL_DIM.toLong())
-            ).use { inputTensor ->
-                session.run(mapOf(inputName to inputTensor)).use { result ->
-                    val optVal = result.get(outputName)
-                    val outTensor = (if (optVal.isPresent) optVal.get() else result.get(0)) as? OnnxTensor
-                        ?: error("AI model çıkış tensörü okunamadı.")
-                    val fb = outTensor.floatBuffer
-                        ?: error("AI model çıkış float arabelleği boş.")
-                    val arr = FloatArray(fb.remaining())
-                    fb.get(arr)
-                    arr
+            val rawOut = AiRuntime.withU2NetPSession(context) { env, session ->
+                val inputName = session.inputNames.firstOrNull()
+                    ?: error("AI model giriş tensörü bulunamadı.")
+                val outputName = session.outputNames.firstOrNull()
+                    ?: error("AI model çıkış tensörü bulunamadı.")
+
+                OnnxTensor.createTensor(
+                    env,
+                    directBuf,
+                    longArrayOf(1L, 3L, MODEL_DIM.toLong(), MODEL_DIM.toLong())
+                ).use { inputTensor ->
+                    session.run(mapOf(inputName to inputTensor), setOf(outputName)).use { result ->
+                        val optVal = result.get(outputName)
+                        val outTensor = (if (optVal.isPresent) optVal.get() else result.get(0)) as? OnnxTensor
+                            ?: error("AI model çıkış tensörü okunamadı.")
+                        val fb = outTensor.floatBuffer
+                            ?: error("AI model çıkış float arabelleği boş.")
+                        val arr = FloatArray(fb.remaining())
+                        fb.get(arr)
+                        arr
+                    }
                 }
             }
 

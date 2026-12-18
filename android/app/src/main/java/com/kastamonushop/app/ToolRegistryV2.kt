@@ -23,7 +23,7 @@ import com.kastamonushop.app.viewmodel.purgeHistoryRamPro
 import com.kastamonushop.app.viewmodel.refreshHistogram
 import com.kastamonushop.app.viewmodel.reselectPro
 import com.kastamonushop.app.viewmodel.selectAllCanvas
-import com.kastamonushop.app.viewmodel.selectSubject
+import com.kastamonushop.app.viewmodel.selectSubjectAi
 import com.kastamonushop.app.viewmodel.setColorBlindnessProofPro
 import com.kastamonushop.app.viewmodel.smartPortraitBlur
 import com.kastamonushop.app.viewmodel.applyDesaturate
@@ -1068,10 +1068,22 @@ internal object ToolRegistryV2 {
             workspace = StudioWorkspace.SELECT,
             group = "Tek Dokunuş & Akıllı",
             icon = Icons.Default.PersonSearch,
-            keywords = listOf("konuyu seç", "subject", "nesne", "otomatik"),
+            keywords = listOf("konuyu seç", "subject", "nesne", "otomatik", "ai"),
             pipeline = EnginePipeline.INSTANT_OP
         ) {
-            vm.selectSubject()
+            vm.selectSubjectAi(context)
+            s.activePanel = BottomPanel.SELECT_MENU
+        },
+        StudioToolSpec(
+            id = "select_ai_eraser",
+            title = "AI Akıllı Silgi",
+            workspace = StudioWorkspace.SELECT,
+            group = "Tek Dokunuş & Akıllı",
+            icon = Icons.Default.AutoFixNormal,
+            keywords = listOf("ai akıllı silgi", "akıllı silgi", "taşan seçim", "seçim silgi", "eraser", "ai"),
+            pipeline = EnginePipeline.INSTANT_OP
+        ) {
+            vm.setTool(ActiveTool.SELECT_AI_ERASER)
             s.activePanel = BottomPanel.SELECT_MENU
         },
         StudioToolSpec(

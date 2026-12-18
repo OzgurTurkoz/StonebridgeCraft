@@ -63,6 +63,7 @@ import com.kastamonushop.app.viewmodel.applyPencilStroke
 import com.kastamonushop.app.viewmodel.applyRedEye
 import com.kastamonushop.app.viewmodel.applyRemoveTool
 import com.kastamonushop.app.viewmodel.applyRetouchStroke
+import com.kastamonushop.app.viewmodel.applyAiSmartEraseSelectionStroke
 import com.kastamonushop.app.viewmodel.applySelectionStroke
 import com.kastamonushop.app.viewmodel.applyTransformPro
 import com.kastamonushop.app.viewmodel.autoSaveDraft
@@ -864,6 +865,7 @@ fun StonebridgeStudioScreen(
                             t == ActiveTool.SELECT_QUICK ||
                             t == ActiveTool.SELECT_BRUSH_ADD ||
                             t == ActiveTool.SELECT_BRUSH_SUB ||
+                            t == ActiveTool.SELECT_AI_ERASER ||
                             t == ActiveTool.SELECT_LASSO ||
                             t == ActiveTool.SELECT_MAGNETIC_LASSO ||
                             t == ActiveTool.ADJUST_BRUSH ||
@@ -904,6 +906,8 @@ fun StonebridgeStudioScreen(
                         val t = vm.uiState.value.activeTool
                         if (t == ActiveTool.SELECT_LASSO || t == ActiveTool.SELECT_MAGNETIC_LASSO) {
                             vm.applyLassoSelection(samples, magnetic = (t == ActiveTool.SELECT_MAGNETIC_LASSO))
+                        } else if (t == ActiveTool.SELECT_AI_ERASER) {
+                            vm.applyAiSmartEraseSelectionStroke(context, samples)
                         } else if (t == ActiveTool.SELECT_QUICK || t == ActiveTool.SELECT_BRUSH_ADD || t == ActiveTool.SELECT_BRUSH_SUB) {
                             vm.applySelectionStroke(samples, enhanceEdge = s.quickSelectEnhanceEdge)
                         } else if (t == ActiveTool.PENCIL) {
@@ -942,7 +946,7 @@ fun StonebridgeStudioScreen(
                         }
                     },
                     onRulerPreview = { preview -> s.rulerPreview = preview },
-                    onRulerStrokeCommit = { samples -> vm.commitRulerStroke(samples) },
+                    onRulerStrokeCommit = { samples -> vm.commitRulerStroke(samples, context) },
                     onEyedropperSample = { dx, dy -> vm.sampleColorAt(dx, dy) },
                     isColorSamplerMode = { currentPanelState == BottomPanel.COLOR_SAMPLERS_PRO_EDIT },
                     onColorSamplerTap = { dx, dy ->
@@ -980,7 +984,7 @@ fun StonebridgeStudioScreen(
                         if (vm.uiState.value.activeTool == ActiveTool.SELECT_OBJECT) {
                             if (rw < 14 && rh < 14) vm.selectObjectAt(rx.toFloat(), ry.toFloat())
                             else vm.selectObjectRect(rx.toFloat(), ry.toFloat(), rw.toFloat(), rh.toFloat())
-                        } else {
+                        } else if (rw >= 4 && rh >= 4) {
                             vm.selectRect(rx, ry, rw, rh)
                         }
                     },
@@ -1020,17 +1024,33 @@ fun StonebridgeStudioScreen(
                     onCloneSourcePick = { dx, dy -> vm.setCloneSource(dx, dy) },
                     onLoupePointer = { sx, sy, dx, dy, active ->
                         val tool = vm.uiState.value.activeTool
+                        val isSelectionLoupeTool = tool == ActiveTool.SELECT_QUICK ||
+                            tool == ActiveTool.SELECT_AI_ERASER ||
+                            tool == ActiveTool.SELECT_LASSO ||
+                            tool == ActiveTool.SELECT_MAGNETIC_LASSO ||
+                            tool == ActiveTool.SELECT_BRUSH_ADD ||
+                            tool == ActiveTool.SELECT_BRUSH_SUB
                         val needsLoupe = tool == ActiveTool.EYEDROPPER ||
                             tool == ActiveTool.CLONE_STAMP ||
+                            tool == ActiveTool.SELECT_QUICK ||
+                            tool == ActiveTool.SELECT_AI_ERASER ||
+                            tool == ActiveTool.SELECT_LASSO ||
+                            tool == ActiveTool.SELECT_MAGNETIC_LASSO ||
+                            (vm.uiState.value.brushSize <= 48f && (
+                                tool == ActiveTool.SELECT_BRUSH_ADD || tool == ActiveTool.SELECT_BRUSH_SUB
+                            )) ||
                             (vm.uiState.value.brushSize <= 24f && (
                                 tool == ActiveTool.BRUSH || tool == ActiveTool.ERASER ||
                                 tool == ActiveTool.SPOT_HEAL || tool == ActiveTool.SMUDGE ||
-                                tool == ActiveTool.DODGE || tool == ActiveTool.BURN ||
-                                tool == ActiveTool.SELECT_BRUSH_ADD || tool == ActiveTool.SELECT_BRUSH_SUB
+                                tool == ActiveTool.DODGE || tool == ActiveTool.BURN
                             ))
                         if (active && needsLoupe) {
                             s.loupeScreenPos = Offset(sx, sy)
-                            val halfExt = if (tool == ActiveTool.EYEDROPPER) 12f else (vm.uiState.value.brushSize * 1.15f).coerceIn(12f, 44f)
+                            val halfExt = when {
+                                tool == ActiveTool.EYEDROPPER -> 12f
+                                isSelectionLoupeTool -> (vm.uiState.value.brushSize * 1.25f).coerceIn(14f, 52f)
+                                else -> (vm.uiState.value.brushSize * 1.15f).coerceIn(12f, 44f)
+                            }
                             vm.updateLoupe(dx, dy, halfExt)
                         } else if (s.loupeScreenPos != null) {
                             s.loupeScreenPos = null
@@ -1436,7 +1456,12 @@ fun StonebridgeStudioScreen(
             layerThumbs = layerThumbs,
             topDrawerOffset = topDrawerOffset,
             onExportSingleLayer = { filename -> launchers.exportSingleLayerLauncher.launch(filename) },
-            onPickReplaceSmartObjectImage = { launchers.imageChooserLauncher.launch(buildDirectGalleryPickIntent(context)) }
+            onPickReplaceSmartObjectImage = { launchers.imageChooserLauncher.launch(buildDirectGalleryPickIntent(context)) },
+            onOpenAiBgRemove = {
+                s.showLayers = false
+                vm.setTool(ActiveTool.NONE)
+                s.activePanel = BottomPanel.AI_BG_REMOVE_EDIT
+            }
         )
 
         StudioDialogsAndSheets(

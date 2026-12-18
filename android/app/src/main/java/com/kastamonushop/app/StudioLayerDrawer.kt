@@ -74,7 +74,8 @@ internal fun BoxScope.StudioLayerDrawer(
     layerThumbs: Map<ULong, ImageBitmap>,
     topDrawerOffset: Dp,
     onExportSingleLayer: (String) -> Unit,
-    onPickReplaceSmartObjectImage: () -> Unit
+    onPickReplaceSmartObjectImage: () -> Unit,
+    onOpenAiBgRemove: () -> Unit
 ) {
     val context = LocalContext.current
         // Right Floating Layers Drawer (v2.5.1: 2-tab layout so layers list is ALWAYS spacious & visible)
@@ -290,6 +291,23 @@ internal fun BoxScope.StudioLayerDrawer(
                                     selected = hasActiveMask || state.maskPaintMode,
                                     onClick = { s.showLayers = false; s.activePanel = BottomPanel.LAYER_MASK_EDIT },
                                     label = { Text(if (hasActiveMask) "Maske ✓" else "Maske", fontSize = 10.sp) }
+                                )
+                                ProPill(
+                                    selected = s.activePanel == BottomPanel.AI_BG_REMOVE_EDIT,
+                                    onClick = onOpenAiBgRemove,
+                                    label = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.AutoAwesome,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Text("AI Sil", fontSize = 10.sp)
+                                        }
+                                    }
                                 )
                                 ProPill(
                                     selected = isActiveClipped,

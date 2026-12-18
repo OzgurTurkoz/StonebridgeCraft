@@ -1462,6 +1462,7 @@ private fun RetouchTrailOverlay(
         ActiveTool.REMOVE_TOOL -> Color(0x99FF2EA6)
         ActiveTool.SPOT_HEAL -> Color(0x88FF5A5F)
         ActiveTool.SELECT_BRUSH_SUB -> Color(0x88FF4D4F)
+        ActiveTool.SELECT_AI_ERASER -> Color(0x99FF5252)
         ActiveTool.SELECT_QUICK -> Color(0x882ED573)
         ActiveTool.SELECT_LASSO -> Color(0xDD00E5FF)
         ActiveTool.SELECT_MAGNETIC_LASSO -> Color(0xDDFFD600)

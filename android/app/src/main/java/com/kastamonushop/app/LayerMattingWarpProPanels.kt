@@ -55,7 +55,8 @@ import com.kastamonushop.app.viewmodel.maskHideSelection
 import com.kastamonushop.app.viewmodel.mergeGroupLayer
 import com.kastamonushop.app.viewmodel.quickFillPro
 import com.kastamonushop.app.viewmodel.resetProxyPreview
-import com.kastamonushop.app.viewmodel.selectSubject
+import androidx.compose.ui.platform.LocalContext
+import com.kastamonushop.app.viewmodel.selectSubjectAi
 import com.kastamonushop.app.viewmodel.setLayerFillOpacity
 import com.kastamonushop.app.viewmodel.setLayerLabelColor
 import com.kastamonushop.app.viewmodel.setLayerLock
@@ -1009,6 +1010,7 @@ internal fun LayerMattingWarpPanelHost(
                     )
                 }
                 BottomPanel.REFINE_EDGE_EDIT -> {
+                    val context = LocalContext.current
                     val hasSelOrMask = state.selectionBounds != null || state.layers.firstOrNull { it.isActive }?.hasMask == true
                     val pushRe: () -> Unit = {
                         vm.updateProxyRefineEdge(
@@ -1026,7 +1028,7 @@ internal fun LayerMattingWarpPanelHost(
                     RefineEdgeProPanel(
                         hasSelectionOrMask = hasSelOrMask,
                         viewMode = s.reViewMode, onViewMode = { s.reViewMode = it; pushRe() },
-                        onQuickSelectSubject = { vm.selectSubject() },
+                        onQuickSelectSubject = { vm.selectSubjectAi(context) },
                         onQuickSelectBrush = {
                             vm.endProxyPreview()
                             vm.setTool(ActiveTool.SELECT_QUICK)

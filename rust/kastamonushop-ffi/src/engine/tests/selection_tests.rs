@@ -1125,3 +1125,158 @@ fn test_v416_mesh_warp_fast_supports_non_raster_layer() {
         "fast mesh warp on non-raster layer must deform proxy pixels"
     );
 }
+
+#[test]
+fn test_v418_sample_loupe_patch_renders_composite_non_raster_and_transformed_layers() {
+    let eng = test_engine();
+    eng.new_document("v418_loupe.png".into(), 128, 128).unwrap();
+    // Add a non-raster red Shape layer covering center (32..96, 32..96) over white background
+    eng.create_vector_shape_layer(
+        "rect".into(),
+        32.0,
+        32.0,
+        64.0,
+        64.0,
+        "#EF4444".into(),
+        "#EF4444".into(),
+        0.0,
+        0.0,
+        4,
+        0.0,
+    )
+    .unwrap();
+
+    // NaN/Inf coordinates must return None without panicking
+    assert!(eng.sample_loupe_patch(f32::NAN, 64.0, 16.0, 48).is_none());
+    assert!(eng.sample_loupe_patch(64.0, f32::INFINITY, 16.0, 48).is_none());
+    assert!(eng.sample_loupe_patch(64.0, 64.0, f32::NAN, 48).is_none());
+
+    let patch_no_sel = eng.sample_loupe_patch(64.0, 64.0, 12.0, 48).expect("loupe patch");
+    let center = (24 * 48 + 24) * 4;
+    let r0 = patch_no_sel.rgba[center];
+    let g0 = patch_no_sel.rgba[center + 1];
+    let b0 = patch_no_sel.rgba[center + 2];
+    assert!(
+        r0 > 200 && g0 < 110 && b0 < 110,
+        "loupe must render non-raster red shape layer instead of white bg: rgb=({r0},{g0},{b0})"
+    );
+
+    // Active selection must apply blue tint inside the loupe
+    eng.select_rect(32, 32, 64, 64, false, "replace".into()).unwrap();
+    let patch_sel = eng.sample_loupe_patch(64.0, 64.0, 12.0, 48).expect("loupe patch with sel");
+    let b1 = patch_sel.rgba[center + 2];
+    assert!(
+        b1 > b0 + 30,
+        "active selection must add visible blue tint in loupe: before={b0}, after={b1}"
+    );
+}
+
+#[test]
+fn test_v418_ai_smart_erase_selection_stroke_removes_spillover_preserves_subject() {
+    let eng = test_engine();
+    eng.new_document("v418_ai_eraser.png".into(), 64, 64).unwrap();
+    {
+        let mut g = eng.core.lock();
+        let aid = g.session.active().unwrap().active_layer().unwrap();
+        let mut rgba = vec![0u8; 64 * 64 * 4];
+        for y in 0..64 {
+            for x in 0..64 {
+                let idx = (y * 64 + x) * 4;
+                if x < 32 {
+                    // Left half: dark gray background spillover
+                    rgba[idx] = 40;
+                    rgba[idx + 1] = 44;
+                    rgba[idx + 2] = 52;
+                    rgba[idx + 3] = 255;
+                } else {
+                    // Right half: bright warm subject
+                    rgba[idx] = 240;
+                    rgba[idx + 1] = 210;
+                    rgba[idx + 2] = 175;
+                    rgba[idx + 3] = 255;
+                }
+            }
+        }
+        let surf = Surface::from_interleaved(PixelFormat::RGBA8, Rect::new(0, 0, 64, 64), &rgba);
+        g.session
+            .edit("Seed AI Eraser Doc", |doc, _| {
+                if let Some(l) = doc.layer_mut(aid) {
+                    l.content = LayerContent::Raster(surf.clone());
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    // Open selection covering both left spillover and right subject
+    eng.select_rect(4, 4, 56, 56, false, "replace".into()).unwrap();
+
+    // AI mask: left half = 10 (background), right half = 245 (subject)
+    let mut ai_mask = vec![0u8; 64 * 64];
+    for y in 0..64 {
+        for x in 0..64 {
+            ai_mask[y * 64 + x] = if x < 32 { 10 } else { 245 };
+        }
+    }
+
+    // NaN/Inf guards must reject invalid inputs
+    assert!(eng
+        .ai_smart_erase_selection_stroke_pro(
+            vec![StrokeSample { x: f32::NAN, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0, angle: 0.0, dt_ms: 0 }],
+            16.0,
+            ai_mask.clone(),
+            64,
+            64,
+        )
+        .is_err());
+    assert!(eng
+        .ai_smart_erase_selection_stroke_pro(
+            vec![StrokeSample { x: 16.0, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0, angle: 0.0, dt_ms: 0 }],
+            f32::INFINITY,
+            ai_mask.clone(),
+            64,
+            64,
+        )
+        .is_err());
+
+    let before_past = {
+        let g = eng.core.lock();
+        super::super::helpers::history_past_len(&g.session)
+    };
+
+    // Brush stroke on left spillover half
+    let stroke = vec![
+        StrokeSample { x: 14.0, y: 20.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0, angle: 0.0, dt_ms: 0 },
+        StrokeSample { x: 14.0, y: 44.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0, angle: 0.0, dt_ms: 16 },
+    ];
+    let bounds = eng
+        .ai_smart_erase_selection_stroke_pro(stroke, 18.0, ai_mask, 64, 64)
+        .unwrap();
+    assert!(bounds.is_some(), "subject selection must remain after spillover erase");
+
+    let (left_alpha, right_alpha, after_past) = {
+        let g = eng.core.lock();
+        let sel = g.active_document().unwrap().selection.as_ref().unwrap();
+        (
+            sel.sample_channel(14, 32, 0),
+            sel.sample_channel(48, 32, 0),
+            super::super::helpers::history_past_len(&g.session),
+        )
+    };
+    assert!(left_alpha < 0.05, "left spillover must be erased, got {left_alpha}");
+    assert!(right_alpha > 0.9, "right subject must stay selected, got {right_alpha}");
+    assert_eq!(after_past, before_past + 1, "AI smart erase must be a single undo step");
+
+    // Single undo restores the original selection
+    eng.undo().unwrap();
+    let restored_left = {
+        let g = eng.core.lock();
+        g.active_document()
+            .unwrap()
+            .selection
+            .as_ref()
+            .unwrap()
+            .sample_channel(14, 32, 0)
+    };
+    assert!(restored_left > 0.9, "single undo must restore erased spillover selection");
+}

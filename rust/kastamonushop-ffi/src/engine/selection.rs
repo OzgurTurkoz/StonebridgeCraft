@@ -1,6 +1,9 @@
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
 use photocraft_color::{ColorMode, PixelFormat, SampleType};
 use photocraft_doc::{Document, Layer, LayerContent};
 use photocraft_engine::Session;
+use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
@@ -1270,6 +1273,366 @@ impl KastamonuEngine {
             .execute("select.loadLuminosity", json!({}))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_selection_dirty();
+        let b = guard
+            .active_document()
+            .and_then(|d| d.selection.as_ref().map(|s| s.content_bounds()))
+            .filter(|r| !r.is_empty())
+            .map(|r| SelectionBounds { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 });
+        Ok(b)
+    }
+
+    /// AI-guided Smart Selection Eraser: snaps spillover background selection cleanly to the
+    /// subject boundary using the cached U2-NetP saliency mask + local composite color continuity.
+    pub fn ai_smart_erase_selection_stroke_pro(
+        &self,
+        samples: Vec<StrokeSample>,
+        brush_size_px: f32,
+        ai_mask_l8: Vec<u8>,
+        mask_w: u32,
+        mask_h: u32,
+    ) -> Result<Option<SelectionBounds>, EngineError> {
+        if !brush_size_px.is_finite() || brush_size_px <= 0.0 {
+            return Err(EngineError::InvalidParams {
+                detail: "Fırça boyutu sonlu ve pozitif olmalıdır.".into(),
+            });
+        }
+        if samples.is_empty() {
+            return Err(EngineError::InvalidParams {
+                detail: "AI Akıllı Silgi için geçerli darbe örneği bulunamadı.".into(),
+            });
+        }
+        for s in &samples {
+            if !s.x.is_finite() || !s.y.is_finite() {
+                return Err(EngineError::InvalidParams {
+                    detail: "AI Akıllı Silgi koordinatları geçersiz (NaN/Inf).".into(),
+                });
+            }
+        }
+        let has_ai_mask = !ai_mask_l8.is_empty();
+        if has_ai_mask {
+            let expected = (mask_w as usize).saturating_mul(mask_h as usize);
+            if mask_w == 0 || mask_h == 0 || ai_mask_l8.len() != expected {
+                return Err(EngineError::InvalidParams {
+                    detail: "AI maske boyutları bayt uzunluğuyla uyuşmuyor.".into(),
+                });
+            }
+        }
+
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.proxy_preview = None;
+        guard.dismiss_compare();
+
+        let (doc_w, doc_h, roi, comp_px, sel_vals) = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let doc = ds.doc();
+            let Some(sel) = doc.selection.as_ref() else {
+                return Ok(None);
+            };
+            if sel.content_bounds().is_empty() {
+                return Ok(None);
+            }
+            let dw = doc.size.width.max(1) as i32;
+            let dh = doc.size.height.max(1) as i32;
+            let radius = safe_clamp_f32(brush_size_px * 0.5, 2.0, 240.0, 14.0);
+            let mut min_x = f32::INFINITY;
+            let mut min_y = f32::INFINITY;
+            let mut max_x = f32::NEG_INFINITY;
+            let mut max_y = f32::NEG_INFINITY;
+            for s in &samples {
+                min_x = min_x.min(s.x);
+                min_y = min_y.min(s.y);
+                max_x = max_x.max(s.x);
+                max_y = max_y.max(s.y);
+            }
+            let margin = (radius * 2.5 + 24.0).clamp(24.0, 220.0);
+            let x0 = ((min_x - margin).floor() as i32).clamp(0, dw);
+            let y0 = ((min_y - margin).floor() as i32).clamp(0, dh);
+            let x1 = ((max_x + margin).ceil() as i32).clamp(0, dw);
+            let y1 = ((max_y + margin).ceil() as i32).clamp(0, dh);
+            if x1 <= x0 || y1 <= y0 {
+                let b = sel.content_bounds();
+                return Ok((!b.is_empty()).then_some(SelectionBounds {
+                    x0: b.x0,
+                    y0: b.y0,
+                    x1: b.x1,
+                    y1: b.y1,
+                }));
+            }
+            let roi = Rect::new(x0, y0, x1, y1);
+            let comp = photocraft_compose::render(doc, roi);
+            let sel_vals = sel.read_region(roi);
+            (dw, dh, roi, comp.px.clone(), sel_vals)
+        };
+
+        let rw = roi.width().max(1) as usize;
+        let rh = roi.height().max(1) as usize;
+        let n = rw * rh;
+        if sel_vals.len() < n || comp_px.len() < n {
+            return Ok(None);
+        }
+
+        let sample_ai_prob = |doc_x: i32, doc_y: i32| -> f32 {
+            if !has_ai_mask {
+                return 0.0;
+            }
+            let u = ((doc_x as f32 + 0.5) / (doc_w as f32) * (mask_w as f32) - 0.5)
+                .clamp(0.0, (mask_w - 1) as f32);
+            let v = ((doc_y as f32 + 0.5) / (doc_h as f32) * (mask_h as f32) - 0.5)
+                .clamp(0.0, (mask_h - 1) as f32);
+            let x0 = u.floor() as usize;
+            let y0 = v.floor() as usize;
+            let x1 = (x0 + 1).min(mask_w as usize - 1);
+            let y1 = (y0 + 1).min(mask_h as usize - 1);
+            let fx = u - x0 as f32;
+            let fy = v - y0 as f32;
+            let mw = mask_w as usize;
+            let v00 = ai_mask_l8[y0 * mw + x0] as f32 / 255.0;
+            let v10 = ai_mask_l8[y0 * mw + x1] as f32 / 255.0;
+            let v01 = ai_mask_l8[y1 * mw + x0] as f32 / 255.0;
+            let v11 = ai_mask_l8[y1 * mw + x1] as f32 / 255.0;
+            let top = v00 + (v10 - v00) * fx;
+            let bot = v01 + (v11 - v01) * fx;
+            (top + (bot - top) * fy).clamp(0.0, 1.0)
+        };
+
+        // Rasterize stroke core seeds & compute seed average RGB and AI subject probability
+        let radius = safe_clamp_f32(brush_size_px * 0.5, 2.0, 240.0, 14.0);
+        let core_r = (radius * 0.65).max(1.5);
+        let mut is_seed = vec![false; n];
+        let mut in_brush = vec![false; n];
+        let mut mark_disc = |cx: f32, cy: f32| {
+            let bx0 = ((cx - radius - 1.0).floor() as i32).max(roi.x0);
+            let bx1 = ((cx + radius + 1.0).ceil() as i32).min(roi.x1 - 1);
+            let by0 = ((cy - radius - 1.0).floor() as i32).max(roi.y0);
+            let by1 = ((cy + radius + 1.0).ceil() as i32).min(roi.y1 - 1);
+            let r2 = radius * radius;
+            let cr2 = core_r * core_r;
+            for py in by0..=by1 {
+                let dy = (py as f32 + 0.5) - cy;
+                let row = (py - roi.y0) as usize * rw;
+                for px in bx0..=bx1 {
+                    let dx = (px as f32 + 0.5) - cx;
+                    let d2 = dx * dx + dy * dy;
+                    if d2 <= r2 {
+                        let idx = row + (px - roi.x0) as usize;
+                        in_brush[idx] = true;
+                        if d2 <= cr2 && sel_vals[idx] > 0.05 {
+                            is_seed[idx] = true;
+                        }
+                    }
+                }
+            }
+        };
+
+        let step = (radius * 0.35).max(0.75);
+        mark_disc(samples[0].x, samples[0].y);
+        for win in samples.windows(2) {
+            let (a, b) = (&win[0], &win[1]);
+            let d = (b.x - a.x).hypot(b.y - a.y).max(0.001);
+            let steps = (d / step).ceil() as i32;
+            for i in 1..=steps {
+                let t = i as f32 / steps as f32;
+                mark_disc(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+            }
+        }
+
+        let mut seed_r = 0.0f64;
+        let mut seed_g = 0.0f64;
+        let mut seed_b = 0.0f64;
+        let mut seed_ai_sum = 0.0f64;
+        let mut seed_count = 0usize;
+        for ly in 0..rh {
+            let row = ly * rw;
+            for lx in 0..rw {
+                let idx = row + lx;
+                if is_seed[idx] {
+                    let c = comp_px[idx];
+                    seed_r += c[0].clamp(0.0, 1.0) as f64;
+                    seed_g += c[1].clamp(0.0, 1.0) as f64;
+                    seed_b += c[2].clamp(0.0, 1.0) as f64;
+                    seed_ai_sum += sample_ai_prob(roi.x0 + lx as i32, roi.y0 + ly as i32) as f64;
+                    seed_count += 1;
+                }
+            }
+        }
+        if seed_count == 0 {
+            let b = guard
+                .active_document()
+                .and_then(|d| d.selection.as_ref().map(|s| s.content_bounds()))
+                .filter(|r| !r.is_empty())
+                .map(|r| SelectionBounds { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 });
+            return Ok(b);
+        }
+
+        let mean_rgb = [
+            (seed_r / seed_count as f64) as f32,
+            (seed_g / seed_count as f64) as f32,
+            (seed_b / seed_count as f64) as f32,
+        ];
+        let seed_ai_prob = (seed_ai_sum / seed_count as f64) as f32;
+        let spillover_mode = !has_ai_mask || seed_ai_prob < 0.55;
+
+        #[derive(Copy, Clone)]
+        struct QueueNode {
+            cost: f32,
+            idx: usize,
+        }
+        impl PartialEq for QueueNode {
+            fn eq(&self, other: &Self) -> bool {
+                self.cost.to_bits() == other.cost.to_bits() && self.idx == other.idx
+            }
+        }
+        impl Eq for QueueNode {}
+        impl PartialOrd for QueueNode {
+            fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+                Some(self.cmp(other))
+            }
+        }
+        impl Ord for QueueNode {
+            fn cmp(&self, other: &Self) -> Ordering {
+                other
+                    .cost
+                    .total_cmp(&self.cost)
+                    .then_with(|| self.idx.cmp(&other.idx))
+            }
+        }
+
+        let max_cost = if spillover_mode { 0.48f32 } else { 0.30f32 };
+        let mut best_cost = vec![f32::INFINITY; n];
+        let mut erase_mask = vec![0.0f32; n];
+        let mut heap: BinaryHeap<QueueNode> = BinaryHeap::new();
+
+        for idx in 0..n {
+            if is_seed[idx] {
+                let lx = (idx % rw) as i32;
+                let ly = (idx / rw) as i32;
+                let ai_p = sample_ai_prob(roi.x0 + lx, roi.y0 + ly);
+                if spillover_mode && has_ai_mask && ai_p > 0.65 {
+                    continue;
+                }
+                best_cost[idx] = 0.0;
+                heap.push(QueueNode { cost: 0.0, idx });
+            }
+        }
+
+        while let Some(node) = heap.pop() {
+            if node.cost > best_cost[node.idx] || node.cost > max_cost {
+                continue;
+            }
+            erase_mask[node.idx] = 1.0;
+            let lx = node.idx % rw;
+            let ly = node.idx / rw;
+            let cur_c = comp_px[node.idx];
+
+            let neighbors: [(isize, isize); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+            for (dx, dy) in neighbors {
+                let nx = lx as isize + dx;
+                let ny = ly as isize + dy;
+                if nx < 0 || ny < 0 || nx >= rw as isize || ny >= rh as isize {
+                    continue;
+                }
+                let n_idx = (ny as usize) * rw + (nx as usize);
+                if sel_vals[n_idx] <= 0.05 {
+                    continue;
+                }
+                if !spillover_mode && !in_brush[n_idx] {
+                    continue;
+                }
+                let ai_p = sample_ai_prob(roi.x0 + nx as i32, roi.y0 + ny as i32);
+                let ai_barrier = if spillover_mode && has_ai_mask {
+                    if ai_p > 0.65 {
+                        1.5
+                    } else if ai_p > 0.48 {
+                        (ai_p - 0.48) * 1.8
+                    } else {
+                        0.0
+                    }
+                } else {
+                    0.0
+                };
+                if ai_barrier >= max_cost {
+                    continue;
+                }
+                let nc = comp_px[n_idx];
+                let d_seed = ((nc[0] - mean_rgb[0]).powi(2)
+                    + (nc[1] - mean_rgb[1]).powi(2)
+                    + (nc[2] - mean_rgb[2]).powi(2))
+                .sqrt()
+                    * 0.58;
+                let d_step = ((nc[0] - cur_c[0]).powi(2)
+                    + (nc[1] - cur_c[1]).powi(2)
+                    + (nc[2] - cur_c[2]).powi(2))
+                .sqrt()
+                    * 0.45;
+                let next_cost = node.cost * 0.85 + d_seed * 0.55 + d_step * 0.55 + ai_barrier;
+                if next_cost < max_cost && next_cost < best_cost[n_idx] {
+                    best_cost[n_idx] = next_cost;
+                    heap.push(QueueNode {
+                        cost: next_cost,
+                        idx: n_idx,
+                    });
+                }
+            }
+        }
+
+        // 1px soft anti-aliased edge transition around erased boundary
+        let mut soft_erase = erase_mask.clone();
+        for ly in 0..rh {
+            let row = ly * rw;
+            for lx in 0..rw {
+                let idx = row + lx;
+                if erase_mask[idx] >= 0.99 || sel_vals[idx] <= 0.05 {
+                    continue;
+                }
+                let mut adj = 0u32;
+                if lx > 0 && erase_mask[idx - 1] > 0.5 {
+                    adj += 1;
+                }
+                if lx + 1 < rw && erase_mask[idx + 1] > 0.5 {
+                    adj += 1;
+                }
+                if ly > 0 && erase_mask[idx - rw] > 0.5 {
+                    adj += 1;
+                }
+                if ly + 1 < rh && erase_mask[idx + rw] > 0.5 {
+                    adj += 1;
+                }
+                if adj > 0 {
+                    let ai_p = sample_ai_prob(roi.x0 + lx as i32, roi.y0 + ly as i32);
+                    if !spillover_mode || !has_ai_mask || ai_p <= 0.65 {
+                        soft_erase[idx] = (adj as f32 * 0.18).min(0.65);
+                    }
+                }
+            }
+        }
+
+        let mut new_sel = sel_vals;
+        let mut any_modified = false;
+        for i in 0..n {
+            let e = soft_erase[i];
+            if e > 0.001 && new_sel[i] > 0.001 {
+                new_sel[i] = safe_clamp_f32(new_sel[i] * (1.0 - e), 0.0, 1.0, 0.0);
+                any_modified = true;
+            }
+        }
+
+        if any_modified {
+            guard
+                .session
+                .edit("AI Akıllı Silgi", |doc, _| {
+                    if let Some(sel) = doc.selection.as_mut() {
+                        sel.write_region(roi, &new_sel);
+                        if sel.content_bounds().is_empty() {
+                            doc.selection = None;
+                        }
+                    }
+                    Ok(())
+                })
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            guard.mark_selection_dirty();
+        }
+
         let b = guard
             .active_document()
             .and_then(|d| d.selection.as_ref().map(|s| s.content_bounds()))

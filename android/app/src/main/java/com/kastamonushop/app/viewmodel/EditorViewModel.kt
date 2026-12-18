@@ -86,6 +86,7 @@ class EditorViewModel : ViewModel() {
     val aiBgState: StateFlow<AiBgRemoveUiState> = _aiBgState.asStateFlow()
     @InternalEditorVmApi internal var aiBgJob: Job? = null
     @InternalEditorVmApi internal var aiBgRawMask: com.kastamonushop.app.ai.AiRawMask? = null
+    @InternalEditorVmApi internal var aiSubjectMaskCache: Pair<String, com.kastamonushop.app.ai.AiRawMask>? = null
 
     // Coalesced 60 FPS Exact Proxy Preview queue (100% WYSIWYG parity for all adjustments & filters)
     @InternalEditorVmApi internal sealed class ProxyJob {
@@ -495,6 +496,7 @@ class EditorViewModel : ViewModel() {
         auxExecutor.shutdownNow()
         aiBgJob?.cancel()
         aiBgRawMask = null
+        aiSubjectMaskCache = null
         com.kastamonushop.app.ai.AiRuntime.releaseSessions()
         paintExecutor.shutdown()
     }
@@ -910,7 +912,7 @@ class EditorViewModel : ViewModel() {
             "no active layer" in lo || "no layer" in lo ->
                 "Aktif katman seçili değil. Çözüm: Üstteki Katmanlar düğmesinden düzenlemek istediğiniz katmana dokunun."
             "transparent" in lo || "alpha" in lo || "opaque" in lo ->
-                "Aktif katmanda şeffaf alan yok. Çözüm: Önce Seç › Arka Planı Kaldır ile katmanın arka planını temizleyin."
+                "Aktif katmanda şeffaf alan yok. Çözüm: Önce Seç › AI Arka Plan Sil ile katmanın arka planını temizleyin."
             "no such slice" in lo || ("slice" in lo && ("none" in lo || "no " in lo)) ->
                 "Bölünecek dilim bulunamadı. Çözüm: Önce 'Katmandan Dilim' ile bir dilim oluşturup tekrar deneyin."
             "memory" in lo || "budget" in lo || "too large" in lo ->

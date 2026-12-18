@@ -3,58 +3,180 @@
 
 use photocraft_color::PixelFormat;
 use photocraft_doc::{LayerContent, LayerMask};
+use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::json;
 
 use super::helpers::{
-    collapse_history_since, downscale_rgba_bilinear, history_past_len, rollback_history_to,
-    safe_clamp_f32,
+    collapse_history_since, history_past_len, rollback_history_to, safe_clamp_f32,
 };
 use super::types::{AiLayerRasterInput, DocumentInfo, EngineError};
 use super::KastamonuEngine;
 
 const MAX_MASK_DIM: u32 = 4096;
+const AI_GUIDE_MAX_DIM: usize = 1536;
+const AI_BAND_ROWS: i32 = 64;
 
-/// Renders a single layer into a full-document `[f32; 4]` RGBA buffer aligned to `doc.bounds()`.
-fn render_layer_full_canvas_f32(
+/// Samples `[f32; 4]` from a rendered band buffer at document-relative coordinates `(sx, sy)`.
+#[inline]
+fn sample_band_rgba(buf: &photocraft_compose::Buffer, sx: i32, sy: i32) -> [f32; 4] {
+    if buf.rect.is_empty()
+        || sx < buf.rect.x0
+        || sx >= buf.rect.x1
+        || sy < buf.rect.y0
+        || sy >= buf.rect.y1
+    {
+        return [0.0, 0.0, 0.0, 0.0];
+    }
+    let rw = buf.rect.width().max(1) as usize;
+    let idx = ((sy - buf.rect.y0) as usize) * rw + ((sx - buf.rect.x0) as usize);
+    let px = buf.px.get(idx).copied().unwrap_or([0.0, 0.0, 0.0, 0.0]);
+    [
+        px[0].clamp(0.0, 1.0),
+        px[1].clamp(0.0, 1.0),
+        px[2].clamp(0.0, 1.0),
+        px[3].clamp(0.0, 1.0),
+    ]
+}
+
+/// Renders either the full composite (`layer = None`) or a single layer (`layer = Some(l)`)
+/// in <= 64-row bands and bilinearly downscales directly into `(out_w, out_h)` RGBA8 (<16 MB peak on 4K).
+fn render_banded_rgba8_scaled(
     doc: &photocraft_doc::Document,
-    layer: &photocraft_doc::Layer,
-) -> (usize, usize, Vec<[f32; 4]>) {
+    layer: Option<&photocraft_doc::Layer>,
+    out_w: usize,
+    out_h: usize,
+) -> Vec<u8> {
     let canvas = doc.bounds();
     let doc_w = canvas.width().max(1) as usize;
     let doc_h = canvas.height().max(1) as usize;
-    let mut full = vec![[0.0f32; 4]; doc_w * doc_h];
-    let buf = photocraft_compose::render_layer_in(doc, layer, canvas);
-    if buf.rect.is_empty() || buf.px.is_empty() {
-        return (doc_w, doc_h, full);
+    let mut out = vec![0u8; out_w * out_h * 4];
+    if out_w == 0 || out_h == 0 {
+        return out;
     }
-    let rw = buf.rect.width().max(1) as usize;
-    let rh = buf.rect.height().max(1) as usize;
-    let ox = buf.rect.x0 - canvas.x0;
-    let oy = buf.rect.y0 - canvas.y0;
-    for y in 0..rh {
-        let dy = oy + y as i32;
-        if dy < 0 || dy >= doc_h as i32 {
+
+    let sx_scale = doc_w as f32 / out_w as f32;
+    let sy_scale = doc_h as f32 / out_h as f32;
+    let max_x = (doc_w - 1) as f32;
+    let max_y = (doc_h - 1) as f32;
+
+    let mut band_y0: i32 = -1;
+    let mut band_y1: i32 = -1;
+    let mut band_buf: Option<photocraft_compose::Buffer> = None;
+
+    for dy in 0..out_h {
+        let sy_f = ((dy as f32 + 0.5) * sy_scale - 0.5).clamp(0.0, max_y);
+        let y0 = sy_f.floor() as i32;
+        let y1 = (y0 + 1).min(doc_h as i32 - 1);
+        let fy = sy_f - y0 as f32;
+
+        let doc_y0 = canvas.y0 + y0;
+        let doc_y1 = canvas.y0 + y1;
+        if band_buf.is_none() || doc_y0 < band_y0 || doc_y1 >= band_y1 {
+            let new_y0 = doc_y0.max(canvas.y0);
+            let new_y1 = (new_y0 + AI_BAND_ROWS).max(doc_y1 + 1).min(canvas.y1);
+            let roi = Rect::new(canvas.x0, new_y0, canvas.x1, new_y1);
+            band_buf = Some(match layer {
+                Some(l) => photocraft_compose::render_layer_in(doc, l, roi),
+                None => photocraft_compose::render(doc, roi),
+            });
+            band_y0 = new_y0;
+            band_y1 = new_y1;
+        }
+
+        let Some(ref buf) = band_buf else {
             continue;
-        }
-        let dst_row = (dy as usize) * doc_w;
-        let src_row = y * rw;
-        for x in 0..rw {
-            let dx = ox + x as i32;
-            if dx < 0 || dx >= doc_w as i32 {
-                continue;
-            }
-            if let Some(&px) = buf.px.get(src_row + x) {
-                full[dst_row + dx as usize] = [
-                    px[0].clamp(0.0, 1.0),
-                    px[1].clamp(0.0, 1.0),
-                    px[2].clamp(0.0, 1.0),
-                    px[3].clamp(0.0, 1.0),
-                ];
+        };
+        let row_off = dy * out_w * 4;
+        for dx in 0..out_w {
+            let sx_f = ((dx as f32 + 0.5) * sx_scale - 0.5).clamp(0.0, max_x);
+            let x0 = sx_f.floor() as i32;
+            let x1 = (x0 + 1).min(doc_w as i32 - 1);
+            let fx = sx_f - x0 as f32;
+
+            let p00 = sample_band_rgba(buf, canvas.x0 + x0, doc_y0);
+            let p10 = sample_band_rgba(buf, canvas.x0 + x1, doc_y0);
+            let p01 = sample_band_rgba(buf, canvas.x0 + x0, doc_y1);
+            let p11 = sample_band_rgba(buf, canvas.x0 + x1, doc_y1);
+
+            let di = row_off + dx * 4;
+            for c in 0..4 {
+                let top = p00[c] + (p10[c] - p00[c]) * fx;
+                let bot = p01[c] + (p11[c] - p01[c]) * fx;
+                let v = (top + (bot - top) * fy).clamp(0.0, 1.0);
+                out[di + c] = (v * 255.0).round() as u8;
             }
         }
     }
-    (doc_w, doc_h, full)
+    out
+}
+
+/// Renders a single layer's luminance guide in <= 64-row bands directly into `(work_w, work_h)`.
+fn render_banded_layer_luma(
+    doc: &photocraft_doc::Document,
+    layer: &photocraft_doc::Layer,
+    work_w: usize,
+    work_h: usize,
+) -> Vec<f32> {
+    let canvas = doc.bounds();
+    let doc_w = canvas.width().max(1) as usize;
+    let doc_h = canvas.height().max(1) as usize;
+    let mut out = vec![0.0f32; work_w * work_h];
+    if work_w == 0 || work_h == 0 {
+        return out;
+    }
+
+    let sx_scale = doc_w as f32 / work_w as f32;
+    let sy_scale = doc_h as f32 / work_h as f32;
+    let max_x = (doc_w - 1) as f32;
+    let max_y = (doc_h - 1) as f32;
+
+    let mut band_y0: i32 = -1;
+    let mut band_y1: i32 = -1;
+    let mut band_buf: Option<photocraft_compose::Buffer> = None;
+
+    for dy in 0..work_h {
+        let sy_f = ((dy as f32 + 0.5) * sy_scale - 0.5).clamp(0.0, max_y);
+        let y0 = sy_f.floor() as i32;
+        let y1 = (y0 + 1).min(doc_h as i32 - 1);
+        let fy = sy_f - y0 as f32;
+
+        let doc_y0 = canvas.y0 + y0;
+        let doc_y1 = canvas.y0 + y1;
+        if band_buf.is_none() || doc_y0 < band_y0 || doc_y1 >= band_y1 {
+            let new_y0 = doc_y0.max(canvas.y0);
+            let new_y1 = (new_y0 + AI_BAND_ROWS).max(doc_y1 + 1).min(canvas.y1);
+            let roi = Rect::new(canvas.x0, new_y0, canvas.x1, new_y1);
+            band_buf = Some(photocraft_compose::render_layer_in(doc, layer, roi));
+            band_y0 = new_y0;
+            band_y1 = new_y1;
+        }
+
+        let Some(ref buf) = band_buf else {
+            continue;
+        };
+        let row_off = dy * work_w;
+        for dx in 0..work_w {
+            let sx_f = ((dx as f32 + 0.5) * sx_scale - 0.5).clamp(0.0, max_x);
+            let x0 = sx_f.floor() as i32;
+            let x1 = (x0 + 1).min(doc_w as i32 - 1);
+            let fx = sx_f - x0 as f32;
+
+            let p00 = sample_band_rgba(buf, canvas.x0 + x0, doc_y0);
+            let p10 = sample_band_rgba(buf, canvas.x0 + x1, doc_y0);
+            let p01 = sample_band_rgba(buf, canvas.x0 + x0, doc_y1);
+            let p11 = sample_band_rgba(buf, canvas.x0 + x1, doc_y1);
+
+            let l00 = 0.299 * p00[0] + 0.587 * p00[1] + 0.114 * p00[2];
+            let l10 = 0.299 * p10[0] + 0.587 * p10[1] + 0.114 * p10[2];
+            let l01 = 0.299 * p01[0] + 0.587 * p01[1] + 0.114 * p01[2];
+            let l11 = 0.299 * p11[0] + 0.587 * p11[1] + 0.114 * p11[2];
+            let top = l00 + (l10 - l00) * fx;
+            let bot = l01 + (l11 - l01) * fx;
+            out[row_off + dx] = (top + (bot - top) * fy).clamp(0.0, 1.0);
+        }
+    }
+    out
 }
 
 /// Bilinearly resizes a grayscale `u8` mask `(sw, sh)` to `f32` `[0..1]` `(dw, dh)`.
@@ -287,25 +409,33 @@ fn validate_active_ai_layer(
 
 #[uniffi::export]
 impl KastamonuEngine {
-    /// Renders the active layer onto the document canvas, scales to `max_dim` (64..=1024),
-    /// and returns unpremultiplied RGBA8 pixels for on-device ONNX inference.
+    /// Renders the active layer (or full composite when `sample_all_layers == true`) in row bands,
+    /// scales directly to `max_dim` (64..=1024), and returns RGBA8 pixels for on-device ONNX inference.
     pub fn render_active_layer_rgba_for_ai(
         &self,
         max_dim: u32,
+        sample_all_layers: bool,
     ) -> Result<AiLayerRasterInput, EngineError> {
         let guard = self.core.lock();
         let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
         let doc = ds.doc();
-        let active_id = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
-            detail: "Aktif katman seçili değil.".into(),
-        })?;
-        let _ = validate_active_ai_layer(doc, active_id)?;
-        let layer = doc.layer(active_id).ok_or_else(|| EngineError::CommandFailed {
-            detail: "Aktif katman bulunamadı.".into(),
-        })?;
+        let layer_opt = if sample_all_layers {
+            None
+        } else {
+            let active_id = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
+                detail: "Aktif katman seçili değil.".into(),
+            })?;
+            let _is_bg = validate_active_ai_layer(doc, active_id)?;
+            let layer = doc.layer(active_id).ok_or_else(|| EngineError::CommandFailed {
+                detail: "Aktif katman bulunamadı.".into(),
+            })?;
+            Some(layer)
+        };
 
         let cap = max_dim.clamp(64, 1024) as usize;
-        let (doc_w, doc_h, full_px) = render_layer_full_canvas_f32(doc, layer);
+        let canvas = doc.bounds();
+        let doc_w = canvas.width().max(1) as usize;
+        let doc_h = canvas.height().max(1) as usize;
         let long_side = doc_w.max(doc_h).max(1);
         let (out_w, out_h) = if long_side > cap {
             let scale = cap as f64 / long_side as f64;
@@ -316,7 +446,7 @@ impl KastamonuEngine {
         } else {
             (doc_w, doc_h)
         };
-        let rgba = downscale_rgba_bilinear(&full_px, doc_w, doc_h, out_w, out_h);
+        let rgba = render_banded_rgba8_scaled(doc, layer_opt, out_w, out_h);
         Ok(AiLayerRasterInput {
             width: out_w as u32,
             height: out_h as u32,
@@ -380,7 +510,7 @@ impl KastamonuEngine {
             history_past_len(&guard.session)
         };
 
-        let (doc_w, doc_h, rect, active_id, is_default_bg, guide_luma) = {
+        let (doc_w, doc_h, work_w, work_h, rect, active_id, is_default_bg, guide_luma) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let doc = ds.doc();
             let aid = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
@@ -390,29 +520,40 @@ impl KastamonuEngine {
             let bounds = doc.bounds();
             let dw = bounds.width().max(1) as usize;
             let dh = bounds.height().max(1) as usize;
+            let long_side = dw.max(dh).max(1);
+            let (ww, wh) = if long_side > AI_GUIDE_MAX_DIM {
+                let s = AI_GUIDE_MAX_DIM as f64 / long_side as f64;
+                (
+                    ((dw as f64 * s).round() as usize).max(1),
+                    ((dh as f64 * s).round() as usize).max(1),
+                )
+            } else {
+                (dw, dh)
+            };
             let luma = if refine_edges {
                 if let Some(layer) = doc.layer(aid) {
-                    let (_, _, px) = render_layer_full_canvas_f32(doc, layer);
-                    px.iter()
-                        .map(|p| (0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]).clamp(0.0, 1.0))
-                        .collect::<Vec<f32>>()
+                    render_banded_layer_luma(doc, layer, ww, wh)
                 } else {
                     Vec::new()
                 }
             } else {
                 Vec::new()
             };
-            (dw, dh, bounds, aid, is_bg, luma)
+            (dw, dh, ww, wh, bounds, aid, is_bg, luma)
         };
 
-        // 1. Bilinear upscale mask to document dimensions
-        let mut mask_f = resize_mask_u8_to_f32(&mask_l8, mask_w as usize, mask_h as usize, doc_w, doc_h);
+        // 1. Bilinear upscale mask to bounded working resolution (<= 1536px) for low-RAM refinement
+        let mut mask_work =
+            resize_mask_u8_to_f32(&mask_l8, mask_w as usize, mask_h as usize, work_w, work_h);
 
-        // 2. Fast Guided Filter (s = 4, r = 16, eps = 0.002) using active layer luminance guide
-        if refine_edges && guide_luma.len() == doc_w * doc_h {
-            let sub_s = if doc_w.min(doc_h) >= 16 { 4 } else { 1 };
-            mask_f = fast_guided_filter(&guide_luma, &mask_f, doc_w, doc_h, sub_s, 16, 0.002);
+        // 2. Fast Guided Filter (s = 4, r = 16, eps = 0.002) at bounded working scale
+        if refine_edges && guide_luma.len() == work_w * work_h {
+            let sub_s = if work_w.min(work_h) >= 16 { 4 } else { 1 };
+            mask_work = fast_guided_filter(&guide_luma, &mask_work, work_w, work_h, sub_s, 16, 0.002);
         }
+
+        // Upscale refined mask to full document dimensions
+        let mut mask_f = resize_f32_bilinear(&mask_work, work_w, work_h, doc_w, doc_h);
 
         // 3. Contrast tightening around 0.5
         let c = safe_clamp_f32(contrast, 0.0, 2.0, 1.0);

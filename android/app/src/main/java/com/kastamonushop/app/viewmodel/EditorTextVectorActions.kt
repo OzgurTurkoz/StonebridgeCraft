@@ -1326,9 +1326,27 @@ internal fun EditorViewModel.drainPendingSamples() {
     }
 }
 
-fun EditorViewModel.commitRulerStroke(samples: List<StrokeSample>) {
+fun EditorViewModel.commitRulerStroke(samples: List<StrokeSample>, context: android.content.Context? = null) {
     val s = _uiState.value
-    if ((s.activeTool != ActiveTool.BRUSH && s.activeTool != ActiveTool.ERASER && s.activeTool != ActiveTool.PENCIL) || samples.isEmpty()) return
+    if (samples.isEmpty()) return
+    when (s.activeTool) {
+        ActiveTool.SELECT_BRUSH_ADD,
+        ActiveTool.SELECT_BRUSH_SUB,
+        ActiveTool.SELECT_QUICK -> {
+            applySelectionStroke(samples, enhanceEdge = true)
+            return
+        }
+        ActiveTool.SELECT_AI_ERASER -> {
+            if (context != null) {
+                applyAiSmartEraseSelectionStroke(context, samples)
+            }
+            return
+        }
+        ActiveTool.BRUSH,
+        ActiveTool.ERASER,
+        ActiveTool.PENCIL -> Unit
+        else -> return
+    }
     val activeLayer = s.layers.firstOrNull { it.isActive }
     if (activeLayer?.locked == true) {
         showStatus("Orijinal fotoğraf kilitli — düzenlemek için Katman panelinden kilidi açabilirsin", 3200L)

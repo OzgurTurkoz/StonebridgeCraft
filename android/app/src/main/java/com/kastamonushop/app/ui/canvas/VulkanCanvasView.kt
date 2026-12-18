@@ -450,19 +450,6 @@ class VulkanCanvasView(
                         selectDragActive = false
                         onSelectRectPreview(null)
                     }
-                    if (selectDragActive) {
-                    selectDragActive = false
-                    onSelectRectPreview(null)
-                    val (d0x, d0y) = screenToDoc(selectStartScreenX, selectStartScreenY)
-                    val (d1x, d1y) = screenToDoc(selectEndScreenX, selectEndScreenY)
-                    val rx = min(d0x, d1x).roundToInt()
-                    val ry = min(d0y, d1y).roundToInt()
-                    val rw = abs(d1x - d0x).roundToInt()
-                    val rh = abs(d1y - d0y).roundToInt()
-                    if (rw >= 4 && rh >= 4) {
-                        onSelectRectCommit(rx, ry, rw, rh)
-                    }
-                }
                 if (retouchActive) {
                         retouchActive = false
                         retouchBuffer.clear()
@@ -631,6 +618,15 @@ class VulkanCanvasView(
                     val (dx, dy) = screenToDoc(event.x, event.y)
                     onEyedropperSample(dx, dy)
                     onLoupePointer(event.x, event.y, dx, dy, true)
+                } else if (isRulerEnabled() && (isDrawingActive() || isRetouchActive())) {
+                    rulerActive = true
+                    rulerStartScreenX = event.x
+                    rulerStartScreenY = event.y
+                    rulerEndScreenX = event.x
+                    rulerEndScreenY = event.y
+                    onRulerPreview(RulerLinePreview(event.x, event.y, event.x, event.y, 0, false))
+                    val (dx, dy) = screenToDoc(event.x, event.y)
+                    onLoupePointer(event.x, event.y, dx, dy, true)
                 } else if (isRetouchActive()) {
                     retouchActive = true
                     retouchBuffer.clear()
@@ -640,15 +636,6 @@ class VulkanCanvasView(
                     retouchBuffer.add(sample)
                     onRetouchPreview(event.x to event.y)
                     onLoupePointer(event.x, event.y, sample.x, sample.y, true)
-                } else if (isDrawingActive() && isRulerEnabled()) {
-                    rulerActive = true
-                    rulerStartScreenX = event.x
-                    rulerStartScreenY = event.y
-                    rulerEndScreenX = event.x
-                    rulerEndScreenY = event.y
-                    onRulerPreview(RulerLinePreview(event.x, event.y, event.x, event.y, 0, false))
-                    val (dx, dy) = screenToDoc(event.x, event.y)
-                    onLoupePointer(event.x, event.y, dx, dy, true)
                 } else if (isDrawingActive()) {
                     val sample = makeSample(
                         event.x,
@@ -819,6 +806,23 @@ class VulkanCanvasView(
                 if (selectDragActive) {
                     selectDragActive = false
                     onSelectRectPreview(null)
+                    val (c0x, c0y) = screenToDoc(selectStartScreenX, selectStartScreenY)
+                    val (c1x, c1y) = screenToDoc(selectEndScreenX, selectStartScreenY)
+                    val (c2x, c2y) = screenToDoc(selectStartScreenX, selectEndScreenY)
+                    val (c3x, c3y) = screenToDoc(selectEndScreenX, selectEndScreenY)
+                    val minX = minOf(c0x, c1x, c2x, c3x)
+                    val maxX = maxOf(c0x, c1x, c2x, c3x)
+                    val minY = minOf(c0y, c1y, c2y, c3y)
+                    val maxY = maxOf(c0y, c1y, c2y, c3y)
+                    val rx = minX.roundToInt()
+                    val ry = minY.roundToInt()
+                    val rw = (maxX - minX).roundToInt()
+                    val rh = (maxY - minY).roundToInt()
+                    if (rw >= 4 && rh >= 4) {
+                        onSelectRectCommit(rx, ry, rw, rh)
+                    } else if (isSelectRectActive()) {
+                        onSelectRectCommit(rx, ry, rw.coerceAtLeast(1), rh.coerceAtLeast(1))
+                    }
                 }
                 if (colorSamplerActive) {
                     colorSamplerActive = false

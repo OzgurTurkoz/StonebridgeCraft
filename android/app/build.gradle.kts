@@ -26,8 +26,8 @@ android {
         applicationId = "com.kastamonushop.app"
         minSdk = 29 // Android 10+: guaranteed Vulkan 1.1 & modern SurfaceView
         targetSdk = 35
-        versionCode = 251
-        versionName = "4.1.7"
+        versionCode = 252
+        versionName = "4.1.8"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -104,5 +104,5 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.15.0@aar")
 
     // Offline AI inference runtime (u2netp.onnx)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.2")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
 }

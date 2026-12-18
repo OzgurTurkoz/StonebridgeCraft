@@ -56,7 +56,7 @@ fn make_center_mask(mw: u32, mh: u32) -> Vec<u8> {
 #[test]
 fn test_v400_render_active_layer_rgba_for_ai_dimensions_and_channels() {
     let eng = make_two_tone_doc(200, 100);
-    let out = eng.render_active_layer_rgba_for_ai(100).expect("render for ai");
+    let out = eng.render_active_layer_rgba_for_ai(100, false).expect("render for ai");
     assert_eq!(out.width, 100);
     assert_eq!(out.height, 50);
     assert_eq!(out.rgba.len(), 100 * 50 * 4);
@@ -245,8 +245,55 @@ fn test_v400_guided_filter_sharpens_edge_and_guards_locked_bad_len_and_nan() {
             })
             .expect("lock layer");
     }
-    let err_render = eng.render_active_layer_rgba_for_ai(256);
+    let err_render = eng.render_active_layer_rgba_for_ai(256, false);
     assert!(matches!(err_render, Err(EngineError::CommandFailed { .. })));
     let err_preview = eng.preview_ai_matte_pro(vec![128u8; 16], 4, 4, "mask".into(), false, 0.0, 1.0, 0.0, false);
     assert!(matches!(err_preview, Err(EngineError::CommandFailed { .. })));
+}
+
+#[test]
+fn test_v418_render_active_layer_rgba_for_ai_sample_all_layers() {
+    let eng = make_two_tone_doc(120, 80);
+    // Add top layer L2 with a solid red square in the right half (x: 70..110, y: 20..60)
+    eng.add_empty_layer("RedOverlay".into()).expect("add layer");
+    let layers = eng.get_layers().expect("layers");
+    let l2_id = layers.last().expect("l2").id;
+    {
+        let mut g = eng.core.lock();
+        let mut rgba = vec![0u8; 120 * 80 * 4];
+        for y in 20..60 {
+            for x in 70..110 {
+                let idx = (y * 120 + x) * 4;
+                rgba[idx] = 240;
+                rgba[idx + 1] = 20;
+                rgba[idx + 2] = 20;
+                rgba[idx + 3] = 255;
+            }
+        }
+        let surf = Surface::from_interleaved(PixelFormat::RGBA8, Rect::new(0, 0, 120, 80), &rgba);
+        g.session
+            .edit("Seed L2", |doc, _| {
+                if let Some(l) = doc.layer_mut(photocraft_doc::LayerId(l2_id)) {
+                    l.content = LayerContent::Raster(surf.clone());
+                }
+                Ok(())
+            })
+            .expect("seed l2");
+    }
+
+    // Active layer is L2: sample_all_layers = false has transparent left half (alpha == 0)
+    let single = eng.render_active_layer_rgba_for_ai(60, false).expect("single");
+    assert_eq!(single.width, 60);
+    assert_eq!(single.height, 40);
+    let left_idx = (20 * 60 + 10) * 4;
+    let right_idx = (20 * 60 + 45) * 4;
+    assert_eq!(single.rgba[left_idx + 3], 0, "single layer left half must be transparent");
+    assert!(single.rgba[right_idx] > 200, "single layer right half must be red");
+
+    // sample_all_layers = true includes L1 white left half + L2 red right half
+    let all = eng.render_active_layer_rgba_for_ai(60, true).expect("all");
+    assert_eq!(all.width, 60);
+    assert_eq!(all.height, 40);
+    assert!(all.rgba[left_idx] > 220 && all.rgba[left_idx + 3] > 240, "composite left must show L1 white");
+    assert!(all.rgba[right_idx] > 200 && all.rgba[right_idx + 1] < 50, "composite right must show L2 red");
 }

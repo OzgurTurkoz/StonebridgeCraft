@@ -43,6 +43,15 @@ fun EditorViewModel.resizeImage(width: Int, height: Int, resample: String, onSuc
     }
 }
 
+fun EditorViewModel.setSelectCombineMode(mode: String) {
+    _uiState.update {
+        it.copy(
+            selectAddMode = mode == "add",
+            selectSubtractMode = mode == "subtract"
+        )
+    }
+}
+
 fun EditorViewModel.toggleSelectEllipse() {
     _uiState.update { it.copy(selectEllipse = !it.selectEllipse) }
 }

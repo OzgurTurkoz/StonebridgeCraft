@@ -26,6 +26,7 @@ enum class ActiveTool {
     SELECT_QUICK,
     SELECT_BRUSH_ADD,
     SELECT_BRUSH_SUB,
+    SELECT_AI_ERASER,
     BUCKET,
     MIXER_BRUSH,
     COLOR_REPLACE,

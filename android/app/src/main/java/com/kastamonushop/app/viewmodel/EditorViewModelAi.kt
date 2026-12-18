@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.kastamonushop_ffi.DocumentInfo
+import uniffi.kastamonushop_ffi.StrokeSample
 
 data class AiBgRemoveUiState(
     val isInferring: Boolean = false,
@@ -24,7 +25,8 @@ data class AiBgRemoveUiState(
     val edgeShiftPx: Float = 0f,
     val contrast: Float = 1.0f,
     val featherPx: Float = 0f,
-    val invert: Boolean = false
+    val invert: Boolean = false,
+    val sampleAllLayers: Boolean = false
 )
 
 private suspend fun <T> EditorViewModel.runOnPaintExecutor(block: () -> T): T {
@@ -38,6 +40,13 @@ private suspend fun <T> EditorViewModel.runOnPaintExecutor(block: () -> T): T {
         }
     }
     return deferred.await()
+}
+
+private fun EditorViewModel.aiSubjectCacheKey(): String {
+    val st = _uiState.value
+    val d = st.docInfo
+    val visibleSig = st.layers.joinToString(",") { "${it.id}:${if (it.visible) 1 else 0}" }
+    return "${d?.name.orEmpty()}|${d?.width ?: 0}x${d?.height ?: 0}|${d?.layerCount ?: 0}|${d?.activeLayerId ?: 0u}|$visibleSig"
 }
 
 private fun EditorViewModel.syncUiAfterAiMatte(info: DocumentInfo) {
@@ -59,7 +68,8 @@ private fun EditorViewModel.syncUiAfterAiMatte(info: DocumentInfo) {
             showStatus("AI durum senkronizasyon hatası: ${translateEngineErrorTr(err)}", 2400L)
         }
         .getOrNull()
-    NativeSurfaceBridge.nativeRenderFrame()
+    runCatching { NativeSurfaceBridge.nativeRenderFrame() }
+        .onFailure { err -> android.util.Log.w("EditorViewModelAi", "nativeRenderFrame", err) }
     _uiState.update {
         it.copy(
             docInfo = info,
@@ -70,12 +80,20 @@ private fun EditorViewModel.syncUiAfterAiMatte(info: DocumentInfo) {
     }
 }
 
-fun EditorViewModel.startAiBgRemoveSession(context: Context) {
+fun EditorViewModel.startAiBgRemoveSession(
+    context: Context,
+    sampleAllLayers: Boolean = _aiBgState.value.sampleAllLayers
+) {
     invalidateProxyQueue()
     dismissCompareOriginal()
     aiBgJob?.cancel()
     aiBgRawMask = null
-    val initial = AiBgRemoveUiState(isInferring = true, isPreviewReady = false, errorMessage = null)
+    val initial = _aiBgState.value.copy(
+        isInferring = true,
+        isPreviewReady = false,
+        errorMessage = null,
+        sampleAllLayers = sampleAllLayers
+    )
     _aiBgState.value = initial
 
     val appCtx = context.applicationContext
@@ -83,10 +101,13 @@ fun EditorViewModel.startAiBgRemoveSession(context: Context) {
         _uiState.update { it.copy(isBusy = true) }
         try {
             val layerInput = runOnPaintExecutor {
-                engine.renderActiveLayerRgbaForAi(1024u)
+                engine.renderActiveLayerRgbaForAi(512u, sampleAllLayers)
             }
             val rawMask = AiBackgroundRemover.inferMask(appCtx, layerInput)
             aiBgRawMask = rawMask
+            if (sampleAllLayers) {
+                aiSubjectMaskCache = aiSubjectCacheKey() to rawMask
+            }
 
             val cur = _aiBgState.value
             val info = runOnPaintExecutor {
@@ -222,11 +243,143 @@ fun EditorViewModel.cancelAiBgRemoveSession(onCancelled: () -> Unit = {}) {
             if (info != null) {
                 syncUiAfterAiMatte(info)
             } else {
-                NativeSurfaceBridge.nativeRenderFrame()
+                runCatching { NativeSurfaceBridge.nativeRenderFrame() }
+                    .onFailure { err -> android.util.Log.w("EditorViewModelAi", "nativeRenderFrame", err) }
             }
         } finally {
             _uiState.update { it.copy(isBusy = false) }
             viewModelScope.launch(Dispatchers.Main) { onCancelled() }
+        }
+    }
+}
+
+fun EditorViewModel.selectSubjectAi(context: Context) {
+    invalidateProxyQueue()
+    dismissCompareOriginal()
+    val appCtx = context.applicationContext
+    val cacheKey = aiSubjectCacheKey()
+    viewModelScope.launch {
+        _uiState.update { it.copy(isBusy = true) }
+        try {
+            val cached = aiSubjectMaskCache?.takeIf { it.first == cacheKey }?.second
+            val rawMask = cached ?: run {
+                val layerInput = runOnPaintExecutor {
+                    engine.renderActiveLayerRgbaForAi(512u, true)
+                }
+                AiBackgroundRemover.inferMask(appCtx, layerInput).also {
+                    aiSubjectMaskCache = cacheKey to it
+                }
+            }
+            val info = runOnPaintExecutor {
+                engine.previewAiMattePro(
+                    maskL8 = rawMask.l8,
+                    maskW = rawMask.width.toUInt(),
+                    maskH = rawMask.height.toUInt(),
+                    mode = "selection",
+                    refineEdges = true,
+                    edgeShiftPx = 0f,
+                    contrast = 1.15f,
+                    featherPx = 0f,
+                    invert = false
+                )
+                engine.commitAiMattePro()
+            }
+            runOnPaintExecutor { syncUiAfterAiMatte(info) }
+            showStatus("AI Özne seçildi", 2200L)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            android.util.Log.w("EditorViewModelAi", "selectSubjectAi fallback", t)
+            runOnPaintExecutor {
+                runCatching { engine.cancelAiMattePro() }
+                    .onFailure { err -> android.util.Log.w("EditorViewModelAi", "cancelAiMattePro fallback", err) }
+                runCatching {
+                    val b = engine.selectSubject()
+                    val docInfo = runCatching { engine.getDocumentInfo() }
+                        .onFailure { err -> android.util.Log.w("EditorViewModelAi", "getDocumentInfo fallback", err) }
+                        .getOrNull()
+                    _uiState.update { it.copy(docInfo = docInfo ?: it.docInfo, selectionBounds = b) }
+                    runCatching { NativeSurfaceBridge.nativeRenderFrame() }
+                        .onFailure { err -> android.util.Log.w("EditorViewModelAi", "nativeRenderFrame fallback", err) }
+                    showStatus(if (b != null) "Ana konu seçildi" else "Konu algılanamadı", 2400L)
+                }.onFailure { err ->
+                    android.util.Log.w("EditorViewModelAi", "selectSubject fallback failed", err)
+                    showStatus("Konu seçimi hatası: ${translateEngineErrorTr(err)}", 3000L)
+                }
+            }
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+}
+
+fun EditorViewModel.applyAiSmartEraseSelectionStroke(context: Context, samples: List<StrokeSample>) {
+    if (samples.isEmpty()) return
+    val appCtx = context.applicationContext
+    val brushSize = _uiState.value.brushSize
+    val cacheKey = aiSubjectCacheKey()
+    val cachedMask = aiSubjectMaskCache?.takeIf { it.first == cacheKey }?.second
+
+    if (cachedMask != null) {
+        paintExecutor.execute {
+            runCatching {
+                val bounds = engine.aiSmartEraseSelectionStrokePro(
+                    samples = samples,
+                    brushSizePx = brushSize,
+                    aiMaskL8 = cachedMask.l8,
+                    maskW = cachedMask.width.toUInt(),
+                    maskH = cachedMask.height.toUInt()
+                )
+                val info = runCatching { engine.getDocumentInfo() }
+                    .onFailure { err -> android.util.Log.w("EditorViewModelAi", "getDocumentInfo smartErase", err) }
+                    .getOrNull()
+                _uiState.update { it.copy(docInfo = info ?: it.docInfo, selectionBounds = bounds) }
+                runCatching { NativeSurfaceBridge.nativeRenderFrame() }
+                    .onFailure { err -> android.util.Log.w("EditorViewModelAi", "nativeRenderFrame smartErase", err) }
+            }.onFailure { err ->
+                android.util.Log.w("EditorViewModelAi", "aiSmartEraseSelectionStrokePro cached", err)
+                showStatus("AI Akıllı Silgi hatası: ${translateEngineErrorTr(err)}", 3000L)
+            }
+        }
+        return
+    }
+
+    viewModelScope.launch {
+        _uiState.update { it.copy(isBusy = true) }
+        try {
+            val mask = runCatching {
+                val layerInput = runOnPaintExecutor {
+                    engine.renderActiveLayerRgbaForAi(512u, true)
+                }
+                AiBackgroundRemover.inferMask(appCtx, layerInput).also {
+                    aiSubjectMaskCache = cacheKey to it
+                }
+            }.onFailure { err ->
+                android.util.Log.w("EditorViewModelAi", "smartErase AI infer fallback", err)
+            }.getOrNull()
+
+            runOnPaintExecutor {
+                val bounds = engine.aiSmartEraseSelectionStrokePro(
+                    samples = samples,
+                    brushSizePx = brushSize,
+                    aiMaskL8 = mask?.l8 ?: ByteArray(0),
+                    maskW = (mask?.width ?: 0).toUInt(),
+                    maskH = (mask?.height ?: 0).toUInt()
+                )
+                val info = runCatching { engine.getDocumentInfo() }
+                    .onFailure { err -> android.util.Log.w("EditorViewModelAi", "getDocumentInfo smartErase", err) }
+                    .getOrNull()
+                _uiState.update { it.copy(docInfo = info ?: it.docInfo, selectionBounds = bounds) }
+                runCatching { NativeSurfaceBridge.nativeRenderFrame() }
+                    .onFailure { err -> android.util.Log.w("EditorViewModelAi", "nativeRenderFrame smartErase", err) }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            android.util.Log.w("EditorViewModelAi", "applyAiSmartEraseSelectionStroke", t)
+            showStatus("AI Akıllı Silgi hatası: ${translateEngineErrorTr(t)}", 3000L)
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
         }
     }
 }

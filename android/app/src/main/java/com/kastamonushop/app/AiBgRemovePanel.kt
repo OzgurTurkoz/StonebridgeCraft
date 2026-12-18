@@ -42,7 +42,8 @@ import kotlin.math.roundToInt
 internal fun AiBgRemovePanel(
     vm: EditorViewModel,
     onClose: () -> Unit,
-    onCommitted: () -> Unit
+    onCommitted: () -> Unit,
+    onOpenSelectAndMask: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val aiState by vm.aiBgState.collectAsState()
@@ -55,7 +56,7 @@ internal fun AiBgRemovePanel(
     }
 
     LaunchedEffect(Unit) {
-        vm.startAiBgRemoveSession(context)
+        vm.startAiBgRemoveSession(context, sampleAllLayers = false)
     }
 
     DisposableEffect(Unit) {
@@ -69,7 +70,7 @@ internal fun AiBgRemovePanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 320.dp)
+            .heightIn(max = 340.dp)
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -96,17 +97,26 @@ internal fun AiBgRemovePanel(
             )
             aiState.errorMessage != null -> AiBgErrorRow(
                 message = aiState.errorMessage ?: "AI işlemi başarısız oldu.",
-                onRetry = { vm.startAiBgRemoveSession(context) },
+                onRetry = { vm.startAiBgRemoveSession(context, sampleAllLayers = aiState.sampleAllLayers) },
                 onCancel = handleCancel
             )
             aiState.isPreviewReady -> AiBgControlsSection(
                 aiState = aiState,
                 onMode = { vm.updateAiBgRemoveParams(mode = it) },
+                onSampleAllLayers = { next -> vm.startAiBgRemoveSession(context, sampleAllLayers = next) },
                 onRefine = { vm.updateAiBgRemoveParams(refineEdges = it) },
                 onContrast = { vm.updateAiBgRemoveParams(contrast = it) },
                 onEdgeShift = { vm.updateAiBgRemoveParams(edgeShiftPx = it) },
                 onFeather = { vm.updateAiBgRemoveParams(featherPx = it) },
-                onInvert = { vm.updateAiBgRemoveParams(invert = it) }
+                onInvert = { vm.updateAiBgRemoveParams(invert = it) },
+                onRefineEdgeHandoff = {
+                    if (aiState.isPreviewReady && !aiState.isInferring) {
+                        vm.commitAiBgRemoveSession(onCommitted = {
+                            sessionClosed = true
+                            onOpenSelectAndMask()
+                        })
+                    }
+                }
             )
         }
     }
@@ -163,11 +173,13 @@ private fun AiBgErrorRow(
 private fun AiBgControlsSection(
     aiState: AiBgRemoveUiState,
     onMode: (String) -> Unit,
+    onSampleAllLayers: (Boolean) -> Unit,
     onRefine: (Boolean) -> Unit,
     onContrast: (Float) -> Unit,
     onEdgeShift: (Float) -> Unit,
     onFeather: (Float) -> Unit,
-    onInvert: (Boolean) -> Unit
+    onInvert: (Boolean) -> Unit,
+    onRefineEdgeHandoff: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -192,6 +204,16 @@ private fun AiBgControlsSection(
         verticalAlignment = Alignment.CenterVertically
     ) {
         ProPill(
+            selected = aiState.sampleAllLayers,
+            onClick = { onSampleAllLayers(!aiState.sampleAllLayers) },
+            label = {
+                Text(
+                    if (aiState.sampleAllLayers) "Tüm Katmanlar ✓" else "Tüm Katmanlar",
+                    fontSize = 11.sp
+                )
+            }
+        )
+        ProPill(
             selected = aiState.refineEdges,
             onClick = { onRefine(!aiState.refineEdges) },
             label = {
@@ -206,6 +228,11 @@ private fun AiBgControlsSection(
             onClick = { onInvert(!aiState.invert) },
             label = { Text(if (aiState.invert) "Ters Çevir ✓" else "Ters Çevir", fontSize = 11.sp) }
         )
+        ProPill(
+            selected = false,
+            onClick = onRefineEdgeHandoff,
+            label = { Text("Kenar İncelt", fontSize = 11.sp) }
+        )
     }
     CompactSliderRow(
         label = "Maske Keskinliği",
@@ -219,7 +246,7 @@ private fun AiBgControlsSection(
         label = "Kenar Daralt/Genişlet",
         valueText = "${aiState.edgeShiftPx.roundToInt()}px",
         value = aiState.edgeShiftPx,
-        range = -5f..5f,
+        range = -12f..12f,
         defaultValue = 0f,
         onChange = onEdgeShift
     )

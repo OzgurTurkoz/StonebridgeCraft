@@ -262,9 +262,10 @@ impl KastamonuEngine {
         })
     }
 
-    /// Ultra-fast (<0.3ms) live Floating Loupe / Magnifier pixel sampler around `(doc_x, doc_y)`.
-    /// Composites all visible raster layers (including in-progress live strokes!) onto a tiny
-    /// `out_size x out_size` RGBA8 buffer with crisp checkerboard transparency.
+    /// Live Floating Loupe / Magnifier pixel sampler around `(doc_x, doc_y)`.
+    /// Uses `photocraft_compose::render(doc, roi)` so every layer type (Raster, SmartObject,
+    /// Group, Text, Shape, Adjustment, masks, transforms, blend modes) plus active selection tint
+    /// renders accurately inside the loupe.
     pub fn sample_loupe_patch(
         &self,
         doc_x: f32,
@@ -272,6 +273,9 @@ impl KastamonuEngine {
         half_extent_px: f32,
         out_size: u32,
     ) -> Option<LayerThumbnail> {
+        if !doc_x.is_finite() || !doc_y.is_finite() || !half_extent_px.is_finite() {
+            return None;
+        }
         let guard = self.core.lock();
         let doc = guard.active_document()?;
         let os = out_size.clamp(32, 96) as usize;
@@ -282,16 +286,21 @@ impl KastamonuEngine {
             return None;
         }
 
-        // Collect visible raster layers bottom-to-top
-        let mut visible_layers: Vec<(&Surface, f32)> = Vec::new();
-        for l in &doc.layers {
-            if !l.visible || l.opacity <= 0.001 {
-                continue;
-            }
-            if let LayerContent::Raster(surf) = &l.content {
-                visible_layers.push((surf, l.opacity));
-            }
-        }
+        let x0 = (doc_x - he).floor() as i32;
+        let y0 = (doc_y - he).floor() as i32;
+        let x1 = (doc_x + he).ceil() as i32;
+        let y1 = (doc_y + he).ceil() as i32;
+        let cx0 = x0.clamp(0, doc_w);
+        let cy0 = y0.clamp(0, doc_h);
+        let cx1 = x1.clamp(0, doc_w);
+        let cy1 = y1.clamp(0, doc_h);
+
+        let comp_buf = if cx1 > cx0 && cy1 > cy0 {
+            Some(photocraft_compose::render(doc, Rect::new(cx0, cy0, cx1, cy1)))
+        } else {
+            None
+        };
+        let sel_ref = doc.selection.as_ref();
 
         let mut rgba = vec![0u8; os * os * 4];
         let step = (he * 2.0) / (os as f32);
@@ -304,7 +313,6 @@ impl KastamonuEngine {
             for px in 0..os {
                 let sx = (start_x + (px as f32 + 0.5) * step).floor() as i32;
                 let di = row + px * 4;
-                // Outside canvas: dark studio background
                 if sx < 0 || sy < 0 || sx >= doc_w || sy >= doc_h {
                     rgba[di] = 26;
                     rgba[di + 1] = 27;
@@ -312,23 +320,43 @@ impl KastamonuEngine {
                     rgba[di + 3] = 255;
                     continue;
                 }
-                // Checkerboard base for transparent pixels
                 let chk = (((px / 6) + (py / 6)) & 1) == 0;
                 let bg_v = if chk { 0.82f32 } else { 0.64f32 };
                 let mut acc_r = bg_v;
                 let mut acc_g = bg_v;
                 let mut acc_b = bg_v;
 
-                for (surf, op) in &visible_layers {
-                    let c = surf.rgba(sx, sy);
-                    let a = safe_clamp_f32(c[3] * *op, 0.0, 1.0, 0.0);
-                    if a > 0.002 {
-                        let inv = 1.0 - a;
-                        acc_r = c[0] * a + acc_r * inv;
-                        acc_g = c[1] * a + acc_g * inv;
-                        acc_b = c[2] * a + acc_b * inv;
+                if let Some(ref buf) = comp_buf {
+                    if sx >= buf.rect.x0
+                        && sx < buf.rect.x1
+                        && sy >= buf.rect.y0
+                        && sy < buf.rect.y1
+                    {
+                        let rw = buf.rect.width().max(1) as usize;
+                        let bi = ((sy - buf.rect.y0) as usize) * rw + ((sx - buf.rect.x0) as usize);
+                        if let Some(&c) = buf.px.get(bi) {
+                            let a = safe_clamp_f32(c[3], 0.0, 1.0, 0.0);
+                            if a > 0.002 {
+                                let inv = 1.0 - a;
+                                acc_r = safe_clamp_f32(c[0], 0.0, 1.0, 0.0) * a + acc_r * inv;
+                                acc_g = safe_clamp_f32(c[1], 0.0, 1.0, 0.0) * a + acc_g * inv;
+                                acc_b = safe_clamp_f32(c[2], 0.0, 1.0, 0.0) * a + acc_b * inv;
+                            }
+                        }
                     }
                 }
+
+                if let Some(sel) = sel_ref {
+                    let sel_a = safe_clamp_f32(sel.sample_channel(sx, sy, 0), 0.0, 1.0, 0.0);
+                    if sel_a > 0.004 {
+                        let tint_a = 0.28 * sel_a;
+                        let inv = 1.0 - tint_a;
+                        acc_r = (58.0 / 255.0) * tint_a + acc_r * inv;
+                        acc_g = (130.0 / 255.0) * tint_a + acc_g * inv;
+                        acc_b = (246.0 / 255.0) * tint_a + acc_b * inv;
+                    }
+                }
+
                 rgba[di] = (safe_clamp_f32(acc_r, 0.0, 1.0, 0.0) * 255.0).round() as u8;
                 rgba[di + 1] = (safe_clamp_f32(acc_g, 0.0, 1.0, 0.0) * 255.0).round() as u8;
                 rgba[di + 2] = (safe_clamp_f32(acc_b, 0.0, 1.0, 0.0) * 255.0).round() as u8;

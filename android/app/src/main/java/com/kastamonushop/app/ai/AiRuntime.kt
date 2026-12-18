@@ -7,8 +7,12 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 
 internal object AiRuntime {
+    private const val TAG = "AiRuntime"
     private const val MODEL_DIR_NAME = "ai_models"
     private const val U2NETP_ASSET_NAME = "u2netp.onnx"
     private const val U2NETP_EXPECTED_SIZE = 4_574_861L
@@ -16,6 +20,7 @@ internal object AiRuntime {
         "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8"
 
     private val lock = Any()
+    private val sessionRwLock = ReentrantReadWriteLock()
 
     @Volatile
     private var envRef: OrtEnvironment? = null
@@ -42,21 +47,41 @@ internal object AiRuntime {
                 opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                 val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
                 opts.setIntraOpNumThreads(threads)
-                runCatching { opts.addXnnpack(emptyMap()) }
+                opts.setInterOpNumThreads(1)
+                runCatching { opts.addConfigEntry("session.intra_op.allow_spinning", "0") }
+                    .onFailure { err -> android.util.Log.w(TAG, "allow_spinning config", err) }
                 val session = env.createSession(modelFile.absolutePath, opts)
                 u2netpSession = session
                 return session
             } finally {
                 runCatching { opts.close() }
+                    .onFailure { err -> android.util.Log.w(TAG, "SessionOptions.close", err) }
+            }
+        }
+    }
+
+    fun <T> withU2NetPSession(context: Context, block: (OrtEnvironment, OrtSession) -> T): T {
+        val appCtx = context.applicationContext
+        while (true) {
+            getOrCreateU2NetPSession(appCtx)
+            sessionRwLock.read {
+                val env = envRef
+                val session = u2netpSession
+                if (env != null && session != null) {
+                    return block(env, session)
+                }
             }
         }
     }
 
     fun releaseSessions() {
-        synchronized(lock) {
-            val s = u2netpSession
-            u2netpSession = null
-            runCatching { s?.close() }
+        sessionRwLock.write {
+            synchronized(lock) {
+                val s = u2netpSession
+                u2netpSession = null
+                runCatching { s?.close() }
+                    .onFailure { err -> android.util.Log.w(TAG, "releaseSessions close", err) }
+            }
         }
     }
 

@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,7 +40,9 @@ import com.kastamonushop.app.viewmodel.loadLuminositySelectionPro
 import com.kastamonushop.app.viewmodel.moveLayerMaskToPro
 import com.kastamonushop.app.viewmodel.saveSelectionAsChannelPro
 import com.kastamonushop.app.viewmodel.selectAllCanvas
-import com.kastamonushop.app.viewmodel.selectSubject
+import com.kastamonushop.app.viewmodel.selectSubjectAi
+import com.kastamonushop.app.viewmodel.setSelectCombineMode
+import com.kastamonushop.app.viewmodel.toggleRuler
 import com.kastamonushop.app.viewmodel.toggleSelectEllipse
 import com.kastamonushop.app.viewmodel.updateBrush
 import com.kastamonushop.app.viewmodel.updateWandTolerance
@@ -346,6 +349,7 @@ internal fun SelectProStudioPanel(
         }
     }
 
+    val context = LocalContext.current
     val hasSelection = state.selectionBounds != null
     val isRectMode = state.activeTool == ActiveTool.SELECT_RECT
     val isSubMode = when {
@@ -357,6 +361,7 @@ internal fun SelectProStudioPanel(
         state.activeTool == ActiveTool.SELECT_QUICK ||
         state.activeTool == ActiveTool.SELECT_BRUSH_ADD ||
         state.activeTool == ActiveTool.SELECT_BRUSH_SUB ||
+        state.activeTool == ActiveTool.SELECT_AI_ERASER ||
         state.activeTool == ActiveTool.SELECT_LASSO ||
         state.activeTool == ActiveTool.SELECT_MAGNETIC_LASSO ||
         state.activeTool == ActiveTool.SELECT_RECT
@@ -366,6 +371,7 @@ internal fun SelectProStudioPanel(
         state.activeTool == ActiveTool.SELECT_QUICK -> "Hızlı Seçim"
         state.activeTool == ActiveTool.SELECT_BRUSH_ADD -> "Seçim Fırçası"
         state.activeTool == ActiveTool.SELECT_BRUSH_SUB -> "Seçimden Sil"
+        state.activeTool == ActiveTool.SELECT_AI_ERASER -> "AI Akıllı Silgi"
         state.activeTool == ActiveTool.SELECT_LASSO -> "Kement"
         state.activeTool == ActiveTool.SELECT_MAGNETIC_LASSO -> "Manyetik Kement"
         state.activeTool == ActiveTool.SELECT_RECT -> if (state.selectEllipse) "Elips Seçim" else "Kutu Seçim"
@@ -525,7 +531,7 @@ internal fun SelectProStudioPanel(
                     color = StudioV2Colors.Amber,
                     modifier = Modifier
                         .heightIn(min = 36.dp)
-                        .clickable { vm.selectSubject() }
+                        .clickable { vm.selectSubjectAi(context) }
                 ) {
                     Box(
                         modifier = Modifier.padding(horizontal = 10.dp),
@@ -572,6 +578,24 @@ internal fun SelectProStudioPanel(
                         }
                     }
                 )
+                if (isRectMode) {
+                    val combineMode = when {
+                        state.selectSubtractMode -> "subtract"
+                        state.selectAddMode -> "add"
+                        else -> "replace"
+                    }
+                    listOf(
+                        "replace" to "Yeni",
+                        "add" to "Ekle+",
+                        "subtract" to "Sil-"
+                    ).forEach { (key, lbl) ->
+                        ProPill(
+                            selected = combineMode == key,
+                            onClick = { vm.setSelectCombineMode(key) },
+                            label = { Text(lbl, fontSize = 10.5.sp) }
+                        )
+                    }
+                }
                 if (state.activeTool == ActiveTool.SELECT_QUICK) {
                     SelectCompactDualPill(
                         leftLabel = "Yumuşak",
@@ -579,6 +603,29 @@ internal fun SelectProStudioPanel(
                         rightSelected = !s.quickSelectEnhanceEdge,
                         onSelectLeft = { s.quickSelectEnhanceEdge = true },
                         onSelectRight = { s.quickSelectEnhanceEdge = false }
+                    )
+                }
+                if (state.activeTool == ActiveTool.SELECT_BRUSH_ADD ||
+                    state.activeTool == ActiveTool.SELECT_BRUSH_SUB ||
+                    state.activeTool == ActiveTool.SELECT_QUICK ||
+                    state.activeTool == ActiveTool.SELECT_AI_ERASER
+                ) {
+                    ProPill(
+                        selected = state.rulerEnabled,
+                        onClick = { vm.toggleRuler() },
+                        label = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Straighten,
+                                    contentDescription = "Cetvel",
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text("Cetvel", fontSize = 10.5.sp)
+                            }
+                        }
                     )
                 }
                 if (hasSelection) {
@@ -616,7 +663,7 @@ internal fun SelectProStudioPanel(
         }
 
         // Brush size compact strip when brush-based selection tools are active on Manuel tab
-        if ((mainTab == 0 && state.activeTool == ActiveTool.SELECT_QUICK) || (mainTab == 1 && (state.activeTool == ActiveTool.SELECT_BRUSH_ADD || state.activeTool == ActiveTool.SELECT_BRUSH_SUB || state.activeTool == ActiveTool.SELECT_QUICK))) {
+        if ((mainTab == 0 && (state.activeTool == ActiveTool.SELECT_QUICK || state.activeTool == ActiveTool.SELECT_AI_ERASER)) || (mainTab == 1 && (state.activeTool == ActiveTool.SELECT_BRUSH_ADD || state.activeTool == ActiveTool.SELECT_BRUSH_SUB || state.activeTool == ActiveTool.SELECT_QUICK || state.activeTool == ActiveTool.SELECT_AI_ERASER))) {
             CompactSliderRow(
                 label = "Boyut",
                 valueText = "${state.brushSize.roundToInt()}px",
@@ -645,7 +692,13 @@ internal fun SelectProStudioPanel(
                     StudioIconToolItem(
                         icon = Icons.Default.PersonSearch,
                         label = "Konuyu Seç",
-                        onClick = { vm.selectSubject() }
+                        onClick = { vm.selectSubjectAi(context) }
+                    )
+                    StudioIconToolItem(
+                        icon = Icons.Default.AutoFixNormal,
+                        label = "Akıllı Silgi",
+                        selected = state.activeTool == ActiveTool.SELECT_AI_ERASER,
+                        onClick = { vm.setTool(ActiveTool.SELECT_AI_ERASER) }
                     )
                     StudioIconToolItem(
                         icon = Icons.Default.AutoFixHigh,
@@ -681,6 +734,12 @@ internal fun SelectProStudioPanel(
                         label = "Fırça",
                         selected = state.activeTool == ActiveTool.SELECT_BRUSH_ADD || state.activeTool == ActiveTool.SELECT_BRUSH_SUB,
                         onClick = { vm.setTool(ActiveTool.SELECT_BRUSH_ADD) }
+                    )
+                    StudioIconToolItem(
+                        icon = Icons.Default.AutoFixNormal,
+                        label = "Akıllı Silgi",
+                        selected = state.activeTool == ActiveTool.SELECT_AI_ERASER,
+                        onClick = { vm.setTool(ActiveTool.SELECT_AI_ERASER) }
                     )
                     StudioIconToolItem(
                         icon = Icons.Default.Gesture,

@@ -486,7 +486,7 @@ private fun CastShadowWrapProPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Bu araç arka planı kaldırılmış şeffaf katmanlarda çalışır; önce 'Arka Planı Kaldır' kullanın.",
+                    text = "Bu araç arka planı kaldırılmış şeffaf katmanlarda çalışır; önce 'AI Arka Plan Sil' kullanın.",
                     color = Color(0xFFFDE68A),
                     fontSize = 10.5.sp,
                     lineHeight = 14.sp
