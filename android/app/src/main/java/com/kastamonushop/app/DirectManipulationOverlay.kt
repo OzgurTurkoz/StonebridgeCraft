@@ -2,13 +2,10 @@ package com.kastamonushop.app
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -766,9 +763,9 @@ internal fun DirectManipulationOverlay(
                 (if (hasPendingTransform) 1 else 0) +
                 (if (isTextLayer && onEditText != null) 1 else 0) +
                 (if (canDelete) 1 else 0)
-            val estBarWdp = (buttonCount * 38f + 12f).coerceIn(120f, 240f)
-            val barWpx = min(with(density) { estBarWdp.dp.toPx() }, (viewW - with(density) { 24.dp.toPx() }).coerceAtLeast(120f))
-            val barHpx = with(density) { 34.dp.toPx() }
+            val estBarWdp = (buttonCount * 44f + 8f).coerceIn(136f, 268f)
+            val barWpx = min(with(density) { estBarWdp.dp.toPx() }, (viewW - with(density) { 24.dp.toPx() }).coerceAtLeast(136f))
+            val barHpx = with(density) { 44.dp.toPx() }
             val marginPx = with(density) { 10.dp.toPx() }
             val topSafePx = with(density) { 78.dp.toPx() }
             val bottomSafePx = viewH - with(density) { 150.dp.toPx() }
@@ -788,7 +785,7 @@ internal fun DirectManipulationOverlay(
                 modifier = Modifier.offset { IntOffset(barX.roundToInt(), barY.roundToInt()) }
             ) {
                 Surface(
-                    modifier = Modifier.widthIn(max = 240.dp),
+                    modifier = Modifier.widthIn(max = 268.dp),
                     shape = RoundedCornerShape(StudioDesignTokens.RadiusPill),
                     color = StudioDesignTokens.Surface1.copy(alpha = 0.88f),
                     shadowElevation = 4.dp,
@@ -796,7 +793,7 @@ internal fun DirectManipulationOverlay(
                 ) {
                     Row(
                         modifier = Modifier
-                            .height(34.dp)
+                            .height(44.dp)
                             .padding(horizontal = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(0.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -891,7 +888,7 @@ private fun FloatingContextIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(width = 38.dp, height = 34.dp)
+            .size(44.dp)
             .clip(RoundedCornerShape(StudioDesignTokens.RadiusPill))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center

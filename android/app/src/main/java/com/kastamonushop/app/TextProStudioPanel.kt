@@ -1306,16 +1306,24 @@ internal fun RainbowColorWheelTrigger(
             )
         )
     }
+    val hitSize = if (sizeDp < 44.dp) 44.dp else sizeDp
     Box(
         modifier = Modifier
-            .size(sizeDp)
+            .size(hitSize)
             .clip(CircleShape)
-            .background(sweep)
-            .border(1.5.dp, Color.White, CircleShape)
             .clickable { openWheel = true },
         contentAlignment = Alignment.Center
     ) {
-        Icon(Icons.Default.ColorLens, contentDescription = "Renk Çarkı", tint = Color.White, modifier = Modifier.size(sizeDp * 0.58f))
+        Box(
+            modifier = Modifier
+                .size(sizeDp)
+                .clip(CircleShape)
+                .background(sweep)
+                .border(1.5.dp, Color.White, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.ColorLens, contentDescription = "Renk Çarkı", tint = Color.White, modifier = Modifier.size(sizeDp * 0.58f))
+        }
     }
     if (openWheel) {
         ProColorWheelDialog(
