@@ -12,12 +12,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -750,103 +756,126 @@ internal fun DirectManipulationOverlay(
             }
         }
 
-        // 3. Floating Contextual Action Bar above (or below) the selected layer
+        // 3. Compact Floating Contextual Icon Bar above (or below) the selected layer
+        var moreMenuOpen by remember { mutableStateOf(false) }
+        LaunchedEffect(isDragging) {
+            if (isDragging) moreMenuOpen = false
+        }
         if (showFloatingBar && !isDragging) {
-            val barWpx = min(with(density) { 360.dp.toPx() }, (viewW - with(density) { 24.dp.toPx() }).coerceAtLeast(220f))
-            val barHpx = with(density) { 42.dp.toPx() }
-            val marginPx = with(density) { 12.dp.toPx() }
+            val buttonCount = 2 + // Duplicate + More
+                (if (hasPendingTransform) 1 else 0) +
+                (if (isTextLayer && onEditText != null) 1 else 0) +
+                (if (canDelete) 1 else 0)
+            val estBarWdp = (buttonCount * 38f + 12f).coerceIn(120f, 240f)
+            val barWpx = min(with(density) { estBarWdp.dp.toPx() }, (viewW - with(density) { 24.dp.toPx() }).coerceAtLeast(120f))
+            val barHpx = with(density) { 34.dp.toPx() }
+            val marginPx = with(density) { 10.dp.toPx() }
             val topSafePx = with(density) { 78.dp.toPx() }
             val bottomSafePx = viewH - with(density) { 150.dp.toPx() }
+            val boxH = (maxY - minY).coerceAtLeast(0f)
+            val isTallBox = boxH > (bottomSafePx - topSafePx).coerceAtLeast(1f) * 0.65f
 
-            val centerX = (minX + maxX) * 0.5f
+            val centerX = if (isTallBox) viewW * 0.5f else (minX + maxX) * 0.5f
             val barX = (centerX - barWpx * 0.5f).coerceIn(marginPx, (viewW - barWpx - marginPx).coerceAtLeast(marginPx))
             val preferredAboveY = minY - barHpx - marginPx
-            val barY = if (preferredAboveY >= topSafePx) {
-                preferredAboveY
-            } else {
-                (maxY + marginPx).coerceIn(topSafePx, bottomSafePx.coerceAtLeast(topSafePx))
+            val barY = when {
+                isTallBox -> topSafePx
+                preferredAboveY >= topSafePx -> preferredAboveY
+                else -> (maxY + marginPx).coerceIn(topSafePx, bottomSafePx.coerceAtLeast(topSafePx))
             }
 
-            Surface(
-                modifier = Modifier
-                    .offset { IntOffset(barX.roundToInt(), barY.roundToInt()) }
-                    .widthIn(max = with(density) { barWpx.toDp() }),
-                shape = RoundedCornerShape(StudioDesignTokens.RadiusPill),
-                color = StudioDesignTokens.Surface1.copy(alpha = 0.96f),
-                shadowElevation = 8.dp
+            Box(
+                modifier = Modifier.offset { IntOffset(barX.roundToInt(), barY.roundToInt()) }
             ) {
-                Row(
-                    modifier = Modifier
-                        .horizontalScroll(rememberScrollState())
-                        .border(
-                            width = 1.dp,
-                            color = StudioDesignTokens.HairlineBorder,
-                            shape = RoundedCornerShape(StudioDesignTokens.RadiusPill)
+                Surface(
+                    modifier = Modifier.widthIn(max = 240.dp),
+                    shape = RoundedCornerShape(StudioDesignTokens.RadiusPill),
+                    color = StudioDesignTokens.Surface1.copy(alpha = 0.88f),
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(1.dp, StudioDesignTokens.HairlineBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (hasPendingTransform) {
+                            FloatingContextIconButton(
+                                icon = Icons.Default.Check,
+                                description = "Uygula",
+                                tint = StudioDesignTokens.Accent,
+                                onClick = onCommitTransform
+                            )
+                        }
+                        if (isTextLayer && onEditText != null) {
+                            FloatingContextIconButton(
+                                icon = Icons.Default.Edit,
+                                description = "Metni Düzenle",
+                                tint = StudioDesignTokens.Accent,
+                                onClick = onEditText
+                            )
+                        }
+                        FloatingContextIconButton(
+                            icon = Icons.Default.ContentCopy,
+                            description = "Çoğalt",
+                            tint = StudioDesignTokens.TextPrimary,
+                            onClick = onDuplicate
                         )
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        if (canDelete) {
+                            FloatingContextIconButton(
+                                icon = Icons.Default.DeleteOutline,
+                                description = "Sil",
+                                tint = Color(0xFFFF7A7A),
+                                onClick = onDelete
+                            )
+                        }
+                        FloatingContextIconButton(
+                            icon = Icons.Default.MoreHoriz,
+                            description = "Diğer İşlemler",
+                            tint = StudioDesignTokens.TextPrimary,
+                            onClick = { moreMenuOpen = true }
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = moreMenuOpen,
+                    onDismissRequest = { moreMenuOpen = false }
                 ) {
                     if (hasPendingTransform) {
-                        FloatingContextActionButton(
-                            icon = Icons.Default.Check,
-                            label = "Bitti",
-                            tint = StudioDesignTokens.Accent,
-                            onClick = onCommitTransform
-                        )
-                        FloatingContextActionButton(
-                            icon = Icons.Default.Refresh,
-                            label = "↺",
-                            tint = StudioDesignTokens.TextPrimary,
-                            onClick = onResetTransform
+                        DropdownMenuItem(
+                            text = { Text("Sıfırla", fontSize = 12.sp) },
+                            leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            onClick = { moreMenuOpen = false; onResetTransform() }
                         )
                     }
-                    if (isTextLayer && onEditText != null) {
-                        FloatingContextActionButton(
-                            icon = Icons.Default.Edit,
-                            label = "Metni Düzenle",
-                            tint = StudioDesignTokens.Accent,
-                            onClick = onEditText
-                        )
-                    }
-                    FloatingContextActionButton(
-                        icon = Icons.Default.OpenWith,
-                        label = "Dönüştür",
-                        tint = if (hasPendingTransform || (isTextLayer && onEditText != null)) StudioDesignTokens.TextPrimary else StudioDesignTokens.Accent,
-                        onClick = onEdit
+                    DropdownMenuItem(
+                        text = { Text("Dönüştür", fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Default.OpenWith, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        onClick = { moreMenuOpen = false; onEdit() }
                     )
-                    FloatingContextActionButton(
-                        icon = Icons.Default.Flip,
-                        label = "Çevir",
-                        tint = StudioDesignTokens.TextPrimary,
-                        onClick = onFlipHorizontal
+                    DropdownMenuItem(
+                        text = { Text("Yatay Çevir", fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Default.Flip, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        onClick = { moreMenuOpen = false; onFlipHorizontal() }
                     )
-                    FloatingContextActionButton(
-                        icon = Icons.Default.ContentCopy,
-                        label = "Çoğalt",
-                        tint = StudioDesignTokens.TextPrimary,
-                        onClick = onDuplicate
+                    DropdownMenuItem(
+                        text = { Text(if (isLocked) "Kilidi Aç" else "Kilitle", fontSize = 12.sp) },
+                        leadingIcon = {
+                            Icon(
+                                if (isLocked) Icons.Default.LockOpen else Icons.Default.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        onClick = { moreMenuOpen = false; onToggleLock() }
                     )
-                    FloatingContextActionButton(
-                        icon = if (isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
-                        label = if (isLocked) "Aç" else "Kilitle",
-                        tint = if (isLocked) StudioDesignTokens.Accent else StudioDesignTokens.TextPrimary,
-                        onClick = onToggleLock
+                    DropdownMenuItem(
+                        text = { Text("Öne Getir", fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Default.FlipToFront, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        onClick = { moreMenuOpen = false; onBringForward() }
                     )
-                    FloatingContextActionButton(
-                        icon = Icons.Default.FlipToFront,
-                        label = "Öne",
-                        tint = StudioDesignTokens.TextPrimary,
-                        onClick = onBringForward
-                    )
-                    if (canDelete) {
-                        FloatingContextActionButton(
-                            icon = Icons.Default.DeleteOutline,
-                            label = "Sil",
-                            tint = StudioDesignTokens.Danger,
-                            onClick = onDelete
-                        )
-                    }
                 }
             }
         }
@@ -854,33 +883,24 @@ internal fun DirectManipulationOverlay(
 }
 
 @Composable
-private fun FloatingContextActionButton(
+private fun FloatingContextIconButton(
     icon: ImageVector,
-    label: String,
+    description: String,
     tint: Color,
     onClick: () -> Unit
 ) {
-    Row(
+    Box(
         modifier = Modifier
-            .heightIn(min = 44.dp)
+            .size(width = 38.dp, height = 34.dp)
             .clip(RoundedCornerShape(StudioDesignTokens.RadiusPill))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = label,
+            contentDescription = description,
             tint = tint,
-            modifier = Modifier.size(16.dp)
-        )
-        Text(
-            text = label,
-            color = tint,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1
+            modifier = Modifier.size(17.dp)
         )
     }
 }

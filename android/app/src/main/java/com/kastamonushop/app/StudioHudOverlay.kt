@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -35,7 +36,8 @@ internal fun StudioZoomLockPill(
     cameraLocked: Boolean,
     onResetView: () -> Unit,
     onToggleCameraLock: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isTransformed: Boolean = (zoomPercent != 100 || abs(rotationDeg) >= 1)
 ) {
     Box(
         modifier = modifier.heightIn(min = 44.dp),
@@ -62,6 +64,12 @@ internal fun StudioZoomLockPill(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    Icon(
+                        imageVector = Icons.Default.FitScreen,
+                        contentDescription = "Ekrana Sığdır / Ortala",
+                        tint = if (isTransformed) StudioDesignTokens.Accent else StudioDesignTokens.TextMuted.copy(alpha = 0.55f),
+                        modifier = Modifier.size(13.dp)
+                    )
                     Text(
                         text = if (abs(rotationDeg) >= 1) "${zoomPercent}% · ${rotationDeg}°" else "${zoomPercent}%",
                         color = StudioDesignTokens.TextPrimary,
@@ -69,6 +77,12 @@ internal fun StudioZoomLockPill(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(16.dp)
+                        .background(StudioDesignTokens.HairlineBorder)
+                )
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)

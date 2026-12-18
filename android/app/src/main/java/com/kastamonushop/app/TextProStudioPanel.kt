@@ -447,101 +447,11 @@ internal fun TextProStudioPanel(
                             }
 
                             val wordSpans = remember(s.textDraft) { extractWordSpans(s.textDraft) }
-                            if (wordSpans.size >= 2 || s.textStyleRuns.isNotEmpty()) {
-                                FadedHorizontalRow(spacedBy = 5.dp) {
-                                    Text("Kelime:", color = StudioV2Colors.TextMuted, fontSize = 10.sp)
-                                    wordSpans.forEach { (word, cpS, cpE) ->
-                                        val isSelWord = s.textSelectionStart == cpS && s.textSelectionEnd == cpE
-                                        val hasRun = s.textStyleRuns.any { it.start == cpS && it.end == cpE }
-                                        TypographyTouchPill(
-                                            selected = isSelWord || hasRun,
-                                            onClick = {
-                                                if (isSelWord) {
-                                                    s.textSelectionStart = 0; s.textSelectionEnd = 0
-                                                } else {
-                                                    s.textSelectionStart = cpS; s.textSelectionEnd = cpE
-                                                }
-                                            },
-                                            label = { Text(if (hasRun) "✦ $word" else word, fontSize = 10.5.sp, fontWeight = if (isSelWord) FontWeight.Bold else FontWeight.Medium) }
-                                        )
-                                    }
-                                    if (s.textStyleRuns.isNotEmpty()) {
-                                        TypographyTouchPill(
-                                            selected = false,
-                                            onClick = {
-                                                s.textStyleRuns = emptyList()
-                                                s.textSelectionStart = 0; s.textSelectionEnd = 0
-                                            },
-                                            label = { Text("Vurguları Temizle", fontSize = 10.5.sp, color = Color(0xFFFF8A8A)) }
-                                        )
-                                    }
-                                }
-                            }
-
-                            val selStart = s.textSelectionStart
-                            val selEnd = s.textSelectionEnd
-                            if (selEnd > selStart) {
-                                val activeRun = s.textStyleRuns.find { it.start == selStart && it.end == selEnd }
-                                    ?: TextRunOverride(start = selStart, end = selEnd)
-                                fun upsertRun(updated: TextRunOverride) {
-                                    val rest = s.textStyleRuns.filterNot { it.start == selStart && it.end == selEnd }
-                                    s.textStyleRuns = rest + updated
-                                }
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF141821))
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    FadedHorizontalRow(spacedBy = 4.dp) {
-                                        Text("Vurgu:", color = StudioV2Colors.Amber, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                                        listOf("#FACC15", "#FB7185", "#38BDF8", "#34D399", "#C084FC", "#FFFFFF", "#111827").forEach { hex ->
-                                            val isCol = activeRun.colorHex.equals(hex, ignoreCase = true)
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(44.dp)
-                                                    .clip(CircleShape)
-                                                    .clickable { upsertRun(activeRun.copy(colorHex = hex)) },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(22.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color(AndroidColor.parseColor(hex)))
-                                                        .border(if (isCol) 2.5.dp else 1.dp, if (isCol) StudioV2Colors.Amber else Color(0x66FFFFFF), CircleShape)
-                                                )
-                                            }
-                                        }
-                                        TypographyTouchPill(
-                                            selected = activeRun.bold == true,
-                                            onClick = { upsertRun(activeRun.copy(bold = !(activeRun.bold == true))) },
-                                            label = { Text("K", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp) }
-                                        )
-                                        TypographyTouchPill(
-                                            selected = activeRun.italic == true,
-                                            onClick = { upsertRun(activeRun.copy(italic = !(activeRun.italic == true))) },
-                                            label = { Text("İ", fontStyle = FontStyle.Italic, fontSize = 11.sp) }
-                                        )
-                                        TypographyTouchPill(
-                                            selected = activeRun.underline == true,
-                                            onClick = { upsertRun(activeRun.copy(underline = !(activeRun.underline == true))) },
-                                            label = { Text("A̲", fontSize = 11.sp) }
-                                        )
-                                    }
-                                    val runScalePct = ((activeRun.sizeScale ?: 1f) * 100f).coerceIn(100f, 200f)
-                                    CompactSliderRow(
-                                        label = "Kelime Boyutu",
-                                        valueText = "%${runScalePct.roundToInt()}",
-                                        value = runScalePct,
-                                        range = 100f..200f,
-                                        defaultValue = 100f,
-                                        onChange = { upsertRun(activeRun.copy(sizeScale = it / 100f)) }
-                                    )
-                                }
-                            }
+                            TextCharRangeEditor(
+                                s = s,
+                                studioFonts = studioFonts,
+                                wordSpans = wordSpans
+                            )
                         }
 
                         // --- 0.1: FONT ---

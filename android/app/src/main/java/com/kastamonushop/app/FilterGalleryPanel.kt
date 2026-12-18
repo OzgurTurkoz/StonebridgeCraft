@@ -593,6 +593,11 @@ private fun FilterGallerySwatchRow(
                     )
                 }
             }
+            RainbowColorWheelTrigger(
+                currentHex = currentHex,
+                sizeDp = 26.dp,
+                onPickHex = onSelect
+            )
         }
     }
 }

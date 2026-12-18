@@ -253,6 +253,29 @@ pub(super) fn apply_text_paragraph_and_runs_locked(
                     if let Some(st) = obj.get("strikethrough").and_then(Value::as_bool) {
                         entry.insert("strikethrough".into(), json!(st));
                     }
+                    if let Some(trk) = obj.get("tracking").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                        entry.insert("tracking".into(), json!(trk.clamp(-200.0, 500.0)));
+                    }
+                    if let Some(krn) = obj.get("kerning").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                        entry.insert("kerning".into(), json!(krn.clamp(-500.0, 500.0)));
+                    } else if let Some(kstr) = obj.get("kerning").and_then(Value::as_str).filter(|s| matches!(*s, "metrics" | "optical" | "off")) {
+                        entry.insert("kerning".into(), json!(kstr));
+                    }
+                    if let Some(bs) = obj.get("baselineShift").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                        entry.insert("baselineShift".into(), json!(bs.clamp(-100.0, 100.0)));
+                    }
+                    if let Some(hs) = obj.get("horizontalScale").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                        entry.insert("horizontalScale".into(), json!(hs.clamp(25.0, 300.0)));
+                    }
+                    if let Some(vs) = obj.get("verticalScale").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                        entry.insert("verticalScale".into(), json!(vs.clamp(25.0, 300.0)));
+                    }
+                    if let Some(caps) = obj.get("caps").and_then(Value::as_str).filter(|s| matches!(*s, "normal" | "allCaps" | "smallCaps")) {
+                        entry.insert("caps".into(), json!(caps));
+                    }
+                    if let Some(bl) = obj.get("baseline").and_then(Value::as_str).filter(|s| matches!(*s, "normal" | "superscript" | "subscript")) {
+                        entry.insert("baseline".into(), json!(bl));
+                    }
                     if entry.len() > 2 {
                         out_runs.push(Value::Object(entry));
                     }

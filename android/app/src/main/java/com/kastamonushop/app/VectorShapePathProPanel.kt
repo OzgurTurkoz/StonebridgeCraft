@@ -2,7 +2,15 @@ package com.kastamonushop.app
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -142,36 +150,102 @@ private fun VectorLiveShapeTab(
     }
 
     Text(shapeSummary, color = Color(0xFF9AA4BD), fontSize = 11.sp)
-    Text("Dolgu Rengi", color = Color(0xFFD0D6E6), fontSize = 11.sp)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Dolgu Rengi ($fillHex)", color = Color(0xFFD0D6E6), fontSize = 11.sp)
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(parseSafeColorHex(fillHex, Color.White))
+                .border(1.dp, Color(0x88FFFFFF), CircleShape)
+        )
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        RainbowColorWheelTrigger(
+            currentHex = fillHex,
+            sizeDp = 28.dp,
+            onPickHex = { fillHex = it }
+        )
         VECTOR_COLOR_SWATCHES.forEach { hex ->
-            ProPill(
-                selected = fillHex.equals(hex, true),
-                onClick = { fillHex = hex },
-                label = { Text(hex, fontSize = 10.sp) },
-                modifier = Modifier.heightIn(min = 44.dp)
-            )
+            val isSel = fillHex.equals(hex, true)
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable { fillHex = hex },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(parseSafeColorHex(hex, Color.White))
+                        .border(
+                            width = if (isSel) 2.5.dp else 1.dp,
+                            color = if (isSel) StudioDesignTokens.Accent else Color(0x66FFFFFF),
+                            shape = CircleShape
+                        )
+                )
+            }
         }
     }
-    Text("Kontur Rengi", color = Color(0xFFD0D6E6), fontSize = 11.sp)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Kontur Rengi ($strokeHex)", color = Color(0xFFD0D6E6), fontSize = 11.sp)
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(parseSafeColorHex(strokeHex, Color.Black))
+                .border(1.dp, Color(0x88FFFFFF), CircleShape)
+        )
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        RainbowColorWheelTrigger(
+            currentHex = strokeHex,
+            sizeDp = 28.dp,
+            onPickHex = { strokeHex = it }
+        )
         VECTOR_COLOR_SWATCHES.forEach { hex ->
-            ProPill(
-                selected = strokeHex.equals(hex, true),
-                onClick = { strokeHex = hex },
-                label = { Text(hex, fontSize = 10.sp) },
-                modifier = Modifier.heightIn(min = 44.dp)
-            )
+            val isSel = strokeHex.equals(hex, true)
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable { strokeHex = hex },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(parseSafeColorHex(hex, Color.Black))
+                        .border(
+                            width = if (isSel) 2.5.dp else 1.dp,
+                            color = if (isSel) StudioDesignTokens.Accent else Color(0x66FFFFFF),
+                            shape = CircleShape
+                        )
+                )
+            }
         }
     }
     CompactSliderRow("Kontur Kalınlığı", "${strokeWidth.roundToInt()}px", strokeWidth, 0f..64f, 3f) { strokeWidth = it }

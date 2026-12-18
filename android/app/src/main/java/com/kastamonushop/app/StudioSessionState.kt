@@ -94,7 +94,16 @@ data class TextRunOverride(
     val bold: Boolean? = null,
     val italic: Boolean? = null,
     val underline: Boolean? = null,
-    val fontFamily: String? = null
+    val strikethrough: Boolean? = null,
+    val fontFamily: String? = null,
+    val weight: Int? = null,
+    val tracking: Float? = null,
+    val kerning: Float? = null,
+    val baselineShift: Float? = null,
+    val horizontalScale: Float? = null,
+    val verticalScale: Float? = null,
+    val caps: String? = null,
+    val baseline: String? = null
 )
 
 internal class StudioSessionState {
@@ -623,7 +632,16 @@ internal class StudioSessionState {
             r.bold?.let { obj.put("bold", it) }
             r.italic?.let { obj.put("italic", it) }
             r.underline?.let { obj.put("underline", it) }
+            r.strikethrough?.let { obj.put("strikethrough", it) }
             r.fontFamily?.takeIf { it.isNotBlank() }?.let { obj.put("font", it) }
+            r.weight?.let { obj.put("weight", it.coerceIn(100, 900)) }
+            r.tracking?.let { obj.put("tracking", it.coerceIn(-200f, 500f).toDouble()) }
+            r.kerning?.let { obj.put("kerning", it.coerceIn(-500f, 500f).toDouble()) }
+            r.baselineShift?.let { obj.put("baselineShift", it.coerceIn(-100f, 100f).toDouble()) }
+            r.horizontalScale?.let { obj.put("horizontalScale", it.coerceIn(25f, 300f).toDouble()) }
+            r.verticalScale?.let { obj.put("verticalScale", it.coerceIn(25f, 300f).toDouble()) }
+            r.caps?.takeIf { it.isNotBlank() }?.let { obj.put("caps", it) }
+            r.baseline?.takeIf { it.isNotBlank() }?.let { obj.put("baseline", it) }
             if (obj.length() > 2) arr.put(obj)
         }
         return if (arr.length() == 0) "" else arr.toString()

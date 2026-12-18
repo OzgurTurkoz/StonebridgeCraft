@@ -1724,3 +1724,76 @@ fn test_v352_paragraph_box_min_width_clamp_and_undo() {
     };
     assert_eq!(undone_px, before_px, "undo must restore original document pixels");
 }
+
+#[test]
+fn test_v420_text_char_range_extended_styles() {
+    let eng = test_engine();
+    eng.new_document("v420_text_runs.png".into(), 320, 160).expect("new_doc");
+    eng.add_or_edit_text_layer(
+        None,
+        "StonebridgeCraft".into(),
+        160.0,
+        80.0,
+        24.0,
+        "#FFFFFF".into(),
+        "center".into(),
+        "".into(),
+        false,
+        false,
+        false,
+        false,
+        "normal".into(),
+        100.0,
+        100.0,
+        0.0,
+        1.2,
+        false,
+        "none".into(),
+        0.0,
+        0.0,
+        0.0,
+    )
+    .expect("create text layer");
+
+    let mut extras = TextProExtras::default();
+    extras.runs_json = json!([
+        {
+            "start": 0,
+            "end": 5,
+            "color": "#FACC15",
+            "sizeScale": 1.8,
+            "tracking": 60.0,
+            "baselineShift": 4.0,
+            "caps": "allCaps",
+            "horizontalScale": 120.0
+        },
+        {
+            "start": 5,
+            "end": 11,
+            "baseline": "superscript",
+            "kerning": -30.0
+        }
+    ])
+    .to_string();
+
+    eng.apply_text_pro_extras("#FFFFFF".into(), extras)
+        .expect("apply extended char range runs");
+
+    let g = eng.core.lock();
+    let ds = g.session.active().expect("active doc");
+    let lid = ds.active_layer().expect("active text layer");
+    let LayerContent::Text(tl) = &ds.doc().layer(lid).expect("layer").content else {
+        panic!("expected text layer");
+    };
+    let has_first = tl.runs.iter().any(|r| {
+        (r.style.tracking - 60.0).abs() < 0.5
+            && (r.style.baseline_shift_pt - 4.0).abs() < 0.5
+            && (r.style.horizontal_scale - 120.0).abs() < 0.5
+            && format!("{:?}", r.style.caps).to_lowercase().contains("allcaps")
+    });
+    let has_second = tl.runs.iter().any(|r| {
+        format!("{:?}", r.style.baseline).to_lowercase().contains("superscript")
+    });
+    assert!(has_first, "first run must apply tracking=60, baselineShift=4, horizontalScale=120, caps=allCaps; runs={:?}", tl.runs);
+    assert!(has_second, "second run must apply baseline=superscript; runs={:?}", tl.runs);
+}
