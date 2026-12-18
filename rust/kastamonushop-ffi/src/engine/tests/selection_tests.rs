@@ -1131,12 +1131,12 @@ fn test_v418_sample_loupe_patch_renders_composite_non_raster_and_transformed_lay
     let eng = test_engine();
     eng.new_document("v418_loupe.png".into(), 128, 128).unwrap();
     // Add a non-raster red Shape layer covering center (32..96, 32..96) over white background
-    eng.create_vector_shape_layer(
+    eng.create_shape_layer(
         "rect".into(),
         32.0,
         32.0,
-        64.0,
-        64.0,
+        96.0,
+        96.0,
         "#EF4444".into(),
         "#EF4444".into(),
         0.0,
@@ -1222,7 +1222,7 @@ fn test_v418_ai_smart_erase_selection_stroke_removes_spillover_preserves_subject
     // NaN/Inf guards must reject invalid inputs
     assert!(eng
         .ai_smart_erase_selection_stroke_pro(
-            vec![StrokeSample { x: f32::NAN, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0, angle: 0.0, dt_ms: 0 }],
+            vec![StrokeSample { x: f32::NAN, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 }],
             16.0,
             ai_mask.clone(),
             64,
@@ -1231,7 +1231,7 @@ fn test_v418_ai_smart_erase_selection_stroke_removes_spillover_preserves_subject
         .is_err());
     assert!(eng
         .ai_smart_erase_selection_stroke_pro(
-            vec![StrokeSample { x: 16.0, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0, angle: 0.0, dt_ms: 0 }],
+            vec![StrokeSample { x: 16.0, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 }],
             f32::INFINITY,
             ai_mask.clone(),
             64,
@@ -1246,8 +1246,8 @@ fn test_v418_ai_smart_erase_selection_stroke_removes_spillover_preserves_subject
 
     // Brush stroke on left spillover half
     let stroke = vec![
-        StrokeSample { x: 14.0, y: 20.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0, angle: 0.0, dt_ms: 0 },
-        StrokeSample { x: 14.0, y: 44.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0, angle: 0.0, dt_ms: 16 },
+        StrokeSample { x: 14.0, y: 20.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 14.0, y: 44.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
     ];
     let bounds = eng
         .ai_smart_erase_selection_stroke_pro(stroke, 18.0, ai_mask, 64, 64)

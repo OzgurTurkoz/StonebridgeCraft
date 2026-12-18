@@ -296,7 +296,7 @@ impl KastamonuEngine {
         let cy1 = y1.clamp(0, doc_h);
 
         let comp_buf = if cx1 > cx0 && cy1 > cy0 {
-            Some(photocraft_compose::render(doc, Rect::new(cx0, cy0, cx1, cy1)))
+            Some(photocraft_compose::render(doc.as_ref(), Rect::new(cx0, cy0, cx1, cy1)))
         } else {
             None
         };

@@ -255,7 +255,7 @@ fn test_v400_guided_filter_sharpens_edge_and_guards_locked_bad_len_and_nan() {
 fn test_v418_render_active_layer_rgba_for_ai_sample_all_layers() {
     let eng = make_two_tone_doc(120, 80);
     // Add top layer L2 with a solid red square in the right half (x: 70..110, y: 20..60)
-    eng.add_empty_layer("RedOverlay".into()).expect("add layer");
+    eng.add_layer("RedOverlay".into()).expect("add layer");
     let layers = eng.get_layers().expect("layers");
     let l2_id = layers.last().expect("l2").id;
     {
