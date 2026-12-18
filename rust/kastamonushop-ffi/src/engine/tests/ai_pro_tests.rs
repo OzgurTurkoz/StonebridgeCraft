@@ -282,18 +282,18 @@ fn test_v418_render_active_layer_rgba_for_ai_sample_all_layers() {
     }
 
     // Active layer is L2: sample_all_layers = false has transparent left half (alpha == 0)
-    let single = eng.render_active_layer_rgba_for_ai(60, false).expect("single");
-    assert_eq!(single.width, 60);
-    assert_eq!(single.height, 40);
-    let left_idx = (20 * 60 + 10) * 4;
-    let right_idx = (20 * 60 + 45) * 4;
+    let single = eng.render_active_layer_rgba_for_ai(90, false).expect("single");
+    assert_eq!(single.width, 90);
+    assert_eq!(single.height, 60);
+    let left_idx = (30 * 90 + 15) * 4;
+    let right_idx = (30 * 90 + 67) * 4;
     assert_eq!(single.rgba[left_idx + 3], 0, "single layer left half must be transparent");
     assert!(single.rgba[right_idx] > 200, "single layer right half must be red");
 
     // sample_all_layers = true includes L1 white left half + L2 red right half
-    let all = eng.render_active_layer_rgba_for_ai(60, true).expect("all");
-    assert_eq!(all.width, 60);
-    assert_eq!(all.height, 40);
+    let all = eng.render_active_layer_rgba_for_ai(90, true).expect("all");
+    assert_eq!(all.width, 90);
+    assert_eq!(all.height, 60);
     assert!(all.rgba[left_idx] > 220 && all.rgba[left_idx + 3] > 240, "composite left must show L1 white");
     assert!(all.rgba[right_idx] > 200 && all.rgba[right_idx + 1] < 50, "composite right must show L2 red");
 }
