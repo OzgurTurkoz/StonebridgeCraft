@@ -297,3 +297,19 @@ fn test_v418_render_active_layer_rgba_for_ai_sample_all_layers() {
     assert!(all.rgba[left_idx] > 220 && all.rgba[left_idx + 3] > 240, "composite left must show L1 white");
     assert!(all.rgba[right_idx] > 200 && all.rgba[right_idx + 1] < 50, "composite right must show L2 red");
 }
+
+#[test]
+fn test_v419_render_generation_advances_on_pixel_edit_and_undo() {
+    let eng = KastamonuEngine::new();
+    eng.new_document("v419_gen.png".into(), 64, 64).expect("new doc");
+    let g0 = eng.get_render_generation();
+
+    eng.select_rect(8, 8, 24, 24, false, "replace".into()).expect("select_rect");
+    eng.fill_selection_pixels("#FF3366".into()).expect("fill_selection_pixels");
+    let g1 = eng.get_render_generation();
+    assert!(g1 > g0, "render_generation must advance after pixel edit: g0={g0}, g1={g1}");
+
+    eng.undo().expect("undo");
+    let g2 = eng.get_render_generation();
+    assert!(g2 > g1, "render_generation must advance after undo: g1={g1}, g2={g2}");
+}

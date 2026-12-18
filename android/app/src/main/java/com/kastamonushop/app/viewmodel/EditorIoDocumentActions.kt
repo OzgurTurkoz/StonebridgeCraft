@@ -1415,6 +1415,7 @@ fun EditorViewModel.resetSwatchesPro(onDone: () -> Unit = {}) {
 }
 
 fun EditorViewModel.switchDocumentTabPro(index: Int) {
+    clearAiSessionCaches()
     invalidateProxyQueue()
     dismissCompareOriginal()
     _uiState.update { it.copy(isBusy = true) }
@@ -1451,6 +1452,7 @@ fun EditorViewModel.switchDocumentTabPro(index: Int) {
 }
 
 fun EditorViewModel.closeDocumentTabPro(index: Int) {
+    clearAiSessionCaches()
     invalidateProxyQueue()
     dismissCompareOriginal()
     _uiState.update { it.copy(isBusy = true) }
@@ -1487,6 +1489,7 @@ fun EditorViewModel.closeDocumentTabPro(index: Int) {
 }
 
 fun EditorViewModel.newDocumentTabPro(name: String, width: Int, height: Int, bgMode: String = "white") {
+    clearAiSessionCaches()
     invalidateProxyQueue()
     dismissCompareOriginal()
     _uiState.update { it.copy(isBusy = true) }
@@ -1643,6 +1646,7 @@ fun EditorViewModel.deleteHistoryStatePro(stateIndex: Int? = null) {
 }
 
 fun EditorViewModel.newDocumentFromHistoryPro(stateIndex: Int? = null, name: String = "", onDone: () -> Unit = {}) {
+    clearAiSessionCaches()
     invalidateProxyQueue()
     _uiState.update { it.copy(isBusy = true) }
     paintExecutor.execute {
@@ -1917,6 +1921,7 @@ fun EditorViewModel.purgeHistoryRamPro() {
 }
 
 fun EditorViewModel.openPcraftFile(file: File) {
+    clearAiSessionCaches()
     currentSavedPhotoId = null
     currentSavedDisplayName = file.nameWithoutExtension
     viewModelScope.launch(Dispatchers.IO) {
@@ -2002,6 +2007,7 @@ fun EditorViewModel.exportDocumentSvgToUri(context: Context, uri: Uri) {
 }
 
 fun EditorViewModel.openSavedPhoto(item: SavedPhotoItem) {
+    clearAiSessionCaches()
     currentSavedPhotoId = item.id
     currentSavedDisplayName = item.displayName
     viewModelScope.launch(Dispatchers.IO) {
@@ -2046,6 +2052,7 @@ fun EditorViewModel.openSavedPhoto(item: SavedPhotoItem) {
 
 fun EditorViewModel.openDocumentFromUri(resolver: ContentResolver, uri: Uri, asLayer: Boolean = false) {
     if (!asLayer) {
+        clearAiSessionCaches()
         currentSavedPhotoId = null
         currentSavedDisplayName = null
     }

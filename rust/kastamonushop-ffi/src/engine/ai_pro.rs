@@ -409,6 +409,10 @@ fn validate_active_ai_layer(
 
 #[uniffi::export]
 impl KastamonuEngine {
+    pub fn get_render_generation(&self) -> u64 {
+        self.core.lock().render_generation
+    }
+
     /// Renders the active layer (or full composite when `sample_all_layers == true`) in row bands,
     /// scales directly to `max_dim` (64..=1024), and returns RGBA8 pixels for on-device ONNX inference.
     pub fn render_active_layer_rgba_for_ai(

@@ -9,6 +9,7 @@ import com.kastamonushop.app.bridge.NativeSurfaceBridge
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -29,6 +30,15 @@ data class AiBgRemoveUiState(
     val sampleAllLayers: Boolean = false
 )
 
+internal fun EditorViewModel.clearAiSessionCaches() {
+    aiBgJob?.cancel()
+    aiBgJob = null
+    aiSelectJob?.cancel()
+    aiSelectJob = null
+    aiBgRawMask = null
+    aiSubjectMaskCache = null
+}
+
 private suspend fun <T> EditorViewModel.runOnPaintExecutor(block: () -> T): T {
     val deferred = CompletableDeferred<T>()
     paintExecutor.execute {
@@ -42,11 +52,11 @@ private suspend fun <T> EditorViewModel.runOnPaintExecutor(block: () -> T): T {
     return deferred.await()
 }
 
-private fun EditorViewModel.aiSubjectCacheKey(): String {
-    val st = _uiState.value
-    val d = st.docInfo
-    val visibleSig = st.layers.joinToString(",") { "${it.id}:${if (it.visible) 1 else 0}" }
-    return "${d?.name.orEmpty()}|${d?.width ?: 0}x${d?.height ?: 0}|${d?.layerCount ?: 0}|${d?.activeLayerId ?: 0u}|$visibleSig"
+private fun EditorViewModel.aiSubjectCacheKey(renderGen: ULong): String {
+    val s = _uiState.value
+    val d = s.docInfo
+    val visibleSig = s.layers.joinToString(",") { "${it.id}:${if (it.visible) 1 else 0}" }
+    return "${d?.name}|${d?.width}x${d?.height}|${d?.layerCount}|${d?.activeLayerId}|$visibleSig|g=$renderGen"
 }
 
 private fun EditorViewModel.syncUiAfterAiMatte(info: DocumentInfo) {
@@ -86,6 +96,8 @@ fun EditorViewModel.startAiBgRemoveSession(
 ) {
     invalidateProxyQueue()
     dismissCompareOriginal()
+    aiSelectJob?.cancel()
+    aiSelectJob = null
     aiBgJob?.cancel()
     aiBgRawMask = null
     val initial = _aiBgState.value.copy(
@@ -100,13 +112,13 @@ fun EditorViewModel.startAiBgRemoveSession(
     aiBgJob = viewModelScope.launch {
         _uiState.update { it.copy(isBusy = true) }
         try {
-            val layerInput = runOnPaintExecutor {
-                engine.renderActiveLayerRgbaForAi(512u, sampleAllLayers)
+            val (renderGen, layerInput) = runOnPaintExecutor {
+                engine.getRenderGeneration() to engine.renderActiveLayerRgbaForAi(512u, sampleAllLayers)
             }
             val rawMask = AiBackgroundRemover.inferMask(appCtx, layerInput)
             aiBgRawMask = rawMask
             if (sampleAllLayers) {
-                aiSubjectMaskCache = aiSubjectCacheKey() to rawMask
+                aiSubjectMaskCache = aiSubjectCacheKey(renderGen) to rawMask
             }
 
             val cur = _aiBgState.value
@@ -136,7 +148,9 @@ fun EditorViewModel.startAiBgRemoveSession(
             }
             showStatus(msg, 3600L)
         } finally {
-            _uiState.update { it.copy(isBusy = false) }
+            if (aiBgJob == coroutineContext[Job]) {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 }
@@ -189,7 +203,9 @@ fun EditorViewModel.updateAiBgRemoveParams(
             val msg = translateEngineErrorTr(t)
             showStatus(msg, 3200L)
         } finally {
-            _uiState.update { it.copy(isBusy = false) }
+            if (aiBgJob == coroutineContext[Job]) {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 }
@@ -221,8 +237,10 @@ fun EditorViewModel.commitAiBgRemoveSession(onCommitted: () -> Unit) {
         } catch (t: Throwable) {
             showStatus(translateEngineErrorTr(t), 3200L)
         } finally {
-            aiBgJob = null
-            _uiState.update { it.copy(isBusy = false) }
+            if (aiBgJob == coroutineContext[Job]) {
+                aiBgJob = null
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 }
@@ -256,18 +274,22 @@ fun EditorViewModel.cancelAiBgRemoveSession(onCancelled: () -> Unit = {}) {
 fun EditorViewModel.selectSubjectAi(context: Context) {
     invalidateProxyQueue()
     dismissCompareOriginal()
+    aiBgJob?.cancel()
+    aiBgJob = null
+    aiSelectJob?.cancel()
     val appCtx = context.applicationContext
-    val cacheKey = aiSubjectCacheKey()
-    viewModelScope.launch {
+    aiSelectJob = viewModelScope.launch {
         _uiState.update { it.copy(isBusy = true) }
         try {
+            val renderGen = runOnPaintExecutor { engine.getRenderGeneration() }
+            val cacheKey = aiSubjectCacheKey(renderGen)
             val cached = aiSubjectMaskCache?.takeIf { it.first == cacheKey }?.second
             val rawMask = cached ?: run {
-                val layerInput = runOnPaintExecutor {
-                    engine.renderActiveLayerRgbaForAi(512u, true)
+                val (genAtRender, layerInput) = runOnPaintExecutor {
+                    engine.getRenderGeneration() to engine.renderActiveLayerRgbaForAi(512u, true)
                 }
                 AiBackgroundRemover.inferMask(appCtx, layerInput).also {
-                    aiSubjectMaskCache = cacheKey to it
+                    aiSubjectMaskCache = aiSubjectCacheKey(genAtRender) to it
                 }
             }
             val info = runOnPaintExecutor {
@@ -308,55 +330,41 @@ fun EditorViewModel.selectSubjectAi(context: Context) {
                 }
             }
         } finally {
-            _uiState.update { it.copy(isBusy = false) }
+            if (aiSelectJob == coroutineContext[Job]) {
+                aiSelectJob = null
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 }
 
 fun EditorViewModel.applyAiSmartEraseSelectionStroke(context: Context, samples: List<StrokeSample>) {
     if (samples.isEmpty()) return
+    aiSelectJob?.cancel()
     val appCtx = context.applicationContext
     val brushSize = _uiState.value.brushSize
-    val cacheKey = aiSubjectCacheKey()
-    val cachedMask = aiSubjectMaskCache?.takeIf { it.first == cacheKey }?.second
 
-    if (cachedMask != null) {
-        paintExecutor.execute {
-            runCatching {
-                val bounds = engine.aiSmartEraseSelectionStrokePro(
-                    samples = samples,
-                    brushSizePx = brushSize,
-                    aiMaskL8 = cachedMask.l8,
-                    maskW = cachedMask.width.toUInt(),
-                    maskH = cachedMask.height.toUInt()
-                )
-                val info = runCatching { engine.getDocumentInfo() }
-                    .onFailure { err -> android.util.Log.w("EditorViewModelAi", "getDocumentInfo smartErase", err) }
-                    .getOrNull()
-                _uiState.update { it.copy(docInfo = info ?: it.docInfo, selectionBounds = bounds) }
-                runCatching { NativeSurfaceBridge.nativeRenderFrame() }
-                    .onFailure { err -> android.util.Log.w("EditorViewModelAi", "nativeRenderFrame smartErase", err) }
-            }.onFailure { err ->
-                android.util.Log.w("EditorViewModelAi", "aiSmartEraseSelectionStrokePro cached", err)
-                showStatus("AI Akıllı Silgi hatası: ${translateEngineErrorTr(err)}", 3000L)
-            }
-        }
-        return
-    }
-
-    viewModelScope.launch {
-        _uiState.update { it.copy(isBusy = true) }
+    aiSelectJob = viewModelScope.launch {
         try {
-            val mask = runCatching {
-                val layerInput = runOnPaintExecutor {
-                    engine.renderActiveLayerRgbaForAi(512u, true)
-                }
-                AiBackgroundRemover.inferMask(appCtx, layerInput).also {
-                    aiSubjectMaskCache = cacheKey to it
-                }
-            }.onFailure { err ->
-                android.util.Log.w("EditorViewModelAi", "smartErase AI infer fallback", err)
-            }.getOrNull()
+            val renderGen = runOnPaintExecutor { engine.getRenderGeneration() }
+            val cacheKey = aiSubjectCacheKey(renderGen)
+            val cachedMask = aiSubjectMaskCache?.takeIf { it.first == cacheKey }?.second
+
+            val mask = if (cachedMask != null) {
+                cachedMask
+            } else {
+                _uiState.update { it.copy(isBusy = true) }
+                runCatching {
+                    val (genAtRender, layerInput) = runOnPaintExecutor {
+                        engine.getRenderGeneration() to engine.renderActiveLayerRgbaForAi(512u, true)
+                    }
+                    AiBackgroundRemover.inferMask(appCtx, layerInput).also {
+                        aiSubjectMaskCache = aiSubjectCacheKey(genAtRender) to it
+                    }
+                }.onFailure { err ->
+                    android.util.Log.w("EditorViewModelAi", "smartErase AI infer fallback", err)
+                }.getOrNull()
+            }
 
             runOnPaintExecutor {
                 val bounds = engine.aiSmartEraseSelectionStrokePro(
@@ -379,7 +387,10 @@ fun EditorViewModel.applyAiSmartEraseSelectionStroke(context: Context, samples: 
             android.util.Log.w("EditorViewModelAi", "applyAiSmartEraseSelectionStroke", t)
             showStatus("AI Akıllı Silgi hatası: ${translateEngineErrorTr(t)}", 3000L)
         } finally {
-            _uiState.update { it.copy(isBusy = false) }
+            if (aiSelectJob == coroutineContext[Job]) {
+                aiSelectJob = null
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 }

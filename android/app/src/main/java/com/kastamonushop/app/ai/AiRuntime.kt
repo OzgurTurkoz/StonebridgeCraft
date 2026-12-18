@@ -28,14 +28,7 @@ internal object AiRuntime {
     @Volatile
     private var u2netpSession: OrtSession? = null
 
-    fun environment(): OrtEnvironment {
-        envRef?.let { return it }
-        synchronized(lock) {
-            return envRef ?: OrtEnvironment.getEnvironment().also { envRef = it }
-        }
-    }
-
-    fun getOrCreateU2NetPSession(context: Context): OrtSession {
+    private fun getOrCreateU2NetPSession(context: Context): OrtSession {
         u2netpSession?.let { return it }
         val appCtx = context.applicationContext
         synchronized(lock) {

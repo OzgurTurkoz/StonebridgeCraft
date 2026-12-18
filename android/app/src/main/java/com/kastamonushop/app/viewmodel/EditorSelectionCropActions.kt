@@ -67,26 +67,6 @@ fun EditorViewModel.updateWandTolerance(tol: Float) {
     }
 }
 
-fun EditorViewModel.selectSubject() {
-    _uiState.update { it.copy(isBusy = true) }
-    paintExecutor.execute {
-        try {
-        runCatching {
-            val b = engine.selectSubject()
-            val info = engine.getDocumentInfo()
-            _uiState.update { it.copy(docInfo = info, selectionBounds = b, isBusy = false) }
-            NativeSurfaceBridge.nativeRenderFrame()
-            showStatus(if (b != null) "Ana konu otomatik seçildi" else "Konu bulunamadı — Akıllı Fırça veya Elle Ekle kullanabilirsin", 2400L)
-        }.onFailure { err ->
-            _uiState.update { it.copy(isBusy = false) }
-            showStatus("Konu seçim hatası: ${translateEngineErrorTr(err)}", 3000L)
-        }
-        } finally {
-            _uiState.update { it.copy(isBusy = false) }
-        }
-    }
-}
-
 fun EditorViewModel.selectRect(x: Int, y: Int, width: Int, height: Int) {
     val s = _uiState.value
     val mode = when { s.selectSubtractMode -> "subtract"; s.selectAddMode -> "add"; else -> "replace" }

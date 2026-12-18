@@ -85,6 +85,7 @@ class EditorViewModel : ViewModel() {
     @InternalEditorVmApi internal val _aiBgState = MutableStateFlow(AiBgRemoveUiState())
     val aiBgState: StateFlow<AiBgRemoveUiState> = _aiBgState.asStateFlow()
     @InternalEditorVmApi internal var aiBgJob: Job? = null
+    @InternalEditorVmApi internal var aiSelectJob: Job? = null
     @InternalEditorVmApi internal var aiBgRawMask: com.kastamonushop.app.ai.AiRawMask? = null
     @InternalEditorVmApi internal var aiSubjectMaskCache: Pair<String, com.kastamonushop.app.ai.AiRawMask>? = null
 
@@ -494,9 +495,7 @@ class EditorViewModel : ViewModel() {
         prewarmProxyJob?.cancel()
         prewarmProxyJob = null
         auxExecutor.shutdownNow()
-        aiBgJob?.cancel()
-        aiBgRawMask = null
-        aiSubjectMaskCache = null
+        clearAiSessionCaches()
         com.kastamonushop.app.ai.AiRuntime.releaseSessions()
         paintExecutor.shutdown()
     }
