@@ -1788,12 +1788,13 @@ fn test_v420_text_char_range_extended_styles() {
     let has_first = tl.runs.iter().any(|r| {
         (r.style.tracking - 60.0).abs() < 0.5
             && (r.style.baseline_shift_pt - 4.0).abs() < 0.5
-            && (r.style.horizontal_scale - 120.0).abs() < 0.5
+            && (r.style.horizontal_scale - 1.2).abs() < 0.05
             && format!("{:?}", r.style.caps).to_lowercase().contains("allcaps")
     });
     let has_second = tl.runs.iter().any(|r| {
         format!("{:?}", r.style.baseline).to_lowercase().contains("superscript")
+            && (r.style.kern - (-30.0)).abs() < 0.5
     });
-    assert!(has_first, "first run must apply tracking=60, baselineShift=4, horizontalScale=120, caps=allCaps; runs={:?}", tl.runs);
-    assert!(has_second, "second run must apply baseline=superscript; runs={:?}", tl.runs);
+    assert!(has_first, "first run must apply tracking=60, baselineShift=4, horizontalScale=1.2 (120%), caps=allCaps; runs={:?}", tl.runs);
+    assert!(has_second, "second run must apply baseline=superscript and kern=-30; runs={:?}", tl.runs);
 }
