@@ -257,7 +257,7 @@ fn test_v418_render_active_layer_rgba_for_ai_sample_all_layers() {
     // Add top layer L2 with a solid red square in the right half (x: 70..110, y: 20..60)
     eng.add_layer("RedOverlay".into()).expect("add layer");
     let layers = eng.get_layers().expect("layers");
-    let l2_id = layers.last().expect("l2").id;
+    let l2_id = layers.iter().find(|l| l.is_active).expect("active l2").id;
     {
         let mut g = eng.core.lock();
         let mut rgba = vec![0u8; 120 * 80 * 4];
