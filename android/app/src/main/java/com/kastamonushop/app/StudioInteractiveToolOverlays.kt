@@ -34,6 +34,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kastamonushop.app.ui.canvas.VulkanCanvasView
@@ -481,14 +482,39 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
             val docH = (state.docInfo?.height?.toInt() ?: 2048).toFloat()
             if (view != null) {
                 val _tick = s.cameraTick
-                val (rawL, rawT) = view.docToScreen(0f, 0f)
-                val (rawR, rawB) = view.docToScreen(docW, docH)
-                val boxL = min(rawL, rawR)
-                val boxR = kotlin.math.max(rawL, rawR)
-                val boxT = min(rawT, rawB)
-                val boxB = kotlin.math.max(rawT, rawB)
-                val boxW = (boxR - boxL).coerceAtLeast(120f)
-                val boxH = (boxB - boxT).coerceAtLeast(120f)
+                val density = LocalDensity.current
+                val focusBounds = if (s.curveFocusActiveLayer && !state.effectTargetAllLayers) s.curveFocusBounds else null
+                val (rawL, rawT) = if (focusBounds != null && focusBounds.size == 4) {
+                    view.docToScreen(focusBounds[0], focusBounds[1])
+                } else {
+                    view.docToScreen(0f, 0f)
+                }
+                val (rawR, rawB) = if (focusBounds != null && focusBounds.size == 4) {
+                    view.docToScreen(focusBounds[2], focusBounds[3])
+                } else {
+                    view.docToScreen(docW, docH)
+                }
+                val minBoxPx = with(density) { 200.dp.toPx() }
+                val marginPx = with(density) { 18.dp.toPx() }
+                val topSafePx = with(density) { 68.dp.toPx() }
+                val bottomBarPx = if (s.measuredBottomBarPx > 10f) {
+                    s.measuredBottomBarPx + with(density) { 28.dp.toPx() }
+                } else {
+                    with(density) { 160.dp.toPx() }
+                }
+                val viewW = view.width.coerceAtLeast(1).toFloat()
+                val viewH = view.height.coerceAtLeast(1).toFloat()
+                val bottomSafePx = (viewH - bottomBarPx).coerceAtLeast(topSafePx + 120f)
+                val maxSafeW = (viewW - marginPx * 2f).coerceAtLeast(120f)
+                val maxSafeH = (bottomSafePx - topSafePx).coerceAtLeast(120f)
+                val rawCx = (rawL + rawR) * 0.5f
+                val rawCy = (rawT + rawB) * 0.5f
+                val boxW = abs(rawR - rawL).coerceIn(min(minBoxPx, maxSafeW), maxSafeW)
+                val boxH = abs(rawB - rawT).coerceIn(min(minBoxPx, maxSafeH), maxSafeH)
+                val boxL = (rawCx - boxW * 0.5f).coerceIn(marginPx, (viewW - marginPx - boxW).coerceAtLeast(marginPx))
+                val boxT = (rawCy - boxH * 0.5f).coerceIn(topSafePx, (bottomSafePx - boxH).coerceAtLeast(topSafePx))
+                val boxR = boxL + boxW
+                val boxB = boxT + boxH
 
                 fun evalMonotoneCurve(x: Float, pts: List<Pair<Float, Float>>): Float {
                     if (pts.isEmpty()) return x.coerceIn(0f, 1f)
@@ -535,16 +561,13 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(boxL, boxT, boxW, boxH, s.curveChannelIdx, s.curveEyedropperMode) {
-                            var pushedUndoSnap = false
-                            detectSingleFingerOrCameraPinch(
-                                canvasView = s.canvasViewRef,
-                                onCameraChanged = { s.cameraTick++ },
-                                onSingleStart = { pos ->
-                                    pushedUndoSnap = false
+                        .then(if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(boxL, boxT, boxW, boxH, s.curveChannelIdx, s.curveEyedropperMode, s.curveFocusActiveLayer) {
+                            detectDragGestures(
+                                onDragStart = { pos ->
                                     if (s.curveEyedropperMode in 1..3 && pos.x in boxL..boxR && pos.y in boxT..boxB) {
-                                        val nx = ((pos.x - boxL) / boxW).coerceIn(0f, 1f)
-                                        val ny = ((pos.y - boxT) / boxH).coerceIn(0f, 1f)
+                                        val (dx, dy) = view.screenToDoc(pos.x, pos.y)
+                                        val nx = (dx / docW).coerceIn(0f, 1f)
+                                        val ny = (dy / docH).coerceIn(0f, 1f)
                                         val mode = s.curveEyedropperMode
                                         vm.sampleColorAtNorm(nx, ny) { info ->
                                             s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
@@ -575,7 +598,7 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                                             vm.refreshHistogram(force = true)
                                         }
                                         s.draggingCurveNode = -1
-                                        return@detectSingleFingerOrCameraPinch
+                                        return@detectDragGestures
                                     }
 
                                     val nodes = s.activeCurveNodes()
@@ -595,7 +618,6 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                                         if (nodes.size < 16) {
                                             s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
                                             s.curveRedoStack = emptyList()
-                                            pushedUndoSnap = true
                                             val updated = (nodes + (nx to ny)).sortedBy { it.first }
                                             s.setActiveCurveNodes(updated)
                                             bestIdx = updated.indexOfFirst { kotlin.math.abs(it.first - nx) < 0.002f && kotlin.math.abs(it.second - ny) < 0.002f }
@@ -604,27 +626,16 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                                     } else if (bestIdx >= 0) {
                                         s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
                                         s.curveRedoStack = emptyList()
-                                        pushedUndoSnap = true
                                     }
                                     s.draggingCurveNode = bestIdx
                                     s.curveSelectedNodeIdx = bestIdx
                                 },
-                                onSingleEnd = {
+                                onDragEnd = {
                                     s.draggingCurveNode = -1
-                                    pushedUndoSnap = false
                                     vm.refreshHistogram(force = true)
                                 },
-                                onSingleCancel = {
-                                    if (pushedUndoSnap && s.curveUndoStack.isNotEmpty()) {
-                                        val snap = s.curveUndoStack.last()
-                                        s.curveUndoStack = s.curveUndoStack.dropLast(1)
-                                        s.restoreCurve(snap)
-                                        vm.updateProxyAdjustment("curves", s.buildCurvesProJson())
-                                    }
-                                    pushedUndoSnap = false
-                                    s.draggingCurveNode = -1
-                                },
-                                onSingleDrag = { change, _ ->
+                                onDragCancel = { s.draggingCurveNode = -1 },
+                                onDrag = { change, _ ->
                                     val idx = s.draggingCurveNode
                                     val nodes = s.activeCurveNodes()
                                     if (idx in nodes.indices) {
@@ -678,10 +689,10 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                         }
 
                         drawRect(
-                            color = Color(0xCCFFFFFF),
+                            color = if (focusBounds != null) Color(0x66F59E0B) else Color(0xCCFFFFFF),
                             topLeft = Offset(boxL, boxT),
                             size = Size(boxW, boxH),
-                            style = Stroke(width = 2.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
+                            style = Stroke(width = if (focusBounds != null) 2.6f else 2.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
                         )
                         for (g in 1..3) {
                             val t = g / 4f

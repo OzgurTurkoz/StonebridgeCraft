@@ -401,9 +401,11 @@ fun StonebridgeStudioScreen(
         s.panelHasUnsavedEdits = false
         when (closingPanel) {
             BottomPanel.LEVELS_LIVE, BottomPanel.CURVES_LIVE -> {
-                s.curveOverlayExpanded = false; s.curveEyedropperMode = 0; vm.clearHistogram()
+                val hadCurveFocus = s.curveFocusActiveLayer || s.curveFocusBounds != null
+                s.curveOverlayExpanded = false; s.curveEyedropperMode = 0; s.curveFocusActiveLayer = false; s.curveFocusBounds = null; vm.clearHistogram()
                 clearAdjustGpuPreviewOnly(); vm.endProxyPreview()
                 s.activePanel = BottomPanel.DOCK; s.activeWorkspaceV2 = s.lastWorkspaceV2
+                if (hadCurveFocus) fitToSafeArea(s.pendingQuarterTurns, BottomPanel.DOCK)
             }
             BottomPanel.LIGHT_LIVE, BottomPanel.COLOR_LIVE, BottomPanel.COLOR_BAL_LIVE,
             BottomPanel.BW_PRO_EDIT, BottomPanel.PHOTO_FILTER_EDIT, BottomPanel.SELECTIVE_COLOR_EDIT, BottomPanel.CHANNEL_MIXER_EDIT, BottomPanel.GRADIENT_MAP_EDIT -> {
@@ -685,6 +687,11 @@ fun StonebridgeStudioScreen(
             s.activePanel == BottomPanel.RETOUCH_MENU
         if (!isProxyPanel) {
             vm.endProxyPreview()
+        }
+        if (s.activePanel == BottomPanel.CURVES_LIVE) {
+            s.curveFocusActiveLayer = false
+            s.curveFocusBounds = null
+            fitToSafeArea(s.pendingQuarterTurns, BottomPanel.CURVES_LIVE)
         }
         if (s.activePanel != BottomPanel.LIQUIFY_EDIT) {
             vm.cancelLiquify()

@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kastamonushop.app.viewmodel.applyAdjustmentOnce
@@ -45,6 +46,7 @@ import com.kastamonushop.app.viewmodel.updateProxyRadialBlur
 import com.kastamonushop.app.viewmodel.updateProxySharpen
 import com.kastamonushop.app.viewmodel.computeAutoLevels
 import com.kastamonushop.app.viewmodel.listBuiltinColorLookupsAsync
+import com.kastamonushop.app.viewmodel.loadActiveLayerBoundsAsync
 import kotlin.math.roundToInt
 
 @Composable
@@ -221,6 +223,26 @@ internal fun BottomPanelsLightColor(
                 }
 
                 BottomPanel.CURVES_LIVE -> {
+                    val density = LocalDensity.current
+                    val topInsetPx = with(density) { 68.dp.toPx() }
+                    val bottomInsetPx = if (s.measuredBottomBarPx > 10f) {
+                        s.measuredBottomBarPx + with(density) { 42.dp.toPx() }
+                    } else {
+                        with(density) { 150.dp.toPx() }
+                    }
+                    fun exitCurveFocus(targetPanel: BottomPanel = BottomPanel.CURVES_LIVE) {
+                        if (s.curveFocusActiveLayer || s.curveFocusBounds != null) {
+                            s.curveFocusActiveLayer = false
+                            s.curveFocusBounds = null
+                            ctx.actions.onFitToSafeArea(s.pendingQuarterTurns, targetPanel)
+                        }
+                    }
+                    LaunchedEffect(state.effectTargetAllLayers) {
+                        if (state.effectTargetAllLayers && (s.curveFocusActiveLayer || s.curveFocusBounds != null)) {
+                            exitCurveFocus(BottomPanel.CURVES_LIVE)
+                        }
+                    }
+                    val activeLayer = state.layers.firstOrNull { it.isActive }
                     val activeNodes = s.activeCurveNodes()
                     val canDeleteNode = s.curveSelectedNodeIdx in 1 until (activeNodes.size - 1) && activeNodes.size > 2
                     Column(
@@ -237,6 +259,9 @@ internal fun BottomPanelsLightColor(
                             },
                             applyLabel = "Uygula",
                             onClose = {
+                                val hadFocus = s.curveFocusActiveLayer || s.curveFocusBounds != null
+                                s.curveFocusActiveLayer = false
+                                s.curveFocusBounds = null
                                 s.requestCloseActivePanelAction?.invoke() ?: run {
                                     s.curveOverlayExpanded = false
                                     s.curveEyedropperMode = 0
@@ -246,11 +271,14 @@ internal fun BottomPanelsLightColor(
                                     s.activePanel = BottomPanel.DOCK
                                     s.activeWorkspaceV2 = s.lastWorkspaceV2
                                 }
+                                if (hadFocus) ctx.actions.onFitToSafeArea(s.pendingQuarterTurns, BottomPanel.DOCK)
                             },
                             onApply = {
+                                val hadFocus = s.curveFocusActiveLayer || s.curveFocusBounds != null
                                 s.curveEyedropperMode = 0
                                 vm.applyAdjustmentOnce("curves", s.buildCurvesProJson(), "Eğriler")
                                 s.resetAllCurves()
+                                if (hadFocus) ctx.actions.onFitToSafeArea(s.pendingQuarterTurns, BottomPanel.CURVES_LIVE)
                                 s.curveUndoStack = emptyList()
                                 s.curveRedoStack = emptyList()
                                 s.curveOverlayExpanded = true
@@ -281,6 +309,40 @@ internal fun BottomPanelsLightColor(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            if (!state.effectTargetAllLayers && activeLayer != null) {
+                                ProPill(
+                                    selected = s.curveFocusActiveLayer,
+                                    minHeight = 44.dp,
+                                    onClick = {
+                                        if (s.curveFocusActiveLayer) {
+                                            exitCurveFocus(BottomPanel.CURVES_LIVE)
+                                        } else {
+                                            val applyBounds: (FloatArray?) -> Unit = { arr ->
+                                                if (arr != null && arr.size == 4 && (arr[2] - arr[0]) >= 8f && (arr[3] - arr[1]) >= 8f) {
+                                                    s.curveFocusBounds = floatArrayOf(arr[0], arr[1], arr[2], arr[3])
+                                                    s.curveFocusActiveLayer = true
+                                                    s.canvasViewRef?.fitToDocRect(arr[0], arr[1], arr[2], arr[3], topInsetPx, bottomInsetPx)
+                                                    s.cameraTick++
+                                                } else {
+                                                    vm.showActionHud("Seçili katmanda odaklanacak içerik yok")
+                                                }
+                                            }
+                                            val cached = state.allLayerBounds.firstOrNull { it.layerId == activeLayer.id }
+                                            if (cached != null) {
+                                                applyBounds(floatArrayOf(cached.x0.toFloat(), cached.y0.toFloat(), cached.x1.toFloat(), cached.y1.toFloat()))
+                                            } else {
+                                                vm.loadActiveLayerBoundsAsync(applyBounds)
+                                            }
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            if (s.curveFocusActiveLayer) "Detaylı Eğriler ✓" else "Detaylı Eğriler",
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                )
+                            }
                             if (canDeleteNode) {
                                 ProPill(selected = false, onClick = {
                                     s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
@@ -336,7 +398,9 @@ internal fun BottomPanelsLightColor(
                                 // Bug #9 fix: Reset ALL channels to straight diagonal WITHOUT hiding curveOverlayExpanded!
                                 s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
                                 s.curveRedoStack = emptyList()
+                                val hadFocus = s.curveFocusActiveLayer || s.curveFocusBounds != null
                                 s.resetAllCurves()
+                                if (hadFocus) ctx.actions.onFitToSafeArea(s.pendingQuarterTurns, BottomPanel.CURVES_LIVE)
                                 s.curveOverlayExpanded = true
                                 vm.resetProxyPreview()
                                 vm.refreshHistogram(force = true)

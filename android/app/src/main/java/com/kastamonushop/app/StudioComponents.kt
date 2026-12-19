@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -343,7 +344,8 @@ internal fun ProPill(
     selected: Boolean,
     onClick: () -> Unit,
     label: @Composable () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    minHeight: Dp = 32.dp
 ) {
     Surface(
         shape = RoundedCornerShape(11.dp),
@@ -353,7 +355,7 @@ internal fun ProPill(
             color = if (selected) StudioV2Colors.AmberBorder else Color(0x1CFFFFFF)
         ),
         modifier = modifier
-            .height(32.dp)
+            .then(if (minHeight > 32.dp) Modifier.heightIn(min = minHeight) else Modifier.height(32.dp))
             .clickable(onClick = onClick)
     ) {
         Box(

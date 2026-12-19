@@ -192,6 +192,8 @@ internal class StudioSessionState {
     var curveHighVal by mutableFloatStateOf(0.75f)
     var curveWhiteVal by mutableFloatStateOf(1.0f)
     var curveOverlayExpanded by mutableStateOf(false)
+    var curveFocusActiveLayer by mutableStateOf(false)
+    var curveFocusBounds by mutableStateOf<FloatArray?>(null)
     var draggingCurveNode by mutableIntStateOf(-1)
     var pTl by mutableStateOf(Offset(0.12f, 0.12f))
     var pTr by mutableStateOf(Offset(0.88f, 0.12f))
@@ -838,6 +840,8 @@ internal class StudioSessionState {
         curveChannelIdx = 0
         curveSelectedNodeIdx = -1
         curveEyedropperMode = 0
+        curveFocusActiveLayer = false
+        curveFocusBounds = null
         curveBlackVal = 0f; curveShadowVal = 0.25f; curveMidVal = 0.50f; curveHighVal = 0.75f; curveWhiteVal = 1f
         curveRedPts = listOf(0f, 0.25f, 0.50f, 0.75f, 1f)
         curveGreenPts = listOf(0f, 0.25f, 0.50f, 0.75f, 1f)
