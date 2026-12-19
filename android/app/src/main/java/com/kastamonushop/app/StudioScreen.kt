@@ -692,6 +692,9 @@ fun StonebridgeStudioScreen(
             s.curveFocusActiveLayer = false
             s.curveFocusBounds = null
             fitToSafeArea(s.pendingQuarterTurns, BottomPanel.CURVES_LIVE)
+        } else if (s.curveFocusActiveLayer || s.curveFocusBounds != null) {
+            s.curveFocusActiveLayer = false
+            s.curveFocusBounds = null
         }
         if (s.activePanel != BottomPanel.LIQUIFY_EDIT) {
             vm.cancelLiquify()
@@ -741,7 +744,10 @@ fun StonebridgeStudioScreen(
             vm.clearActiveLayerPreview()
         }
 
+        var isDirectTransformCommitting by remember { mutableStateOf(false) }
+
         fun commitPendingDirectTransform(afterCommit: (() -> Unit)? = null) {
+            if (isDirectTransformCommitting) return
             if (!directHasPendingTransform) {
                 afterCommit?.invoke()
                 return
@@ -752,39 +758,26 @@ fun StonebridgeStudioScreen(
             val finalScaleYPct = directTotalScaleYPct
             val finalRotDeg = directTotalRotDeg
             directDragging = false
+            directHasPendingTransform = false
+            directTotalDx = 0f; directTotalDy = 0f
+            directTotalScaleXPct = 100f; directTotalScaleYPct = 100f
+            directTotalRotDeg = 0f
+            directSmartGuides = emptyList()
             val moved = kotlin.math.abs(finalDx) >= 1f || kotlin.math.abs(finalDy) >= 1f
             val scaled = kotlin.math.abs(finalScaleXPct - 100f) >= 0.4f || kotlin.math.abs(finalScaleYPct - 100f) >= 0.4f
             val rotated = kotlin.math.abs(finalRotDeg) >= 0.4f
             if (moved || scaled || rotated) {
+                isDirectTransformCommitting = true
                 vm.transformActiveLayerXY(
-                    finalDx,
-                    finalDy,
-                    finalScaleXPct,
-                    finalScaleYPct,
-                    finalRotDeg,
-                    showBusyDialog = false,
+                    finalDx, finalDy, finalScaleXPct, finalScaleYPct, finalRotDeg,
+                    showBusyDialog = true,
                     onFinished = { newId ->
-                        if (directSelectedLayerId != null && newId != null) {
-                            directSelectedLayerId = newId
-                        }
-                        directHasPendingTransform = false
-                        directTotalDx = 0f
-                        directTotalDy = 0f
-                        directTotalScaleXPct = 100f
-                        directTotalScaleYPct = 100f
-                        directTotalRotDeg = 0f
-                        directSmartGuides = emptyList()
+                        if (directSelectedLayerId != null && newId != null) directSelectedLayerId = newId
+                        isDirectTransformCommitting = false
                         afterCommit?.invoke()
                     }
                 )
             } else {
-                directHasPendingTransform = false
-                directTotalDx = 0f
-                directTotalDy = 0f
-                directTotalScaleXPct = 100f
-                directTotalScaleYPct = 100f
-                directTotalRotDeg = 0f
-                directSmartGuides = emptyList()
                 vm.clearActiveLayerPreview()
                 vm.refreshAllLayerBounds()
                 afterCommit?.invoke()
@@ -1196,7 +1189,7 @@ fun StonebridgeStudioScreen(
                 docWidth = state.docInfo?.width?.toInt() ?: 2048,
                 docHeight = state.docInfo?.height?.toInt() ?: 2048,
                 isDragging = directDragging,
-                hasPendingTransform = directHasPendingTransform,
+                hasPendingTransform = directHasPendingTransform && !isDirectTransformCommitting,
                 dragDx = directTotalDx,
                 dragDy = directTotalDy,
                 dragScaleXPct = directTotalScaleXPct,

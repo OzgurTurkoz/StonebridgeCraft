@@ -562,102 +562,113 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(boxL, boxT, boxW, boxH, s.curveChannelIdx, s.curveEyedropperMode, s.curveFocusActiveLayer) {
-                            detectDragGestures(
-                                onDragStart = { pos ->
-                                    if (s.curveEyedropperMode in 1..3 && pos.x in boxL..boxR && pos.y in boxT..boxB) {
-                                        val (dx, dy) = view.screenToDoc(pos.x, pos.y)
-                                        val nx = (dx / docW).coerceIn(0f, 1f)
-                                        val ny = (dy / docH).coerceIn(0f, 1f)
-                                        val mode = s.curveEyedropperMode
-                                        vm.sampleColorAtNorm(nx, ny) { info ->
-                                            s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
-                                            s.curveRedoStack = emptyList()
-                                            val lum = (info.luma.toInt() / 255f).coerceIn(0.02f, 0.98f)
-                                            when (mode) {
-                                                1 -> {
-                                                    val pts = s.curveRgbNodes.toMutableList()
-                                                    pts[0] = (lum.coerceAtMost(0.45f)) to 0f
-                                                    s.curveRgbNodes = pts.sortedBy { it.first }
-                                                }
-                                                2 -> {
-                                                    val rIn = (info.r.toInt() / 255f).coerceIn(0.05f, 0.95f)
-                                                    val gIn = (info.g.toInt() / 255f).coerceIn(0.05f, 0.95f)
-                                                    val bIn = (info.b.toInt() / 255f).coerceIn(0.05f, 0.95f)
-                                                    s.curveRedNodes = listOf(0f to 0f, rIn to lum, 1f to 1f)
-                                                    s.curveGreenNodes = listOf(0f to 0f, gIn to lum, 1f to 1f)
-                                                    s.curveBlueNodes = listOf(0f to 0f, bIn to lum, 1f to 1f)
-                                                }
-                                                3 -> {
-                                                    val pts = s.curveRgbNodes.toMutableList()
-                                                    pts[pts.lastIndex] = (lum.coerceAtLeast(0.55f)) to 1f
-                                                    s.curveRgbNodes = pts.sortedBy { it.first }
-                                                }
-                                            }
-                                            s.curveEyedropperMode = 0
-                                            vm.updateProxyAdjustment("curves", s.buildCurvesProJson())
-                                            vm.refreshHistogram(force = true)
-                                        }
-                                        s.draggingCurveNode = -1
-                                        return@detectDragGestures
-                                    }
-
-                                    val nodes = s.activeCurveNodes()
-                                    var bestIdx = -1
-                                    var bestDist = 96f
-                                    nodes.forEachIndexed { i, pt ->
-                                        val sp = nodeScreen(pt)
-                                        val d = kotlin.math.hypot((pos.x - sp.x).toDouble(), (pos.y - sp.y).toDouble()).toFloat()
-                                        if (d < bestDist) {
-                                            bestDist = d
-                                            bestIdx = i
-                                        }
-                                    }
-                                    if (bestIdx == -1 && pos.x in (boxL - 28f)..(boxR + 28f) && pos.y in (boxT - 28f)..(boxB + 28f)) {
-                                        val nx = ((pos.x - boxL) / boxW).coerceIn(0.03f, 0.97f)
-                                        val ny = ((boxB - pos.y) / boxH).coerceIn(0f, 1f)
-                                        if (nodes.size < 16) {
-                                            s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
-                                            s.curveRedoStack = emptyList()
-                                            val updated = (nodes + (nx to ny)).sortedBy { it.first }
-                                            s.setActiveCurveNodes(updated)
-                                            bestIdx = updated.indexOfFirst { kotlin.math.abs(it.first - nx) < 0.002f && kotlin.math.abs(it.second - ny) < 0.002f }
-                                            vm.updateProxyAdjustment("curves", s.buildCurvesProJson())
-                                        }
-                                    } else if (bestIdx >= 0) {
+                            val hitRadiusPx = with(density) { 34.dp.toPx() }
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                down.consume()
+                                val pos = down.position
+                                if (s.curveEyedropperMode in 1..3 && pos.x in boxL..boxR && pos.y in boxT..boxB) {
+                                    val (dx, dy) = view.screenToDoc(pos.x, pos.y)
+                                    val nx = (dx / docW).coerceIn(0f, 1f)
+                                    val ny = (dy / docH).coerceIn(0f, 1f)
+                                    val mode = s.curveEyedropperMode
+                                    vm.sampleColorAtNorm(nx, ny) { info ->
                                         s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
                                         s.curveRedoStack = emptyList()
-                                    }
-                                    s.draggingCurveNode = bestIdx
-                                    s.curveSelectedNodeIdx = bestIdx
-                                },
-                                onDragEnd = {
-                                    s.draggingCurveNode = -1
-                                    vm.refreshHistogram(force = true)
-                                },
-                                onDragCancel = { s.draggingCurveNode = -1 },
-                                onDrag = { change, _ ->
-                                    val idx = s.draggingCurveNode
-                                    val nodes = s.activeCurveNodes()
-                                    if (idx in nodes.indices) {
-                                        change.consume()
-                                        val ny = ((boxB - change.position.y) / boxH).coerceIn(0f, 1f)
-                                        val nx = if (idx == 0) {
-                                            ((change.position.x - boxL) / boxW).coerceIn(0f, (nodes[1].first - 0.03f).coerceAtLeast(0f))
-                                        } else if (idx == nodes.lastIndex) {
-                                            ((change.position.x - boxL) / boxW).coerceIn((nodes[idx - 1].first + 0.03f).coerceAtMost(1f), 1f)
-                                        } else {
-                                            val mid = (nodes[idx - 1].first + nodes[idx + 1].first) * 0.5f
-                                            val lo = (nodes[idx - 1].first + 0.025f).coerceAtMost(mid)
-                                            val hi = (nodes[idx + 1].first - 0.025f).coerceAtLeast(mid)
-                                            ((change.position.x - boxL) / boxW).coerceIn(lo, hi)
+                                        val lum = (info.luma.toInt() / 255f).coerceIn(0.02f, 0.98f)
+                                        when (mode) {
+                                            1 -> {
+                                                val pts = s.curveRgbNodes.toMutableList()
+                                                pts[0] = (lum.coerceAtMost(0.45f)) to 0f
+                                                s.curveRgbNodes = pts.sortedBy { it.first }
+                                            }
+                                            2 -> {
+                                                val rIn = (info.r.toInt() / 255f).coerceIn(0.05f, 0.95f)
+                                                val gIn = (info.g.toInt() / 255f).coerceIn(0.05f, 0.95f)
+                                                val bIn = (info.b.toInt() / 255f).coerceIn(0.05f, 0.95f)
+                                                s.curveRedNodes = listOf(0f to 0f, rIn to lum, 1f to 1f)
+                                                s.curveGreenNodes = listOf(0f to 0f, gIn to lum, 1f to 1f)
+                                                s.curveBlueNodes = listOf(0f to 0f, bIn to lum, 1f to 1f)
+                                            }
+                                            3 -> {
+                                                val pts = s.curveRgbNodes.toMutableList()
+                                                pts[pts.lastIndex] = (lum.coerceAtLeast(0.55f)) to 1f
+                                                s.curveRgbNodes = pts.sortedBy { it.first }
+                                            }
                                         }
-                                        val updated = nodes.toMutableList().apply { this[idx] = nx to ny }
-                                        s.setActiveCurveNodes(updated)
+                                        s.curveEyedropperMode = 0
                                         vm.updateProxyAdjustment("curves", s.buildCurvesProJson())
-                                        vm.refreshHistogram()
+                                        vm.refreshHistogram(force = true)
+                                    }
+                                    s.draggingCurveNode = -1
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        ev.changes.forEach { it.consume() }
+                                        if (ev.changes.none { it.pressed }) break
+                                    }
+                                    return@awaitEachGesture
+                                }
+
+                                val nodes = s.activeCurveNodes()
+                                var bestIdx = -1
+                                var bestDist = hitRadiusPx
+                                nodes.forEachIndexed { i, pt ->
+                                    val sp = nodeScreen(pt)
+                                    val d = hypot((pos.x - sp.x).toDouble(), (pos.y - sp.y).toDouble()).toFloat()
+                                    if (d < bestDist) {
+                                        bestDist = d
+                                        bestIdx = i
                                     }
                                 }
-                            )
+                                if (bestIdx == -1 && pos.x in boxL..boxR && pos.y in boxT..boxB) {
+                                    val nx = ((pos.x - boxL) / boxW).coerceIn(0.03f, 0.97f)
+                                    val ny = ((boxB - pos.y) / boxH).coerceIn(0f, 1f)
+                                    if (nodes.size < 16) {
+                                        s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
+                                        s.curveRedoStack = emptyList()
+                                        val updated = (nodes + (nx to ny)).sortedBy { it.first }
+                                        s.setActiveCurveNodes(updated)
+                                        bestIdx = updated.indexOfFirst { abs(it.first - nx) < 0.002f && abs(it.second - ny) < 0.002f }
+                                        vm.updateProxyAdjustment("curves", s.buildCurvesProJson())
+                                    }
+                                } else if (bestIdx >= 0) {
+                                    s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
+                                    s.curveRedoStack = emptyList()
+                                }
+                                val draggingIdx = bestIdx
+                                s.draggingCurveNode = draggingIdx
+                                s.curveSelectedNodeIdx = draggingIdx
+
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    if (event.changes.size > 1) break
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    if (draggingIdx >= 0) {
+                                        val curNodes = s.activeCurveNodes()
+                                        if (draggingIdx in curNodes.indices) {
+                                            change.consume()
+                                            val ny = ((boxB - change.position.y) / boxH).coerceIn(0f, 1f)
+                                            val nx = if (draggingIdx == 0) {
+                                                ((change.position.x - boxL) / boxW).coerceIn(0f, (curNodes[1].first - 0.03f).coerceAtLeast(0f))
+                                            } else if (draggingIdx == curNodes.lastIndex) {
+                                                ((change.position.x - boxL) / boxW).coerceIn((curNodes[draggingIdx - 1].first + 0.03f).coerceAtMost(1f), 1f)
+                                            } else {
+                                                val mid = (curNodes[draggingIdx - 1].first + curNodes[draggingIdx + 1].first) * 0.5f
+                                                val lo = (curNodes[draggingIdx - 1].first + 0.025f).coerceAtMost(mid)
+                                                val hi = (curNodes[draggingIdx + 1].first - 0.025f).coerceAtLeast(mid)
+                                                ((change.position.x - boxL) / boxW).coerceIn(lo, hi)
+                                            }
+                                            val updated = curNodes.toMutableList().apply { this[draggingIdx] = nx to ny }
+                                            s.setActiveCurveNodes(updated)
+                                            vm.updateProxyAdjustment("curves", s.buildCurvesProJson())
+                                            vm.refreshHistogram()
+                                        }
+                                    }
+                                }
+                                s.draggingCurveNode = -1
+                                vm.refreshHistogram(force = true)
+                            }
                         })
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {

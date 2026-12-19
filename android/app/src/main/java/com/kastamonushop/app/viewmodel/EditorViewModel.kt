@@ -778,6 +778,8 @@ class EditorViewModel : ViewModel() {
                 if (stamped.gen == proxyGeneration.get()) {
                     NativeSurfaceBridge.nativeRenderFrame()
                 }
+            }.onFailure { err ->
+                android.util.Log.w("EditorViewModel", "Proxy job failed: ${job::class.simpleName}", err)
             }
         }
     }

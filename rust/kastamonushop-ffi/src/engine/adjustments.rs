@@ -173,9 +173,9 @@ impl KastamonuEngine {
             return Ok(());
         };
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, true);
-        if ps.execute(&cmd, params).is_ok() {
-            apply_adjustment_clipping_if_single(&mut ps, all_layers);
-        }
+        ps.execute(&cmd, params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        apply_adjustment_clipping_if_single(&mut ps, all_layers);
         proxy.session = ps;
         guard.mark_full_dirty();
         Ok(())

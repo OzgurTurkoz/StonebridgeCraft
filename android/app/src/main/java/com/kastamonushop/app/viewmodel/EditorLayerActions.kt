@@ -23,6 +23,7 @@ import android.provider.OpenableColumns
 import com.kastamonushop.app.data.QualityProfile
 import uniffi.kastamonushop_ffi.getLastGpuError
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import uniffi.kastamonushop_ffi.LayerBoundsEntry
 import com.kastamonushop.app.localizeStackModeTr
 import com.kastamonushop.app.viewmodel.EditorViewModel.ProxyJob
@@ -545,6 +546,8 @@ fun EditorViewModel.transformActiveLayer(dx: Float, dy: Float, scalePct: Float, 
     transformActiveLayerXY(dx, dy, scalePct, scalePct, rotateDeg, showBusyDialog)
 }
 
+private val directTransformInFlight = AtomicBoolean(false)
+
 fun EditorViewModel.transformActiveLayerXY(
     dx: Float,
     dy: Float,
@@ -554,6 +557,10 @@ fun EditorViewModel.transformActiveLayerXY(
     showBusyDialog: Boolean = false,
     onFinished: ((ULong?) -> Unit)? = null
 ) {
+    if (!directTransformInFlight.compareAndSet(false, true)) {
+        onFinished?.invoke(null)
+        return
+    }
     if (showBusyDialog) _uiState.update { it.copy(isBusy = true) }
     paintExecutor.execute {
         try {
@@ -597,6 +604,7 @@ fun EditorViewModel.transformActiveLayerXY(
                 viewModelScope.launch(Dispatchers.Main) { onFinished?.invoke(null) }
             }
         } finally {
+            directTransformInFlight.set(false)
             if (showBusyDialog) _uiState.update { it.copy(isBusy = false) }
         }
     }

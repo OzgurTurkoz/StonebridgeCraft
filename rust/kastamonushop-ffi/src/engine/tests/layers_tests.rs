@@ -2073,3 +2073,99 @@ fn test_v423_gradient_pro_clips_to_active_non_empty_layer_only() {
         all_corner
     );
 }
+
+#[test]
+fn test_v425_curves_proxy_single_and_all_layers_real_pixel_diff() {
+    let eng = test_engine();
+    eng.new_document("v425_curves_proxy".into(), 64, 64).expect("new_document");
+    {
+        let mut g = eng.core.lock();
+        let ds = g.session.active_mut().expect("active doc");
+        let bg_id = ds.doc().layers[0].id;
+        let bg = Arc::make_mut(ds.doc_mut()).layer_mut(bg_id).expect("bg mut");
+        if let LayerContent::Raster(surf) = &mut bg.content {
+            let mut mid = vec![0.0f32; 64 * 64 * 4];
+            for px in mid.chunks_exact_mut(4) {
+                px[0] = 0.5;
+                px[1] = 0.5;
+                px[2] = 0.5;
+                px[3] = 1.0;
+            }
+            surf.write_region(Rect::new(0, 0, 64, 64), &mid);
+        }
+    }
+    eng.add_layer("Layer 2".into()).expect("add layer");
+    {
+        let mut g = eng.core.lock();
+        let ds = g.session.active_mut().expect("active doc");
+        let lid = ds.active_layer().expect("active layer");
+        let layer = Arc::make_mut(ds.doc_mut()).layer_mut(lid).expect("layer mut");
+        if let LayerContent::Raster(surf) = &mut layer.content {
+            let mut patch = vec![0.0f32; 16 * 16 * 4];
+            for px in patch.chunks_exact_mut(4) {
+                px[0] = 0.5;
+                px[1] = 0.5;
+                px[2] = 0.5;
+                px[3] = 1.0;
+            }
+            surf.write_region(Rect::new(24, 24, 40, 40), &patch);
+        }
+    }
+
+    eng.begin_proxy_preview().expect("begin_proxy_preview");
+    let curves_json = r#"{"points":[[0,0],[128,235],[255,255]]}"#.to_string();
+
+    // 1) Single-layer mode: center (Layer 2) brightens, corner (Background) stays unchanged
+    eng.set_effect_target_all_layers(false).expect("single layer mode");
+    eng.update_proxy_adjustment("curves".into(), curves_json.clone())
+        .expect("update_proxy_adjustment single layer");
+    let (single_corner, single_center) = {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy_preview");
+        let ds = proxy.session.active().expect("proxy active doc");
+        let comp = photocraft_compose::flatten(ds.doc());
+        let w = comp.rect.width().max(1) as usize;
+        let h = comp.rect.height().max(1) as usize;
+        (comp.px[2 * w + 2], comp.px[(h / 2) * w + (w / 2)])
+    };
+    assert!(
+        (single_corner[0] - 0.5).abs() < 0.05,
+        "single-layer curves proxy must leave Background corner ~0.5, got {:?}",
+        single_corner
+    );
+    assert!(
+        single_center[0] > 0.75,
+        "single-layer curves proxy must brighten Layer 2 center >0.75, got {:?}",
+        single_center
+    );
+
+    // 2) All-layers mode: both corner and center brighten
+    eng.set_effect_target_all_layers(true).expect("all layers mode");
+    eng.update_proxy_adjustment("curves".into(), curves_json)
+        .expect("update_proxy_adjustment all layers");
+    let (all_corner, all_center) = {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy_preview");
+        let ds = proxy.session.active().expect("proxy active doc");
+        let comp = photocraft_compose::flatten(ds.doc());
+        let w = comp.rect.width().max(1) as usize;
+        let h = comp.rect.height().max(1) as usize;
+        (comp.px[2 * w + 2], comp.px[(h / 2) * w + (w / 2)])
+    };
+    assert!(
+        all_corner[0] > 0.75 && all_center[0] > 0.75,
+        "all-layers curves proxy must brighten both corner ({:?}) and center ({:?})",
+        all_corner,
+        all_center
+    );
+
+    // 3) Invalid JSON and unknown command must return Err (never silently swallowed)
+    assert!(
+        eng.update_proxy_adjustment("curves".into(), "{invalid_json".into()).is_err(),
+        "invalid JSON must return Err"
+    );
+    assert!(
+        eng.update_proxy_adjustment("nonexistent_adjustment_kind".into(), "{}".into()).is_err(),
+        "unknown adjustment command must return Err"
+    );
+}
