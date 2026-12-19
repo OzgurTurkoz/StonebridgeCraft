@@ -782,7 +782,7 @@ fn test_v429_place_image_bytes_lanczos_and_16bit_convert() {
     let eng = test_engine();
     eng.new_document("place_v429".into(), 64, 64).expect("new_doc");
     // Switch target document to 16-bit to verify format conversion (DUVAR-17A)
-    let _ = test_exec(&eng, "image.mode.16bit", json!({}));
+    let _ = test_exec(&eng, "image.mode.16bit", "{}");
 
     // Build a 128x128 PNG (scale < 0.999 -> Lanczos path)
     let src_eng = test_engine();

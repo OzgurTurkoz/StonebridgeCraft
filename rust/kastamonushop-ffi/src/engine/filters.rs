@@ -1010,7 +1010,7 @@ pub(super) fn apply_cast_shadow_on_session(
                 });
             }
             let buf = photocraft_compose::render_layer_in(doc, layer, area);
-            let mut px = buf.px;
+            let mut px = buf.into_px();
             px.resize(w * h, [0.0f32; 4]);
             px
         } else if let LayerContent::Raster(surf) = &layer.content {
@@ -1125,7 +1125,7 @@ pub(super) fn apply_light_wrap_on_session(
         let area = Rect::new(0, 0, w as i32, h as i32);
         let fg = if layer.mask.is_some() {
             let buf = photocraft_compose::render_layer_in(doc, layer, area);
-            let mut px = buf.px;
+            let mut px = buf.into_px();
             px.resize(w * h, [0.0f32; 4]);
             px
         } else if let LayerContent::Raster(surf) = &layer.content {
@@ -2054,7 +2054,7 @@ impl KastamonuEngine {
                 .base_doc
                 .selection
                 .as_ref()
-                .map(|s| s.surface.clone());
+                .cloned();
             let out_surf = photocraft_algo::apply(
                 &base_surf,
                 &params,
@@ -2105,7 +2105,7 @@ impl KastamonuEngine {
                     }
                 }
             };
-            let sel = doc.selection.as_ref().map(|s| s.surface.clone());
+            let sel = doc.selection.as_ref().cloned();
             (w, h, doc.pixel_format(), aid, surf, sel)
         };
 

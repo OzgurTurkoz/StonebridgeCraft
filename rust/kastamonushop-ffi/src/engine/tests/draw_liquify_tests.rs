@@ -2312,6 +2312,8 @@ fn test_v429_puppet_cache_hit_warmstart_and_non_raster_layer() {
         "#1E3A8A".into(),
         2.0,
         0.0,
+        4,
+        0.0,
     )
     .expect("create shape");
 
@@ -2386,20 +2388,20 @@ fn test_v429_live_paint_eraser_active_document_visibility_and_undo() {
 
     let sample = |x: f32, y: f32| StrokeSample { x, y, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 };
     let before_doc = eng.core.lock().active_document().expect("before doc");
-    let before_px = photocraft_compose::flatten(before_doc.as_ref()).px;
+    let before_px = photocraft_compose::flatten(before_doc.as_ref()).into_px();
     let past_before = history_past_len(&eng.core.lock().session);
 
     // Begin + push live paint eraser -> active_document() must reflect erased pixels IMMEDIATELY (DUVAR-13A)
     eng.begin_live_paint_eraser(sample(36.0, 48.0), 32.0, 1.0, 1.0).expect("begin");
     eng.push_live_paint_eraser(vec![sample(48.0, 48.0), sample(60.0, 48.0)]).expect("push");
     let mid_doc = eng.core.lock().active_document().expect("mid doc");
-    let mid_px = photocraft_compose::flatten(mid_doc.as_ref()).px;
+    let mid_px = photocraft_compose::flatten(mid_doc.as_ref()).into_px();
     assert_ne!(before_px, mid_px, "active_document() must show live erased pixels before finger-up");
 
     // Cancel must restore original pixels and leave history clean
     eng.cancel_live_paint_eraser();
     let after_cancel_doc = eng.core.lock().active_document().expect("after cancel doc");
-    let after_cancel_px = photocraft_compose::flatten(after_cancel_doc.as_ref()).px;
+    let after_cancel_px = photocraft_compose::flatten(after_cancel_doc.as_ref()).into_px();
     assert_eq!(before_px, after_cancel_px, "cancel must restore pre-eraser pixels");
     assert_eq!(history_past_len(&eng.core.lock().session), past_before, "cancel must not add history step");
 
@@ -2408,6 +2410,6 @@ fn test_v429_live_paint_eraser_active_document_visibility_and_undo() {
     eng.push_live_paint_eraser(vec![sample(48.0, 48.0), sample(60.0, 48.0)]).expect("push 2");
     eng.finish_live_paint_eraser().expect("finish");
     assert_eq!(history_past_len(&eng.core.lock().session), past_before + 1, "finish must add exactly 1 undo step");
-    let after_finish_px = photocraft_compose::flatten(eng.core.lock().active_document().unwrap().as_ref()).px;
+    let after_finish_px = photocraft_compose::flatten(eng.core.lock().active_document().unwrap().as_ref()).into_px();
     assert_ne!(before_px, after_finish_px, "finish must commit erased pixels");
 }

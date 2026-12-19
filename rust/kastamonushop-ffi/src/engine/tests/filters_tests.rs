@@ -2479,21 +2479,21 @@ fn test_v429_frequency_separation_blur_cache_mode_switch() {
     let rad_key_1 = eng.core.lock().fs_blur_cache.as_ref().expect("fs cache populated").0;
     let combined_px = {
         let g = eng.core.lock();
-        photocraft_compose::flatten(g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc()).px
+        photocraft_compose::flatten(g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc()).into_px()
     };
 
     eng.update_proxy_frequency_separation_pro(4.0, "low".into()).expect("fs low");
     let rad_key_2 = eng.core.lock().fs_blur_cache.as_ref().expect("fs cache kept").0;
     let low_px = {
         let g = eng.core.lock();
-        photocraft_compose::flatten(g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc()).px
+        photocraft_compose::flatten(g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc()).into_px()
     };
 
     eng.update_proxy_frequency_separation_pro(4.0, "high".into()).expect("fs high");
     let rad_key_3 = eng.core.lock().fs_blur_cache.as_ref().expect("fs cache kept 2").0;
     let high_px = {
         let g = eng.core.lock();
-        photocraft_compose::flatten(g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc()).px
+        photocraft_compose::flatten(g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc()).into_px()
     };
 
     assert_eq!(rad_key_1, rad_key_2);
