@@ -1281,3 +1281,120 @@ fn test_v418_ai_smart_erase_selection_stroke_removes_spillover_preserves_subject
     };
     assert!(restored_left > 0.9, "single undo must restore erased spillover selection");
 }
+
+#[test]
+fn test_v427_quick_select_fine_brush_highres_uses_1to1_local_roi_no_bleed() {
+    let eng = test_engine();
+    eng.new_document("QuickFineROI.png".into(), 2048, 2048).expect("new_document");
+    {
+        let mut g = eng.core.lock();
+        let ds = g.session.active_mut().expect("active doc");
+        let bg_id = ds.doc().layers[0].id;
+        let bg = Arc::make_mut(ds.doc_mut()).layer_mut(bg_id).expect("bg mut");
+        if let LayerContent::Raster(surf) = &mut bg.content {
+            // Fill dark background #181210
+            let mut dark = vec![0.0f32; 2048 * 2048 * 4];
+            for px in dark.chunks_exact_mut(4) {
+                px[0] = 0x18 as f32 / 255.0;
+                px[1] = 0x12 as f32 / 255.0;
+                px[2] = 0x10 as f32 / 255.0;
+                px[3] = 1.0;
+            }
+            surf.write_region(Rect::new(0, 0, 2048, 2048), &dark);
+            // Draw 6px x 120px bright gold strip #FACC15 at x=1021..1027, y=960..1080
+            let mut gold = vec![0.0f32; 6 * 120 * 4];
+            for px in gold.chunks_exact_mut(4) {
+                px[0] = 0xFA as f32 / 255.0;
+                px[1] = 0xCC as f32 / 255.0;
+                px[2] = 0x15 as f32 / 255.0;
+                px[3] = 1.0;
+            }
+            surf.write_region(Rect::new(1021, 960, 1027, 1080), &gold);
+            // Draw a second distant gold patch at x=200..220, y=200..220
+            let mut gold2 = vec![0.0f32; 20 * 20 * 4];
+            for px in gold2.chunks_exact_mut(4) {
+                px[0] = 0xFA as f32 / 255.0;
+                px[1] = 0xCC as f32 / 255.0;
+                px[2] = 0x15 as f32 / 255.0;
+                px[3] = 1.0;
+            }
+            surf.write_region(Rect::new(200, 200, 220, 220), &gold2);
+        }
+    }
+
+    let samples = vec![
+        StrokeSample { x: 1024.0, y: 1000.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 1024.0, y: 1040.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+    ];
+    let bounds = eng
+        .select_quick_stroke_pro(samples, 2.0, false, true)
+        .expect("select_quick_stroke_pro fine ROI");
+    let b = bounds.expect("fine ROI quick select must return Some(SelectionBounds)");
+    assert!(
+        b.x0 >= 1018 && b.x1 <= 1030,
+        "1:1 local ROI must stay tightly locked to 6px gold strip (1021..1027), got x={}..{}",
+        b.x0,
+        b.x1
+    );
+
+    // Distant background pixel (500, 500) must remain unselected
+    let bg_sel = {
+        let g = eng.core.lock();
+        let ds = g.session.active().expect("active doc");
+        ds.doc()
+            .selection
+            .as_ref()
+            .map(|s| s.read_region(Rect::new(500, 500, 501, 501))[0])
+            .unwrap_or(0.0)
+    };
+    assert!(bg_sel < 0.05, "distant background pixel (500,500) must not be selected, got {bg_sel}");
+
+    // Second additive stroke far away (210, 210) must preserve first strip selection outside its ROI
+    let samples2 = vec![
+        StrokeSample { x: 210.0, y: 210.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+    ];
+    let bounds2 = eng
+        .select_quick_stroke_pro(samples2, 4.0, false, true)
+        .expect("second additive fine ROI stroke");
+    assert!(bounds2.is_some());
+    let (strip_still_selected, second_selected) = {
+        let g = eng.core.lock();
+        let ds = g.session.active().expect("active doc");
+        let sel = ds.doc().selection.as_ref().expect("selection present");
+        let p1 = sel.read_region(Rect::new(1024, 1020, 1025, 1021))[0];
+        let p2 = sel.read_region(Rect::new(210, 210, 211, 211))[0];
+        (p1, p2)
+    };
+    assert!(
+        strip_still_selected > 0.5 && second_selected > 0.5,
+        "additive ROI merge must preserve existing selection outside ROI (p1={strip_still_selected}, p2={second_selected})"
+    );
+}
+
+#[test]
+fn test_v427_quick_select_pinhole_closer_fills_enclosed_only() {
+    let w = 9usize;
+    let h = 9usize;
+    let mut mask = vec![0u8; w * h];
+    // Solid 5x5 selected square at (2..7, 2..7)
+    for y in 2..7 {
+        for x in 2..7 {
+            mask[y * w + x] = 255;
+        }
+    }
+    // Carve an isolated 1px pinhole at center (4, 4)
+    mask[4 * w + 4] = 0;
+
+    super::super::quick_select_roi::close_isolated_pinholes_gray8(w, h, &mut mask);
+
+    assert!(
+        mask[4 * w + 4] >= 128,
+        "isolated enclosed 1px pinhole at (4,4) must be closed, got {}",
+        mask[4 * w + 4]
+    );
+    // Outer boundary neighbors must NEVER expand
+    assert_eq!(mask[1 * w + 4], 0, "top outer neighbor must remain 0");
+    assert_eq!(mask[7 * w + 4], 0, "bottom outer neighbor must remain 0");
+    assert_eq!(mask[4 * w + 1], 0, "left outer neighbor must remain 0");
+    assert_eq!(mask[4 * w + 7], 0, "right outer neighbor must remain 0");
+}
