@@ -1040,17 +1040,21 @@ fun StonebridgeStudioScreen(
                             tool == ActiveTool.SELECT_AI_ERASER ||
                             tool == ActiveTool.SELECT_BRUSH_ADD ||
                             tool == ActiveTool.SELECT_BRUSH_SUB
-                        val needsLoupe = isPointOrLassoTool || (isFineBrushOrSelectTool && ui.brushSize <= 28f)
+                        val curZoom = (s.canvasViewRef?.getCurrentZoom() ?: 1f).coerceAtLeast(0.05f)
+                        val hideForHighZoom = tool != ActiveTool.EYEDROPPER && curZoom >= 8.0f
+                        val needsLoupe = (isPointOrLassoTool || (isFineBrushOrSelectTool && ui.brushSize <= 28f)) && !hideForHighZoom
                         if (active && needsLoupe) {
+                            val loupePx = with(density) { 112.dp.toPx() }
+                            val visHalfExt = if (tool == ActiveTool.EYEDROPPER) {
+                                ((loupePx * 0.5f) / (curZoom * 2.2f)).coerceIn(4f, 16f)
+                            } else {
+                                ((loupePx * 0.5f) / (curZoom * 1.8f)).coerceIn(4f, 44f)
+                            }
+                            val reqHalfExt = (visHalfExt * 1.42f).coerceIn(6f, 64f)
                             s.loupeScreenPos = Offset(sx, sy)
                             s.loupeDocPos = Offset(dx, dy)
-                            val halfExt = when {
-                                tool == ActiveTool.EYEDROPPER -> 12f
-                                isPointOrLassoTool -> 22f
-                                else -> (ui.brushSize * 1.2f).coerceIn(12f, 38f)
-                            }
-                            s.loupeHalfExtDocPx = halfExt
-                            vm.updateLoupe(dx, dy, halfExt)
+                            s.loupeHalfExtDocPx = reqHalfExt
+                            vm.updateLoupe(dx, dy, reqHalfExt)
                         } else if (s.loupeScreenPos != null || s.loupeDocPos != null) {
                             s.loupeScreenPos = null
                             s.loupeDocPos = null

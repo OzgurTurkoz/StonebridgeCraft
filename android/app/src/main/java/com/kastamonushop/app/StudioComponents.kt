@@ -57,6 +57,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -738,30 +747,35 @@ internal fun FloatingLoupeOverlay(
     val screenW = with(density) { config.screenWidthDp.dp.toPx() }
     val loupeSizeDp = 112.dp
     val loupePx = with(density) { loupeSizeDp.toPx() }
-    val offsetAbovePx = with(density) { 118.dp.toPx() }
-    val topSafePx = with(density) { 86.dp.toPx() }
+    val topY = with(density) { 86.dp.toPx() }
     val marginPx = with(density) { 12.dp.toPx() }
+    val dangerPad = with(density) { 36.dp.toPx() }
+    val leftX = marginPx
+    val rightX = (screenW - loupePx - marginPx).coerceAtLeast(marginPx)
 
-    val targetX = (fingerScreenPos.x - loupePx * 0.5f).coerceIn(marginPx, (screenW - loupePx - marginPx).coerceAtLeast(marginPx))
-    val targetY = if (fingerScreenPos.y - offsetAbovePx - loupePx * 0.5f >= topSafePx) {
-        fingerScreenPos.y - offsetAbovePx - loupePx * 0.5f
-    } else {
-        topSafePx
+    var loupeOnRight by remember { mutableStateOf(false) }
+    SideEffect {
+        val inTopBand = fingerScreenPos.y < topY + loupePx + dangerPad
+        if (inTopBand && fingerScreenPos.x < leftX + loupePx + dangerPad) {
+            loupeOnRight = true
+        } else if (inTopBand && fingerScreenPos.x > rightX - dangerPad) {
+            loupeOnRight = false
+        }
     }
-    val finalX = if (fingerScreenPos.y - offsetAbovePx - loupePx * 0.5f < topSafePx) {
-        if (fingerScreenPos.x < screenW * 0.5f) (screenW - loupePx - marginPx) else marginPx
-    } else targetX
-
+    val animatedX by animateFloatAsState(
+        targetValue = if (loupeOnRight) rightX else leftX,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
+        label = "loupeCornerX"
+    )
     val ringColor = remember(isEyedropper, eyedropperColorHex) {
         if (isEyedropper) {
             runCatching { Color(AndroidColor.parseColor(eyedropperColorHex)) }.getOrDefault(Color.White)
-        } else {
-            Color(0xFF4F9CFF)
-        }
+        } else Color(0xFF4F9CFF)
     }
+    val rotDeg = canvasView?.getCurrentRotationDeg()?.toFloat() ?: 0f
 
     Column(
-        modifier = Modifier.offset { androidx.compose.ui.unit.IntOffset(finalX.roundToInt(), targetY.roundToInt()) },
+        modifier = Modifier.offset { IntOffset(animatedX.roundToInt(), topY.roundToInt()) },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -772,79 +786,8 @@ internal fun FloatingLoupeOverlay(
                 .border(3.dp, ringColor, CircleShape)
                 .border(1.dp, Color.White, CircleShape)
         ) {
-            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize().imePadding()) {
-                drawImage(
-                    image = loupeBitmap,
-                    dstSize = androidx.compose.ui.unit.IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                    filterQuality = androidx.compose.ui.graphics.FilterQuality.None
-                )
-                val cx = size.width * 0.5f
-                val cy = size.height * 0.5f
-                if (trailPointsScreen.isNotEmpty() && canvasView != null && loupeDocPos != null && loupeHalfExtDocPx > 0.5f) {
-                    val scale = (size.width * 0.5f) / loupeHalfExtDocPx
-                    val trailCol = when (activeTool) {
-                        com.kastamonushop.app.viewmodel.ActiveTool.SELECT_QUICK -> Color(0x882ED573)
-                        com.kastamonushop.app.viewmodel.ActiveTool.SELECT_BRUSH_SUB,
-                        com.kastamonushop.app.viewmodel.ActiveTool.SELECT_AI_ERASER -> Color(0x88FF4D4F)
-                        com.kastamonushop.app.viewmodel.ActiveTool.SELECT_LASSO -> Color(0xCC00E5FF)
-                        com.kastamonushop.app.viewmodel.ActiveTool.SELECT_MAGNETIC_LASSO -> Color(0xCCFFD600)
-                        else -> Color(0x884F9CFF)
-                    }
-                    val strokeW = (brushSizeDocPx * scale).coerceIn(2.5f, size.width * 0.65f)
-                    val path = androidx.compose.ui.graphics.Path()
-                    var drawing = false
-                    var lastPt: Offset? = null
-                    for (pt in trailPointsScreen) {
-                        val (dx, dy) = canvasView.screenToDoc(pt.x, pt.y)
-                        val lx = cx + (dx - loupeDocPos.x) * scale
-                        val ly = cy + (dy - loupeDocPos.y) * scale
-                        val near = kotlin.math.abs(lx - cx) <= size.width && kotlin.math.abs(ly - cy) <= size.height
-                        if (near) {
-                            if (!drawing) {
-                                path.moveTo(lx, ly)
-                                drawing = true
-                            } else {
-                                path.lineTo(lx, ly)
-                            }
-                            lastPt = Offset(lx, ly)
-                        } else {
-                            drawing = false
-                        }
-                    }
-                    if (trailPointsScreen.size == 1 && lastPt != null) {
-                        drawCircle(trailCol, radius = strokeW * 0.5f, center = lastPt)
-                    } else if (lastPt != null) {
-                        drawPath(
-                            path = path,
-                            color = trailCol,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                                width = strokeW,
-                                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                                join = androidx.compose.ui.graphics.StrokeJoin.Round
-                            )
-                        )
-                    }
-                }
-                if (!isEyedropper && brushSizeDocPx > 0f && loupeHalfExtDocPx > 0.5f) {
-                    val r = (brushSizeDocPx * 0.5f * (size.width * 0.5f / loupeHalfExtDocPx)).coerceIn(3f, size.width * 0.45f)
-                    drawCircle(
-                        color = Color.Black.copy(alpha = 0.60f),
-                        radius = r + 1f,
-                        center = Offset(cx, cy),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6f)
-                    )
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.90f),
-                        radius = r,
-                        center = Offset(cx, cy),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2f)
-                    )
-                }
-                val arm = 12f
-                drawLine(Color.Black.copy(alpha = 0.75f), Offset(cx - arm, cy), Offset(cx + arm, cy), strokeWidth = 3.5f)
-                drawLine(Color.Black.copy(alpha = 0.75f), Offset(cx, cy - arm), Offset(cx, cy + arm), strokeWidth = 3.5f)
-                drawLine(Color.White, Offset(cx - arm + 1f, cy), Offset(cx + arm - 1f, cy), strokeWidth = 1.6f)
-                drawLine(Color.White, Offset(cx, cy - arm + 1f), Offset(cx, cy + arm - 1f), strokeWidth = 1.6f)
+            Canvas(modifier = Modifier.fillMaxSize().imePadding()) {
+                drawLoupeCanvasContent(loupeBitmap, rotDeg, isEyedropper, canvasView, loupeDocPos, loupeHalfExtDocPx, trailPointsScreen, activeTool, brushSizeDocPx)
             }
         }
         if (isEyedropper) {
@@ -860,6 +803,86 @@ internal fun FloatingLoupeOverlay(
             }
         }
     }
+}
+
+private fun DrawScope.drawLoupeCanvasContent(
+    loupeBitmap: ImageBitmap,
+    rotDeg: Float,
+    isEyedropper: Boolean,
+    canvasView: com.kastamonushop.app.ui.canvas.VulkanCanvasView?,
+    loupeDocPos: Offset?,
+    loupeHalfExtDocPx: Float,
+    trailPointsScreen: List<Offset>,
+    activeTool: com.kastamonushop.app.viewmodel.ActiveTool,
+    brushSizeDocPx: Float
+) {
+    val cx = size.width * 0.5f
+    val cy = size.height * 0.5f
+    val overScale = 1.42f
+    val drawW = (size.width * overScale).roundToInt()
+    val drawH = (size.height * overScale).roundToInt()
+    val offX = ((size.width - drawW) * 0.5f).roundToInt()
+    val offY = ((size.height - drawH) * 0.5f).roundToInt()
+    val scale = if (loupeHalfExtDocPx > 0.5f) (size.width * 0.5f * overScale) / loupeHalfExtDocPx else 1f
+
+    rotate(degrees = rotDeg, pivot = Offset(cx, cy)) {
+        drawImage(
+            image = loupeBitmap,
+            dstOffset = IntOffset(offX, offY),
+            dstSize = IntSize(drawW, drawH),
+            filterQuality = FilterQuality.None
+        )
+        if (trailPointsScreen.isNotEmpty() && canvasView != null && loupeDocPos != null && loupeHalfExtDocPx > 0.5f) {
+            val trailCol = when (activeTool) {
+                com.kastamonushop.app.viewmodel.ActiveTool.SELECT_QUICK -> Color(0x882ED573)
+                com.kastamonushop.app.viewmodel.ActiveTool.SELECT_BRUSH_SUB,
+                com.kastamonushop.app.viewmodel.ActiveTool.SELECT_AI_ERASER -> Color(0x88FF4D4F)
+                com.kastamonushop.app.viewmodel.ActiveTool.SELECT_LASSO -> Color(0xCC00E5FF)
+                com.kastamonushop.app.viewmodel.ActiveTool.SELECT_MAGNETIC_LASSO -> Color(0xCCFFD600)
+                else -> Color(0x884F9CFF)
+            }
+            val strokeW = (brushSizeDocPx * scale).coerceIn(2.5f, size.width * 0.65f)
+            val path = Path()
+            var drawing = false
+            var lastPt: Offset? = null
+            for (pt in trailPointsScreen) {
+                val (dx, dy) = canvasView.screenToDoc(pt.x, pt.y)
+                val lx = cx + (dx - loupeDocPos.x) * scale
+                val ly = cy + (dy - loupeDocPos.y) * scale
+                if (kotlin.math.abs(lx - cx) <= size.width && kotlin.math.abs(ly - cy) <= size.height) {
+                    if (!drawing) {
+                        path.moveTo(lx, ly)
+                        drawing = true
+                    } else {
+                        path.lineTo(lx, ly)
+                    }
+                    lastPt = Offset(lx, ly)
+                } else {
+                    drawing = false
+                }
+            }
+            if (trailPointsScreen.size == 1 && lastPt != null) {
+                drawCircle(trailCol, radius = strokeW * 0.5f, center = lastPt)
+            } else if (lastPt != null) {
+                drawPath(
+                    path = path,
+                    color = trailCol,
+                    style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
+        }
+    }
+
+    if (!isEyedropper && brushSizeDocPx > 0f && loupeHalfExtDocPx > 0.5f) {
+        val r = (brushSizeDocPx * 0.5f * scale).coerceIn(3f, size.width * 0.45f)
+        drawCircle(color = Color.Black.copy(alpha = 0.60f), radius = r + 1f, center = Offset(cx, cy), style = Stroke(width = 1.6f))
+        drawCircle(color = Color.White.copy(alpha = 0.90f), radius = r, center = Offset(cx, cy), style = Stroke(width = 1.2f))
+    }
+    val arm = 12f
+    drawLine(Color.Black.copy(alpha = 0.75f), Offset(cx - arm, cy), Offset(cx + arm, cy), strokeWidth = 3.5f)
+    drawLine(Color.Black.copy(alpha = 0.75f), Offset(cx, cy - arm), Offset(cx, cy + arm), strokeWidth = 3.5f)
+    drawLine(Color.White, Offset(cx - arm + 1f, cy), Offset(cx + arm - 1f, cy), strokeWidth = 1.6f)
+    drawLine(Color.White, Offset(cx, cy - arm + 1f), Offset(cx, cy + arm - 1f), strokeWidth = 1.6f)
 }
 
 internal fun parseSafeColorHex(hex: String, fallback: Color = Color.Gray): Color =
