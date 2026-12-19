@@ -723,20 +723,50 @@ internal fun BoxScope.StudioCropTransformOverlays(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(if (s.singleFingerPanMode) Modifier else Modifier.pointerInput(docW, docH, s.gradStyle, s.gradStops, s.gradReverse, s.gradDither, s.gradOpacity) {
-                            detectDragGestures(
-                                onDragStart = { pos ->
-                                    val dA = kotlin.math.hypot(pos.x - ax, pos.y - ay)
-                                    val dB = kotlin.math.hypot(pos.x - bx, pos.y - by)
+                            var startFromX = s.gradFromNormX
+                            var startFromY = s.gradFromNormY
+                            var startToX = s.gradToNormX
+                            var startToY = s.gradToNormY
+                            var dragMutated = false
+                            detectSingleFingerOrCameraPinch(
+                                canvasView = viewRef,
+                                onCameraChanged = { s.cameraTick++ },
+                                onSingleStart = { pos ->
+                                    startFromX = s.gradFromNormX
+                                    startFromY = s.gradFromNormY
+                                    startToX = s.gradToNormX
+                                    startToY = s.gradToNormY
+                                    dragMutated = false
+                                    val (curAx, curAy) = viewRef.docToScreen(docW * s.gradFromNormX, docH * s.gradFromNormY)
+                                    val (curBx, curBy) = viewRef.docToScreen(docW * s.gradToNormX, docH * s.gradToNormY)
+                                    val dA = kotlin.math.hypot(pos.x - curAx, pos.y - curAy)
+                                    val dB = kotlin.math.hypot(pos.x - curBx, pos.y - curBy)
                                     val (dx, dy) = viewRef.screenToDoc(pos.x, pos.y)
                                     if (dA > 70f && dB > 70f) {
                                         s.gradFromNormX = (dx / docW).coerceIn(0f, 1f)
                                         s.gradFromNormY = (dy / docH).coerceIn(0f, 1f)
                                         s.gradToNormX = s.gradFromNormX
                                         s.gradToNormY = s.gradFromNormY
+                                        dragMutated = true
                                     }
                                 },
-                                onDrag = { change, _ ->
+                                onSingleCancel = {
+                                    if (dragMutated) {
+                                        s.gradFromNormX = startFromX
+                                        s.gradFromNormY = startFromY
+                                        s.gradToNormX = startToX
+                                        s.gradToNormY = startToY
+                                        dragMutated = false
+                                        vm.updateProxyGradientPro(
+                                            docW * s.gradFromNormX, docH * s.gradFromNormY,
+                                            docW * s.gradToNormX, docH * s.gradToNormY,
+                                            s.gradStyle, s.gradStops, s.gradReverse, s.gradDither, s.gradOpacity
+                                        )
+                                    }
+                                },
+                                onSingleDrag = { change, _ ->
                                     change.consume()
+                                    dragMutated = true
                                     val p = change.position
                                     val (dx, dy) = viewRef.screenToDoc(p.x, p.y)
                                     val nx = (dx / docW).coerceIn(0f, 1f)

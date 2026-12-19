@@ -723,7 +723,13 @@ internal fun FloatingLoupeOverlay(
     fingerScreenPos: Offset,
     loupeBitmap: ImageBitmap,
     isEyedropper: Boolean,
-    eyedropperColorHex: String
+    eyedropperColorHex: String,
+    canvasView: com.kastamonushop.app.ui.canvas.VulkanCanvasView? = null,
+    loupeDocPos: Offset? = null,
+    loupeHalfExtDocPx: Float = 20f,
+    trailPointsScreen: List<Offset> = emptyList(),
+    activeTool: com.kastamonushop.app.viewmodel.ActiveTool = com.kastamonushop.app.viewmodel.ActiveTool.NONE,
+    brushSizeDocPx: Float = 0f
 ) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val config = androidx.compose.ui.platform.LocalConfiguration.current
@@ -772,6 +778,66 @@ internal fun FloatingLoupeOverlay(
                 )
                 val cx = size.width * 0.5f
                 val cy = size.height * 0.5f
+                if (trailPointsScreen.isNotEmpty() && canvasView != null && loupeDocPos != null && loupeHalfExtDocPx > 0.5f) {
+                    val scale = (size.width * 0.5f) / loupeHalfExtDocPx
+                    val trailCol = when (activeTool) {
+                        com.kastamonushop.app.viewmodel.ActiveTool.SELECT_QUICK -> Color(0x882ED573)
+                        com.kastamonushop.app.viewmodel.ActiveTool.SELECT_BRUSH_SUB,
+                        com.kastamonushop.app.viewmodel.ActiveTool.SELECT_AI_ERASER -> Color(0x88FF4D4F)
+                        com.kastamonushop.app.viewmodel.ActiveTool.SELECT_LASSO -> Color(0xCC00E5FF)
+                        com.kastamonushop.app.viewmodel.ActiveTool.SELECT_MAGNETIC_LASSO -> Color(0xCCFFD600)
+                        else -> Color(0x884F9CFF)
+                    }
+                    val strokeW = (brushSizeDocPx * scale).coerceIn(2.5f, size.width * 0.65f)
+                    val path = androidx.compose.ui.graphics.Path()
+                    var drawing = false
+                    var lastPt: Offset? = null
+                    for (pt in trailPointsScreen) {
+                        val (dx, dy) = canvasView.screenToDoc(pt.x, pt.y)
+                        val lx = cx + (dx - loupeDocPos.x) * scale
+                        val ly = cy + (dy - loupeDocPos.y) * scale
+                        val near = kotlin.math.abs(lx - cx) <= size.width && kotlin.math.abs(ly - cy) <= size.height
+                        if (near) {
+                            if (!drawing) {
+                                path.moveTo(lx, ly)
+                                drawing = true
+                            } else {
+                                path.lineTo(lx, ly)
+                            }
+                            lastPt = Offset(lx, ly)
+                        } else {
+                            drawing = false
+                        }
+                    }
+                    if (trailPointsScreen.size == 1 && lastPt != null) {
+                        drawCircle(trailCol, radius = strokeW * 0.5f, center = lastPt)
+                    } else if (lastPt != null) {
+                        drawPath(
+                            path = path,
+                            color = trailCol,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = strokeW,
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                join = androidx.compose.ui.graphics.StrokeJoin.Round
+                            )
+                        )
+                    }
+                }
+                if (!isEyedropper && brushSizeDocPx > 0f && loupeHalfExtDocPx > 0.5f) {
+                    val r = (brushSizeDocPx * 0.5f * (size.width * 0.5f / loupeHalfExtDocPx)).coerceIn(3f, size.width * 0.45f)
+                    drawCircle(
+                        color = Color.Black.copy(alpha = 0.60f),
+                        radius = r + 1f,
+                        center = Offset(cx, cy),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6f)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.90f),
+                        radius = r,
+                        center = Offset(cx, cy),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2f)
+                    )
+                }
                 val arm = 12f
                 drawLine(Color.Black.copy(alpha = 0.75f), Offset(cx - arm, cy), Offset(cx + arm, cy), strokeWidth = 3.5f)
                 drawLine(Color.Black.copy(alpha = 0.75f), Offset(cx, cy - arm), Offset(cx, cy + arm), strokeWidth = 3.5f)

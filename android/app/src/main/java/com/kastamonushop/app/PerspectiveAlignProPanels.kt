@@ -276,15 +276,21 @@ private fun PerspectiveWarpProPanel(
         BottomEditorHeader(
             title = "Perspektif Bükme",
             subtitle = if (s.pwPhase == "layout") "Yerleşim (Kaynak)" else "Bükme (Hedef)",
-            applyLabel = "Uygula",
+            applyLabel = if (s.pwPhase == "layout") "Bükmeye Geç" else "Uygula",
             onClose = onClose,
             onApply = {
-                vm.applyPerspectiveWarpPro(
-                    srcFlat = s.pwSrcQuadFlat(),
-                    dstFlat = s.pwDstQuadFlat(),
-                    straighten = s.pwStraighten,
-                    onSuccess = onCommitted
-                )
+                if (s.pwPhase == "layout") {
+                    s.pwPhase = "warp"
+                } else if (s.pwSrcQuad == s.pwDstQuad && s.pwStraighten == "none") {
+                    vm.showActionHud("Önce köşeleri sürükleyerek bükme ver")
+                } else {
+                    vm.applyPerspectiveWarpPro(
+                        srcFlat = s.pwSrcQuadFlat(),
+                        dstFlat = s.pwDstQuadFlat(),
+                        straighten = s.pwStraighten,
+                        onSuccess = onCommitted
+                    )
+                }
             }
         )
         Row(
@@ -307,7 +313,6 @@ private fun PerspectiveWarpProPanel(
                 selected = false,
                 onClick = {
                     s.resetPerspectiveWarpQuads(docW, docH)
-                    s.pwPhase = "layout"
                     s.panelHasUnsavedEdits = false
                     vm.resetProxyPreview()
                 },

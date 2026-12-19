@@ -9,6 +9,51 @@ use super::proxy::{
     prepare_commit_target_for_adjustment, prepare_proxy_session_for_target,
 };
 
+fn should_clip_gradient_to_active_layer(
+    doc: &Document,
+    active_id: Option<LayerId>,
+    all_layers: bool,
+) -> bool {
+    if all_layers {
+        return false;
+    }
+    let Some(aid) = active_id else {
+        return false;
+    };
+    if doc.layers.len() <= 1 {
+        return false;
+    }
+    let Some(layer) = doc.layer(aid) else {
+        return false;
+    };
+    match &layer.content {
+        LayerContent::Raster(surf) => {
+            let cb = surf.content_bounds();
+            if cb.is_empty() {
+                return false;
+            }
+            let w = (cb.x1 - cb.x0).max(1);
+            let h = (cb.y1 - cb.y0).max(1);
+            let step_x = (w / 64).max(1);
+            let step_y = (h / 64).max(1);
+            let mut y = cb.y0;
+            while y < cb.y1 {
+                let mut x = cb.x0;
+                while x < cb.x1 {
+                    if surf.rgba(x, y)[3] > 0.01 {
+                        return true;
+                    }
+                    x += step_x;
+                }
+                y += step_y;
+            }
+            false
+        }
+        LayerContent::Smart(_) | LayerContent::Shape(_) | LayerContent::Text(_) => true,
+        _ => false,
+    }
+}
+
 #[uniffi::export]
 impl KastamonuEngine {
     #[allow(clippy::too_many_arguments)]
@@ -156,15 +201,19 @@ impl KastamonuEngine {
         opacity: f32,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
+        let all_layers = guard.effect_target_all_layers;
+        let (active_id, clip_to_active) = guard
+            .session
+            .active()
+            .map(|d| {
+                let aid = d.active_layer();
+                (aid, should_clip_gradient_to_active_layer(d.doc(), aid, all_layers))
+            })
+            .unwrap_or((None, false));
         ensure_proxy_preview_locked(&mut guard)?;
-        let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let scale = proxy.scale.max(0.05);
-        let mut ps = Session::new();
-        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
-        if let Some(aid) = active_id {
-            ps.set_active_layer(Some(aid));
-        }
+        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, true);
         let stops_json = Self::build_gradient_stops_json(&stops_hex);
         ps.execute(
             "gradient.fill.create",
@@ -178,6 +227,9 @@ impl KastamonuEngine {
                 "opacity": safe_clamp_f32(if opacity <= 1.0 { opacity * 100.0 } else { opacity }, 1.0, 100.0, 100.0) as f64
             }),
         ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if clip_to_active {
+            apply_adjustment_clipping_if_single(&mut ps, false);
+        }
         proxy.session = ps;
         proxy.selection_only = false;
         guard.mark_full_dirty();
@@ -200,6 +252,14 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.proxy_preview = None;
+        let all_layers = guard.effect_target_all_layers;
+        let clip_to_active = guard
+            .session
+            .active()
+            .map(|d| should_clip_gradient_to_active_layer(d.doc(), d.active_layer(), all_layers))
+            .unwrap_or(false);
+        let before_past = history_past_len(&guard.session);
+        prepare_commit_target_for_adjustment(&mut guard.session, all_layers);
         let stops_json = Self::build_gradient_stops_json(&stops_hex);
         guard.session.execute(
             "gradient.fill.create",
@@ -213,6 +273,10 @@ impl KastamonuEngine {
                 "opacity": safe_clamp_f32(if opacity <= 1.0 { opacity * 100.0 } else { opacity }, 1.0, 100.0, 100.0) as f64
             }),
         ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if clip_to_active {
+            apply_adjustment_clipping_if_single(&mut guard.session, false);
+            collapse_history_since(&mut guard.session, before_past, Some("Degrade Dolgusu"));
+        }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }

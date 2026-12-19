@@ -2246,3 +2246,52 @@ fn test_v417_liquify_and_puppet_respect_high_proxy_quality_1280() {
         "puppet warp proxy base_doc width must be 1280 under High quality"
     );
 }
+
+#[test]
+fn test_v423_perspective_warp_mutates_pixels_when_dst_differs() {
+    let eng = test_engine();
+    eng.new_document("v423_pw_mutate".into(), 64, 64).expect("new_document");
+    {
+        let mut g = eng.core.lock();
+        let ds = g.session.active_mut().expect("active doc");
+        let lid = ds.active_layer().expect("active layer");
+        let layer = ds.doc_mut().layer_mut(lid).expect("layer mut");
+        if let LayerContent::Raster(surf) = &mut layer.content {
+            let mut buf = vec![0.0f32; 64 * 64 * 4];
+            for y in 0..64 {
+                for x in 0..64 {
+                    let i = (y * 64 + x) * 4;
+                    let on = ((x / 8) + (y / 8)) % 2 == 0;
+                    buf[i] = if on { 1.0 } else { 0.1 };
+                    buf[i + 1] = if on { 0.2 } else { 0.9 };
+                    buf[i + 2] = if on { 0.1 } else { 0.3 };
+                    buf[i + 3] = 1.0;
+                }
+            }
+            surf.write_region(Rect::new(0, 0, 64, 64), &buf);
+        }
+    }
+    let before = {
+        let g = eng.core.lock();
+        let ds = g.session.active().expect("active doc");
+        photocraft_compose::flatten(ds.doc()).px.clone()
+    };
+    let src = vec![8.0, 8.0, 56.0, 8.0, 56.0, 56.0, 8.0, 56.0];
+    let dst = vec![16.0, 4.0, 48.0, 12.0, 60.0, 54.0, 4.0, 60.0];
+    eng.apply_perspective_warp_pro(src, dst, "none".into())
+        .expect("apply_perspective_warp_pro");
+    let after = {
+        let g = eng.core.lock();
+        let ds = g.session.active().expect("active doc");
+        photocraft_compose::flatten(ds.doc()).px.clone()
+    };
+    let changed = before
+        .chunks_exact(4)
+        .zip(after.chunks_exact(4))
+        .filter(|(a, b)| (a[0] - b[0]).abs() > 0.05 || (a[1] - b[1]).abs() > 0.05)
+        .count();
+    assert!(
+        changed > 200,
+        "perspective warp with dst != src must visibly mutate pixels (changed={changed})"
+    );
+}

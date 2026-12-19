@@ -129,6 +129,8 @@ internal class StudioSessionState {
     var resizeLockAspect by mutableStateOf(true)
     var resizeResample by mutableStateOf("lanczos")
     var loupeScreenPos by mutableStateOf<Offset?>(null)
+    var loupeDocPos by mutableStateOf<Offset?>(null)
+    var loupeHalfExtDocPx by mutableFloatStateOf(20f)
     var showLayers by mutableStateOf(false)
     var singleFingerPanMode by mutableStateOf(false)
     // v2.9.22 Parça 1: Multi-layer selection & single-layer export target
@@ -1325,7 +1327,7 @@ internal class StudioSessionState {
     var autoBlendSeamlessTones by mutableStateOf(true)
     var autoBlendHaloControl by mutableFloatStateOf(0f)
 
-    var pwPhase by mutableStateOf("layout")
+    var pwPhase by mutableStateOf("warp")
     var pwStraighten by mutableStateOf("none")
     var pwSrcQuad by mutableStateOf<List<Pair<Float, Float>>>(emptyList())
     var pwDstQuad by mutableStateOf<List<Pair<Float, Float>>>(emptyList())
@@ -1338,7 +1340,7 @@ internal class StudioSessionState {
         val quad = listOf(x0 to y0, x1 to y0, x1 to y1, x0 to y1)
         pwSrcQuad = quad
         pwDstQuad = quad
-        pwPhase = "layout"
+        pwPhase = "warp"
         pwStraighten = "none"
     }
 

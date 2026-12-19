@@ -1967,3 +1967,112 @@ fn test_v341_update_smart_filter_pro_single_atomic_undo() {
     assert!((undone[0].opacity - orig_opacity).abs() < 0.01);
     assert!(undone[0].params_json.contains("2"));
 }
+
+#[test]
+fn test_v423_gradient_pro_clips_to_active_non_empty_layer_only() {
+    let eng = test_engine();
+    eng.new_document("v423_grad_clip".into(), 64, 64).expect("new_document");
+    // Fill Background solid white
+    {
+        let mut g = eng.core.lock();
+        let ds = g.session.active_mut().expect("active doc");
+        let bg_id = ds.doc().layers[0].id;
+        let bg = ds.doc_mut().layer_mut(bg_id).expect("bg mut");
+        if let LayerContent::Raster(surf) = &mut bg.content {
+            let white = vec![1.0f32; 64 * 64 * 4];
+            surf.write_region(Rect::new(0, 0, 64, 64), &white);
+        }
+    }
+    // Add Layer 1 with small opaque green square only in center [24..40, 24..40]
+    eng.add_layer("Layer 1".into()).expect("add layer");
+    {
+        let mut g = eng.core.lock();
+        let ds = g.session.active_mut().expect("active doc");
+        let lid = ds.active_layer().expect("active layer");
+        let layer = ds.doc_mut().layer_mut(lid).expect("layer mut");
+        if let LayerContent::Raster(surf) = &mut layer.content {
+            let mut patch = vec![0.0f32; 16 * 16 * 4];
+            for px in patch.chunks_exact_mut(4) {
+                px[0] = 0.1;
+                px[1] = 0.8;
+                px[2] = 0.2;
+                px[3] = 1.0;
+            }
+            surf.write_region(Rect::new(24, 24, 40, 40), &patch);
+        }
+    }
+
+    // Single-layer target mode: gradient must clip to Layer 1
+    eng.set_effect_target_all_layers(false).expect("single layer mode");
+    eng.apply_gradient_pro(
+        0.0,
+        0.0,
+        64.0,
+        64.0,
+        "linear".into(),
+        vec!["#FF0000".into(), "#0000FF".into()],
+        false,
+        false,
+        100.0,
+    )
+    .expect("apply single-layer gradient");
+
+    let (grad_clipped, corner_px, center_px) = {
+        let g = eng.core.lock();
+        let ds = g.session.active().expect("active doc");
+        let grad_layer = ds.doc().layers.last().expect("grad layer");
+        let comp = photocraft_compose::flatten(ds.doc());
+        let c_idx = (4 * 64 + 4) * 4;
+        let m_idx = (32 * 64 + 32) * 4;
+        (
+            grad_layer.clipped,
+            [comp.px[c_idx], comp.px[c_idx + 1], comp.px[c_idx + 2], comp.px[c_idx + 3]],
+            [comp.px[m_idx], comp.px[m_idx + 1], comp.px[m_idx + 2], comp.px[m_idx + 3]],
+        )
+    };
+    assert!(grad_clipped, "single-layer gradient over non-empty Layer 1 must be clipped");
+    assert!(
+        corner_px[0] > 0.92 && corner_px[1] > 0.92 && corner_px[2] > 0.92,
+        "transparent outside area must preserve white Background, got {:?}",
+        corner_px
+    );
+    assert!(
+        center_px[1] < 0.25 && (center_px[0] > 0.3 || center_px[2] > 0.3),
+        "center opaque area must receive gradient color, got {:?}",
+        center_px
+    );
+
+    // Undo and re-apply with all_layers = true: corner must now be painted by gradient
+    eng.undo().expect("undo clipped gradient");
+    eng.set_effect_target_all_layers(true).expect("all layers mode");
+    eng.apply_gradient_pro(
+        0.0,
+        0.0,
+        64.0,
+        64.0,
+        "linear".into(),
+        vec!["#FF0000".into(), "#0000FF".into()],
+        false,
+        false,
+        100.0,
+    )
+    .expect("apply all-layers gradient");
+
+    let (all_clipped, all_corner) = {
+        let g = eng.core.lock();
+        let ds = g.session.active().expect("active doc");
+        let grad_layer = ds.doc().layers.last().expect("grad layer");
+        let comp = photocraft_compose::flatten(ds.doc());
+        let c_idx = (4 * 64 + 4) * 4;
+        (
+            grad_layer.clipped,
+            [comp.px[c_idx], comp.px[c_idx + 1], comp.px[c_idx + 2], comp.px[c_idx + 3]],
+        )
+    };
+    assert!(!all_clipped, "all-layers gradient must not be clipped");
+    assert!(
+        all_corner[0] > 0.75 && all_corner[1] < 0.25,
+        "all-layers gradient must paint corner red, got {:?}",
+        all_corner
+    );
+}

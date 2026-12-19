@@ -1488,10 +1488,21 @@ impl KastamonuEngine {
         let primary_target = if all_layers {
             None
         } else {
-            guard
-                .session
-                .active()
-                .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
+            guard.session.active().and_then(|ds| {
+                let prev = ds.active_layer();
+                let active_content = prev.filter(|id| {
+                    ds.doc().layer(*id).is_some_and(|l| {
+                        matches!(
+                            l.content,
+                            LayerContent::Raster(_)
+                                | LayerContent::Smart(_)
+                                | LayerContent::Shape(_)
+                                | LayerContent::Text(_)
+                        )
+                    })
+                });
+                active_content.or_else(|| find_primary_photo_raster_layer(ds.doc(), prev).map(|(id, _)| id))
+            })
         };
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
@@ -2057,6 +2068,13 @@ impl KastamonuEngine {
                     params.clone(),
                 )?;
             }
+        } else if let Some(target_id) = primary_target.or(active_id) {
+            execute_single_layer_filter_with_fallback(
+                &mut ps,
+                target_id,
+                "edit.perspectiveWarp",
+                params,
+            )?;
         } else {
             auto_unlock_background_if_active(&mut ps);
             ps.execute("edit.perspectiveWarp", params)
@@ -2134,14 +2152,35 @@ impl KastamonuEngine {
         let (prev_active, target_id, was_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let prev = ds.active_layer();
-            let (id, locked) = find_primary_photo_raster_layer(ds.doc(), prev)
+            let active_content = prev.and_then(|id| {
+                ds.doc().layer(id).and_then(|l| {
+                    if matches!(
+                        l.content,
+                        LayerContent::Raster(_)
+                            | LayerContent::Smart(_)
+                            | LayerContent::Shape(_)
+                            | LayerContent::Text(_)
+                    ) {
+                        Some((id, l.locks.pixels))
+                    } else {
+                        None
+                    }
+                })
+            });
+            let (id, locked) = active_content
+                .or_else(|| find_primary_photo_raster_layer(ds.doc(), prev))
                 .ok_or_else(|| EngineError::CommandFailed {
-                    detail: "Perspektif bükme uygulanacak piksel katmanı bulunamadı".into(),
+                    detail: "Perspektif bükme uygulanacak katman bulunamadı".into(),
                 })?;
             (prev, id, locked)
         };
         ensure_paint_target_unlocked_locked(&mut guard.session, target_id, before_past)?;
-        let res = guard.session.execute("edit.perspectiveWarp", params);
+        let res = execute_single_layer_filter_with_fallback(
+            &mut guard.session,
+            target_id,
+            "edit.perspectiveWarp",
+            params,
+        );
         let mut relock_err = None;
         if was_locked {
             if let Err(e) = guard.session.execute(
@@ -2156,13 +2195,13 @@ impl KastamonuEngine {
         }
         if let Err(e) = res {
             rollback_history_to(&mut guard.session, before_past);
-            return Err(EngineError::CommandFailed { detail: e.to_string() });
+            return Err(e);
         }
         if let Some(e) = relock_err {
             rollback_history_to(&mut guard.session, before_past);
             return Err(EngineError::CommandFailed { detail: e.to_string() });
         }
-        if was_locked {
+        if history_past_len(&guard.session) > before_past + 1 {
             collapse_history_since(&mut guard.session, before_past, Some("Perspektif Bükme"));
         }
         guard.mark_full_dirty();

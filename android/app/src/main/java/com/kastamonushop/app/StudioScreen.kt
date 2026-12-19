@@ -1023,37 +1023,36 @@ fun StonebridgeStudioScreen(
                     },
                     onCloneSourcePick = { dx, dy -> vm.setCloneSource(dx, dy) },
                     onLoupePointer = { sx, sy, dx, dy, active ->
-                        val tool = vm.uiState.value.activeTool
-                        val isSelectionLoupeTool = tool == ActiveTool.SELECT_QUICK ||
-                            tool == ActiveTool.SELECT_AI_ERASER ||
+                        val ui = vm.uiState.value
+                        val tool = ui.activeTool
+                        val isPointOrLassoTool = tool == ActiveTool.EYEDROPPER ||
                             tool == ActiveTool.SELECT_LASSO ||
-                            tool == ActiveTool.SELECT_MAGNETIC_LASSO ||
-                            tool == ActiveTool.SELECT_BRUSH_ADD ||
-                            tool == ActiveTool.SELECT_BRUSH_SUB
-                        val needsLoupe = tool == ActiveTool.EYEDROPPER ||
+                            tool == ActiveTool.SELECT_MAGNETIC_LASSO
+                        val isFineBrushOrSelectTool = tool == ActiveTool.BRUSH ||
+                            tool == ActiveTool.ERASER ||
+                            tool == ActiveTool.SPOT_HEAL ||
+                            tool == ActiveTool.SMUDGE ||
+                            tool == ActiveTool.DODGE ||
+                            tool == ActiveTool.BURN ||
                             tool == ActiveTool.CLONE_STAMP ||
                             tool == ActiveTool.SELECT_QUICK ||
                             tool == ActiveTool.SELECT_AI_ERASER ||
-                            tool == ActiveTool.SELECT_LASSO ||
-                            tool == ActiveTool.SELECT_MAGNETIC_LASSO ||
-                            (vm.uiState.value.brushSize <= 48f && (
-                                tool == ActiveTool.SELECT_BRUSH_ADD || tool == ActiveTool.SELECT_BRUSH_SUB
-                            )) ||
-                            (vm.uiState.value.brushSize <= 24f && (
-                                tool == ActiveTool.BRUSH || tool == ActiveTool.ERASER ||
-                                tool == ActiveTool.SPOT_HEAL || tool == ActiveTool.SMUDGE ||
-                                tool == ActiveTool.DODGE || tool == ActiveTool.BURN
-                            ))
+                            tool == ActiveTool.SELECT_BRUSH_ADD ||
+                            tool == ActiveTool.SELECT_BRUSH_SUB
+                        val needsLoupe = isPointOrLassoTool || (isFineBrushOrSelectTool && ui.brushSize <= 28f)
                         if (active && needsLoupe) {
                             s.loupeScreenPos = Offset(sx, sy)
+                            s.loupeDocPos = Offset(dx, dy)
                             val halfExt = when {
                                 tool == ActiveTool.EYEDROPPER -> 12f
-                                isSelectionLoupeTool -> (vm.uiState.value.brushSize * 1.25f).coerceIn(14f, 52f)
-                                else -> (vm.uiState.value.brushSize * 1.15f).coerceIn(12f, 44f)
+                                isPointOrLassoTool -> 22f
+                                else -> (ui.brushSize * 1.2f).coerceIn(12f, 38f)
                             }
+                            s.loupeHalfExtDocPx = halfExt
                             vm.updateLoupe(dx, dy, halfExt)
-                        } else if (s.loupeScreenPos != null) {
+                        } else if (s.loupeScreenPos != null || s.loupeDocPos != null) {
                             s.loupeScreenPos = null
+                            s.loupeDocPos = null
                             vm.hideLoupe()
                         }
                     },
