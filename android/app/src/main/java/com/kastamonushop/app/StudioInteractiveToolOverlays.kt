@@ -1469,7 +1469,7 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                 canvasView = s.canvasViewRef,
                 loupeDocPos = s.loupeDocPos,
                 loupeHalfExtDocPx = s.loupeHalfExtDocPx,
-                trailPointsScreen = s.retouchTrail,
+                trailPointsScreen = s.retouchTrailPoints,
                 activeTool = state.activeTool,
                 brushSizeDocPx = state.brushSize
             )
