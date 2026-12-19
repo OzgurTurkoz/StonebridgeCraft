@@ -2,7 +2,7 @@
 
 **StonebridgeCraft** is a professional Android photo, vector, and compositing editor built on the open-source [PhotoCraft](https://github.com/storytold/photocraft) image processing core, featuring **Rust + Vulkan (`wgpu` 30)** hardware acceleration and **100% on-device (offline) AI**.
 
-- **Version:** `v4.2.5` (`arm64-v8a` · Android 10 / API 29+) — Direct-Transform re-entrancy/queue lock fix, Rust & ViewModel silent error propagation, single-tap Curves Pro eyedropper & node placement, Curves focus lifecycle & 44dp modular controls
+- **Version:** `v4.2.6` (`arm64-v8a` · Android 10 / API 29+) — Live StateFlow async callback guards, instance-scoped Direct-Transform executor lock, zoomed Curves camera reset on panel switch, and modular `CurvesProBottomPanel`
 - **Tool Ecosystem:** **155+** professional tools, filters, studios, and non-destructive workflows
 - **Privacy:** Zero cloud dependency — all image processing and AI inference run entirely on-device
 

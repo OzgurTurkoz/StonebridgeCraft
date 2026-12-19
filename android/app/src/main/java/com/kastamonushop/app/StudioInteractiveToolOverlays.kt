@@ -573,6 +573,7 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                                     val ny = (dy / docH).coerceIn(0f, 1f)
                                     val mode = s.curveEyedropperMode
                                     vm.sampleColorAtNorm(nx, ny) { info ->
+                                        if (s.activePanel != BottomPanel.CURVES_LIVE) return@sampleColorAtNorm
                                         s.curveUndoStack = (s.curveUndoStack + s.snapshotCurve()).takeLast(state.historyLimit.coerceAtLeast(25))
                                         s.curveRedoStack = emptyList()
                                         val lum = (info.luma.toInt() / 255f).coerceIn(0.02f, 0.98f)

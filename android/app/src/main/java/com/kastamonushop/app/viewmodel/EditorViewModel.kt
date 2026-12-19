@@ -81,6 +81,7 @@ class EditorViewModel : ViewModel() {
 
     // Prevents rapid Spot Healing swipes from piling up on paintExecutor
     @InternalEditorVmApi internal val spotHealInFlight = AtomicBoolean(false)
+    @InternalEditorVmApi internal val directTransformInFlight = AtomicBoolean(false)
 
     @InternalEditorVmApi internal val _aiBgState = MutableStateFlow(AiBgRemoveUiState())
     val aiBgState: StateFlow<AiBgRemoveUiState> = _aiBgState.asStateFlow()

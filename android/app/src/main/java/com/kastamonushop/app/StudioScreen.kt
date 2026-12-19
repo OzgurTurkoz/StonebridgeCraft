@@ -695,6 +695,7 @@ fun StonebridgeStudioScreen(
         } else if (s.curveFocusActiveLayer || s.curveFocusBounds != null) {
             s.curveFocusActiveLayer = false
             s.curveFocusBounds = null
+            fitToSafeArea(s.pendingQuarterTurns, s.activePanel)
         }
         if (s.activePanel != BottomPanel.LIQUIFY_EDIT) {
             vm.cancelLiquify()

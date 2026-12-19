@@ -23,7 +23,6 @@ import android.provider.OpenableColumns
 import com.kastamonushop.app.data.QualityProfile
 import uniffi.kastamonushop_ffi.getLastGpuError
 import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
 import uniffi.kastamonushop_ffi.LayerBoundsEntry
 import com.kastamonushop.app.localizeStackModeTr
 import com.kastamonushop.app.viewmodel.EditorViewModel.ProxyJob
@@ -546,8 +545,6 @@ fun EditorViewModel.transformActiveLayer(dx: Float, dy: Float, scalePct: Float, 
     transformActiveLayerXY(dx, dy, scalePct, scalePct, rotateDeg, showBusyDialog)
 }
 
-private val directTransformInFlight = AtomicBoolean(false)
-
 fun EditorViewModel.transformActiveLayerXY(
     dx: Float,
     dy: Float,
@@ -562,51 +559,58 @@ fun EditorViewModel.transformActiveLayerXY(
         return
     }
     if (showBusyDialog) _uiState.update { it.copy(isBusy = true) }
-    paintExecutor.execute {
-        try {
-            runCatching {
-                val info = engine.transformActiveLayerXy(dx, dy, scaleXPct, scaleYPct, rotateDeg)
-                val layers = engine.getLayers()
-                val newActiveId = layers.firstOrNull { it.isActive }?.id
-                NativeSurfaceBridge.nativeRenderFrame()
-                _activeLayerPreview.value = null
-                val bounds = runCatching { engine.getAllLayerBounds() }
-                    .onFailure { err ->
-                        android.util.Log.w("EditorLayerActions", "getAllLayerBounds after transform failed", err)
+    try {
+        paintExecutor.execute {
+            try {
+                runCatching {
+                    val info = engine.transformActiveLayerXy(dx, dy, scaleXPct, scaleYPct, rotateDeg)
+                    val layers = engine.getLayers()
+                    val newActiveId = layers.firstOrNull { it.isActive }?.id
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    _activeLayerPreview.value = null
+                    val bounds = runCatching { engine.getAllLayerBounds() }
+                        .onFailure { err ->
+                            android.util.Log.w("EditorLayerActions", "getAllLayerBounds after transform failed", err)
+                        }
+                        .getOrNull()
+                    if (bounds != null) {
+                        _uiState.update {
+                            it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false)
+                        }
+                        layerBoundsDirty.set(false)
+                    } else {
+                        layerBoundsDirty.set(true)
+                        _uiState.update {
+                            it.copy(docInfo = info, layers = layers, isBusy = false)
+                        }
                     }
-                    .getOrNull()
-                if (bounds != null) {
-                    _uiState.update {
-                        it.copy(docInfo = info, layers = layers, allLayerBounds = bounds, isBusy = false)
-                    }
-                    layerBoundsDirty.set(false)
-                } else {
-                    layerBoundsDirty.set(true)
-                    _uiState.update {
-                        it.copy(docInfo = info, layers = layers, isBusy = false)
-                    }
+                    refreshLayerThumbnails(force = false)
+                    showStatus("Katman taşındı / boyutlandırıldı", 1800L)
+                    viewModelScope.launch(Dispatchers.Main) { onFinished?.invoke(newActiveId) }
+                }.onFailure { err ->
+                    runCatching { NativeSurfaceBridge.nativeRenderFrame() }
+                        .onFailure { renderErr ->
+                            android.util.Log.w(
+                                "EditorLayerActions",
+                                "nativeRenderFrame after transform failure failed",
+                                renderErr
+                            )
+                        }
+                    _activeLayerPreview.value = null
+                    if (showBusyDialog) _uiState.update { it.copy(isBusy = false) }
+                    showStatus("Katman dönüştürme hatası: ${translateEngineErrorTr(err)}", 3800L)
+                    viewModelScope.launch(Dispatchers.Main) { onFinished?.invoke(null) }
                 }
-                refreshLayerThumbnails(force = false)
-                showStatus("Katman taşındı / boyutlandırıldı", 1800L)
-                viewModelScope.launch(Dispatchers.Main) { onFinished?.invoke(newActiveId) }
-            }.onFailure { err ->
-                runCatching { NativeSurfaceBridge.nativeRenderFrame() }
-                    .onFailure { renderErr ->
-                        android.util.Log.w(
-                            "EditorLayerActions",
-                            "nativeRenderFrame after transform failure failed",
-                            renderErr
-                        )
-                    }
-                _activeLayerPreview.value = null
+            } finally {
+                directTransformInFlight.set(false)
                 if (showBusyDialog) _uiState.update { it.copy(isBusy = false) }
-                showStatus("Katman dönüştürme hatası: ${translateEngineErrorTr(err)}", 3800L)
-                viewModelScope.launch(Dispatchers.Main) { onFinished?.invoke(null) }
             }
-        } finally {
-            directTransformInFlight.set(false)
-            if (showBusyDialog) _uiState.update { it.copy(isBusy = false) }
         }
+    } catch (t: Throwable) {
+        directTransformInFlight.set(false)
+        if (showBusyDialog) _uiState.update { it.copy(isBusy = false) }
+        android.util.Log.w("EditorLayerActions", "paintExecutor rejected transformActiveLayerXY", t)
+        onFinished?.invoke(null)
     }
 }
 
