@@ -874,7 +874,7 @@ impl KastamonuEngine {
         guard.live_text_proxy_layer_id = None;
         guard.live_text_bg_proxy_layer_id = None;
         guard.live_text_hidden_in_proxy = false;
-        if guard.proxy_preview.take().is_some() {
+        if guard.clear_proxy_preview() {
             guard.mark_proxy_frame_dirty();
         }
     }

@@ -1003,12 +1003,12 @@ pub(super) fn apply_cast_shadow_on_session(
         let w = doc.size.width.max(1) as usize;
         let h = doc.size.height.max(1) as usize;
         let area = Rect::new(0, 0, w as i32, h as i32);
-        let rgba = if layer.mask.is_some() || !matches!(layer.content, LayerContent::Raster(_)) {
-            if !matches!(layer.content, LayerContent::Raster(_)) && layer.mask.is_none() {
-                return Err(EngineError::CommandFailed {
-                    detail: "Zemin gölgesi piksel katmanlarında çalışır".into(),
-                });
-            }
+        if !matches!(layer.content, LayerContent::Raster(_)) {
+            return Err(EngineError::CommandFailed {
+                detail: "Zemin gölgesi piksel katmanlarında çalışır".into(),
+            });
+        }
+        let rgba = if layer.mask.is_some() {
             let buf = photocraft_compose::render_layer_in(doc, layer, area);
             let mut px = buf.into_px();
             px.resize(w * h, [0.0f32; 4]);
@@ -1018,9 +1018,7 @@ pub(super) fn apply_cast_shadow_on_session(
             surf.read_rgba_into(area, &mut px);
             px
         } else {
-            return Err(EngineError::CommandFailed {
-                detail: "Zemin gölgesi piksel katmanlarında çalışır".into(),
-            });
+            vec![[0.0f32; 4]; w * h]
         };
         let mut max_y = 0usize;
         for y in 0..h {

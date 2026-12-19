@@ -256,11 +256,12 @@ impl EngineCore {
         self.selection_generation = self.selection_generation.wrapping_add(1);
     }
 
-    pub(crate) fn clear_proxy_preview(&mut self) {
-        self.proxy_preview = None;
+    pub(crate) fn clear_proxy_preview(&mut self) -> bool {
+        let had = self.proxy_preview.take().is_some();
         self.cached_puppet = None;
         self.cached_wide_angle = None;
         self.fs_blur_cache = None;
+        had
     }
 
     pub fn dismiss_compare(&mut self) {

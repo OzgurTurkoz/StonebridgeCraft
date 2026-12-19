@@ -724,7 +724,7 @@ fn test_v429_histogram_64_bins_and_auto_levels_255_scale() {
     let mut rgba = Vec::with_capacity(64 * 64 * 4);
     for y in 0..64u8 {
         for x in 0..64u8 {
-            rgba.extend_from_slice(&[60 + x * 2, 80 + (y * 120 / 64), 50 + (x * 120 / 64), 255]);
+            rgba.extend_from_slice(&[60 + x * 2, 80 + ((y as u32 * 120 / 64) as u8), 50 + ((x as u32 * 120 / 64) as u8), 255]);
         }
     }
     eng.open_rgba_bytes("hist_v429.png".into(), 64, 64, rgba).expect("open");

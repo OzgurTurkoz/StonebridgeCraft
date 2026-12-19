@@ -1190,7 +1190,7 @@ impl KastamonuEngine {
         // Always set the lock-free cancel flag first so any running heavy loop aborts immediately.
         self.cancel_requested.store(true, std::sync::atomic::Ordering::SeqCst);
         if let Some(mut guard) = self.core.try_lock() {
-            let had_proxy = guard.proxy_preview.take().is_some();
+            let had_proxy = guard.clear_proxy_preview();
             let params = match job_id {
                 Some(id) => json!({ "job": id }),
                 None => json!({}),
