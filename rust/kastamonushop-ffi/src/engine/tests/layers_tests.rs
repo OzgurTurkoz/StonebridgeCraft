@@ -2022,12 +2022,10 @@ fn test_v423_gradient_pro_clips_to_active_non_empty_layer_only() {
         let ds = g.session.active().expect("active doc");
         let grad_layer = ds.doc().layers.last().expect("grad layer");
         let comp = photocraft_compose::flatten(ds.doc());
-        let c_idx = (4 * 64 + 4) * 4;
-        let m_idx = (32 * 64 + 32) * 4;
         (
             grad_layer.clipped,
-            [comp.px[c_idx], comp.px[c_idx + 1], comp.px[c_idx + 2], comp.px[c_idx + 3]],
-            [comp.px[m_idx], comp.px[m_idx + 1], comp.px[m_idx + 2], comp.px[m_idx + 3]],
+            comp.px[4 * 64 + 4],
+            comp.px[32 * 64 + 32],
         )
     };
     assert!(grad_clipped, "single-layer gradient over non-empty Layer 1 must be clipped");
@@ -2063,10 +2061,9 @@ fn test_v423_gradient_pro_clips_to_active_non_empty_layer_only() {
         let ds = g.session.active().expect("active doc");
         let grad_layer = ds.doc().layers.last().expect("grad layer");
         let comp = photocraft_compose::flatten(ds.doc());
-        let c_idx = (4 * 64 + 4) * 4;
         (
             grad_layer.clipped,
-            [comp.px[c_idx], comp.px[c_idx + 1], comp.px[c_idx + 2], comp.px[c_idx + 3]],
+            comp.px[4 * 64 + 4],
         )
     };
     assert!(!all_clipped, "all-layers gradient must not be clipped");

@@ -2286,8 +2286,8 @@ fn test_v423_perspective_warp_mutates_pixels_when_dst_differs() {
         photocraft_compose::flatten(ds.doc()).px.clone()
     };
     let changed = before
-        .chunks_exact(4)
-        .zip(after.chunks_exact(4))
+        .iter()
+        .zip(after.iter())
         .filter(|(a, b)| (a[0] - b[0]).abs() > 0.05 || (a[1] - b[1]).abs() > 0.05)
         .count();
     assert!(
