@@ -1977,7 +1977,7 @@ fn test_v423_gradient_pro_clips_to_active_non_empty_layer_only() {
         let mut g = eng.core.lock();
         let ds = g.session.active_mut().expect("active doc");
         let bg_id = ds.doc().layers[0].id;
-        let bg = ds.doc_mut().layer_mut(bg_id).expect("bg mut");
+        let bg = Arc::make_mut(ds.doc_mut()).layer_mut(bg_id).expect("bg mut");
         if let LayerContent::Raster(surf) = &mut bg.content {
             let white = vec![1.0f32; 64 * 64 * 4];
             surf.write_region(Rect::new(0, 0, 64, 64), &white);
@@ -1989,7 +1989,7 @@ fn test_v423_gradient_pro_clips_to_active_non_empty_layer_only() {
         let mut g = eng.core.lock();
         let ds = g.session.active_mut().expect("active doc");
         let lid = ds.active_layer().expect("active layer");
-        let layer = ds.doc_mut().layer_mut(lid).expect("layer mut");
+        let layer = Arc::make_mut(ds.doc_mut()).layer_mut(lid).expect("layer mut");
         if let LayerContent::Raster(surf) = &mut layer.content {
             let mut patch = vec![0.0f32; 16 * 16 * 4];
             for px in patch.chunks_exact_mut(4) {

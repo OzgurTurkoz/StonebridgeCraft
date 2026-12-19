@@ -2255,7 +2255,7 @@ fn test_v423_perspective_warp_mutates_pixels_when_dst_differs() {
         let mut g = eng.core.lock();
         let ds = g.session.active_mut().expect("active doc");
         let lid = ds.active_layer().expect("active layer");
-        let layer = ds.doc_mut().layer_mut(lid).expect("layer mut");
+        let layer = Arc::make_mut(ds.doc_mut()).layer_mut(lid).expect("layer mut");
         if let LayerContent::Raster(surf) = &mut layer.content {
             let mut buf = vec![0.0f32; 64 * 64 * 4];
             for y in 0..64 {
