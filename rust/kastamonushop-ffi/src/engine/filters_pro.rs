@@ -6,8 +6,10 @@ use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
-use super::types::{DocumentInfo, EngineError, GalleryFilterMeta, GalleryParamMeta, GalleryThumbEntry};
-use super::helpers::{apply_render_transform_if_needed, box_blur_rgba_f32, collapse_history_since, extract_render_transform_params, history_past_len, safe_clamp_f32, smoothstep01};
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use super::types::{CachedWideAngleState, DocumentInfo, EngineError, GalleryFilterMeta, GalleryParamMeta, GalleryThumbEntry};
+use super::helpers::{apply_render_transform_if_needed, box_blur_rgba_f32, buffer_to_rgba8_surface, collapse_history_since, extract_render_transform_params, flatten_to_surface, history_past_len, safe_clamp_f32, smoothstep01};
 use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, write_proxy_target_surface};
 
 pub(super) fn apply_local_light_mask_on_session(
@@ -219,7 +221,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         execute_filter_cmd_with_target(&mut guard.session, all_layers, &cmd_id, params, None)?;
         if render_ox.abs() > 1e-4 || render_oy.abs() > 1e-4 || (render_scale - 1.0).abs() > 1e-3 {
@@ -233,7 +235,7 @@ impl KastamonuEngine {
     pub fn repeat_last_filter_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("filter.lastFilter", json!({}))
@@ -253,7 +255,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute(
@@ -413,7 +415,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         apply_local_light_mask_on_session(
             &mut guard.session, &mode, x0_norm, y0_norm, x1_norm, y1_norm,
             feather, invert, exposure, contrast, warmth, saturation, clarity,
@@ -433,7 +435,7 @@ impl KastamonuEngine {
     pub fn convert_for_smart_filters(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         guard
             .session
@@ -476,7 +478,7 @@ impl KastamonuEngine {
         })?;
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         execute_filter_cmd_with_target(&mut guard.session, all_layers, &filter_id, json!({}), Some(label))?;
@@ -517,7 +519,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         let params = build_smart_blur_params(radius, threshold, &quality, &mode);
@@ -570,7 +572,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         let (cmd, label) = if kind == "maximum" {
@@ -620,7 +622,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         let params = build_custom_kernel_params(&kernel, scale, offset);
@@ -679,7 +681,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         run_displace_with_target(
@@ -710,21 +712,140 @@ impl KastamonuEngine {
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
-        let Some(proxy) = guard.proxy_preview.as_mut() else {
-            return Ok(());
+        let (scale, base_generation) = {
+            let Some(proxy) = guard.proxy_preview.as_ref() else {
+                return Ok(());
+            };
+            (proxy.scale, proxy.base_generation)
         };
-        let params = build_adaptive_wide_angle_params(
-            &model,
-            focal_length,
-            crop_factor,
-            scale_pct,
-            &constraints_xy,
-            &constraint_orientations,
-            proxy.scale,
-        );
-        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
-        execute_filter_cmd_with_target(&mut ps, all_layers, "filter.adaptiveWideAngle", params, None)?;
-        proxy.session = ps;
+        let cs = f64::from(scale.max(0.01));
+
+        // [DUVAR-6A] WideAngle is #[non_exhaustive]: mutate from ::default(), never struct literal
+        let mut wa = photocraft_algo::wideangle::WideAngle::default();
+        wa.model = match model.as_str() {
+            "fisheye" => photocraft_algo::wideangle::WideModel::Fisheye,
+            "perspective" => photocraft_algo::wideangle::WideModel::Perspective,
+            "fullSpherical" => photocraft_algo::wideangle::WideModel::FullSpherical,
+            _ => photocraft_algo::wideangle::WideModel::Auto,
+        };
+        wa.focal_length = f64::from(safe_clamp_f32(focal_length, 0.0, 200.0, 0.0));
+        wa.crop_factor = f64::from(safe_clamp_f32(crop_factor, 0.1, 10.0, 1.0));
+        wa.scale = f64::from(safe_clamp_f32(scale_pct, 50.0, 150.0, 100.0));
+        wa.constraints = constraints_xy
+            .chunks_exact(4)
+            .enumerate()
+            .map(|(i, c)| {
+                let orient = match constraint_orientations.get(i).map(String::as_str) {
+                    Some("horizontal") => photocraft_algo::wideangle::Orientation::Horizontal,
+                    Some("vertical") => photocraft_algo::wideangle::Orientation::Vertical,
+                    _ => photocraft_algo::wideangle::Orientation::Free,
+                };
+                photocraft_algo::wideangle::Constraint::new(
+                    [f64::from(c[0]) * cs, f64::from(c[1]) * cs],
+                    [f64::from(c[2]) * cs, f64::from(c[3]) * cs],
+                    orient,
+                )
+            })
+            .collect();
+
+        let mut hasher = DefaultHasher::new();
+        base_generation.hash(&mut hasher);
+        active_id.map(|id| id.0).unwrap_or(0).hash(&mut hasher);
+        all_layers.hash(&mut hasher);
+        model.hash(&mut hasher);
+        wa.focal_length.to_bits().hash(&mut hasher);
+        wa.crop_factor.to_bits().hash(&mut hasher);
+        wa.scale.to_bits().hash(&mut hasher);
+        for v in &constraints_xy {
+            v.to_bits().hash(&mut hasher);
+        }
+        for o in &constraint_orientations {
+            o.hash(&mut hasher);
+        }
+        let key_hash = hasher.finish();
+
+        let mut ps = {
+            let Some(proxy) = guard.proxy_preview.as_ref() else {
+                return Ok(());
+            };
+            prepare_proxy_session_for_target(proxy, active_id, all_layers, false)
+        };
+        let target_tid = ps.active().and_then(|ds| ds.active_layer());
+
+        let cache_hit = guard
+            .cached_wide_angle
+            .as_ref()
+            .is_some_and(|c| c.key_hash == key_hash);
+
+        if !cache_hit {
+            let extracted: Option<(Surface, Rect)> = ps.active().and_then(|ds| {
+                let doc = ds.doc();
+                let bounds = doc.bounds();
+                if bounds.is_empty() {
+                    return None;
+                }
+                if all_layers {
+                    Some((flatten_to_surface(doc), bounds))
+                } else {
+                    let tid = target_tid?;
+                    let layer = doc.layer(tid)?;
+                    let surf = match &layer.content {
+                        LayerContent::Raster(s) => s.clone(),
+                        _ => {
+                            let buf = photocraft_compose::render_layer_in(doc, layer, bounds);
+                            buffer_to_rgba8_surface(&buf)
+                        }
+                    };
+                    Some((surf, bounds))
+                }
+            });
+            if let Some((base_surf, bounds)) = extracted {
+                let mesh = photocraft_algo::wideangle::solve(&wa, bounds);
+                let tris = mesh.triangles();
+                guard.cached_wide_angle = Some(CachedWideAngleState {
+                    key_hash,
+                    mesh,
+                    tris,
+                    base_surf,
+                    bounds,
+                });
+            } else {
+                guard.cached_wide_angle = None;
+            }
+        }
+
+        if let Some(st) = guard.cached_wide_angle.as_ref() {
+            let warped = photocraft_algo::warp::warp_triangles(
+                &st.base_surf,
+                st.bounds,
+                &st.mesh.verts,
+                &st.tris,
+                photocraft_algo::transform::Interp::Bilinear,
+            );
+            if all_layers {
+                ps.edit("Geniş Açı Önizleme", |doc, active| {
+                    let comp = Layer::new("Geniş Açı Önizleme", LayerContent::Raster(warped.clone()));
+                    let comp_id = comp.id;
+                    doc.layers.clear();
+                    doc.layers.push(comp);
+                    *active = Some(comp_id);
+                    Ok(())
+                })
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            } else if let Some(tid) = target_tid {
+                ps.edit("Geniş Açı Önizleme", |doc, _| {
+                    if let Some(layer) = doc.layer_mut(tid) {
+                        layer.content = LayerContent::Raster(warped.clone());
+                    }
+                    Ok(())
+                })
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            }
+        }
+
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            proxy.session = ps;
+        }
         guard.mark_full_dirty();
         Ok(())
     }
@@ -740,7 +861,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         let params = build_adaptive_wide_angle_params(
@@ -789,7 +910,7 @@ impl KastamonuEngine {
     pub fn apply_mezzotint(&self, mezzotint_type: String, seed: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         let ty = normalize_mezzotint_type(&mezzotint_type);
@@ -824,7 +945,7 @@ impl KastamonuEngine {
     pub fn apply_hsb_hsl(&self, input_mode: String, row_order: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         let params = build_hsb_hsl_params(&input_mode, &row_order);
@@ -859,7 +980,7 @@ impl KastamonuEngine {
     pub fn apply_deinterlace(&self, eliminate: String, create_by: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         let params = build_deinterlace_params(&eliminate, &create_by);
@@ -1105,7 +1226,7 @@ impl KastamonuEngine {
 
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         execute_filter_cmd_with_target(

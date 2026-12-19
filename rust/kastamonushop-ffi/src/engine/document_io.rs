@@ -7,8 +7,7 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::{EngineCore, KastamonuEngine};
 use super::types::{DocumentInfo, EngineError, HistogramData, HistoryPanelData, HistorySnapshotItem, HistoryStateItem, SampledColorInfo};
-use super::helpers::{clear_live_sessions_on_doc_switch, collapse_history_since, downscale_rgba_bilinear, exact_layer_bounds_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_decode, ks_b64_encode, rollback_history_to, safe_clamp_f32, safe_div_f32, safe_f32, sync_color_blindness_gpu_locked, unlock_initial_background_layer};
-use super::proxy::ensure_proxy_preview_locked;
+use super::helpers::{buffer_to_rgba8_surface, clear_live_sessions_on_doc_switch, collapse_history_since, exact_layer_bounds_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_decode, ks_b64_encode, rollback_history_to, safe_clamp_f32, safe_div_f32, safe_f32, sync_color_blindness_gpu_locked, unlock_initial_background_layer};
 
 pub(super) fn path_to_svg_d(path: &photocraft_doc::Path) -> String {
     use std::fmt::Write;
@@ -250,64 +249,64 @@ impl KastamonuEngine {
     /// Performance Rule #8/#9: Uses the <=1024px proxy when active, or stride-samples the document
     /// without ever allocating a full 50MP flatten buffer.
     pub fn get_active_histogram(&self) -> Result<HistogramData, EngineError> {
-        let mut guard = self.core.lock();
-        let mut r_bins = [0u32; 64];
-        let mut g_bins = [0u32; 64];
-        let mut b_bins = [0u32; 64];
-        let mut l_bins = [0u32; 64];
-        let mut total = 0u32;
-        let mut shadow_clip = 0u32;
-        let mut high_clip = 0u32;
-
-        // Prefer active proxy (already <=1024px), otherwise ensure lightweight proxy or flatten small doc
-        let doc = if let Some(ref p) = guard.proxy_preview {
-            p.session.active().map(|ds| Arc::clone(ds.doc()))
-        } else {
-            let need_proxy = guard.session.active().is_some_and(|ds| {
-                let sz = ds.doc().size;
-                sz.width.max(sz.height) > 1024
-            });
-            if need_proxy {
-                let _ = ensure_proxy_preview_locked(&mut guard);
-                guard.proxy_preview.as_ref().and_then(|p| p.session.active().map(|ds| Arc::clone(ds.doc())))
+        let doc = {
+            let guard = self.core.lock();
+            if let Some(ref p) = guard.proxy_preview {
+                p.session.active().map(|ds| Arc::clone(ds.doc()))
             } else {
                 guard.session.active().map(|ds| Arc::clone(ds.doc()))
             }
-        }.ok_or(EngineError::NoActiveDocument)?;
+        }
+        .ok_or(EngineError::NoActiveDocument)?;
 
-        let flat = photocraft_compose::flatten(doc.as_ref());
-        let w = flat.rect.width().max(0) as usize;
-        let h = flat.rect.height().max(0) as usize;
-        let step = (((w * h) as f32 / 40_000.0).sqrt().ceil() as usize).max(1);
-        let mut y = 0usize;
-        while y < h {
-            let row = y * w;
-            let mut x = 0usize;
-            while x < w {
-                let px = flat.px[row + x];
-                if px[3] > 0.05 {
-                    let r = (px[0].clamp(0.0, 1.0) * 255.0).round() as u32;
-                    let g = (px[1].clamp(0.0, 1.0) * 255.0).round() as u32;
-                    let b = (px[2].clamp(0.0, 1.0) * 255.0).round() as u32;
-                    let l = ((0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2]).clamp(0.0, 1.0) * 255.0).round() as u32;
-                    r_bins[(r >> 2).min(63) as usize] += 1;
-                    g_bins[(g >> 2).min(63) as usize] += 1;
-                    b_bins[(b >> 2).min(63) as usize] += 1;
-                    l_bins[(l >> 2).min(63) as usize] += 1;
-                    if l <= 2 { shadow_clip += 1; }
-                    if l >= 253 { high_clip += 1; }
-                    total += 1;
-                }
-                x += step;
-            }
-            y += step;
+        let buf = photocraft_compose::thumbnail_buffer(doc.as_ref(), 512);
+        let hist = photocraft_algo::histogram::RgbHistogram::from_rgba(&buf.px);
+
+        let mut r_bins = [0u64; 64];
+        let mut g_bins = [0u64; 64];
+        let mut b_bins = [0u64; 64];
+        let mut l_bins = [0u64; 64];
+
+        if hist.samples == 0 {
+            return Ok(HistogramData {
+                luma: vec![0.0; 64],
+                red: vec![0.0; 64],
+                green: vec![0.0; 64],
+                blue: vec![0.0; 64],
+                shadow_clip_pct: 0.0,
+                highlight_clip_pct: 0.0,
+            });
         }
 
-        let norm = |bins: &[u32; 64]| -> Vec<f32> {
+        for i in 0..64 {
+            let base = i * 4;
+            for k in 0..4 {
+                r_bins[i] = r_bins[i].saturating_add(hist.channels[0][base + k]);
+                g_bins[i] = g_bins[i].saturating_add(hist.channels[1][base + k]);
+                b_bins[i] = b_bins[i].saturating_add(hist.channels[2][base + k]);
+            }
+        }
+
+        let mut shadow_clip = 0u64;
+        let mut high_clip = 0u64;
+        for px in &buf.px {
+            if px[3].is_finite() && px[3] > 0.0 && px.iter().all(|v| v.is_finite()) {
+                let l = ((0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2]).clamp(0.0, 1.0) * 255.0).round() as u32;
+                l_bins[(l >> 2).min(63) as usize] += 1;
+                if l <= 2 {
+                    shadow_clip += 1;
+                }
+                if l >= 253 {
+                    high_clip += 1;
+                }
+            }
+        }
+
+        let norm = |bins: &[u64; 64]| -> Vec<f32> {
             let peak = bins.iter().copied().max().unwrap_or(1).max(1) as f32;
             bins.iter().map(|&c| (c as f32 / peak).clamp(0.0, 1.0)).collect()
         };
-        let denom = total.max(1) as f32;
+        let denom = hist.samples.max(1) as f32;
         Ok(HistogramData {
             luma: norm(&l_bins),
             red: norm(&r_bins),
@@ -413,10 +412,10 @@ impl KastamonuEngine {
         guard.live_dab = None;
         guard.live_adjustment = None;
         guard.live_filter = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
 
-        let (doc_w, doc_h, target_fmt) = {
+        let (doc_w, doc_h, doc_fmt) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             (ds.doc().size.width.max(1), ds.doc().size.height.max(1), ds.doc().pixel_format())
         };
@@ -427,21 +426,35 @@ impl KastamonuEngine {
         let ox = ((doc_w.saturating_sub(dst_w)) / 2) as i32;
         let oy = ((doc_h.saturating_sub(dst_h)) / 2) as i32;
 
-        let mut rgba = vec![0u8; (dst_w as usize) * (dst_h as usize) * 4];
-        for y in 0..dst_h {
-            let sy = (((y as f32 + 0.5) / scale) - 0.5).clamp(0.0, (src_h - 1) as f32) as usize;
-            for x in 0..dst_w {
-                let sx = (((x as f32 + 0.5) / scale) - 0.5).clamp(0.0, (src_w - 1) as f32) as usize;
-                let p = flat.px[sy * (src_w as usize) + sx];
-                let o = ((y as usize) * (dst_w as usize) + (x as usize)) * 4;
-                rgba[o] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[o + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[o + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
-                rgba[o + 3] = (p[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+        let src_surf = buffer_to_rgba8_surface(&flat);
+        // [DUVAR-17B] Skip Lanczos when unscaled (scale >= 0.999) to avoid ringing
+        let resized = if scale < 0.999 {
+            photocraft_algo::resample::resize_surface(
+                &src_surf,
+                f64::from(scale),
+                f64::from(scale),
+                photocraft_algo::resample::Resample::Lanczos,
+            )
+        } else {
+            src_surf
+        };
+        let placed = if ox != 0 || oy != 0 {
+            let rb = resized.content_bounds();
+            if rb.is_empty() {
+                resized
+            } else {
+                resized.translated(ox, oy, rb)
             }
-        }
-        let rect = Rect::from_xywh(ox, oy, dst_w, dst_h);
-        let surf = Surface::from_interleaved(target_fmt, rect, &rgba);
+        } else {
+            resized
+        };
+        // [DUVAR-17A] Convert to document's pixel format (16-bit / Grayscale compatible)
+        let target_fmt = PixelFormat::new(doc_fmt.mode, doc_fmt.sample, true);
+        let surf = if placed.format() == target_fmt {
+            placed
+        } else {
+            placed.convert(target_fmt)
+        };
         let clean_name = std::path::Path::new(&file_name)
             .file_stem()
             .and_then(|s| s.to_str())
@@ -487,7 +500,7 @@ impl KastamonuEngine {
         }
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
 
         // 1) Reuse active Frame layer (and its real x/y/w/h bounds) if selected, otherwise create new Frame
@@ -668,7 +681,7 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.live_dab = None;
         guard.live_adjustment = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.live_liquify = None;
         guard.live_filter = None;
         while guard.session.close(0).is_some() {}
@@ -711,7 +724,7 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.live_dab = None;
         guard.live_adjustment = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.live_liquify = None;
         guard.live_filter = None;
         while guard.session.close(0).is_some() {}
@@ -911,7 +924,7 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.live_dab = None;
         guard.live_adjustment = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.live_liquify = None;
         guard.live_filter = None;
         while guard.session.close(0).is_some() {}
@@ -969,25 +982,42 @@ impl KastamonuEngine {
             (sw, sh)
         };
 
+        let k = (sw.max(sh) / cap.max(1)) as u32;
+        let work_doc = if k >= 2 && photocraft_compose::proxy::proxy_faithful(&base_doc) {
+            photocraft_compose::proxy::proxy_document(&base_doc, k)
+        } else {
+            base_doc
+        };
+
+        let buf_to_rgba8 = |buf: &photocraft_compose::Buffer| -> Vec<u8> {
+            let mut out = Vec::with_capacity(buf.px.len() * 4);
+            for p in &buf.px {
+                out.push((p[0].clamp(0.0, 1.0) * 255.0).round() as u8);
+                out.push((p[1].clamp(0.0, 1.0) * 255.0).round() as u8);
+                out.push((p[2].clamp(0.0, 1.0) * 255.0).round() as u8);
+                out.push((p[3].clamp(0.0, 1.0) * 255.0).round() as u8);
+            }
+            out
+        };
+
         let mut frames_rgba: Vec<Vec<u8>> = Vec::new();
         self.cancel_requested.store(false, std::sync::atomic::Ordering::SeqCst);
-        if use_layers_as_frames && base_doc.layers.len() >= 1 {
-            for target_idx in 0..base_doc.layers.len() {
+        if use_layers_as_frames && work_doc.layers.len() >= 1 {
+            for target_idx in 0..work_doc.layers.len() {
                 if self.cancel_requested.load(std::sync::atomic::Ordering::Relaxed) {
                     return Err(EngineError::CommandFailed { detail: "İşlem kullanıcı tarafından iptal edildi".into() });
                 }
-                let mut frame_doc = base_doc.clone();
+                let mut frame_doc = work_doc.clone();
                 for (i, l) in frame_doc.layers.iter_mut().enumerate() {
                     l.visible = i == target_idx;
                 }
-                let flat = photocraft_compose::flatten(&frame_doc);
-                let scaled = downscale_rgba_bilinear(&flat.px, sw, sh, dw, dh);
-                frames_rgba.push(scaled);
+                let reduced = photocraft_compose::render_reduced(&frame_doc, dw as u32, dh as u32);
+                frames_rgba.push(buf_to_rgba8(&reduced));
             }
         } else {
-            let duration = base_doc.timeline.as_ref().map(|t| t.duration).unwrap_or(1).clamp(1, 120);
+            let duration = work_doc.timeline.as_ref().map(|t| t.duration).unwrap_or(1).clamp(1, 120);
             let mut sim = Session::new();
-            sim.add_document(base_doc, None);
+            sim.add_document(work_doc, None);
             sim.set_active(0);
             for f in 0..duration {
                 if self.cancel_requested.load(std::sync::atomic::Ordering::Relaxed) {
@@ -995,9 +1025,8 @@ impl KastamonuEngine {
                 }
                 let _ = sim.execute("timeline.setFrame", json!({ "frame": f as u64 }));
                 if let Some(sds) = sim.active() {
-                    let flat = photocraft_compose::flatten(sds.doc());
-                    let scaled = downscale_rgba_bilinear(&flat.px, sw, sh, dw, dh);
-                    frames_rgba.push(scaled);
+                    let reduced = photocraft_compose::render_reduced(sds.doc(), dw as u32, dh as u32);
+                    frames_rgba.push(buf_to_rgba8(&reduced));
                 }
             }
         }
@@ -1012,7 +1041,7 @@ impl KastamonuEngine {
     pub fn paste_lorem_ipsum_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         guard
             .session
@@ -1045,7 +1074,7 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.live_dab = None;
         guard.live_adjustment = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.live_liquify = None;
         guard.live_filter = None;
         guard
@@ -1063,7 +1092,7 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.live_dab = None;
         guard.live_adjustment = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.live_liquify = None;
         guard.live_filter = None;
         guard
@@ -1132,7 +1161,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.session.set_active_layer(Some(LayerId(layer_id)));
         if guard.proxy_preview.is_some() {
-            guard.proxy_preview = None;
+            guard.clear_proxy_preview();
             guard.mark_full_dirty();
         }
         Ok(())
@@ -1164,7 +1193,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let copied = guard.copied_effects.clone().filter(|e| !e.items.is_empty()).ok_or_else(|| {
             EngineError::CommandFailed {
                 detail: "Önce bir katmandan stil kopyalamalısınız. Çözüm: Kaynak katmanda 'Stili Kopyala'ya dokunun.".into(),
@@ -1208,7 +1237,7 @@ impl KastamonuEngine {
     pub fn select_history_state(&self, state_index: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.session.execute("history.selectState", json!({ "state": state_index }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
@@ -1227,7 +1256,7 @@ impl KastamonuEngine {
     pub fn select_history_snapshot(&self, snapshot_id: u64) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.session.execute("history.selectSnapshot", json!({ "snapshot": snapshot_id }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
@@ -1271,8 +1300,76 @@ impl KastamonuEngine {
     }
 
     pub fn estimate_export_size_bytes(&self, format_ext: String, quality: u8, scale_pct: u32) -> Result<u64, EngineError> {
-        let bytes = self.export_document_pro(format_ext, quality, scale_pct)?;
-        Ok(bytes.len() as u64)
+        let doc = {
+            let guard = self.core.lock();
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            Arc::clone(ds.doc())
+        };
+        let ext = format_ext.trim().trim_start_matches('.').to_ascii_lowercase();
+        let norm_ext = match ext.as_str() {
+            "jpeg" => "jpg",
+            "tif" => "tiff",
+            "jpg" | "png" | "webp" | "psd" | "psb" | "pcraft" | "tiff" => ext.as_str(),
+            _ => "png",
+        };
+        let export_name = format!("estimate.{norm_ext}");
+        // RAM guardrail via PhotoCraft's export_estimate (measures RAM, never returned as disk size)
+        let ram_need = photocraft_io::export_estimate::estimate_export_bytes(&doc, &export_name);
+        if ram_need > (4u64 << 30) {
+            return Err(EngineError::IoFailed {
+                detail: "Belge dışa aktarma bellek üst sınırını aşıyor".into(),
+            });
+        }
+
+        let sc = (scale_pct.clamp(10, 200) as f64) / 100.0;
+        let doc_w = doc.size.width.max(1) as f64;
+        let doc_h = doc.size.height.max(1) as f64;
+
+        if matches!(norm_ext, "psd" | "psb" | "pcraft" | "tiff") {
+            let tile_px = (photocraft_geom::TILE_SIZE as u64) * (photocraft_geom::TILE_SIZE as u64);
+            let bpp = (doc.pixel_format().bytes_per_pixel().max(1)) as u64;
+            let mut raw_bytes = 0u64;
+            for (_, _, layer) in doc.walk() {
+                let tiles = layer.surface().map_or(0, |s| s.tile_count())
+                    + layer.mask.as_ref().map_or(0, |m| m.surface.tile_count());
+                raw_bytes = raw_bytes.saturating_add((tiles as u64).saturating_mul(tile_px).saturating_mul(bpp));
+            }
+            if raw_bytes == 0 {
+                raw_bytes = ((doc_w * doc_h) as u64).saturating_mul(bpp);
+            }
+            let ratio = match norm_ext {
+                "pcraft" => 0.45,
+                "tiff" => 0.65,
+                _ => 0.55,
+            };
+            let est = ((raw_bytes as f64) * ratio * sc * sc).round().max(1024.0) as u64;
+            return Ok(est);
+        }
+
+        // Flat formats (jpg / webp / png): fast 512px thumbnail encode + power-law area scaling
+        let thumb = photocraft_compose::thumbnail_buffer(&doc, 512);
+        let sample_w = thumb.rect.width().max(1) as u32;
+        let sample_h = thumb.rect.height().max(1) as u32;
+        let sample_surf = buffer_to_rgba8_surface(&thumb);
+        let mut sample_doc = Document::new(
+            "Estimate".to_string(),
+            Size::new(sample_w, sample_h),
+            ColorMode::Rgb,
+            SampleType::U8,
+        );
+        sample_doc.layers.push(Layer::new("Composite", LayerContent::Raster(sample_surf)));
+
+        let q = quality.clamp(10, 100);
+        let mut opts = photocraft_io::ExportOptions::default();
+        opts.encode.jpeg_quality = q;
+        opts.encode.webp_quality = q;
+        let res = photocraft_io::export(&sample_doc, &export_name, &opts)
+            .map_err(|e| EngineError::IoFailed { detail: e.to_string() })?;
+        let encoded_bytes = res.bytes.len().max(1) as f64;
+        let target_area = (doc_w * sc).max(1.0) * (doc_h * sc).max(1.0);
+        let sample_area = (f64::from(sample_w) * f64::from(sample_h)).max(1.0);
+        let est = (encoded_bytes * (target_area / sample_area).powf(0.88)).round().max(1.0) as u64;
+        Ok(est)
     }
 
     pub fn export_layer_bytes(
@@ -1815,7 +1912,7 @@ impl KastamonuEngine {
     pub fn delete_history_state_pro(&self, state_index: Option<u32>) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let params = match state_index {
             Some(idx) => json!({ "state": idx }),
             None => json!({}),
@@ -1956,7 +2053,7 @@ impl KastamonuEngine {
     pub fn new_smart_object_via_copy(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.smartObjects.newSmartObjectViaCopy", json!({}))
@@ -1970,7 +2067,7 @@ impl KastamonuEngine {
     pub fn layer_via_cut_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let has_sel = guard
             .active_document()
@@ -2065,7 +2162,7 @@ impl KastamonuEngine {
     pub fn copy_merged_to_new_layer_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let saved_sel = guard.active_document().and_then(|d| d.selection.clone());
         let before_past = history_past_len(&guard.session);
@@ -2132,7 +2229,7 @@ impl KastamonuEngine {
     /// Purges undo/history RAM caches (`edit.purge.histories`) to reclaim mobile memory on large documents.
     pub fn purge_history_ram_pro(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.live_stroke = None;
         guard.live_dab = None;
         let val = guard

@@ -229,7 +229,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         guard
             .session
@@ -1649,7 +1649,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
 
         let (prev_active, target_id, was_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -1704,7 +1704,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
 
         let (prev_active, target_id, was_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -1758,7 +1758,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
 
         let (prev_active, target_id, was_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -1820,7 +1820,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
 
         let valid_kind = match kind.as_str() {
             "levels" | "curves" | "exposure" | "hueSaturation" | "colorBalance"
@@ -1867,7 +1867,7 @@ impl KastamonuEngine {
         }
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
 
         let (prev_active, target_id, was_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -1925,7 +1925,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
 
         let target_id = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -1993,9 +1993,9 @@ impl KastamonuEngine {
         guard.live_clone = None;
         guard.live_mixer = None;
         guard.live_paint_eraser = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
 
-        let target_id = {
+        let (prev_active, target_id, was_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let aid = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
                 detail: "Aktif katman bulunamadı".into(),
@@ -2004,7 +2004,8 @@ impl KastamonuEngine {
                 detail: "Aktif katman bulunamadı".into(),
             })?;
             let is_bg = ds.doc().background().map(|l| l.id) == Some(aid);
-            if !is_bg && (layer.locks.pixels || layer.locks.all) {
+            let locked = layer.locks.pixels || layer.locks.all;
+            if !is_bg && locked {
                 return Err(EngineError::CommandFailed {
                     detail: "Katman kilitli — çizim için kilidi açın veya üstüne yeni çizim katmanı ekleyin".into(),
                 });
@@ -2014,7 +2015,7 @@ impl KastamonuEngine {
                     detail: "Aktif katman raster değil — üstüne yeni çizim katmanı ekleyin".into(),
                 });
             }
-            aid
+            (ds.active_layer(), aid, is_bg && locked)
         };
 
         let before_past_len = history_past_len(&guard.session);
@@ -2027,39 +2028,51 @@ impl KastamonuEngine {
         let clamped_size = safe_clamp_f32(size, 4.0, 400.0, 4.0);
         let clamped_hard = safe_clamp_f32(hardness, 0.0, 1.0, 1.0);
         let clamped_op = safe_clamp_f32(opacity, 0.05, 1.0, 1.0);
+        let sx = safe_f32(sample.x, 0.0);
+        let sy = safe_f32(sample.y, 0.0);
         let p = safe_clamp_f32(sample.pressure, 0.1, 1.0, 1.0);
+        let pt_json = json!([sx as f64, sy as f64, p as f64]);
+        let mut base_params = json!({
+            "points": [pt_json.clone()],
+            "size": clamped_size as f64,
+            "hardness": clamped_hard as f64,
+            "opacity": (clamped_op * 100.0) as f64,
+            "eraseToHistory": true
+        });
 
         guard.session.set_active_layer(Some(target_id));
-        guard
-            .session
-            .execute(
-                "paint.historyBrush",
-                json!({
-                    "points": [[sample.x as f64, sample.y as f64, p as f64]],
-                    "size": clamped_size as f64,
-                    "hardness": clamped_hard as f64,
-                    "opacity": (clamped_op * 100.0) as f64,
-                    "eraseToHistory": true
-                }),
-            )
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        collapse_history_since(&mut guard.session, before_past_len, Some("Boya Silgisi"));
+        if was_locked {
+            guard
+                .session
+                .execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
 
-        let pad = (clamped_size * 0.75 + 8.0).ceil() as i32;
-        let cx = sample.x.round() as i32;
-        let cy = sample.y.round() as i32;
-        guard.mark_region_dirty(Rect::new(cx - pad, cy - pad, pad * 2, pad * 2));
+        let live = match LiveRetouch::begin(&guard.session, "paint.historyBrush", &base_params) {
+            Ok(l) => l,
+            Err(e) => {
+                if was_locked {
+                    rollback_history_to(&mut guard.session, before_past_len);
+                }
+                if prev_active.is_some() {
+                    guard.session.set_active_layer(prev_active);
+                }
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
+        };
 
+        let dmg = live.bounds();
+        base_params["points"] = Value::Array(Vec::new());
         guard.live_paint_eraser = Some(ActiveLivePaintEraser {
+            live,
+            base_params,
+            points_json: vec![pt_json],
             target_id,
-            size: clamped_size,
-            hardness: clamped_hard,
-            opacity: clamped_op,
-            last_x: sample.x,
-            last_y: sample.y,
-            last_pressure: p,
+            prev_active,
+            was_locked,
             before_past_len,
         });
+        guard.mark_region_dirty(dmg);
         Ok(())
     }
 
@@ -2068,80 +2081,74 @@ impl KastamonuEngine {
             return Ok(());
         }
         let mut guard = self.core.lock();
-        let Some(st) = guard.live_paint_eraser.as_ref() else {
+        let Some(active) = guard.live_paint_eraser.as_mut() else {
             return Ok(());
         };
-        let target_id = st.target_id;
-        let size = st.size;
-        let hardness = st.hardness;
-        let opacity = st.opacity;
-        let before_past_len = st.before_past_len;
-        let mut min_x = st.last_x;
-        let mut max_x = st.last_x;
-        let mut min_y = st.last_y;
-        let mut max_y = st.last_y;
-
-        let mut pts: Vec<Value> = Vec::with_capacity(samples.len() + 1);
-        pts.push(json!([st.last_x as f64, st.last_y as f64, st.last_pressure as f64]));
-        for s in &samples {
-            let sx = safe_f32(s.x, st.last_x);
-            let sy = safe_f32(s.y, st.last_y);
-            let p = safe_clamp_f32(s.pressure, 0.1, 1.0, 1.0);
-            pts.push(json!([sx as f64, sy as f64, p as f64]));
-            if sx < min_x { min_x = sx; }
-            if sx > max_x { max_x = sx; }
-            if sy < min_y { min_y = sy; }
-            if sy > max_y { max_y = sy; }
-        }
-        let last = &samples[samples.len() - 1];
-        let last_x = safe_f32(last.x, st.last_x);
-        let last_y = safe_f32(last.y, st.last_y);
-        let last_p = safe_clamp_f32(last.pressure, 0.1, 1.0, 1.0);
-
-        guard.session.set_active_layer(Some(target_id));
-        guard
-            .session
-            .execute(
-                "paint.historyBrush",
-                json!({
-                    "points": pts,
-                    "size": size as f64,
-                    "hardness": hardness as f64,
-                    "opacity": (opacity * 100.0) as f64,
-                    "eraseToHistory": true
-                }),
-            )
+        let pts: Vec<StrokePoint> = samples.iter().map(sample_to_stroke_point).collect();
+        let dmg = active
+            .live
+            .push(&pts)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        collapse_history_since(&mut guard.session, before_past_len, Some("Boya Silgisi"));
-
-        if let Some(st_mut) = guard.live_paint_eraser.as_mut() {
-            st_mut.last_x = last_x;
-            st_mut.last_y = last_y;
-            st_mut.last_pressure = last_p;
+        for s in &samples {
+            active.points_json.push(json!([
+                safe_f32(s.x, 0.0) as f64,
+                safe_f32(s.y, 0.0) as f64,
+                safe_clamp_f32(s.pressure, 0.1, 1.0, 1.0) as f64
+            ]));
         }
-        let pad = (size * 0.75 + 8.0).ceil() as i32;
-        let x0 = min_x.floor() as i32 - pad;
-        let y0 = min_y.floor() as i32 - pad;
-        let x1 = max_x.ceil() as i32 + pad;
-        let y1 = max_y.ceil() as i32 + pad;
-        guard.mark_region_dirty(Rect::new(x0, y0, (x1 - x0).max(1), (y1 - y0).max(1)));
+        guard.mark_region_dirty(dmg);
         Ok(())
     }
 
     pub fn finish_live_paint_eraser(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
-        if let Some(st) = guard.live_paint_eraser.take() {
-            collapse_history_since(&mut guard.session, st.before_past_len, Some("Boya Silgisi"));
-            guard.mark_full_dirty();
+        let Some(active) = guard.live_paint_eraser.take() else {
+            return self.info_from_locked(&guard);
+        };
+        let bounds = active.live.bounds();
+        let mut params = active.base_params;
+        params["points"] = Value::Array(active.points_json);
+
+        let _ = guard.session.offer_live_retouch(active.live);
+        let res = guard.session.execute("paint.historyBrush", params);
+        let relock_res = if active.was_locked {
+            guard
+                .session
+                .execute("layer.setProps", json!({ "layer": active.target_id.0, "locks": { "pixels": true } }))
+        } else {
+            Ok(Value::Null)
+        };
+        if active.prev_active.is_some() {
+            guard.session.set_active_layer(active.prev_active);
         }
+        if let Err(e) = res {
+            if active.was_locked {
+                rollback_history_to(&mut guard.session, active.before_past_len);
+            }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if let Err(e) = relock_res {
+            rollback_history_to(&mut guard.session, active.before_past_len);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if active.was_locked {
+            collapse_history_since(&mut guard.session, active.before_past_len, Some("Boya Silgisi"));
+        }
+        guard.mark_region_dirty(bounds);
         self.info_from_locked(&guard)
     }
 
     pub fn cancel_live_paint_eraser(&self) {
         let mut guard = self.core.lock();
-        if let Some(st) = guard.live_paint_eraser.take() {
-            rollback_history_to(&mut guard.session, st.before_past_len);
-            guard.mark_full_dirty();
+        if let Some(active) = guard.live_paint_eraser.take() {
+            let bounds = active.live.bounds();
+            if active.was_locked {
+                rollback_history_to(&mut guard.session, active.before_past_len);
+            }
+            if active.prev_active.is_some() {
+                guard.session.set_active_layer(active.prev_active);
+            }
+            guard.mark_region_dirty(bounds);
         }
     }
 
@@ -2161,7 +2168,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
 
         let (prev_active, target_id, was_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -2271,7 +2278,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let (prev_active, target_id, was_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let prev = ds.active_layer();
@@ -2334,7 +2341,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let (prev_active, target_id, was_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let prev = ds.active_layer();
@@ -2391,7 +2398,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let (prev_active, target_id, was_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let prev = ds.active_layer();
@@ -2451,7 +2458,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let (prev_active, target_id, was_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let prev = ds.active_layer();
@@ -2499,7 +2506,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
 
         let (prev_active, target_id, was_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -2606,7 +2613,7 @@ impl KastamonuEngine {
         };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         let had_sel = guard.session.active().map(|ds| ds.doc().selection.is_some()).unwrap_or(false);
         if !had_sel {
@@ -2762,7 +2769,7 @@ impl KastamonuEngine {
         }
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let pts_json: Vec<Value> = samples
             .iter()
             .map(|pt| json!([pt.x as f64, pt.y as f64, safe_clamp_f32(pt.pressure, 0.01, 1.0, 1.0) as f64]))
@@ -2791,7 +2798,7 @@ impl KastamonuEngine {
     pub fn stamp_visible_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.stampVisible", json!({}))
@@ -2803,7 +2810,7 @@ impl KastamonuEngine {
     pub fn stamp_down_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.stampDown", json!({}))
@@ -3085,7 +3092,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
 
         let clean_style = if style.trim().is_empty() { "linear".to_string() } else { style };
@@ -3144,7 +3151,7 @@ impl KastamonuEngine {
     pub fn define_brush_from_selection_pro(&self, name: String) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let clean_name = {
             let t = name.trim();

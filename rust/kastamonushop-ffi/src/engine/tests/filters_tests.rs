@@ -2365,3 +2365,179 @@ fn test_v330_filter_gallery_proxy_and_apply_mutates_and_undoes() {
     let undo_diff: f32 = before.iter().zip(undone.iter()).map(|(a, b)| (a - b).abs()).sum();
     assert!(undo_diff < 1e-2, "single undo must restore original pixels (diff={undo_diff})");
 }
+
+
+#[test]
+fn test_v429_wide_angle_proxy_cache_and_non_exhaustive_builder() {
+    let eng = test_engine();
+    let mut rgba = vec![0u8; 96 * 96 * 4];
+    for y in 0..96usize {
+        for x in 0..96usize {
+            let i = (y * 96 + x) * 4;
+            let checker = ((x / 8) + (y / 8)) % 2 == 0;
+            rgba[i] = if checker { 220 } else { 40 };
+            rgba[i + 1] = if checker { 180 } else { 60 };
+            rgba[i + 2] = if checker { 90 } else { 200 };
+            rgba[i + 3] = 255;
+        }
+    }
+    eng.open_rgba_bytes("wa_v429.png".into(), 96, 96, rgba).expect("open");
+    let c_xy = vec![12.0, 24.0, 84.0, 24.0];
+    let c_or = vec!["horizontal".into()];
+
+    eng.update_proxy_adaptive_wide_angle("fisheye".into(), 10.0, 1.0, 100.0, c_xy.clone(), c_or.clone())
+        .expect("wa proxy 1");
+    let h1 = eng.core.lock().cached_wide_angle.as_ref().expect("wa cache populated").key_hash;
+
+    eng.update_proxy_adaptive_wide_angle("fisheye".into(), 10.0, 1.0, 100.0, c_xy.clone(), c_or.clone())
+        .expect("wa proxy 2");
+    let h2 = eng.core.lock().cached_wide_angle.as_ref().expect("wa cache hit").key_hash;
+    assert_eq!(h1, h2, "identical wide-angle proxy call must hit cache");
+
+    eng.apply_adaptive_wide_angle("fisheye".into(), 10.0, 1.0, 100.0, c_xy, c_or).expect("wa commit");
+    assert!(eng.core.lock().cached_wide_angle.is_none(), "commit must clear cached_wide_angle");
+}
+
+#[test]
+fn test_v429_tilt_iris_pixel_vs_norm_wysiwyg() {
+    let eng = test_engine();
+    // High-frequency checkerboard: blur flattens local contrast; sharp center retains contrast
+    let w = 96usize;
+    let h = 96usize;
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) * 4;
+            let v = if (x + y) % 2 == 0 { 255u8 } else { 0u8 };
+            rgba[i] = v;
+            rgba[i + 1] = v;
+            rgba[i + 2] = v;
+            rgba[i + 3] = 255;
+        }
+    }
+    eng.open_rgba_bytes("ti_v429.png".into(), w as u32, h as u32, rgba).expect("open");
+
+    // Pixel coordinates (48, 48, 24, 24) on 96x96 -> center (0.5, 0.5) sharp, corner (4, 4) blurred
+    eng.update_proxy_tilt_iris_pro("irisBlur".into(), 48.0, 48.0, 24.0, 24.0, 0.0, 12.0, 0.4)
+        .expect("proxy iris");
+    eng.apply_tilt_iris_pro("irisBlur".into(), 48.0, 48.0, 24.0, 24.0, 0.0, 12.0, 0.4)
+        .expect("commit iris");
+
+    let doc = eng.core.lock().active_document().expect("doc");
+    let flat = photocraft_compose::flatten(doc.as_ref());
+    let center_diff = (flat.px[48 * w + 48][0] - flat.px[48 * w + 49][0]).abs();
+    let corner_diff = (flat.px[4 * w + 4][0] - flat.px[4 * w + 5][0]).abs();
+    assert!(
+        center_diff > 0.7 && corner_diff < 0.25,
+        "center must stay sharp ({center_diff:.3}) while corner blurs ({corner_diff:.3}); center must not clamp to (1.0, 1.0)"
+    );
+}
+
+#[test]
+fn test_v429_dominant_palette_perceptual_and_empty_fallback() {
+    let eng = test_engine();
+    // 3 distinct color bands: red, green, blue
+    let mut rgba = vec![0u8; 60 * 60 * 4];
+    for y in 0..60usize {
+        for x in 0..60usize {
+            let i = (y * 60 + x) * 4;
+            let c = if x < 20 { [230u8, 30, 30, 255] } else if x < 40 { [30, 210, 40, 255] } else { [30, 60, 230, 255] };
+            rgba[i..i + 4].copy_from_slice(&c);
+        }
+    }
+    eng.open_rgba_bytes("pal3.png".into(), 60, 60, rgba).expect("open");
+    let pal = eng.extract_dominant_palette(3).expect("palette");
+    assert_eq!(pal.len(), 3, "must return 3 dominant colors: {pal:?}");
+    for hex in &pal {
+        assert!(hex.starts_with('#') && hex.len() == 7, "invalid hex: {hex}");
+    }
+
+    // Fully transparent document -> fallback palette
+    let empty_rgba = vec![0u8; 32 * 32 * 4];
+    eng.open_rgba_bytes("empty_pal.png".into(), 32, 32, empty_rgba).expect("open empty");
+    let fb = eng.extract_dominant_palette(5).expect("fallback palette");
+    assert_eq!(fb, vec!["#181A20", "#F59E0B", "#F3F4F6"], "transparent doc must return fallback palette");
+}
+
+#[test]
+fn test_v429_frequency_separation_blur_cache_mode_switch() {
+    let eng = test_engine();
+    let mut rgba = vec![0u8; 64 * 64 * 4];
+    for y in 0..64usize {
+        for x in 0..64usize {
+            let i = (y * 64 + x) * 4;
+            let hi = if (x + y) % 2 == 0 { 220u8 } else { 80u8 };
+            rgba[i] = hi;
+            rgba[i + 1] = 140;
+            rgba[i + 2] = 90;
+            rgba[i + 3] = 255;
+        }
+    }
+    eng.open_rgba_bytes("fs_v429.png".into(), 64, 64, rgba).expect("open");
+
+    eng.update_proxy_frequency_separation_pro(4.0, "combined".into()).expect("fs combined");
+    let rad_key_1 = eng.core.lock().fs_blur_cache.as_ref().expect("fs cache populated").0;
+    let combined_px = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc()).px
+    };
+
+    eng.update_proxy_frequency_separation_pro(4.0, "low".into()).expect("fs low");
+    let rad_key_2 = eng.core.lock().fs_blur_cache.as_ref().expect("fs cache kept").0;
+    let low_px = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc()).px
+    };
+
+    eng.update_proxy_frequency_separation_pro(4.0, "high".into()).expect("fs high");
+    let rad_key_3 = eng.core.lock().fs_blur_cache.as_ref().expect("fs cache kept 2").0;
+    let high_px = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc()).px
+    };
+
+    assert_eq!(rad_key_1, rad_key_2);
+    assert_eq!(rad_key_2, rad_key_3);
+    assert_ne!(combined_px, low_px);
+    assert_ne!(low_px, high_px);
+
+    eng.end_proxy_preview();
+    assert!(eng.core.lock().fs_blur_cache.is_none(), "end_proxy_preview must clear fs_blur_cache");
+}
+
+#[test]
+fn test_v429_cast_shadow_and_light_wrap_native_blur_with_mask() {
+    let eng = test_engine();
+    eng.new_document("cs_lw_v429".into(), 80, 80).expect("new_doc");
+    eng.add_layer("Subject".into()).expect("add layer");
+    // Draw opaque subject in center of Subject layer
+    {
+        let mut g = eng.core.lock();
+        let aid = g.session.active().unwrap().active_layer().unwrap();
+        let mut u8_px = vec![0u8; 80 * 80 * 4];
+        for y in 20..56usize {
+            for x in 24..56usize {
+                let i = (y * 80 + x) * 4;
+                u8_px[i] = 40;
+                u8_px[i + 1] = 80;
+                u8_px[i + 2] = 160;
+                u8_px[i + 3] = 255;
+            }
+        }
+        let surf = Surface::from_interleaved(PixelFormat::RGBA8, Rect::new(0, 0, 80, 80), &u8_px);
+        g.session.edit("seed", |doc, _| {
+            if let Some(l) = doc.layer_mut(aid) {
+                l.content = LayerContent::Raster(surf.clone());
+            }
+            Ok(())
+        }).unwrap();
+    }
+    eng.add_layer_mask("revealAll".into()).expect("add mask");
+    eng.apply_cast_shadow_pro(20.0, 60.0, 4.0, 0.7, 2.0).expect("cast shadow");
+    eng.apply_light_wrap_pro(4.0, 0.8).expect("light wrap");
+
+    let doc = eng.core.lock().active_document().expect("doc");
+    let flat = photocraft_compose::flatten(doc.as_ref());
+    assert!(flat.px.iter().all(|p| p.iter().all(|c| c.is_finite())), "all pixels must remain finite");
+    assert!(doc.layers.iter().any(|l| l.name == "Zemin Gölgesi"), "cast shadow layer must be inserted");
+}

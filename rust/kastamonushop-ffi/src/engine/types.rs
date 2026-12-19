@@ -5,7 +5,10 @@ use photocraft_engine::brush_cmds::mixer_live::LiveMixer;
 use photocraft_engine::retouch_cmds::{LiveDab, LiveRetouch};
 use photocraft_engine::Session;
 use photocraft_geom::Rect;
+use photocraft_raster::Surface;
 use photocraft_algo::liquify::{LiquifyField, LiquifyStroke, ProxyImage as LiquifyProxyImage};
+use photocraft_algo::puppet::PuppetSolver;
+use photocraft_algo::wideangle::WideMesh;
 use serde_json::Value;
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -401,16 +404,44 @@ pub(super) struct ActiveLiveMixer {
 }
 
 pub(super) struct ProxyPreviewSession {
+    pub(super) base_generation: u64,
     pub(super) base_doc: Arc<Document>,
     pub(super) session: Session,
     pub(super) scale: f32,
     pub(super) real_size: (u32, u32),
     pub(super) selection_only: bool,
     pub(super) tilt_base_rgba: Option<(usize, usize, Vec<[f32; 4]>)>,
-    pub(super) tilt_blur_cache: Option<(usize, Vec<[f32; 4]>)>,
     pub(super) clarity_blur_cache: Option<(usize, Vec<[f32; 4]>)>,
-    pub(super) fs_blur_cache: Option<(usize, Vec<[f32; 4]>)>,
-    pub(super) mesh_warp_base_cache: Option<(Option<LayerId>, bool, photocraft_raster::Surface)>,
+    pub(super) mesh_warp_base_cache: Option<(Option<LayerId>, bool, Surface)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CachedPuppetKey {
+    pub(crate) base_generation: u64,
+    pub(crate) active_id: u64,
+    pub(crate) all_layers: bool,
+    pub(crate) proxy_size: (u32, u32),
+    pub(crate) density_tag: u8,
+    pub(crate) expansion_bits: u64,
+    pub(crate) pin_src_bits: Vec<(u64, u64)>,
+    pub(crate) fixed_rot: Vec<bool>,
+}
+
+pub(crate) struct CachedPuppetState {
+    pub(crate) key: CachedPuppetKey,
+    pub(crate) solver: PuppetSolver,
+    pub(crate) base_surf: Surface,
+    pub(crate) bounds: Rect,
+    pub(crate) mask_surf: Option<Surface>,
+    pub(crate) last_deformed: Option<Vec<[f64; 2]>>,
+}
+
+pub(crate) struct CachedWideAngleState {
+    pub(crate) key_hash: u64,
+    pub(crate) mesh: WideMesh,
+    pub(crate) tris: Vec<[usize; 3]>,
+    pub(crate) base_surf: Surface,
+    pub(crate) bounds: Rect,
 }
 
 pub(super) struct ActiveLiquifySession {
@@ -508,13 +539,12 @@ pub(super) struct RadialSymmetryConfig {
 }
 
 pub(super) struct ActiveLivePaintEraser {
+    pub(super) live: LiveRetouch,
+    pub(super) base_params: Value,
+    pub(super) points_json: Vec<Value>,
     pub(super) target_id: LayerId,
-    pub(super) size: f32,
-    pub(super) hardness: f32,
-    pub(super) opacity: f32,
-    pub(super) last_x: f32,
-    pub(super) last_y: f32,
-    pub(super) last_pressure: f32,
+    pub(super) prev_active: Option<LayerId>,
+    pub(super) was_locked: bool,
     pub(super) before_past_len: usize,
 }
 

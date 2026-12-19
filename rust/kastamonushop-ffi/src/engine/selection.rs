@@ -16,7 +16,7 @@ impl KastamonuEngine {
     pub fn resize_image(&self, width: u32, height: u32, resample: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let w = width.clamp(16, 8192);
         let h = height.clamp(16, 8192);
@@ -110,7 +110,7 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         if flatten_unsupported {
             guard
                 .session
@@ -146,7 +146,7 @@ impl KastamonuEngine {
     pub fn crop_and_straighten_pro(&self) -> Result<u32, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let orig_count = guard.session.documents().len();
         let res = guard
             .session
@@ -915,7 +915,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.session.execute(
             "select.refineEdge",
             json!({
@@ -1063,7 +1063,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let rect = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let sel = ds.doc().selection.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "no selection".into() })?;
@@ -1096,7 +1096,7 @@ impl KastamonuEngine {
     pub fn crop_canvas_with_angle(&self, x: i32, y: i32, width: i32, height: i32, angle_deg: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.session.execute(
             "image.crop",
             json!({
@@ -1115,7 +1115,7 @@ impl KastamonuEngine {
     pub fn canvas_size_pro(&self, width: u32, height: u32, anchor: String, extension: String, color_hex: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let mut p = json!({
             "width": width.clamp(16, 12000),
             "height": height.clamp(16, 12000),
@@ -1139,7 +1139,7 @@ impl KastamonuEngine {
         };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.session.execute(
             "image.trim",
             json!({ "basedOn": bo, "top": true, "bottom": true, "left": true, "right": true }),
@@ -1151,7 +1151,7 @@ impl KastamonuEngine {
     pub fn rotate_canvas_arbitrary(&self, angle_deg: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.session.execute("image.rotation.arbitrary", json!({ "angle": safe_clamp_f32(angle_deg, -180.0, 180.0, 0.0) as f64 }))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
@@ -1194,7 +1194,7 @@ impl KastamonuEngine {
     pub fn float_selection_pro(&self, copy: bool, dx: i32, dy: i32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("select.float", json!({ "copy": copy, "dx": dx, "dy": dy }))
@@ -1206,7 +1206,7 @@ impl KastamonuEngine {
     pub fn drop_floating_selection_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("select.drop", json!({}))
@@ -1218,7 +1218,7 @@ impl KastamonuEngine {
     pub fn save_selection_as_channel_pro(&self, name: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let mut params = serde_json::Map::new();
         if !name.trim().is_empty() {
             params.insert("name".into(), json!(name.trim()));
@@ -1234,7 +1234,7 @@ impl KastamonuEngine {
     pub fn load_channel_as_selection_pro(&self, channel_name: String, invert: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("select.loadSelection", json!({ "channel": channel_name.trim(), "invert": invert }))
@@ -1247,7 +1247,7 @@ impl KastamonuEngine {
     pub fn reselect_pro(&self) -> Result<Option<SelectionBounds>, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         guard
             .session
@@ -1266,7 +1266,7 @@ impl KastamonuEngine {
     pub fn load_luminosity_selection_pro(&self) -> Result<Option<SelectionBounds>, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         guard
             .session
@@ -1320,7 +1320,7 @@ impl KastamonuEngine {
 
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
 
         let (doc_w, doc_h, roi, comp_px, sel_vals) = {

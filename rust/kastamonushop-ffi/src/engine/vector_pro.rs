@@ -65,7 +65,7 @@ impl KastamonuEngine {
         }
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("shape.edit", Value::Object(map))
@@ -84,7 +84,7 @@ impl KastamonuEngine {
         };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute(cmd, params)
@@ -147,7 +147,7 @@ impl KastamonuEngine {
         }
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("path.set", Value::Object(map))
@@ -182,7 +182,7 @@ impl KastamonuEngine {
         });
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("path.bendSegment", params)
@@ -204,7 +204,7 @@ impl KastamonuEngine {
         });
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("path.deleteSegment", params)
@@ -232,7 +232,7 @@ impl KastamonuEngine {
         });
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("path.setOperation", params)
@@ -258,7 +258,7 @@ impl KastamonuEngine {
         });
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("path.mergeShapeComponents", params)
@@ -300,7 +300,7 @@ impl KastamonuEngine {
         }
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("path.toShape", Value::Object(map))
@@ -343,7 +343,7 @@ impl KastamonuEngine {
         });
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("path.fill", params)
@@ -389,7 +389,7 @@ impl KastamonuEngine {
         });
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("path.stroke", params)
@@ -427,7 +427,7 @@ impl KastamonuEngine {
         let params = json!({ "name": path_name_or_work(&path_name) });
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("path.delete", params)
@@ -470,7 +470,7 @@ impl KastamonuEngine {
         });
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("path.transform", params)
@@ -554,7 +554,7 @@ impl KastamonuEngine {
         };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute(cmd, params)
@@ -616,7 +616,7 @@ impl KastamonuEngine {
         });
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.smartObjects.updateSvg", params)
@@ -671,7 +671,7 @@ impl KastamonuEngine {
         });
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.smartObjects.updateVectorSource", params)
@@ -735,7 +735,7 @@ impl KastamonuEngine {
         });
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let val = guard
             .session
             .execute("edit.findAndReplaceText", params)
@@ -801,7 +801,7 @@ impl KastamonuEngine {
         let cmd = format!("{prefix}{act}");
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let val = guard
             .session
             .execute(&cmd, Value::Object(map))
@@ -822,7 +822,7 @@ impl KastamonuEngine {
         let cmd = format!("type.openType.stylisticSets.set{set_index}");
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute(&cmd, json!({}))

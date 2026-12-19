@@ -130,7 +130,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.transform_hidden_layer = None;
         let is_identity_affine = dx.abs() < 1e-3
             && dy.abs() < 1e-3
@@ -251,7 +251,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let all_layers = guard.effect_target_all_layers;
         let clip_to_active = guard
             .session
@@ -307,7 +307,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         prepare_commit_target_for_adjustment(&mut guard.session, all_layers);
         guard
@@ -349,7 +349,7 @@ impl KastamonuEngine {
         let sh = if shape == "ellipse" { "ellipse" } else { "rectangle" };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let mut p = json!({
             "x": x,
             "y": y,
@@ -371,7 +371,7 @@ impl KastamonuEngine {
     pub fn convert_active_layer_to_frame(&self, name: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let p = if name.trim().is_empty() { json!({}) } else { json!({ "name": name.trim() }) };
         guard
             .session
@@ -395,7 +395,7 @@ impl KastamonuEngine {
         };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let targets: Vec<LayerId> = if layer_ids.len() >= 3 {
             layer_ids.into_iter().map(LayerId).collect()
         } else {
@@ -458,7 +458,7 @@ impl KastamonuEngine {
         };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         let to = if layer_ids.len() >= 2 { "layers" } else { "canvas" };
         if !layer_ids.is_empty() {
@@ -500,7 +500,7 @@ impl KastamonuEngine {
         }
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         if let Err(e) = guard
             .session
@@ -567,7 +567,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let copied = guard.copied_effects.clone().filter(|e| !e.items.is_empty()).ok_or_else(|| {
             EngineError::CommandFailed {
                 detail: "Önce bir katmandan stil kopyalayın. Çözüm: Kaynak katmanda 'Stili Kopyala'ya dokunun.".into(),
@@ -662,7 +662,7 @@ impl KastamonuEngine {
             }
         }
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let mut params = serde_json::Map::new();
         params.insert("preset".into(), json!(nm));
         params.insert("add".into(), json!(additive));
@@ -737,7 +737,7 @@ impl KastamonuEngine {
         }
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let n = (stops_hex.len() - 1).max(1) as f64;
         let stops: Vec<Value> = stops_hex
             .iter()
@@ -831,7 +831,7 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::CommandFailed { detail: format!("Geçici dosya yazılamadı: {e}") })?;
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let res = guard
             .session
             .execute(
@@ -848,7 +848,7 @@ impl KastamonuEngine {
     pub fn set_smart_filter_visible(&self, index: u32, visible: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.smartFilter.setVisible", json!({ "index": index, "visible": visible }))
@@ -860,7 +860,7 @@ impl KastamonuEngine {
     pub fn delete_smart_filter(&self, index: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.smartFilter.delete", json!({ "index": index }))
@@ -872,7 +872,7 @@ impl KastamonuEngine {
     pub fn move_smart_filter(&self, from_index: u32, to_index: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.smartFilter.move", json!({ "index": from_index, "to": to_index }))
@@ -884,7 +884,7 @@ impl KastamonuEngine {
     pub fn clear_smart_filters(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.smartFilter.clearSmartFilters", json!({}))
@@ -896,7 +896,7 @@ impl KastamonuEngine {
     pub fn merge_visible_layers_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.mergeVisible", json!({}))
@@ -908,7 +908,7 @@ impl KastamonuEngine {
     pub fn delete_hidden_layers_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.delete.hiddenLayers", json!({}))
@@ -936,7 +936,7 @@ impl KastamonuEngine {
         };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute(
@@ -961,7 +961,7 @@ impl KastamonuEngine {
         })?;
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute(
@@ -999,7 +999,7 @@ impl KastamonuEngine {
         };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         if let Err(e) = guard.session.execute(
             "layer.smartFilter.blendingOptions",
@@ -1046,7 +1046,7 @@ impl KastamonuEngine {
         let cmd = format!("layer.smartObjects.stackMode.{m}");
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute(&cmd, json!({}))
@@ -1068,7 +1068,7 @@ impl KastamonuEngine {
         };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = Self::select_raster_layers_for_align_blend(&mut guard.session, &layer_ids)?;
         if let Err(e) = guard
             .session
@@ -1100,7 +1100,7 @@ impl KastamonuEngine {
         };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = Self::select_raster_layers_for_align_blend(&mut guard.session, &layer_ids)?;
         if let Err(e) = guard.session.execute(
             "edit.autoBlendLayers",
@@ -1117,7 +1117,7 @@ impl KastamonuEngine {
     pub fn toggle_layer_mask_linked_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.layerMask.linked", json!({}))
@@ -1133,7 +1133,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let src_id = guard
             .session
             .active()
@@ -1172,7 +1172,7 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::InvalidParams { detail: e.to_string() })?;
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("gradient.fill.set", params)
@@ -1208,7 +1208,7 @@ impl KastamonuEngine {
         }
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("gradient.fill.stop", Value::Object(map))

@@ -59,6 +59,7 @@ pub(super) fn smoothstep01(t: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
+#[allow(dead_code)]
 pub(super) fn downscale_rgba_bilinear(src: &[[f32; 4]], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u8> {
     let mut dst = vec![0u8; dw * dh * 4];
     if src.is_empty() { return dst; }
@@ -193,7 +194,7 @@ pub(super) fn clear_live_sessions_on_doc_switch(guard: &mut EngineCore) {
     guard.ai_matte_before_past = None;
     guard.live_adjustment = None;
     guard.live_filter = None;
-    guard.proxy_preview = None;
+    guard.clear_proxy_preview();
     guard.cached_proxy_base = None;
     guard.transform_hidden_layer = None;
     guard.dismiss_compare();
@@ -547,19 +548,21 @@ pub(super) fn find_primary_photo_raster_layer(doc: &Document, active: Option<Lay
         .map(|l| (l.id, l.locks.pixels))
 }
 
-pub(super) fn flatten_to_surface(doc: &Document) -> Surface {
-    let flat = photocraft_compose::flatten(doc);
-    let w = doc.size.width.max(1) as i32;
-    let h = doc.size.height.max(1) as i32;
-    let mut bytes = Vec::with_capacity(flat.px.len() * 4);
-    for p in &flat.px {
+pub(super) fn buffer_to_rgba8_surface(buf: &photocraft_compose::Buffer) -> Surface {
+    let mut bytes = Vec::with_capacity(buf.px.len() * 4);
+    for p in &buf.px {
         bytes.push((p[0].clamp(0.0, 1.0) * 255.0).round() as u8);
         bytes.push((p[1].clamp(0.0, 1.0) * 255.0).round() as u8);
         bytes.push((p[2].clamp(0.0, 1.0) * 255.0).round() as u8);
         bytes.push((p[3].clamp(0.0, 1.0) * 255.0).round() as u8);
     }
     let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
-    Surface::from_interleaved(fmt, Rect::new(0, 0, w, h), &bytes)
+    Surface::from_interleaved(fmt, buf.rect, &bytes)
+}
+
+pub(super) fn flatten_to_surface(doc: &Document) -> Surface {
+    let flat = photocraft_compose::flatten(doc);
+    buffer_to_rgba8_surface(&flat)
 }
 
 pub(super) fn set_only_layer_visible_recursive(layers: &mut [Layer], target: LayerId) -> bool {

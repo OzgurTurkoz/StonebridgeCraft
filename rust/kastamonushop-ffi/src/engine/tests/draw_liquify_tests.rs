@@ -2295,3 +2295,119 @@ fn test_v423_perspective_warp_mutates_pixels_when_dst_differs() {
         "perspective warp with dst != src must visibly mutate pixels (changed={changed})"
     );
 }
+
+
+#[test]
+fn test_v429_puppet_cache_hit_warmstart_and_non_raster_layer() {
+    let eng = test_engine();
+    eng.new_document("v429_puppet".into(), 128, 128).expect("new_doc");
+    // Non-raster Shape layer (DUVAR-4A)
+    eng.create_shape_layer(
+        "rectangle".into(),
+        24.0,
+        24.0,
+        80.0,
+        80.0,
+        "#3B82F6".into(),
+        "#1E3A8A".into(),
+        2.0,
+        0.0,
+    )
+    .expect("create shape");
+
+    let pins_a = vec![
+        PuppetPinPoint { src_x: 40.0, src_y: 40.0, dst_x: 40.0, dst_y: 40.0, rotate_deg: None, depth: 0 },
+        PuppetPinPoint { src_x: 88.0, src_y: 88.0, dst_x: 96.0, dst_y: 84.0, rotate_deg: None, depth: 0 },
+    ];
+    let segs_a = eng
+        .update_proxy_puppet_warp_with_mesh(pins_a, "normal".into(), "normal".into(), 2.0, true)
+        .expect("puppet frame 1");
+    assert!(!segs_a.is_empty(), "non-raster shape layer must produce puppet mesh segments");
+    assert!(segs_a.iter().all(|v| v.is_finite()), "frame 1 segments must be finite");
+
+    let cached_key_1 = {
+        let g = eng.core.lock();
+        let c = g.cached_puppet.as_ref().expect("cached_puppet must be populated");
+        assert!(c.last_deformed.is_some(), "warm-start state must be stored after frame 1");
+        c.key.clone()
+    };
+
+    // Frame 2 with same pin_src -> cache hit + warm-start
+    let pins_b = vec![
+        PuppetPinPoint { src_x: 40.0, src_y: 40.0, dst_x: 40.0, dst_y: 40.0, rotate_deg: None, depth: 0 },
+        PuppetPinPoint { src_x: 88.0, src_y: 88.0, dst_x: 102.0, dst_y: 80.0, rotate_deg: None, depth: 0 },
+    ];
+    let segs_b = eng
+        .update_proxy_puppet_warp_with_mesh(pins_b, "normal".into(), "normal".into(), 2.0, true)
+        .expect("puppet frame 2");
+    assert!(segs_b.iter().all(|v| v.is_finite()), "frame 2 segments must be finite");
+    {
+        let g = eng.core.lock();
+        let c = g.cached_puppet.as_ref().expect("cached_puppet must stay populated");
+        assert_eq!(c.key, cached_key_1, "frame 2 must hit cached solver key");
+    }
+
+    // NaN pin must be rejected before poisoning cache (DUVAR-4C)
+    let bad_pins = vec![
+        PuppetPinPoint { src_x: f32::NAN, src_y: 40.0, dst_x: 40.0, dst_y: 40.0, rotate_deg: None, depth: 0 },
+    ];
+    assert!(
+        eng.update_proxy_puppet_warp_with_mesh(bad_pins, "normal".into(), "normal".into(), 2.0, false).is_err(),
+        "NaN pin must be rejected"
+    );
+
+    // all_layers = true must leave single composite layer (no ghost underneath, DUVAR-4B)
+    eng.set_effect_target_all_layers(true).expect("all_layers=true");
+    let pins_all = vec![
+        PuppetPinPoint { src_x: 40.0, src_y: 40.0, dst_x: 40.0, dst_y: 40.0, rotate_deg: None, depth: 0 },
+        PuppetPinPoint { src_x: 88.0, src_y: 88.0, dst_x: 94.0, dst_y: 90.0, rotate_deg: None, depth: 0 },
+    ];
+    eng.update_proxy_puppet_warp_with_mesh(pins_all, "normal".into(), "normal".into(), 2.0, false)
+        .expect("all_layers puppet");
+    {
+        let g = eng.core.lock();
+        let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
+        assert_eq!(pdoc.layers.len(), 1, "all_layers proxy must replace layers with 1 composite (no ghost)");
+    }
+
+    // Closing proxy must clear cached_puppet (DUVAR-4E)
+    eng.end_proxy_preview();
+    assert!(eng.core.lock().cached_puppet.is_none(), "end_proxy_preview must clear cached_puppet");
+}
+
+#[test]
+fn test_v429_live_paint_eraser_active_document_visibility_and_undo() {
+    let eng = test_engine();
+    eng.new_document("v429_live_pe".into(), 96, 96).expect("new_doc");
+    // Paint red stroke
+    let pts_json = json!([[16.0, 48.0], [48.0, 48.0], [80.0, 48.0]]).to_string();
+    eng.apply_bezier_path_pro(pts_json, false, "stroke".into(), 24.0, "#EF4444".into())
+        .expect("seed stroke");
+
+    let sample = |x: f32, y: f32| StrokeSample { x, y, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 };
+    let before_doc = eng.core.lock().active_document().expect("before doc");
+    let before_px = photocraft_compose::flatten(before_doc.as_ref()).px;
+    let past_before = history_past_len(&eng.core.lock().session);
+
+    // Begin + push live paint eraser -> active_document() must reflect erased pixels IMMEDIATELY (DUVAR-13A)
+    eng.begin_live_paint_eraser(sample(36.0, 48.0), 32.0, 1.0, 1.0).expect("begin");
+    eng.push_live_paint_eraser(vec![sample(48.0, 48.0), sample(60.0, 48.0)]).expect("push");
+    let mid_doc = eng.core.lock().active_document().expect("mid doc");
+    let mid_px = photocraft_compose::flatten(mid_doc.as_ref()).px;
+    assert_ne!(before_px, mid_px, "active_document() must show live erased pixels before finger-up");
+
+    // Cancel must restore original pixels and leave history clean
+    eng.cancel_live_paint_eraser();
+    let after_cancel_doc = eng.core.lock().active_document().expect("after cancel doc");
+    let after_cancel_px = photocraft_compose::flatten(after_cancel_doc.as_ref()).px;
+    assert_eq!(before_px, after_cancel_px, "cancel must restore pre-eraser pixels");
+    assert_eq!(history_past_len(&eng.core.lock().session), past_before, "cancel must not add history step");
+
+    // Now begin + push + finish -> single atomic undo step
+    eng.begin_live_paint_eraser(sample(36.0, 48.0), 32.0, 1.0, 1.0).expect("begin 2");
+    eng.push_live_paint_eraser(vec![sample(48.0, 48.0), sample(60.0, 48.0)]).expect("push 2");
+    eng.finish_live_paint_eraser().expect("finish");
+    assert_eq!(history_past_len(&eng.core.lock().session), past_before + 1, "finish must add exactly 1 undo step");
+    let after_finish_px = photocraft_compose::flatten(eng.core.lock().active_document().unwrap().as_ref()).px;
+    assert_ne!(before_px, after_finish_px, "finish must commit erased pixels");
+}

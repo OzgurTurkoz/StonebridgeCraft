@@ -3,12 +3,100 @@ use photocraft_color::{ColorMode, PixelFormat, SampleType};
 use photocraft_doc::{Document, Layer, LayerContent, LayerId};
 use photocraft_engine::Session;
 use photocraft_geom::Rect;
+use photocraft_algo::{FilterParams, IrisPin};
 use photocraft_raster::Surface;
+use rayon::prelude::*;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerThumbnail};
-use super::helpers::{box_blur_rgba_f32, collapse_history_since, collect_visible_content_layers, ellipse_mask, find_primary_photo_raster_layer, has_visible_content_recursive, hide_layer_and_above_recursive, history_past_len, insert_layer_below_recursive, is_layer_effectively_editable, resolve_explicit_target_layer, rollback_history_to, safe_clamp_f32, safe_clamp_f64, smoothstep01};
+use super::helpers::{buffer_to_rgba8_surface, collapse_history_since, collect_visible_content_layers, ellipse_mask, find_primary_photo_raster_layer, flatten_to_surface, has_visible_content_recursive, hide_layer_and_above_recursive, history_past_len, insert_layer_below_recursive, is_layer_effectively_editable, resolve_explicit_target_layer, rollback_history_to, safe_clamp_f32, safe_f32};
 use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, write_proxy_target_surface};
+
+fn rgba_f32_to_surface_par(rgba: &[[f32; 4]], w: usize, h: usize) -> Surface {
+    let n = w * h;
+    let mut u8_buf = vec![0u8; n * 4];
+    u8_buf.par_chunks_mut(4).enumerate().for_each(|(i, dst)| {
+        let p = rgba.get(i).copied().unwrap_or([0.0; 4]);
+        dst[0] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+        dst[1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+        dst[2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+        dst[3] = (p[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+    });
+    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+    Surface::from_interleaved(fmt, Rect::new(0, 0, w as i32, h as i32), &u8_buf)
+}
+
+fn normalize_tilt_iris_geom(
+    cx: f32,
+    cy: f32,
+    rx: f32,
+    ry: f32,
+    doc_w: f32,
+    doc_h: f32,
+) -> (f32, f32, f32, f32) {
+    let cx = safe_f32(cx, 0.5);
+    let cy = safe_f32(cy, 0.5);
+    let rx = safe_f32(rx, 0.25);
+    let ry = safe_f32(ry, 0.25);
+    let dw = doc_w.max(1.0);
+    let dh = doc_h.max(1.0);
+    let is_pixel_space = (dw > 1.0 || dh > 1.0) && (cx > 1.0 || cy > 1.0 || rx > 1.0 || ry > 1.0);
+    let (nx, ny, nrx, nry) = if is_pixel_space {
+        let min_dim = dw.min(dh).max(1.0);
+        (cx / dw, cy / dh, rx / min_dim, ry / min_dim)
+    } else {
+        (cx, cy, rx, ry)
+    };
+    (
+        nx.clamp(0.0, 1.0),
+        ny.clamp(0.0, 1.0),
+        nrx.clamp(0.02, 1.0),
+        nry.clamp(0.02, 1.0),
+    )
+}
+
+fn build_tilt_iris_filter_params(
+    mode: &str,
+    cx: f32,
+    cy: f32,
+    radius_x: f32,
+    radius_y: f32,
+    angle_deg: f32,
+    blur_px: f32,
+    feather: f32,
+    doc_w: f32,
+    doc_h: f32,
+) -> FilterParams {
+    let (nx, ny, nrx, nry) = normalize_tilt_iris_geom(cx, cy, radius_x, radius_y, doc_w, doc_h);
+    let blur = safe_clamp_f32(blur_px, 0.5, 100.0, 10.0);
+    let ang = safe_clamp_f32(angle_deg, -180.0, 180.0, 0.0);
+    let fth = safe_clamp_f32(feather, 0.05, 1.0, 0.5);
+    if mode == "irisBlur" {
+        FilterParams::IrisBlur {
+            pins: vec![IrisPin {
+                x: nx,
+                y: ny,
+                radius_x: nrx,
+                radius_y: nry,
+                angle: ang,
+                roundness: 0.0,
+                feather: (1.0 - fth).clamp(0.05, 0.95),
+                blur,
+            }],
+        }
+    } else {
+        let focus = (nry * (1.0 - fth * 0.5)).clamp(0.02, 0.95);
+        let transition = (nry * fth).clamp(0.04, 0.95);
+        FilterParams::TiltShift {
+            blur,
+            center_x: nx,
+            center_y: ny,
+            angle: ang,
+            focus,
+            transition,
+        }
+    }
+}
 
 pub(super) fn apply_frequency_separation_on_session(
     session: &mut Session,
@@ -35,27 +123,29 @@ pub(super) fn apply_frequency_separation_on_session(
     let mut orig = flat_rgba;
     orig.resize(n, [0.0f32; 4]);
 
-    let mut low = orig.clone();
-    let rad = radius_px.round().clamp(1.0, 40.0) as usize;
-    box_blur_rgba_f32(&mut low, doc_w, doc_h, rad);
-    box_blur_rgba_f32(&mut low, doc_w, doc_h, (rad / 2).max(1));
-
-    let mut low_u8 = vec![0u8; n * 4];
-    let mut high_u8 = vec![0u8; n * 4];
-    for i in 0..n {
-        for c in 0..3 {
-            low_u8[i * 4 + c] = (low[i][c].clamp(0.0, 1.0) * 255.0).round() as u8;
-            // Exact 8-bit Linear Light texture layer: 0.5 + (orig - low) * 0.5
-            let hval = (0.5 + (orig[i][c] - low[i][c]) * 0.5).clamp(0.0, 1.0);
-            high_u8[i * 4 + c] = (hval * 255.0).round() as u8;
-        }
-        let a_u8 = (orig[i][3].clamp(0.0, 1.0) * 255.0).round() as u8;
-        low_u8[i * 4 + 3] = a_u8;
-        high_u8[i * 4 + 3] = a_u8;
-    }
-
     let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
-    let low_surf = Surface::from_interleaved(fmt, rect, &low_u8);
+    let base_surf = rgba_f32_to_surface_par(&orig, doc_w, doc_h);
+    let rad = safe_clamp_f32(radius_px, 0.5, 40.0, 4.0);
+    let low_surf = photocraft_algo::apply(
+        &base_surf,
+        &FilterParams::GaussianBlur { radius: rad },
+        rect,
+        rect,
+        None,
+    );
+    let mut low = vec![[0.0f32; 4]; n];
+    low_surf.read_rgba_into(rect, &mut low);
+
+    let mut high_u8 = vec![0u8; n * 4];
+    high_u8.par_chunks_mut(4).enumerate().for_each(|(i, dst)| {
+        let op = orig[i];
+        let lp = low[i];
+        for c in 0..3 {
+            let hval = (0.5 + (op[c] - lp[c]) * 0.5).clamp(0.0, 1.0);
+            dst[c] = (hval * 255.0).round() as u8;
+        }
+        dst[3] = (op[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+    });
     let high_surf = Surface::from_interleaved(fmt, rect, &high_u8);
 
     if commit_layers {
@@ -910,17 +1000,28 @@ pub(super) fn apply_cast_shadow_on_session(
             .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
         let layer = doc.layer(aid)
             .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
-        let LayerContent::Raster(surf) = &layer.content else {
+        let w = doc.size.width.max(1) as usize;
+        let h = doc.size.height.max(1) as usize;
+        let area = Rect::new(0, 0, w as i32, h as i32);
+        let rgba = if layer.mask.is_some() || !matches!(layer.content, LayerContent::Raster(_)) {
+            if !matches!(layer.content, LayerContent::Raster(_)) && layer.mask.is_none() {
+                return Err(EngineError::CommandFailed {
+                    detail: "Zemin gölgesi piksel katmanlarında çalışır".into(),
+                });
+            }
+            let buf = photocraft_compose::render_layer_in(doc, layer, area);
+            let mut px = buf.px;
+            px.resize(w * h, [0.0f32; 4]);
+            px
+        } else if let LayerContent::Raster(surf) = &layer.content {
+            let mut px = vec![[0.0f32; 4]; w * h];
+            surf.read_rgba_into(area, &mut px);
+            px
+        } else {
             return Err(EngineError::CommandFailed {
                 detail: "Zemin gölgesi piksel katmanlarında çalışır".into(),
             });
         };
-        let w = doc.size.width.max(1) as usize;
-        let h = doc.size.height.max(1) as usize;
-        let area = Rect::new(0, 0, w as i32, h as i32);
-        let mut rgba = vec![[0.0f32; 4]; w * h];
-        surf.read_rgba_into(area, &mut rgba);
-        // Find lowest non-transparent row (foot baseline)
         let mut max_y = 0usize;
         for y in 0..h {
             for x in 0..w {
@@ -936,40 +1037,49 @@ pub(super) fn apply_cast_shadow_on_session(
     let len_scale = (length_pct / 100.0).clamp(0.10, 2.0);
     let skew_x = angle_deg.clamp(-70.0, 70.0).to_radians().tan();
     let op = opacity.clamp(0.02, 1.0);
-    let mut shadow = vec![[0.0f32; 4]; doc_w * doc_h];
-
-    for y in 0..doc_h {
-        let dy = (y as f32) - (base_y + offset_y_px);
-        if dy < 0.0 { continue; }
-        let src_yf = base_y - (dy / len_scale);
-        let sy = src_yf.round() as isize;
-        if sy < 0 || sy >= doc_h as isize { continue; }
-        let syu = sy as usize;
-        let shift_x = dy * skew_x;
-        let fade = (1.0 - (dy / ((doc_h as f32) * 0.85)).clamp(0.0, 0.65));
-        for x in 0..doc_w {
-            let sx = ((x as f32) - shift_x).round() as isize;
-            if sx < 0 || sx >= doc_w as isize { continue; }
-            let a = src_rgba[syu * doc_w + (sx as usize)][3] * op * fade;
-            if a > 0.001 {
-                shadow[y * doc_w + x] = [0.0, 0.0, 0.0, a.clamp(0.0, 1.0)];
+    let mut shadow_u8 = vec![0u8; doc_w * doc_h * 4];
+    shadow_u8
+        .par_chunks_mut(doc_w * 4)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let dy = (y as f32) - (base_y + offset_y_px);
+            if dy < 0.0 {
+                return;
             }
-        }
-    }
-    let rad = blur_px.round().clamp(0.0, 48.0) as usize;
-    if rad > 0 {
-        box_blur_rgba_f32(&mut shadow, doc_w, doc_h, rad);
-    }
+            let src_yf = base_y - (dy / len_scale);
+            let sy = src_yf.round() as isize;
+            if sy < 0 || sy >= doc_h as isize {
+                return;
+            }
+            let syu = sy as usize;
+            let shift_x = dy * skew_x;
+            let fade = 1.0 - (dy / ((doc_h as f32) * 0.85)).clamp(0.0, 0.65);
+            for x in 0..doc_w {
+                let sx = ((x as f32) - shift_x).round() as isize;
+                if sx < 0 || sx >= doc_w as isize {
+                    continue;
+                }
+                let a = src_rgba[syu * doc_w + (sx as usize)][3] * op * fade;
+                if a > 0.001 {
+                    row[x * 4 + 3] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
+                }
+            }
+        });
 
-    let mut u8_rgba = vec![0u8; doc_w * doc_h * 4];
-    for (i, p) in shadow.iter().enumerate() {
-        u8_rgba[i * 4] = 0;
-        u8_rgba[i * 4 + 1] = 0;
-        u8_rgba[i * 4 + 2] = 0;
-        u8_rgba[i * 4 + 3] = (p[3].clamp(0.0, 1.0) * 255.0).round() as u8;
-    }
     let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
-    let rgba8_surf = Surface::from_interleaved(PixelFormat::RGBA8, rect, &u8_rgba);
+    let raw_surf = Surface::from_interleaved(PixelFormat::RGBA8, rect, &shadow_u8);
+    let blur_rad = safe_clamp_f32(blur_px, 0.0, 48.0, 0.0);
+    let rgba8_surf = if blur_rad > 0.05 {
+        photocraft_algo::apply(
+            &raw_surf,
+            &FilterParams::GaussianBlur { radius: blur_rad },
+            rect,
+            rect,
+            None,
+        )
+    } else {
+        raw_surf
+    };
     let target_fmt = PixelFormat::new(fmt.mode, fmt.sample, true);
     let surf = if target_fmt == PixelFormat::RGBA8 {
         rgba8_surf
@@ -1005,18 +1115,27 @@ pub(super) fn apply_light_wrap_on_session(
             .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
         let layer = doc.layer(aid)
             .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
-        let LayerContent::Raster(surf) = &layer.content else {
+        if !matches!(layer.content, LayerContent::Raster(_)) {
             return Err(EngineError::CommandFailed {
                 detail: "Işık sarma piksel katmanlarında çalışır".into(),
             });
-        };
+        }
         let w = doc.size.width.max(1) as usize;
         let h = doc.size.height.max(1) as usize;
         let area = Rect::new(0, 0, w as i32, h as i32);
-        let mut fg = vec![[0.0f32; 4]; w * h];
-        surf.read_rgba_into(area, &mut fg);
+        let fg = if layer.mask.is_some() {
+            let buf = photocraft_compose::render_layer_in(doc, layer, area);
+            let mut px = buf.px;
+            px.resize(w * h, [0.0f32; 4]);
+            px
+        } else if let LayerContent::Raster(surf) = &layer.content {
+            let mut px = vec![[0.0f32; 4]; w * h];
+            surf.read_rgba_into(area, &mut px);
+            px
+        } else {
+            vec![[0.0f32; 4]; w * h]
+        };
 
-        // Build background-only document from layers strictly below active layer (recursive for groups)
         let mut bg_doc = (**doc).clone();
         let _ = hide_layer_and_above_recursive(&mut bg_doc.layers, aid);
         let bg = if !has_visible_content_recursive(&bg_doc.layers) {
@@ -1032,35 +1151,58 @@ pub(super) fn apply_light_wrap_on_session(
         (w, h, doc.pixel_format(), aid, fg, bg)
     };
 
-    let rad = radius_px.round().clamp(1.0, 48.0) as usize;
+    let rad = safe_clamp_f32(radius_px, 0.5, 48.0, 4.0);
     let strn = strength.clamp(0.0, 1.0);
-    let mut bg_blur = bg_rgba;
-    box_blur_rgba_f32(&mut bg_blur, doc_w, doc_h, rad);
+    let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
+    let n = doc_w * doc_h;
 
-    let mut alpha_blur: Vec<[f32; 4]> = fg_rgba.iter().map(|p| [0.0, 0.0, 0.0, p[3]]).collect();
-    box_blur_rgba_f32(&mut alpha_blur, doc_w, doc_h, rad);
+    let bg_surf = rgba_f32_to_surface_par(&bg_rgba, doc_w, doc_h);
+    let bg_blur_surf = photocraft_algo::apply(
+        &bg_surf,
+        &FilterParams::GaussianBlur { radius: rad },
+        rect,
+        rect,
+        None,
+    );
+    let mut bg_blur = vec![[0.0f32; 4]; n];
+    bg_blur_surf.read_rgba_into(rect, &mut bg_blur);
 
-    let mut out_u8 = vec![0u8; doc_w * doc_h * 4];
-    for i in 0..(doc_w * doc_h) {
+    let alpha_only: Vec<[f32; 4]> = fg_rgba.iter().map(|p| [0.0, 0.0, 0.0, p[3]]).collect();
+    let alpha_surf = rgba_f32_to_surface_par(&alpha_only, doc_w, doc_h);
+    let alpha_blur_surf = photocraft_algo::apply(
+        &alpha_surf,
+        &FilterParams::GaussianBlur { radius: rad },
+        rect,
+        rect,
+        None,
+    );
+    let mut alpha_blur = vec![[0.0f32; 4]; n];
+    alpha_blur_surf.read_rgba_into(rect, &mut alpha_blur);
+
+    let mut out_u8 = vec![0u8; n * 4];
+    out_u8.par_chunks_mut(4).enumerate().for_each(|(i, dst)| {
         let fg = fg_rgba[i];
         let a = fg[3];
         if a <= 0.001 {
-            continue;
+            return;
         }
-        // Inward edge weight: high near transparent boundary, 0 deep inside subject
         let edge = (1.0 - alpha_blur[i][3]).clamp(0.0, 1.0) * strn;
         let bgc = bg_blur[i];
-        // Screen-blend light wrap into foreground RGB
         let r = fg[0] + edge * (1.0 - fg[0]) * bgc[0];
         let g = fg[1] + edge * (1.0 - fg[1]) * bgc[1];
         let b = fg[2] + edge * (1.0 - fg[2]) * bgc[2];
-        out_u8[i * 4] = (r.clamp(0.0, 1.0) * 255.0).round() as u8;
-        out_u8[i * 4 + 1] = (g.clamp(0.0, 1.0) * 255.0).round() as u8;
-        out_u8[i * 4 + 2] = (b.clamp(0.0, 1.0) * 255.0).round() as u8;
-        out_u8[i * 4 + 3] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
-    }
-    let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
-    let new_surf = Surface::from_interleaved(fmt, rect, &out_u8);
+        dst[0] = (r.clamp(0.0, 1.0) * 255.0).round() as u8;
+        dst[1] = (g.clamp(0.0, 1.0) * 255.0).round() as u8;
+        dst[2] = (b.clamp(0.0, 1.0) * 255.0).round() as u8;
+        dst[3] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
+    });
+    let rgba8_surf = Surface::from_interleaved(PixelFormat::RGBA8, rect, &out_u8);
+    let target_fmt = PixelFormat::new(fmt.mode, fmt.sample, true);
+    let new_surf = if target_fmt == PixelFormat::RGBA8 {
+        rgba8_surf
+    } else {
+        rgba8_surf.convert(target_fmt)
+    };
     session
         .edit(label, |doc, _| {
             if let Some(layer) = doc.layer_mut(active_id) {
@@ -1099,7 +1241,7 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         guard.live_stroke = None;
         guard.live_dab = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let all_layers = guard.effect_target_all_layers;
         apply_photo_mirror_on_session(
             &mut guard.session,
@@ -1117,7 +1259,7 @@ impl KastamonuEngine {
         let r = safe_clamp_f32(radius, 0.0, 80.0, 0.0);
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         if r >= 0.1 {
@@ -1234,7 +1376,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         let params = build_cinema_look_params(&preset, intensity, vignette, grain);
@@ -1273,7 +1415,7 @@ impl KastamonuEngine {
     pub fn apply_motion_blur(&self, angle: f32, distance: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         execute_filter_cmd_with_target(
@@ -1321,7 +1463,7 @@ impl KastamonuEngine {
     pub fn apply_radial_blur(&self, amount: f32, method: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         let m = if method == "spin" { "spin" } else { "zoom" };
@@ -1347,7 +1489,7 @@ impl KastamonuEngine {
         let r = safe_clamp_f32(radius, 2.0, 60.0, 2.0);
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.live_liquify = None;
         guard.dismiss_compare();
         let target_id = {
@@ -1551,7 +1693,7 @@ impl KastamonuEngine {
     pub fn apply_gallery_filter(&self, kind: String, amount: f32, detail: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let Some((cmd, params)) = build_gallery_filter_cmd(&kind, amount, detail, 1.0) else {
             guard.mark_full_dirty();
@@ -1670,7 +1812,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let Some((cmd, params)) = build_light_distort_cmd(&kind, amount, detail, param_x, param_y, &variant, 1.0) else {
             guard.mark_full_dirty();
@@ -1754,7 +1896,7 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("filter.vanishingPoint", params)
@@ -1773,64 +1915,78 @@ impl KastamonuEngine {
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_heavy_locked(&mut guard)?;
-        let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
-        if let Some(proxy) = guard.proxy_preview.as_mut() {
+        let (scale, doc_w, doc_h, orig_clone) = {
+            let Some(proxy) = guard.proxy_preview.as_mut() else {
+                return Ok(());
+            };
             if proxy.tilt_base_rgba.is_none() {
                 proxy.tilt_base_rgba = Some(extract_proxy_target_rgba(proxy, active_id, all_layers));
             }
-            let (doc_w, doc_h, ref orig) = *proxy.tilt_base_rgba.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() })?;
-            let rad = safe_clamp_f32((radius_px * scale).round(), 1.0, 32.0, 1.0) as usize;
-            let need_blur = match &proxy.fs_blur_cache {
-                Some((cr, _)) => *cr != rad,
-                None => true,
-            };
-            if need_blur {
-                let mut low = orig.clone();
-                box_blur_rgba_f32(&mut low, doc_w, doc_h, rad);
-                box_blur_rgba_f32(&mut low, doc_w, doc_h, (rad / 2).max(1));
-                proxy.fs_blur_cache = Some((rad, low));
+            let (w, h, ref orig) = *proxy.tilt_base_rgba.as_ref().ok_or_else(|| {
+                EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() }
+            })?;
+            (proxy.scale, w, h, orig.clone())
+        };
+
+        let eff_rad = safe_clamp_f32(radius_px * scale, 0.5, 32.0, 1.0);
+        let rad_tenths = (eff_rad * 10.0).round() as u32;
+        let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
+        let need_blur = match &guard.fs_blur_cache {
+            Some((cr, _)) => *cr != rad_tenths,
+            None => true,
+        };
+        if need_blur {
+            let base_surf = rgba_f32_to_surface_par(&orig_clone, doc_w, doc_h);
+            let low_surf = photocraft_algo::apply(
+                &base_surf,
+                &FilterParams::GaussianBlur { radius: eff_rad },
+                rect,
+                rect,
+                None,
+            );
+            guard.fs_blur_cache = Some((rad_tenths, low_surf));
+        }
+
+        let n = doc_w * doc_h;
+        let mut low = vec![[0.0f32; 4]; n];
+        if let Some((_, ref low_surf)) = guard.fs_blur_cache {
+            low_surf.read_rgba_into(rect, &mut low);
+        }
+
+        let mut out_u8 = vec![0u8; n * 4];
+        match preview_mode.as_str() {
+            "low" => {
+                out_u8.par_chunks_mut(4).enumerate().for_each(|(i, dst)| {
+                    dst[0] = (safe_clamp_f32(low[i][0], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                    dst[1] = (safe_clamp_f32(low[i][1], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                    dst[2] = (safe_clamp_f32(low[i][2], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                    dst[3] = (safe_clamp_f32(orig_clone[i][3], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                });
             }
-            let (_, ref low) = *proxy.fs_blur_cache.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() })?;
-            let n = doc_w * doc_h;
-            let mut out_u8 = vec![0u8; n * 4];
-            match preview_mode.as_str() {
-                "low" => {
-                    for i in 0..n {
-                        let o = i * 4;
-                        out_u8[o]     = (safe_clamp_f32(low[i][0], 0.0, 1.0, 0.0) * 255.0).round() as u8;
-                        out_u8[o + 1] = (safe_clamp_f32(low[i][1], 0.0, 1.0, 0.0) * 255.0).round() as u8;
-                        out_u8[o + 2] = (safe_clamp_f32(low[i][2], 0.0, 1.0, 0.0) * 255.0).round() as u8;
-                        out_u8[o + 3] = (safe_clamp_f32(orig[i][3], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+            "high" => {
+                out_u8.par_chunks_mut(4).enumerate().for_each(|(i, dst)| {
+                    for c in 0..3 {
+                        let hval = safe_clamp_f32(0.5 + (orig_clone[i][c] - low[i][c]) * 0.5, 0.0, 1.0, 0.0);
+                        dst[c] = (hval * 255.0).round() as u8;
                     }
-                }
-                "high" => {
-                    for i in 0..n {
-                        let o = i * 4;
-                        for c in 0..3 {
-                            let hval = safe_clamp_f32(0.5 + (orig[i][c] - low[i][c]) * 0.5, 0.0, 1.0, 0.0);
-                            out_u8[o + c] = (hval * 255.0).round() as u8;
-                        }
-                        out_u8[o + 3] = (safe_clamp_f32(orig[i][3], 0.0, 1.0, 0.0) * 255.0).round() as u8;
-                    }
-                }
-                _ => {
-                    // Real low + high LinearLight reconstruction (with subtle high-pass detail visibility)
-                    for i in 0..n {
-                        let o = i * 4;
-                        for c in 0..3 {
-                            let lval = safe_clamp_f32(low[i][c], 0.0, 1.0, 0.0);
-                            let hval = safe_clamp_f32(0.5 + (orig[i][c] - lval) * 0.5, 0.0, 1.0, 0.0);
-                            // LinearLight(low, high) = low + 2 * high - 1
-                            let combined = safe_clamp_f32(lval + 2.0 * hval - 1.0, 0.0, 1.0, 0.0);
-                            out_u8[o + c] = (combined * 255.0).round() as u8;
-                        }
-                        out_u8[o + 3] = (safe_clamp_f32(orig[i][3], 0.0, 1.0, 0.0) * 255.0).round() as u8;
-                    }
-                }
+                    dst[3] = (safe_clamp_f32(orig_clone[i][3], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                });
             }
-            let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
-            let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
-            let surf = Surface::from_interleaved(fmt, rect, &out_u8);
+            _ => {
+                out_u8.par_chunks_mut(4).enumerate().for_each(|(i, dst)| {
+                    for c in 0..3 {
+                        let lval = safe_clamp_f32(low[i][c], 0.0, 1.0, 0.0);
+                        let hval = safe_clamp_f32(0.5 + (orig_clone[i][c] - lval) * 0.5, 0.0, 1.0, 0.0);
+                        let combined = safe_clamp_f32(lval + 2.0 * hval - 1.0, 0.0, 1.0, 0.0);
+                        dst[c] = (combined * 255.0).round() as u8;
+                    }
+                    dst[3] = (safe_clamp_f32(orig_clone[i][3], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                });
+            }
+        }
+        let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+        let surf = Surface::from_interleaved(fmt, rect, &out_u8);
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
             write_proxy_target_surface(proxy, active_id, all_layers, surf, "FS Preview");
         }
         guard.mark_full_dirty();
@@ -1843,7 +1999,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         apply_frequency_separation_on_session(
             &mut guard.session,
             radius_px,
@@ -1870,69 +2026,43 @@ impl KastamonuEngine {
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
-        // Fast 384px interactive proxy + cached separable blur for 60 FPS handle & slider response
         ensure_proxy_preview_heavy_locked(&mut guard)?;
-        let scale = guard.proxy_preview.as_ref().map(|p| p.scale).unwrap_or(1.0);
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             if proxy.tilt_base_rgba.is_none() {
                 proxy.tilt_base_rgba = Some(extract_proxy_target_rgba(proxy, active_id, all_layers));
             }
-            let (w, h, ref sharp) = *proxy.tilt_base_rgba.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() })?;
-            let rad = ((blur_px * scale).round() as usize).clamp(1, 32);
-            let need_reblur = match &proxy.tilt_blur_cache {
-                Some((cached_rad, _)) => *cached_rad != rad,
-                None => true,
-            };
-            if need_reblur {
-                let mut blurred = sharp.clone();
-                box_blur_rgba_f32(&mut blurred, w, h, rad);
-                box_blur_rgba_f32(&mut blurred, w, h, (rad / 2).max(1));
-                proxy.tilt_blur_cache = Some((rad, blurred));
-            }
-            let (_, ref blurred) = *proxy.tilt_blur_cache.as_ref().ok_or_else(|| EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() })?;
-
-            let scx = cx * scale;
-            let scy = cy * scale;
-            let rx = (radius_x * scale).max(6.0);
-            let ry = (radius_y * scale).max(6.0);
-            let fth = safe_clamp_f32(feather, 0.05, 1.0, 1.0);
-            let inner = safe_clamp_f32(1.0 - fth, 0.0, 0.96, 0.0);
-            let inv_band = 1.0 / (1.0 - inner).max(0.04);
-            let ang = angle_deg.to_radians();
-            let cos_a = ang.cos();
-            let sin_a = ang.sin();
-            let is_iris = mode == "irisBlur";
-
-            let mut out_u8 = vec![0u8; w * h * 4];
-            for y in 0..h {
-                let dy = y as f32 + 0.5 - scy;
-                let row = y * w;
-                for x in 0..w {
-                    let dx = x as f32 + 0.5 - scx;
-                    let d = if is_iris {
-                        let lx = (dx * cos_a + dy * sin_a) / rx;
-                        let ly = (-dx * sin_a + dy * cos_a) / ry;
-                        (lx * lx + ly * ly).sqrt()
-                    } else {
-                        let perp = (-dx * sin_a + dy * cos_a).abs();
-                        perp / ry
-                    };
-                    let t = smoothstep01((d - inner) * inv_band);
-                    let idx = row + x;
-                    let sp = sharp[idx];
-                    let bp = blurred[idx];
-                    let inv_t = 1.0 - t;
-                    let o = idx * 4;
-                    out_u8[o]     = (safe_clamp_f32(sp[0] * inv_t + bp[0] * t, 0.0, 1.0, 0.0) * 255.0).round() as u8;
-                    out_u8[o + 1] = (safe_clamp_f32(sp[1] * inv_t + bp[1] * t, 0.0, 1.0, 0.0) * 255.0).round() as u8;
-                    out_u8[o + 2] = (safe_clamp_f32(sp[2] * inv_t + bp[2] * t, 0.0, 1.0, 0.0) * 255.0).round() as u8;
-                    out_u8[o + 3] = (safe_clamp_f32(sp[3] * inv_t + bp[3] * t, 0.0, 1.0, 0.0) * 255.0).round() as u8;
-                }
-            }
-            let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+            let (w, h, ref sharp) = *proxy.tilt_base_rgba.as_ref().ok_or_else(|| {
+                EngineError::CommandFailed { detail: "Önizleme önbelleği hazır değil".into() }
+            })?;
+            let real_w = proxy.real_size.0.max(1) as f32;
+            let real_h = proxy.real_size.1.max(1) as f32;
+            let params = build_tilt_iris_filter_params(
+                &mode,
+                cx,
+                cy,
+                radius_x,
+                radius_y,
+                angle_deg,
+                blur_px * proxy.scale,
+                feather,
+                real_w,
+                real_h,
+            );
             let rect = Rect::new(0, 0, w as i32, h as i32);
-            let surf = Surface::from_interleaved(fmt, rect, &out_u8);
-            write_proxy_target_surface(proxy, active_id, all_layers, surf, "DOF Preview");
+            let base_surf = rgba_f32_to_surface_par(sharp, w, h);
+            let sel_surf = proxy
+                .base_doc
+                .selection
+                .as_ref()
+                .map(|s| s.surface.clone());
+            let out_surf = photocraft_algo::apply(
+                &base_surf,
+                &params,
+                rect,
+                rect,
+                sel_surf.as_ref(),
+            );
+            write_proxy_target_surface(proxy, active_id, all_layers, out_surf, "DOF Preview");
         }
         guard.mark_full_dirty();
         Ok(())
@@ -1952,18 +2082,74 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
-        guard.proxy_preview = None;
-        let cmd = if mode == "irisBlur" { "filter.blurGallery.irisBlur" } else { "filter.blurGallery.tiltShift" };
-        let params = json!({
-            "x": f64::from(safe_clamp_f32(cx, 0.0, 1.0, 0.5)),
-            "y": f64::from(safe_clamp_f32(cy, 0.0, 1.0, 0.5)),
-            "radiusX": f64::from(safe_clamp_f32(radius_x, 0.05, 1.0, 0.3)),
-            "radiusY": f64::from(safe_clamp_f32(radius_y, 0.05, 1.0, 0.3)),
-            "angle": f64::from(safe_clamp_f32(angle_deg, -180.0, 180.0, 0.0)),
-            "blur": safe_clamp_f64(f64::from(blur_px), 1.0, 100.0, 1.0),
-            "feather": f64::from(safe_clamp_f32(feather, 0.05, 1.0, 0.05))
-        });
-        execute_filter_cmd_with_target(&mut guard.session, all_layers, cmd, params, Some("Alan Derinliği"))?;
+        guard.clear_proxy_preview();
+
+        let (doc_w, doc_h, fmt, target_id, base_surf, sel_surf) = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let doc = ds.doc();
+            let w = doc.size.width.max(1);
+            let h = doc.size.height.max(1);
+            let bounds = Rect::new(0, 0, w as i32, h as i32);
+            let aid = ds.active_layer().or_else(|| doc.layers.last().map(|l| l.id))
+                .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
+            let surf = if all_layers {
+                flatten_to_surface(doc)
+            } else {
+                let layer = doc.layer(aid)
+                    .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
+                match &layer.content {
+                    LayerContent::Raster(s) => s.clone(),
+                    _ => {
+                        let buf = photocraft_compose::render_layer_in(doc, layer, bounds);
+                        buffer_to_rgba8_surface(&buf)
+                    }
+                }
+            };
+            let sel = doc.selection.as_ref().map(|s| s.surface.clone());
+            (w, h, doc.pixel_format(), aid, surf, sel)
+        };
+
+        let bounds = Rect::new(0, 0, doc_w as i32, doc_h as i32);
+        let params = build_tilt_iris_filter_params(
+            &mode,
+            cx,
+            cy,
+            radius_x,
+            radius_y,
+            angle_deg,
+            blur_px,
+            feather,
+            doc_w as f32,
+            doc_h as f32,
+        );
+        let out_raw = photocraft_algo::apply(
+            &base_surf,
+            &params,
+            bounds,
+            bounds,
+            sel_surf.as_ref(),
+        );
+        let target_fmt = PixelFormat::new(fmt.mode, fmt.sample, true);
+        let out_surf = if out_raw.format() == target_fmt {
+            out_raw
+        } else {
+            out_raw.convert(target_fmt)
+        };
+
+        guard
+            .session
+            .edit("Alan Derinliği", |doc, active| {
+                if all_layers {
+                    let layer = Layer::new("Alan Derinliği", LayerContent::Raster(out_surf.clone()));
+                    let id = layer.id;
+                    doc.layers.push(layer);
+                    *active = Some(id);
+                } else if let Some(layer) = doc.layer_mut(target_id) {
+                    layer.content = LayerContent::Raster(out_surf.clone());
+                }
+                Ok(())
+            })
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
     }
@@ -2020,7 +2206,7 @@ impl KastamonuEngine {
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         execute_filter_cmd_with_target(
             &mut guard.session,
             all_layers,
@@ -2087,7 +2273,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         if style != "none" {
             guard.session.execute(
                 "edit.transform.warp",
@@ -2208,7 +2394,7 @@ impl KastamonuEngine {
 
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let (_roi, retouch_surf) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             compute_face_portrait_surface_parallel(
@@ -2267,7 +2453,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         apply_cast_shadow_on_session(&mut guard.session, angle_deg, length_pct, blur_px, opacity, offset_y_px, "Zemin Gölgesi")?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
@@ -2291,7 +2477,7 @@ impl KastamonuEngine {
     pub fn apply_light_wrap_pro(&self, radius_px: f32, strength: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         apply_light_wrap_on_session(&mut guard.session, radius_px, strength, "Işık Sarma")?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)

@@ -803,7 +803,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.live_text_bounds_doc = None;
         guard.live_text_preview_thumb = None;
         guard.live_text_proxy_layer_id = None;
@@ -940,7 +940,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
 
         let before_past = history_past_len(&guard.session);
         let (aid, doc_w, doc_h, text_bounds) = {
@@ -1259,7 +1259,7 @@ impl KastamonuEngine {
     pub fn convert_text_shape_pro(&self, to_paragraph: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let cmd = if to_paragraph {
             "type.convertToParagraphText"
         } else {
@@ -1280,7 +1280,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         let aid = guard
             .session
@@ -1668,7 +1668,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.live_text_bounds_doc = None;
         guard.live_text_preview_thumb = None;
         guard.live_text_proxy_layer_id = None;
@@ -1746,7 +1746,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("type.rasterize", json!({}))
@@ -1833,7 +1833,7 @@ impl KastamonuEngine {
         let amt = safe_clamp_f32(amount, 0.0, 250.0, 0.0);
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         if amt >= 1.0 {
@@ -1929,7 +1929,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let before_past = history_past_len(&guard.session);
         let params = build_shape_params(
@@ -2093,7 +2093,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         let cmd = match feature.as_str() {
             "standardLigatures" => "type.openType.standardLigatures",
@@ -2140,7 +2140,7 @@ impl KastamonuEngine {
     pub fn set_text_numerals_pro(&self, style: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         let cmd = match style.as_str() {
             "default" => "type.openType.numerals.default",
@@ -2195,7 +2195,7 @@ impl KastamonuEngine {
     pub fn apply_text_style_pro(&self, paragraph: bool, style_id: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         let cmd = if paragraph { "type.paragraphStyle.apply" } else { "type.characterStyle.apply" };
         guard
@@ -2223,7 +2223,7 @@ impl KastamonuEngine {
     pub fn save_or_load_default_type_styles_pro(&self, save: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         let cmd = if save { "type.saveDefaultTypeStyles" } else { "type.loadDefaultTypeStyles" };
         guard
@@ -2265,7 +2265,7 @@ impl KastamonuEngine {
     pub fn replace_all_missing_fonts_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         guard
             .session
@@ -2279,7 +2279,7 @@ impl KastamonuEngine {
     pub fn update_all_text_layers_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         guard
             .session
@@ -2308,7 +2308,7 @@ impl KastamonuEngine {
         }
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let cmd = match action.as_str() {
             "attachToPath" => "type.attachToPath",
             "detachFromPath" => "type.detachFromPath",
@@ -2349,7 +2349,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         let aid = guard
             .session
@@ -2381,7 +2381,7 @@ impl KastamonuEngine {
     pub fn fill_text_in_path_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         let (has_work_path, shape_id_opt) = guard
             .session
@@ -2431,7 +2431,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         let (aid, doc_w, doc_h) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -2750,7 +2750,7 @@ impl KastamonuEngine {
         }
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         match action.as_str() {
             "select" => {
                 let poly: Vec<Value> = pts.iter().map(|p| json!([p[0], p[1]])).collect();
@@ -2809,7 +2809,7 @@ impl KastamonuEngine {
         };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         // Collect target shape layer IDs: either caller-specified or top 2 visible shape layers
         let targets: Vec<LayerId> = if layer_ids.len() >= 2 {
             layer_ids.into_iter().map(LayerId).collect()
@@ -2899,7 +2899,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let (dw, dh) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             (ds.doc().size.width.max(1) as f64, ds.doc().size.height.max(1) as f64)
@@ -2923,7 +2923,7 @@ impl KastamonuEngine {
     pub fn delete_vector_mask_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.vectorMask.delete", json!({}))
@@ -2935,7 +2935,7 @@ impl KastamonuEngine {
     pub fn rasterize_vector_mask_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.rasterize.vectorMask", json!({}))
@@ -3055,7 +3055,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         let mut params = serde_json::Map::new();
         params.insert("preset".into(), json!(nm));
@@ -3159,7 +3159,7 @@ impl KastamonuEngine {
     pub fn set_warp_grid_size_pro(&self, size: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("edit.transform.warpGrid", json!({ "size": size.clamp(1, 16) }))
@@ -3182,7 +3182,7 @@ impl KastamonuEngine {
         };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute(cmd, json!({}))
@@ -3208,7 +3208,7 @@ impl KastamonuEngine {
         };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute(cmd, params)
@@ -3224,7 +3224,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute(
@@ -3252,7 +3252,7 @@ impl KastamonuEngine {
     pub fn selection_to_work_path_pro(&self, tolerance_px: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute(
@@ -3267,7 +3267,7 @@ impl KastamonuEngine {
     pub fn selection_to_shape_layer_pro(&self, tolerance_px: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute(

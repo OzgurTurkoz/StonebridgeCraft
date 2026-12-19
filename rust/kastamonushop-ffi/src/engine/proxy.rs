@@ -40,9 +40,7 @@ pub(super) fn sync_layer_props_to_active_previews_locked(guard: &mut EngineCore,
             bl.locks = locks.clone();
         }
         proxy.tilt_base_rgba = None;
-        proxy.tilt_blur_cache = None;
         proxy.clarity_blur_cache = None;
-        proxy.fs_blur_cache = None;
         proxy.mesh_warp_base_cache = None;
 
         let updated_in_place = proxy
@@ -74,6 +72,9 @@ pub(super) fn sync_layer_props_to_active_previews_locked(guard: &mut EngineCore,
             }
             proxy.session = ps;
         }
+        guard.cached_puppet = None;
+        guard.cached_wide_angle = None;
+        guard.fs_blur_cache = None;
     }
 
     if guard.live_liquify.is_some() {
@@ -285,7 +286,7 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
         if cur_max == target_max || (cur_max <= target_max && cur_max + 2 >= target_max) {
             return Ok(());
         }
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
     }
     if let Some(ref cache) = guard.cached_proxy_base {
         if cache.render_generation == guard.render_generation
@@ -303,16 +304,18 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
             if active_id.is_some() {
                 ps.set_active_layer(active_id);
             }
+            guard.cached_puppet = None;
+            guard.cached_wide_angle = None;
+            guard.fs_blur_cache = None;
             guard.proxy_preview = Some(ProxyPreviewSession {
+                base_generation: guard.render_generation,
                 base_doc,
                 session: ps,
                 scale,
                 real_size: (real_w, real_h),
                 selection_only: false,
                 tilt_base_rgba: None,
-                tilt_blur_cache: None,
                 clarity_blur_cache: None,
-                fs_blur_cache: None,
                 mesh_warp_base_cache: None,
             });
             return Ok(());
@@ -329,17 +332,19 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
         scale,
         base_doc: Arc::clone(&base_doc),
     });
+    guard.cached_puppet = None;
+    guard.cached_wide_angle = None;
+    guard.fs_blur_cache = None;
     guard.proxy_preview = Some(ProxyPreviewSession {
+        base_generation: guard.render_generation,
         base_doc,
         session: ps,
         scale,
         real_size: (real_w, real_h),
         selection_only: false,
         tilt_base_rgba: None,
-        tilt_blur_cache: None,
         clarity_blur_cache: None,
-        fs_blur_cache: None,
-                mesh_warp_base_cache: None,
+        mesh_warp_base_cache: None,
     });
     Ok(())
 }
@@ -774,17 +779,19 @@ impl KastamonuEngine {
             .active()
             .map(|ds| Arc::clone(ds.doc()))
             .ok_or(EngineError::NoActiveDocument)?;
+        guard.cached_puppet = None;
+        guard.cached_wide_angle = None;
+        guard.fs_blur_cache = None;
         guard.proxy_preview = Some(ProxyPreviewSession {
+            base_generation: guard.render_generation,
             base_doc,
             session: ps,
             scale,
             real_size: (real_w, real_h),
-        selection_only: false,
+            selection_only: false,
             tilt_base_rgba: None,
-            tilt_blur_cache: None,
             clarity_blur_cache: None,
-            fs_blur_cache: None,
-                mesh_warp_base_cache: None,
+            mesh_warp_base_cache: None,
         });
         guard.mark_full_dirty();
         Ok(())
@@ -842,7 +849,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         let params = json!({
@@ -1200,7 +1207,7 @@ impl KastamonuEngine {
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         execute_filter_cmd_with_target(&mut guard.session, all_layers, "filter.cameraRaw", params, Some("Camera Raw"))?;
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
@@ -1210,7 +1217,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.effect_target_all_layers = all_layers;
         if guard.proxy_preview.is_some() {
-            guard.proxy_preview = None;
+            guard.clear_proxy_preview();
             guard.mark_full_dirty();
         }
         Ok(all_layers)

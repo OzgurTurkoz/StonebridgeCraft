@@ -35,7 +35,7 @@ use photocraft_engine::Session;
 use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::json;
-use self::types::{ActiveLiquifySession, ActiveLiveClone, ActiveLiveDab, ActiveLiveMixer, ActiveLivePaintEraser, ActiveLiveStroke, LiveAdjustmentSession, LiveFilterSession, ProxyPreviewSession, RadialSymmetryConfig};
+use self::types::{ActiveLiquifySession, ActiveLiveClone, ActiveLiveDab, ActiveLiveMixer, ActiveLivePaintEraser, ActiveLiveStroke, CachedPuppetState, CachedWideAngleState, LiveAdjustmentSession, LiveFilterSession, ProxyPreviewSession, RadialSymmetryConfig};
 use self::helpers::unlock_initial_background_layer;
 use self::proxy::CachedProxyBase;
 
@@ -54,6 +54,9 @@ pub(crate) struct EngineCore {
     pub(super) live_adjustment: Option<LiveAdjustmentSession>,
     pub(super) live_filter: Option<LiveFilterSession>,
     pub(super) proxy_preview: Option<ProxyPreviewSession>,
+    pub(crate) cached_puppet: Option<CachedPuppetState>,
+    pub(crate) cached_wide_angle: Option<CachedWideAngleState>,
+    pub(crate) fs_blur_cache: Option<(u32, Surface)>,
     pub(super) cached_proxy_base: Option<CachedProxyBase>,
     pub proxy_max_dim: u32,
     pub copied_effects: Option<photocraft_doc::Effects>,
@@ -121,6 +124,9 @@ impl EngineCore {
             live_adjustment: None,
             live_filter: None,
             proxy_preview: None,
+            cached_puppet: None,
+            cached_wide_angle: None,
+            fs_blur_cache: None,
             cached_proxy_base: None,
             proxy_max_dim: 768,
             copied_effects: None,
@@ -153,6 +159,9 @@ impl EngineCore {
         }
         if let Some(active_mixer) = &self.live_mixer {
             return Some(Arc::clone(&active_mixer.live.doc));
+        }
+        if let Some(active_eraser) = &self.live_paint_eraser {
+            return Some(Arc::clone(&active_eraser.live.doc));
         }
         self.session.active().map(|ds| Arc::clone(ds.doc()))
     }
@@ -245,6 +254,13 @@ impl EngineCore {
         self.original_snapshot = self.session.active().map(|ds| Arc::clone(ds.doc()));
         self.compare_original = false;
         self.selection_generation = self.selection_generation.wrapping_add(1);
+    }
+
+    pub(crate) fn clear_proxy_preview(&mut self) {
+        self.proxy_preview = None;
+        self.cached_puppet = None;
+        self.cached_wide_angle = None;
+        self.fs_blur_cache = None;
     }
 
     pub fn dismiss_compare(&mut self) {

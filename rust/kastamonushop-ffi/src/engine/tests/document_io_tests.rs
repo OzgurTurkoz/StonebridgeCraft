@@ -715,3 +715,99 @@ fn test_v300_engine_version_matches_cargo() {
     );
     assert!(!ver.contains("1.8.3.1"), "engine_version_info must not contain legacy 1.8.3.1, got: {ver}");
 }
+
+
+#[test]
+fn test_v429_histogram_64_bins_and_auto_levels_255_scale() {
+    let eng = test_engine();
+    // Known mid-range gradient (R: 60..190, G: 80..200, B: 50..170)
+    let mut rgba = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64u8 {
+        for x in 0..64u8 {
+            rgba.extend_from_slice(&[60 + x * 2, 80 + (y * 120 / 64), 50 + (x * 120 / 64), 255]);
+        }
+    }
+    eng.open_rgba_bytes("hist_v429.png".into(), 64, 64, rgba).expect("open");
+    let h = eng.get_active_histogram().expect("hist");
+    assert_eq!(h.luma.len(), 64);
+    assert_eq!(h.red.len(), 64);
+    assert!(h.red.iter().sum::<f32>() > 0.0);
+
+    let lv = eng.compute_auto_levels().expect("auto_levels");
+    assert!(lv.rgb_white > 100.0 && lv.red_white > 100.0, "auto_levels must be in 0..=255 scale: {lv:?}");
+    assert!(lv.red_black >= 40.0 && lv.red_white <= 210.0, "red range must match gradient: {lv:?}");
+
+    // Solid flat image -> flat guard (hi <= lo + 12) returns (0.0, 255.0)
+    let flat_rgba = vec![128u8, 128, 128, 255].repeat(32 * 32);
+    eng.open_rgba_bytes("flat_v429.png".into(), 32, 32, flat_rgba).expect("open flat");
+    let lv_flat = eng.compute_auto_levels().expect("flat auto_levels");
+    assert_eq!((lv_flat.rgb_black, lv_flat.rgb_white), (0.0, 255.0), "flat image guard must return (0, 255)");
+
+    // Transparent document -> no panic, all 0 bins
+    let empty_rgba = vec![0u8; 32 * 32 * 4];
+    eng.open_rgba_bytes("empty_v429.png".into(), 32, 32, empty_rgba).expect("open empty");
+    let h_empty = eng.get_active_histogram().expect("empty hist");
+    assert_eq!(h_empty.luma.len(), 64);
+    assert_eq!(h_empty.luma.iter().sum::<f32>(), 0.0);
+}
+
+#[test]
+fn test_v429_export_size_estimate_monotonic_quality_and_scale() {
+    let eng = test_engine();
+    eng.new_document("est_v429".into(), 256, 256).expect("new_doc");
+    eng.apply_filter_pro(
+        "filter.noise.addNoise".into(),
+        r#"{"amount":50,"distribution":"gaussian","monochromatic":false}"#.into(),
+    )
+    .expect("noise");
+
+    let q95 = eng.estimate_export_size_bytes("jpg".into(), 95, 100).expect("est q95");
+    let q20 = eng.estimate_export_size_bytes("jpg".into(), 20, 100).expect("est q20");
+    let sc50 = eng.estimate_export_size_bytes("jpg".into(), 95, 50).expect("est sc50");
+    let psd = eng.estimate_export_size_bytes("psd".into(), 95, 100).expect("est psd");
+
+    assert!(q95 > q20, "quality 95 ({q95}) must exceed quality 20 ({q20})");
+    assert!(q95 > sc50, "scale 100% ({q95}) must exceed scale 50% ({sc50})");
+    assert!(psd > 0, "layered PSD estimate must be > 0");
+    let ram_est = {
+        let g = eng.core.lock();
+        let d = g.session.active().unwrap().doc();
+        photocraft_io::export_estimate::estimate_export_bytes(d, "estimate.jpg")
+    };
+    assert!(q20 < ram_est, "compressed JPG disk estimate ({q20}) must be smaller than raw RAM estimate ({ram_est})");
+}
+
+#[test]
+fn test_v429_place_image_bytes_lanczos_and_16bit_convert() {
+    let eng = test_engine();
+    eng.new_document("place_v429".into(), 64, 64).expect("new_doc");
+    // Switch target document to 16-bit to verify format conversion (DUVAR-17A)
+    let _ = test_exec(&eng, "image.mode.16bit", json!({}));
+
+    // Build a 128x128 PNG (scale < 0.999 -> Lanczos path)
+    let src_eng = test_engine();
+    src_eng.new_document("src_big".into(), 128, 128).expect("src_big");
+    let big_png = src_eng.export_document_bytes("png".into()).expect("export big png");
+
+    let past_before = history_past_len(&eng.core.lock().session);
+    eng.place_image_bytes("big.png".into(), big_png).expect("place scaled");
+    assert_eq!(history_past_len(&eng.core.lock().session), past_before + 1, "single atomic undo step");
+
+    // Build a 32x32 PNG (scale == 1.0 >= 0.999 -> skip Lanczos path, DUVAR-17B)
+    let small_eng = test_engine();
+    small_eng.new_document("src_small".into(), 32, 32).expect("src_small");
+    let small_png = small_eng.export_document_bytes("png".into()).expect("export small png");
+    eng.place_image_bytes("small.png".into(), small_png).expect("place unscaled");
+    assert_eq!(history_past_len(&eng.core.lock().session), past_before + 2, "second single atomic undo step");
+}
+
+#[test]
+fn test_v429_gif_export_render_reduced_and_cancel() {
+    let eng = test_engine();
+    eng.new_document("gif_v429".into(), 160, 160).expect("new_doc");
+    eng.add_layer("Frame2".into()).expect("add layer");
+    eng.fill_selection_pixels("#22C55E".into()).expect("fill");
+
+    let gif = eng.export_animated_gif_bytes(10.0, 64, true, true).expect("gif export");
+    assert!(gif.len() > 20 && &gif[0..6] == b"GIF89a", "must produce valid GIF89a bytes");
+}

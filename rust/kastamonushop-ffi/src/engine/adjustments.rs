@@ -7,7 +7,7 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{AutoLevelsResult, CameraRawPresetValues, DocumentInfo, EngineError, LayerThumbnail};
-use super::helpers::{clear_live_sessions_on_doc_switch, collapse_history_since, find_primary_photo_raster_layer, history_past_len, rgba_to_hex_str, rollback_history_to, safe_clamp_f32, safe_f32};
+use super::helpers::{buffer_to_rgba8_surface, clear_live_sessions_on_doc_switch, collapse_history_since, find_primary_photo_raster_layer, history_past_len, rgba_to_hex_str, rollback_history_to, safe_clamp_f32, safe_f32};
 use super::proxy::{apply_adjustment_clipping_if_single, ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, execute_filter_cmd_with_target_and_fade, prepare_commit_target_for_adjustment, prepare_commit_targets_for_filter, prepare_proxy_session_for_target};
 
 pub(super) fn run_hsl_mixer_on_doc(doc: &mut Document, target_id: LayerId, hsl_hue: &[f32], hsl_sat: &[f32], hsl_lum: &[f32]) {
@@ -183,82 +183,59 @@ impl KastamonuEngine {
 
     /// v2.3.0 Parça 2: Computes 0.5%/99.5% auto-levels black & white points per channel in <1ms.
     pub fn compute_auto_levels(&self) -> Result<AutoLevelsResult, EngineError> {
-        let mut guard = self.core.lock();
-        let doc = if let Some(ref p) = guard.proxy_preview {
-            p.session.active().map(|ds| Arc::clone(ds.doc()))
-        } else {
-            let need_proxy = guard.session.active().is_some_and(|ds| {
-                let sz = ds.doc().size;
-                sz.width.max(sz.height) > 1024
-            });
-            if need_proxy {
-                let _ = ensure_proxy_preview_locked(&mut guard);
-                guard.proxy_preview.as_ref().and_then(|p| p.session.active().map(|ds| Arc::clone(ds.doc())))
+        let doc = {
+            let guard = self.core.lock();
+            if let Some(ref p) = guard.proxy_preview {
+                p.session.active().map(|ds| Arc::clone(ds.doc()))
             } else {
                 guard.session.active().map(|ds| Arc::clone(ds.doc()))
             }
-        }.ok_or(EngineError::NoActiveDocument)?;
-
-        let flat = photocraft_compose::flatten(doc.as_ref());
-        let w = flat.rect.width().max(0) as usize;
-        let h = flat.rect.height().max(0) as usize;
-        let step = (((w * h) as f32 / 30_000.0).sqrt().ceil() as usize).max(1);
-        let mut hist_l = [0u32; 256];
-        let mut hist_r = [0u32; 256];
-        let mut hist_g = [0u32; 256];
-        let mut hist_b = [0u32; 256];
-        let mut total = 0u32;
-        let mut y = 0usize;
-        while y < h {
-            let row = y * w;
-            let mut x = 0usize;
-            while x < w {
-                let px = flat.px[row + x];
-                if px[3] > 0.05 {
-                    let r = (px[0].clamp(0.0, 1.0) * 255.0).round() as usize;
-                    let g = (px[1].clamp(0.0, 1.0) * 255.0).round() as usize;
-                    let b = (px[2].clamp(0.0, 1.0) * 255.0).round() as usize;
-                    let l = ((0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2]).clamp(0.0, 1.0) * 255.0).round() as usize;
-                    hist_r[r.min(255)] += 1;
-                    hist_g[g.min(255)] += 1;
-                    hist_b[b.min(255)] += 1;
-                    hist_l[l.min(255)] += 1;
-                    total += 1;
-                }
-                x += step;
-            }
-            y += step;
         }
-        let clip_range = |hist: &[u32; 256]| -> (f32, f32) {
-            if total == 0 { return (0.0, 255.0); }
-            let lo_t = ((total as f32) * 0.005) as u32;
-            let hi_t = ((total as f32) * 0.995) as u32;
-            let mut acc = 0u32;
-            let mut lo = 0u32;
-            let mut hi = 255u32;
-            let mut found_lo = false;
-            for (i, &c) in hist.iter().enumerate() {
-                acc += c;
-                if !found_lo && acc >= lo_t {
-                    lo = i as u32;
-                    found_lo = true;
-                }
-                if acc >= hi_t {
-                    hi = i as u32;
-                    break;
-                }
+        .ok_or(EngineError::NoActiveDocument)?;
+
+        let thumb = photocraft_compose::thumbnail_buffer(doc.as_ref(), 512);
+        let surf = buffer_to_rgba8_surface(&thumb);
+        let area = thumb.rect;
+        let ctl = photocraft_raster::Interrupt::NONE;
+
+        let contrast_rows = photocraft_algo::tone::auto_levels::analyze(
+            &surf,
+            area,
+            photocraft_algo::tone::auto_levels::Kind::Contrast,
+            &ctl,
+        )
+        .unwrap_or([[0.0, 1.0, 1.0]; 3]);
+        let tone_rows = photocraft_algo::tone::auto_levels::analyze(
+            &surf,
+            area,
+            photocraft_algo::tone::auto_levels::Kind::Tone,
+            &ctl,
+        )
+        .unwrap_or([[0.0, 1.0, 1.0]; 3]);
+
+        // [DUVAR-9A] auto_levels::analyze returns 0.0..=1.0 -> scale to 0..=255 + flat guard (hi <= lo + 12)
+        let to_255 = |row: [f32; 3]| -> (f32, f32) {
+            let lo = (row[0].clamp(0.0, 1.0) * 255.0).round();
+            let hi = (row[1].clamp(0.0, 1.0) * 255.0).round();
+            if hi <= lo + 12.0 {
+                (0.0, 255.0)
+            } else {
+                (lo.min(200.0), hi.max(lo + 15.0).min(255.0))
             }
-            if hi <= lo + 12 { (0.0, 255.0) } else { (lo.min(200) as f32, hi.max(lo + 15).min(255) as f32) }
         };
-        let (rgb_black, rgb_white) = clip_range(&hist_l);
-        let (red_black, red_white) = clip_range(&hist_r);
-        let (green_black, green_white) = clip_range(&hist_g);
-        let (blue_black, blue_white) = clip_range(&hist_b);
+        let (rgb_black, rgb_white) = to_255(contrast_rows[0]);
+        let (red_black, red_white) = to_255(tone_rows[0]);
+        let (green_black, green_white) = to_255(tone_rows[1]);
+        let (blue_black, blue_white) = to_255(tone_rows[2]);
         Ok(AutoLevelsResult {
-            rgb_black, rgb_white,
-            red_black, red_white,
-            green_black, green_white,
-            blue_black, blue_white,
+            rgb_black,
+            rgb_white,
+            red_black,
+            red_white,
+            green_black,
+            green_white,
+            blue_black,
+            blue_white,
         })
     }
 
@@ -375,7 +352,7 @@ impl KastamonuEngine {
     pub fn apply_auto_enhance(&self, mode: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.live_liquify = None;
         guard.dismiss_compare();
         let target_id = {
@@ -433,7 +410,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let params = json!({
             "color": color_hex,
             "transparencyThreshold": f64::from(safe_clamp_f32(trans_thresh, 0.0, 0.98, 0.0)),
@@ -527,90 +504,38 @@ impl KastamonuEngine {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             Arc::clone(ds.doc())
         };
-        let mut ps = Session::new();
-        ps.add_document((*real_doc).clone(), None);
-        ps.set_active(0);
-        let _ = ps.execute("image.imageSize", json!({ "width": 48, "height": 48, "resample": "bilinear" }));
-        let _ = ps.execute("layer.flattenImage", json!({}));
-        let ds = ps.active().ok_or(EngineError::NoActiveDocument)?;
-        let out_doc = ds.doc();
-        let mut samples: Vec<[f32; 3]> = Vec::new();
-        if let Some(layer) = out_doc.layers.iter().rev().find(|l| l.visible) {
-            if let LayerContent::Raster(surf) = &layer.content {
-                let w = out_doc.size.width.max(1);
-                let h = out_doc.size.height.max(1);
-                for y in 0..h {
-                    for x in 0..w {
-                        let p = surf.rgba(x as i32, y as i32);
-                        if p[3] > 0.25 {
-                            samples.push([
-                                p[0].clamp(0.0, 1.0) * 255.0,
-                                p[1].clamp(0.0, 1.0) * 255.0,
-                                p[2].clamp(0.0, 1.0) * 255.0,
-                            ]);
-                        }
-                    }
-                }
-            }
+        let fallback = || vec!["#181A20".into(), "#F59E0B".into(), "#F3F4F6".into()];
+        let buf = photocraft_compose::thumbnail_buffer(&real_doc, 64);
+        if !buf.px.iter().any(|p| p[3] > 0.05) {
+            return Ok(fallback());
         }
-        if samples.is_empty() {
-            return Ok(vec!["#181A20".into(), "#F59E0B".into(), "#F3F4F6".into()]);
-        }
-        let step = (samples.len() / k).max(1);
-        let mut centroids: Vec<[f32; 3]> = (0..k)
-            .map(|i| samples[(i * step).min(samples.len() - 1)])
-            .collect();
-        let mut counts = vec![0usize; k];
-        for _ in 0..8 {
-            let mut sums = vec![[0.0f32; 3]; k];
-            counts.fill(0);
-            for s in &samples {
-                let mut best = 0usize;
-                let mut best_d = f32::MAX;
-                for (ci, c) in centroids.iter().enumerate() {
-                    let dr = s[0] - c[0];
-                    let dg = s[1] - c[1];
-                    let db = s[2] - c[2];
-                    let d = dr * dr + dg * dg + db * db;
-                    if d < best_d {
-                        best_d = d;
-                        best = ci;
-                    }
-                }
-                sums[best][0] += s[0];
-                sums[best][1] += s[1];
-                sums[best][2] += s[2];
-                counts[best] += 1;
-            }
-            for ci in 0..k {
-                if counts[ci] > 0 {
-                    let inv = 1.0 / counts[ci] as f32;
-                    centroids[ci] = [sums[ci][0] * inv, sums[ci][1] * inv, sums[ci][2] * inv];
-                }
-            }
-        }
-        let mut ranked: Vec<(usize, [f32; 3])> = counts.into_iter().zip(centroids.into_iter()).collect();
-        ranked.sort_by(|a, b| b.0.cmp(&a.0));
-        let mut out = Vec::new();
-        for (_, c) in ranked {
-            let hex = format!(
-                "#{:02X}{:02X}{:02X}",
-                c[0].round().clamp(0.0, 255.0) as u8,
-                c[1].round().clamp(0.0, 255.0) as u8,
-                c[2].round().clamp(0.0, 255.0) as u8
-            );
+        let Ok(palette) = photocraft_algo::quantize::build_palette(
+            &buf.px,
+            photocraft_algo::quantize::PaletteKind::Perceptual,
+            k,
+            photocraft_algo::quantize::Forced::None,
+        ) else {
+            return Ok(fallback());
+        };
+        let mut out = Vec::with_capacity(palette.len());
+        for [r, g, b] in palette {
+            let hex = format!("#{:02X}{:02X}{:02X}", r, g, b);
             if !out.contains(&hex) {
                 out.push(hex);
             }
         }
-        Ok(out)
+        if out.is_empty() {
+            Ok(fallback())
+        } else {
+            Ok(out)
+        }
     }
 
     /// Runs a single Macro/Recipe PhotoCraft command step on the active document.
     pub fn run_macro_step(&self, cmd_id: String, params_json: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let params: Value = serde_json::from_str(&params_json).unwrap_or_else(|_| json!({}));
         guard
             .session
@@ -625,7 +550,7 @@ impl KastamonuEngine {
         let clamped = max_dim.clamp(256, 1536);
         if guard.proxy_max_dim != clamped {
             guard.proxy_max_dim = clamped;
-            guard.proxy_preview = None;
+            guard.clear_proxy_preview();
             guard.cached_proxy_base = None;
             guard.mark_full_dirty();
         }
@@ -644,7 +569,7 @@ impl KastamonuEngine {
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         prepare_commit_target_for_adjustment(&mut guard.session, all_layers);
         guard
@@ -761,7 +686,7 @@ impl KastamonuEngine {
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         prepare_commit_target_for_adjustment(&mut guard.session, all_layers);
         let out = guard
@@ -859,7 +784,7 @@ impl KastamonuEngine {
     pub fn reveal_all_canvas(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.session.execute("image.revealAll", json!({}))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         guard.mark_full_dirty();
@@ -953,7 +878,7 @@ impl KastamonuEngine {
     pub fn apply_fade_last_edit(&self, opacity_pct: f32, blend_mode: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.session.execute(
             "edit.fade",
             json!({
@@ -969,7 +894,7 @@ impl KastamonuEngine {
         let m = if mode == "frameToContent" { "frameToContent" } else { "contentToFrame" };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.frame.fit", json!({ "mode": m }))
@@ -1076,7 +1001,7 @@ impl KastamonuEngine {
         }
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("actions.setHistory", json!({ "singleState": single_history_state }))
@@ -1195,7 +1120,7 @@ impl KastamonuEngine {
         };
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute(cmd, json!({}))
@@ -1234,7 +1159,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let before_past = history_past_len(&guard.session);
         prepare_commit_target_for_adjustment(&mut guard.session, all_layers);
         let out = guard
@@ -1431,7 +1356,7 @@ impl KastamonuEngine {
     pub fn apply_variable_dataset_pro(&self, dataset_name: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("image.applyDataSet", json!({ "name": dataset_name.trim() }))
@@ -1452,7 +1377,7 @@ impl KastamonuEngine {
     pub fn new_alpha_channel_pro(&self, name: String, from_selection: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let mut params = serde_json::Map::new();
         if !name.trim().is_empty() {
             params.insert("name".into(), json!(name.trim()));
@@ -1474,7 +1399,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let mut params = serde_json::Map::new();
         if !name.trim().is_empty() {
             params.insert("name".into(), json!(name.trim()));
@@ -1493,7 +1418,7 @@ impl KastamonuEngine {
     pub fn delete_channel_pro(&self, channel_name: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("channel.delete", json!({ "channel": channel_name.trim() }))
@@ -1505,7 +1430,7 @@ impl KastamonuEngine {
     pub fn toggle_channel_visible_pro(&self, channel_name: String) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("channel.setVisible", json!({ "channel": channel_name.trim() }))
@@ -1561,7 +1486,7 @@ impl KastamonuEngine {
     pub fn convert_multichannel_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("image.mode.multichannel", json!({}))
@@ -1573,7 +1498,7 @@ impl KastamonuEngine {
     pub fn apply_trap_pro(&self, width_px: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("image.trap", json!({ "width": width_px.clamp(1, 20) }))
@@ -1650,7 +1575,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         let prev_active = guard.session.active().and_then(|ds| ds.active_layer());
@@ -1737,7 +1662,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         let params = json!({
@@ -1837,7 +1762,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         let params = build_replace_color_params(
@@ -1919,7 +1844,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         run_match_color_with_target(
@@ -1942,7 +1867,7 @@ impl KastamonuEngine {
     pub fn apply_equalize(&self, selected_area_only: bool) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         execute_filter_cmd_with_target(
@@ -1960,7 +1885,7 @@ impl KastamonuEngine {
     pub fn apply_desaturate(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let all_layers = guard.effect_target_all_layers;
         execute_filter_cmd_with_target(
@@ -2005,7 +1930,7 @@ impl KastamonuEngine {
         };
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         if op <= 0.01 {
             guard.mark_full_dirty();

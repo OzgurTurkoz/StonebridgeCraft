@@ -338,7 +338,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.dismiss_compare();
         let params = json!({
             "from": [safe_f32(from_x, 0.0) as f64, safe_f32(from_y, 0.0) as f64],
@@ -359,7 +359,7 @@ impl KastamonuEngine {
     pub fn smart_remove_background(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.live_liquify = None;
         guard.dismiss_compare();
         let (target_id, is_default_bg, is_locked) = {
@@ -472,7 +472,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let (is_default_bg, is_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let doc = ds.doc();
@@ -514,7 +514,7 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let orig_count = guard.session.documents().len();
         let res = guard
             .session
@@ -536,7 +536,7 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let orig_count = guard.session.documents().len();
         let res = guard
             .session
@@ -771,7 +771,7 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let all_layers = guard.effect_target_all_layers;
         execute_filter_cmd_with_target(
             &mut guard.session,
@@ -827,7 +827,7 @@ impl KastamonuEngine {
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let all_layers = guard.effect_target_all_layers;
         execute_filter_cmd_with_target(
             &mut guard.session,
@@ -1010,7 +1010,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let params = json!({
             "pattern": pattern_id,
             "scale": safe_clamp_f32(scale_pct, 1.0, 1000.0, 100.0),
@@ -1129,7 +1129,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         apply_radial_array_on_session(
             &mut guard.session,
             count,
@@ -1325,7 +1325,7 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.live_dab = None;
         guard.live_clone = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.transform_hidden_layer = None;
 
         let (active_id, was_locked) = {
@@ -1360,7 +1360,7 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.live_dab = None;
         guard.live_clone = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let prev_hidden = guard.transform_hidden_layer.take();
 
         let restore_hidden_dirty = |guard: &mut super::EngineCore,
@@ -1899,7 +1899,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let is_bg = guard.session.active().is_some_and(|ds| {
             let bottom = ds.doc().layers.first().map(|l| l.id);
             ds.active_layer().is_some() && ds.active_layer() == bottom
@@ -1976,7 +1976,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute(cmd, json!({}))
@@ -2149,7 +2149,7 @@ impl KastamonuEngine {
     ) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let params = build_blend_if_params(this_black, this_white, under_black, under_white, feather);
         guard
             .session
@@ -2162,7 +2162,7 @@ impl KastamonuEngine {
     pub fn reset_blend_if(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard
             .session
             .execute("layer.layerStyle.blendingOptions", json!({ "blendIf": null }))
@@ -2311,7 +2311,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.live_stroke = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         let aid = guard
             .session
             .active()
@@ -2353,7 +2353,7 @@ impl KastamonuEngine {
         guard.live_stroke = None;
         guard.live_dab = None;
         guard.live_mixer = None;
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
 
         let (prev_active, target_id, was_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -2612,7 +2612,7 @@ impl KastamonuEngine {
     pub fn apply_layer_mask_props(&self, density_pct: f32, feather_px: f32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.proxy_preview = None;
+        guard.clear_proxy_preview();
         guard.session.execute(
             "layer.layerMask.edit",
             json!({
