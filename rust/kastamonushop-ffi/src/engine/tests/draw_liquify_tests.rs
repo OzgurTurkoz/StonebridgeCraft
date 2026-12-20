@@ -2521,8 +2521,71 @@ fn test_v430_live_retouch_healing_brush_and_spot_heal_guard() {
     eng.begin_live_retouch_cmd(
         "paint.healingBrush",
         json!({ "source": [16.0, 16.0], "size": 16.0, "hardness": 80.0, "aligned": true, "sampleLayer": "current" }),
-        sample,
+        sample.clone(),
     ).expect("live healingBrush 2");
     eng.core.lock().clear_all_live_sessions();
     assert!(eng.core.lock().live_clone.is_none(), "clear_all_live_sessions must clear live retouch");
+
+    // 4) v4.3.1 end-to-end: begin_live_retouch_cmd("paint.healingBrush") -> push_live_clone -> finish_live_clone -> undo()
+    // Paint a contrasting source patch at (8..24, 8..24) while keeping background pixel-locked
+    {
+        let mut g = eng.core.lock();
+        if let Some(ds) = g.session.active_mut() {
+            let doc = Arc::make_mut(ds.doc_mut());
+            if let Some(bg) = doc.layers.first_mut() {
+                let mut px = vec![0u8; 64 * 64 * 4];
+                for y in 0..64usize {
+                    for x in 0..64usize {
+                        let o = (y * 64 + x) * 4;
+                        if (8..24).contains(&x) && (8..24).contains(&y) {
+                            px[o] = 240; px[o + 1] = 40; px[o + 2] = 40; px[o + 3] = 255;
+                        } else {
+                            px[o] = 136; px[o + 1] = 153; px[o + 2] = 170; px[o + 3] = 255;
+                        }
+                    }
+                }
+                bg.content = LayerContent::Raster(Surface::from_interleaved(
+                    PixelFormat::RGBA8,
+                    Rect::new(0, 0, 64, 64),
+                    &px,
+                ));
+                bg.locks.pixels = true;
+            }
+        }
+    }
+    let before_px = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.session.active().unwrap().doc()).into_px()
+    };
+    eng.begin_live_retouch_cmd(
+        "paint.healingBrush",
+        json!({ "source": [16.0, 16.0], "size": 16.0, "hardness": 80.0, "aligned": true, "sampleLayer": "current" }),
+        StrokeSample { x: 40.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+    ).expect("live healingBrush commit start");
+    eng.push_live_clone(vec![
+        StrokeSample { x: 42.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 46.0, y: 42.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+    ]).expect("push_live_clone");
+    let info_after = eng.finish_live_clone().expect("finish_live_clone healingBrush must succeed");
+    assert!(info_after.can_undo, "committed healingBrush must be undoable");
+    let after_px = {
+        let g = eng.core.lock();
+        assert!(
+            g.session.active().unwrap().doc().layer(LayerId(bg_id)).unwrap().locks.pixels,
+            "finish_live_clone must restore pixel lock"
+        );
+        photocraft_compose::flatten(g.session.active().unwrap().doc()).into_px()
+    };
+    assert_ne!(before_px, after_px, "finish_live_clone healingBrush must modify target pixels");
+
+    eng.undo().expect("single undo must revert healingBrush cleanly");
+    let undone_px = {
+        let g = eng.core.lock();
+        assert!(
+            g.session.active().unwrap().doc().layer(LayerId(bg_id)).unwrap().locks.pixels,
+            "undo after healingBrush must preserve pixel lock"
+        );
+        photocraft_compose::flatten(g.session.active().unwrap().doc()).into_px()
+    };
+    assert_eq!(before_px, undone_px, "single undo must cleanly restore pre-healingBrush pixels");
 }

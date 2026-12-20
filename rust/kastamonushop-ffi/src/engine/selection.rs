@@ -848,34 +848,10 @@ impl KastamonuEngine {
         is_transparent.hash(&mut hasher);
         let key_hash = hasher.finish();
 
-        let refined_doc = if let Some(ref c) = guard.cached_refine_edge {
-            if c.key_hash == key_hash {
-                Arc::clone(&c.refined_doc)
-            } else {
-                let mut ps = Session::new();
-                let _ = ps.open_document(base_doc.as_ref().clone(), None);
-                if let Some(aid) = active_id {
-                    ps.set_active_layer(Some(aid));
-                }
-                let preview_output = if is_transparent { "layerMask" } else { "selection" };
-                ps.execute(
-                    "select.refineEdge",
-                    json!({
-                        "radius": (rad_c * scale) as f64,
-                        "smartRadius": smart_radius,
-                        "smooth": smooth_c as f64,
-                        "feather": (feather_c * scale) as f64,
-                        "contrast": contrast_c as f64,
-                        "shiftEdge": shift_c as f64,
-                        "decontaminate": decontaminate_eff,
-                        "amount": decon_amt_c as f64,
-                        "output": preview_output
-                    }),
-                ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-                let rd = ps.active().map(|ds| Arc::clone(ds.doc())).ok_or(EngineError::NoActiveDocument)?;
-                guard.cached_refine_edge = Some(CachedRefineEdgeState { key_hash, refined_doc: Arc::clone(&rd) });
-                rd
-            }
+        let refined_doc = if let Some(ref c) = guard.cached_refine_edge
+            && c.key_hash == key_hash
+        {
+            Arc::clone(&c.refined_doc)
         } else {
             let mut ps = Session::new();
             let _ = ps.open_document(base_doc.as_ref().clone(), None);

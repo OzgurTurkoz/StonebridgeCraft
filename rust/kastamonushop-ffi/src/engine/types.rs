@@ -389,11 +389,13 @@ pub(super) struct ActiveLiveDab {
 
 pub(super) struct ActiveLiveClone {
     pub(super) live: LiveRetouch,
+    pub(super) cmd: String,
     pub(super) base_params: Value,
     pub(super) points_json: Vec<Value>,
     pub(super) target_id: LayerId,
     pub(super) prev_active: Option<LayerId>,
     pub(super) was_locked: bool,
+    pub(super) before_past_len: usize,
 }
 
 pub(super) struct ActiveLiveMixer {

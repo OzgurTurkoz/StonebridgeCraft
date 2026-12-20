@@ -183,7 +183,11 @@ impl KastamonuEngine {
                 if let Some(obj) = set_params.as_object_mut() {
                     obj.insert("layer".to_string(), json!(adj_id.0));
                 }
-                proxy.session.execute("layer.setAdjustment", set_params).is_ok()
+                let ok = proxy.session.execute("layer.setAdjustment", set_params).is_ok();
+                if ok {
+                    let _ = proxy.session.execute("edit.purge.histories", json!({}));
+                }
+                ok
             } else {
                 false
             }

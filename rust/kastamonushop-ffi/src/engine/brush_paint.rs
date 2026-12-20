@@ -944,13 +944,24 @@ impl KastamonuEngine {
         params["points"] = Value::Array(active.points_json);
 
         let _ = guard.session.offer_live_retouch(active.live);
-        let res = guard.session.execute("paint.cloneStamp", params);
+        let res = guard.session.execute(&active.cmd, params);
         let relock_res = if active.was_locked {
             guard.session.execute("layer.setProps", json!({ "layer": active.target_id.0, "locks": { "pixels": true } }))
         } else { Ok(Value::Null) };
         if active.prev_active.is_some() { guard.session.set_active_layer(active.prev_active); }
-        res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        relock_res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if let Err(e) = res {
+            if active.was_locked {
+                rollback_history_to(&mut guard.session, active.before_past_len);
+            }
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if let Err(e) = relock_res {
+            rollback_history_to(&mut guard.session, active.before_past_len);
+            return Err(EngineError::CommandFailed { detail: e.to_string() });
+        }
+        if active.was_locked {
+            collapse_history_since(&mut guard.session, active.before_past_len, None);
+        }
         guard.mark_region_dirty(bounds);
         self.info_from_locked(&guard)
     }
@@ -3174,6 +3185,7 @@ impl KastamonuEngine {
             obj.insert("points".to_string(), json!([pt_json.clone()]));
         }
 
+        let before_past_len = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));
         if was_locked {
             guard
@@ -3189,7 +3201,7 @@ impl KastamonuEngine {
             Ok(l) => l,
             Err(e) => {
                 if was_locked {
-                    let _ = guard.session.execute("edit.undo", json!({}));
+                    rollback_history_to(&mut guard.session, before_past_len);
                 }
                 if prev_active.is_some() {
                     guard.session.set_active_layer(prev_active);
@@ -3204,11 +3216,13 @@ impl KastamonuEngine {
         }
         guard.live_clone = Some(ActiveLiveClone {
             live,
+            cmd: cmd.to_string(),
             base_params,
             points_json: vec![pt_json],
             target_id,
             prev_active,
             was_locked,
+            before_past_len,
         });
         guard.mark_region_dirty(dmg);
         Ok(())

@@ -167,7 +167,7 @@ pub(super) fn build_downscaled_proxy_session(
 ) -> Result<(Session, Arc<Document>, f32, u32), EngineError> {
     let real_w = real_doc.size.width.max(1);
     let real_h = real_doc.size.height.max(1);
-    let k = (real_w.max(real_h) / effective_max.max(1)).max(1);
+    let k = real_w.max(real_h).div_ceil(effective_max.max(1)).max(1);
 
     let (mut ps, scale, target_max) = if k >= 2 && photocraft_compose::proxy::proxy_faithful(real_doc) {
         let proxy_doc = photocraft_compose::proxy::proxy_document(real_doc, k);
@@ -300,7 +300,7 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
     };
     let real_w = real_doc.size.width.max(1);
     let real_h = real_doc.size.height.max(1);
-    let k = (real_w.max(real_h) / effective_max.max(1)).max(1);
+    let k = real_w.max(real_h).div_ceil(effective_max.max(1)).max(1);
     let target_max = if k >= 2 && photocraft_compose::proxy::proxy_faithful(&real_doc) {
         real_w.div_ceil(k).max(real_h.div_ceil(k))
     } else {

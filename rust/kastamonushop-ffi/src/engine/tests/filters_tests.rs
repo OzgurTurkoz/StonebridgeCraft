@@ -2620,6 +2620,32 @@ fn test_v430_live_proxy_adjustment_inplace_update_and_cache_reset() {
     assert_eq!(cached_1.3, cached_2.3, "same-kind adjustment must update existing layer in place");
     assert_ne!(px_1, px_2, "in-place update must change preview pixels");
 
+    // v4.3.1: 20+ consecutive 60 FPS slider updates must not bloat proxy.session.history
+    for i in 0..24 {
+        let exp = -1.0 + (i as f64) * 0.1;
+        eng.update_proxy_adjustment(
+            "exposure".into(),
+            format!(r#"{{"exposure": {exp:.2}, "offset": 0.0, "gamma": 1.0}}"#),
+        )
+        .expect("rapid in-place adj update");
+    }
+    {
+        let g = eng.core.lock();
+        let proxy_past = g
+            .proxy_preview
+            .as_ref()
+            .unwrap()
+            .session
+            .active()
+            .unwrap()
+            .history
+            .past_len();
+        assert!(
+            proxy_past <= 1,
+            "proxy.session.history must stay bounded (<= 1) during 60 FPS slider drag, got {proxy_past}"
+        );
+    }
+
     // Changing kind must refresh cache
     eng.update_proxy_adjustment("vibrance".into(), r#"{"vibrance": 40.0, "saturation": 0.0}"#.into())
         .expect("adj vibrance");

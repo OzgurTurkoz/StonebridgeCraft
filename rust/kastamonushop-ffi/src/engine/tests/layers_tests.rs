@@ -603,14 +603,20 @@ fn test_a2_proxy_quality_tier_scales_preview_resolution() {
         assert_eq!(p_h.base_doc.size.height, 240);
     }
 
-    // Medium tier: 768px -> heavy target=576; v4.3.0 proxy_document(k = 1600/576 = 2) -> 800x600
+    // Medium tier: 768px -> heavy target=576; v4.3.1 div_ceil(1600, 576) = 3 -> 534x400 <= 576x432
     eng.set_proxy_quality(768);
     {
         let mut guard = eng.core.lock();
         ensure_proxy_preview_heavy_locked(&mut guard).expect("medium heavy proxy");
         let p_h = guard.proxy_preview.as_ref().expect("medium heavy proxy exists");
-        assert_eq!(p_h.base_doc.size.width, 800);
-        assert_eq!(p_h.base_doc.size.height, 600);
+        assert!(
+            p_h.base_doc.size.width <= 576 && p_h.base_doc.size.height <= 432,
+            "medium heavy proxy must never exceed 576x432 budget, got {}x{}",
+            p_h.base_doc.size.width,
+            p_h.base_doc.size.height
+        );
+        assert_eq!(p_h.base_doc.size.width, 534);
+        assert_eq!(p_h.base_doc.size.height, 400);
     }
 
     // Populate prewarm cache, then switch to High tier (1280px) -> must clear cached_proxy_base
@@ -624,13 +630,25 @@ fn test_a2_proxy_quality_tier_scales_preview_resolution() {
         );
         ensure_proxy_preview_locked(&mut guard).expect("high standard proxy");
         let p = guard.proxy_preview.as_ref().expect("high proxy exists");
-        assert_eq!(p.base_doc.size.width, 1280);
-        assert_eq!(p.base_doc.size.height, 960);
+        assert!(
+            p.base_doc.size.width <= 1280 && p.base_doc.size.height <= 960,
+            "high standard proxy must stay within 1280x960 budget, got {}x{}",
+            p.base_doc.size.width,
+            p.base_doc.size.height
+        );
+        assert_eq!(p.base_doc.size.width, 800);
+        assert_eq!(p.base_doc.size.height, 600);
 
         ensure_proxy_preview_heavy_locked(&mut guard).expect("high heavy proxy");
         let p_h = guard.proxy_preview.as_ref().expect("high heavy proxy exists");
-        assert_eq!(p_h.base_doc.size.width, 960);
-        assert_eq!(p_h.base_doc.size.height, 720);
+        assert!(
+            p_h.base_doc.size.width <= 960 && p_h.base_doc.size.height <= 720,
+            "high heavy proxy must stay within 960x720 budget, got {}x{}",
+            p_h.base_doc.size.width,
+            p_h.base_doc.size.height
+        );
+        assert_eq!(p_h.base_doc.size.width, 800);
+        assert_eq!(p_h.base_doc.size.height, 600);
     }
 }
 
