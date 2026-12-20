@@ -2794,3 +2794,78 @@ fn test_v432_clear_proxy_preview_resets_camera_raw_cache() {
     eng.core.lock().clear_all_live_sessions();
     assert!(eng.core.lock().proxy_preview.is_none(), "clear_all_live_sessions must drop proxy & camera_raw_base_px");
 }
+
+
+#[test]
+fn test_v433_camera_raw_non_raster_layer_skips_gpu_path() {
+    let eng = test_engine();
+    eng.new_document("v433_non_raster.png".into(), 96, 96).expect("new_doc");
+    eng.set_effect_target_all_layers(false).expect("single layer mode");
+    eng.create_shape_layer(
+        "rectangle".into(),
+        16.0,
+        16.0,
+        64.0,
+        64.0,
+        "#3366CC".into(),
+        "#FFFFFF".into(),
+        0.0,
+        0.0,
+        4,
+        0.0,
+    )
+    .expect("create_shape_layer");
+
+    eng.begin_proxy_preview().expect("begin_proxy_preview");
+    eng.update_proxy_camera_light(1.0, 15.0, -10.0, 10.0, 5.0, 0.0, 0.0, 0.0)
+        .expect("update_proxy_camera_light on shape layer must succeed on CPU path");
+    {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        assert!(
+            proxy.camera_raw_base_px.is_none(),
+            "non-raster single layer must skip GPU path (camera_raw_base_px must stay None)"
+        );
+    }
+    eng.end_proxy_preview();
+}
+
+#[test]
+fn test_v433_camera_raw_source_key_changes_across_render_generation() {
+    let eng = test_engine();
+    eng.new_document("v433_aba_key.png".into(), 64, 64).expect("new_doc");
+    eng.core.lock().session.execute("edit.fill", json!({"contents": "color", "color": "#556677"})).expect("fill 1");
+
+    eng.begin_proxy_preview().expect("begin_proxy_preview 1");
+    eng.update_proxy_camera_light(0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        .expect("update_proxy_camera_light 1");
+    let key1 = eng
+        .core
+        .lock()
+        .proxy_preview
+        .as_ref()
+        .and_then(|p| p.camera_raw_base_px.as_ref().map(|(k, _, _, _)| *k))
+        .expect("key1 must be populated");
+
+    eng.end_proxy_preview();
+    eng.select_rect(8, 8, 32, 32, false, "replace".into()).expect("select_rect");
+    eng.fill_selection_pixels("#CC4422".into()).expect("fill_selection_pixels");
+    eng.select_deselect().expect("deselect");
+
+    eng.begin_proxy_preview().expect("begin_proxy_preview 2");
+    eng.update_proxy_camera_light(0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        .expect("update_proxy_camera_light 2");
+    let key2 = eng
+        .core
+        .lock()
+        .proxy_preview
+        .as_ref()
+        .and_then(|p| p.camera_raw_base_px.as_ref().map(|(k, _, _, _)| *k))
+        .expect("key2 must be populated");
+
+    assert_ne!(
+        key1, key2,
+        "monotonic render_generation must produce distinct Camera Raw source_key across edits (ABA fix)"
+    );
+    eng.end_proxy_preview();
+}

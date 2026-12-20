@@ -1415,23 +1415,34 @@ pub(super) fn run_proxy_camera_raw_gpu_or_cpu(
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
+        let render_gen = guard.render_generation;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
-        // DUVAR-1C: when an active selection exists, fall back to CPU filter.cameraRaw so masking is exact.
+        // DUVAR-1C: when an active selection exists or a single non-raster layer (Text/Shape/Smart/Adjustment/Group)
+        // is targeted, fall back to CPU filter.cameraRaw so masking and non-raster WYSIWYG parity stay exact.
         let has_selection = proxy
             .base_doc
             .selection
             .as_ref()
             .is_some_and(|s| !s.content_bounds().is_empty());
-        let cr_opt = if has_selection {
+        let target_is_raster = if all_layers {
+            true
+        } else {
+            active_id
+                .and_then(|aid| proxy.base_doc.layer(aid))
+                .is_some_and(|layer| matches!(layer.content, LayerContent::Raster(_)))
+        };
+        let cr_opt = if has_selection || !target_is_raster {
             None
         } else {
             serde_json::from_value::<photocraft_algo::camera_raw::CameraRaw>(params.clone()).ok()
         };
         if let Some(cr) = cr_opt {
             let mut hasher = DefaultHasher::new();
-            (Arc::as_ptr(&proxy.base_doc) as usize).hash(&mut hasher);
+            render_gen.hash(&mut hasher);
+            proxy.base_doc.id.hash(&mut hasher);
+            proxy.scale.to_bits().hash(&mut hasher);
             active_id.map(|id| id.0).hash(&mut hasher);
             all_layers.hash(&mut hasher);
             let source_key = hasher.finish();

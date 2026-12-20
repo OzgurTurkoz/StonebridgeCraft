@@ -2262,36 +2262,6 @@ impl KastamonuEngine {
                 detail: "3D LUT (.cube) çıktısı üretilemedi".into(),
             })
     }
-}
-
-impl KastamonuEngine {
-    pub(super) fn build_history_panel_data(guard: &EngineCore) -> Result<HistoryPanelData, EngineError> {
-        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-        let inspected = photocraft_engine::inspect::document(ds);
-        let past = ds.history.past_len();
-        let mut states = Vec::new();
-        if let Some(arr) = inspected.get("history").and_then(Value::as_array) {
-            for (i, v) in arr.iter().enumerate() {
-                let label = v.as_str().unwrap_or("Adım").to_string();
-                states.push(HistoryStateItem {
-                    index: i as u32,
-                    label,
-                    is_current: i == past,
-                    is_redo: i > past,
-                });
-            }
-        }
-        let mut snapshots = Vec::new();
-        if let Some(arr) = inspected.get("snapshots").and_then(Value::as_array) {
-            for v in arr {
-                if let (Some(id), Some(name)) = (v.get("id").and_then(Value::as_u64), v.get("name").and_then(Value::as_str)) {
-                    snapshots.push(HistorySnapshotItem { id, name: name.to_string() });
-                }
-            }
-        }
-        let can_fade = guard.session.edit_state.fade.is_some();
-        Ok(HistoryPanelData { states, snapshots, can_fade })
-    }
 
     /// v4.3.2 (#22a): Native hue/saturation Vectorscope (128x64) computed off-lock on a <=256px thumbnail.
     pub fn compute_vectorscope(&self) -> Result<VectorscopeData, EngineError> {
@@ -2343,6 +2313,36 @@ impl KastamonuEngine {
             "hasDisplayLut": lut_opt.is_some(),
         })
         .to_string())
+    }
+}
+
+impl KastamonuEngine {
+    pub(super) fn build_history_panel_data(guard: &EngineCore) -> Result<HistoryPanelData, EngineError> {
+        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+        let inspected = photocraft_engine::inspect::document(ds);
+        let past = ds.history.past_len();
+        let mut states = Vec::new();
+        if let Some(arr) = inspected.get("history").and_then(Value::as_array) {
+            for (i, v) in arr.iter().enumerate() {
+                let label = v.as_str().unwrap_or("Adım").to_string();
+                states.push(HistoryStateItem {
+                    index: i as u32,
+                    label,
+                    is_current: i == past,
+                    is_redo: i > past,
+                });
+            }
+        }
+        let mut snapshots = Vec::new();
+        if let Some(arr) = inspected.get("snapshots").and_then(Value::as_array) {
+            for v in arr {
+                if let (Some(id), Some(name)) = (v.get("id").and_then(Value::as_u64), v.get("name").and_then(Value::as_str)) {
+                    snapshots.push(HistorySnapshotItem { id, name: name.to_string() });
+                }
+            }
+        }
+        let can_fade = guard.session.edit_state.fade.is_some();
+        Ok(HistoryPanelData { states, snapshots, can_fade })
     }
 }
 
