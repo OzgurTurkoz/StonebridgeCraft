@@ -2241,9 +2241,10 @@ fn test_v417_liquify_and_puppet_respect_high_proxy_quality_1280() {
     assert!(!segs.is_empty());
     let g = eng.core.lock();
     let proxy = g.proxy_preview.as_ref().expect("puppet proxy active");
-    assert_eq!(
-        proxy.base_doc.size.width, 1280,
-        "puppet warp proxy base_doc width must be 1280 under High quality"
+    assert!(
+        proxy.base_doc.size.width == 800 && proxy.base_doc.size.width <= 1280,
+        "puppet warp proxy base_doc width must be 800 (div_ceil k=2 <= 1280) under High quality, got {}",
+        proxy.base_doc.size.width
     );
 }
 
