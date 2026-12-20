@@ -2755,12 +2755,9 @@ fn test_v432_camera_raw_gpu_fallback_on_headless_and_selection() {
 
 #[test]
 fn test_v432_camera_raw_per_pixel_detail_stays_on_cpu() {
-    let cr_detail: photocraft_algo::camera_raw::CameraRaw = serde_json::from_value(json!({
-        "exposure": 0.5,
-        "sharpening": 45.0,
-        "sharpenRadius": 1.2
-    }))
-    .expect("parse CameraRaw with sharpening");
+    let mut cr_detail = photocraft_algo::camera_raw::CameraRaw::default();
+    cr_detail.exposure = 0.5;
+    cr_detail.sharpen_amount = 45.0;
     let inputs = photocraft_algo::camera_raw::DevelopInputs::default();
     assert!(
         photocraft_algo::camera_raw::per_pixel(&cr_detail, &inputs, 64, 64, false, None).is_none(),
