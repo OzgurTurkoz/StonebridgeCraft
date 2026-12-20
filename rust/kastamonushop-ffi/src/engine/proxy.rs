@@ -922,8 +922,8 @@ impl KastamonuEngine {
         let cap = max_dim.clamp(48, 128);
         let cached_or_real = {
             let guard = self.core.lock();
-            if let Some((gen, ccap, ref tiny)) = guard.cached_filter_thumb_base {
-                if gen == guard.render_generation && ccap == cap {
+            if let Some((rgen, ccap, ref tiny)) = guard.cached_filter_thumb_base {
+                if rgen == guard.render_generation && ccap == cap {
                     Ok(Arc::clone(tiny))
                 } else {
                     let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -937,7 +937,7 @@ impl KastamonuEngine {
 
         let tiny_doc = match cached_or_real {
             Ok(doc) => doc,
-            Err((gen, real_doc)) => {
+            Err((rgen, real_doc)) => {
                 let thumb = photocraft_compose::thumbnail_buffer(&real_doc, cap);
                 let tw = thumb.rect.width().max(1) as u32;
                 let th = thumb.rect.height().max(1) as u32;
@@ -951,8 +951,8 @@ impl KastamonuEngine {
                 doc.layers.push(Layer::new("Thumb", LayerContent::Raster(surf)));
                 let arc_doc = Arc::new(doc);
                 let mut guard = self.core.lock();
-                if guard.render_generation == gen {
-                    guard.cached_filter_thumb_base = Some((gen, cap, Arc::clone(&arc_doc)));
+                if guard.render_generation == rgen {
+                    guard.cached_filter_thumb_base = Some((rgen, cap, Arc::clone(&arc_doc)));
                 }
                 arc_doc
             }

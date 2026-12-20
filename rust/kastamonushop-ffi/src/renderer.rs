@@ -85,7 +85,7 @@ impl VulkanRenderer {
         width: u32,
         height: u32,
     ) -> Result<Self, String> {
-        photocraft_compose::fx_cache::set_effect_cache_budget(64 << 20);
+        photocraft_compose::set_effect_cache_budget(64 << 20);
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -1537,6 +1537,10 @@ mod v2999_renderer_tests {
 
     #[test]
     fn test_v430_renderer_overview_render_reduced_parity() {
+        use photocraft_color::{ColorMode, PixelFormat, SampleType};
+        use photocraft_doc::{BlendMode, Document, Layer, LayerContent};
+        use photocraft_geom::{Rect, Size};
+        use photocraft_raster::Surface;
         let mut doc = Document::new("v430_mult", Size::new(64, 64), ColorMode::Rgb, SampleType::U8);
         let rect = Rect::new(0, 0, 64, 64);
         let bg_px = vec![200u8; 64 * 64 * 4];

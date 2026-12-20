@@ -90,7 +90,7 @@ impl EngineCore {
                 .clamp(2, 4);
             let _ = rayon::ThreadPoolBuilder::new().num_threads(threads).build_global();
             let _ = photocraft_raster::memory::refresh();
-            photocraft_compose::fx_cache::set_effect_cache_budget(64 << 20);
+            photocraft_compose::set_effect_cache_budget(64 << 20);
         });
         // System-wide mobile RAM guardrails (desktop defaults are 2 GB scratch / 8 GB transform)
         photocraft_raster::scratch::set_budget(192 << 20);

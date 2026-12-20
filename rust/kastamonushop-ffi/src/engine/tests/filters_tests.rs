@@ -2660,8 +2660,8 @@ fn test_v430_local_light_mask_rayon_and_portrait_blur_rollback() {
     // Flat single-color doc: smart_portrait_blur must cleanly rollback history if subject not found
     let eng_flat = test_engine();
     eng_flat.new_document("flat_portrait".into(), 64, 64).expect("new_doc");
-    let before_past = history_past_len(&eng_flat.core.lock().session);
+    let before_past = super::super::helpers::history_past_len(&eng_flat.core.lock().session);
     let _ = eng_flat.smart_portrait_blur(8.0);
-    let after_past = history_past_len(&eng_flat.core.lock().session);
+    let after_past = super::super::helpers::history_past_len(&eng_flat.core.lock().session);
     assert!(after_past <= before_past + 1, "smart_portrait_blur must never leak partial history steps");
 }

@@ -2206,7 +2206,7 @@ impl KastamonuEngine {
             .session
             .execute("edit.purge.histories", json!({}))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        let fx_bytes = photocraft_compose::fx_cache::purge_effect_cache() as u64;
+        let fx_bytes = photocraft_compose::purge_effect_cache() as u64;
         let bytes = val.get("bytes").and_then(Value::as_u64).unwrap_or(0).saturating_add(fx_bytes);
         if bytes >= 1_048_576 {
             Ok(format!("{:.1} MB geçmiş belleği temizlendi", bytes as f64 / 1_048_576.0))
@@ -2297,7 +2297,7 @@ impl KastamonuEngine {
 fn ensure_export_headroom(doc: &Document, export_name: &str) -> Result<(), EngineError> {
     let est = photocraft_io::export_estimate::estimate_export_bytes(doc, export_name);
     if photocraft_raster::headroom::ensure(est).is_err() {
-        let _ = photocraft_compose::fx_cache::purge_effect_cache();
+        let _ = photocraft_compose::purge_effect_cache();
         if photocraft_raster::headroom::ensure(est).is_err() {
             return Err(EngineError::CommandFailed {
                 detail: "Yetersiz bellek nedeniyle dışa aktarma başlatılamadı. Çözüm: Ölçeği düşürün veya Geçmiş Belleğini Temizle seçeneğini kullanın.".into(),

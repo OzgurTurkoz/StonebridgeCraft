@@ -832,8 +832,8 @@ fn test_v430_filter_pro_thumbnail_base_cache_reuse_and_invalidation() {
     assert_eq!((t1.width, t1.height), (64, 64));
     let (gen_1, ptr_1) = {
         let g = eng.core.lock();
-        let (gen, _, doc) = g.cached_filter_thumb_base.as_ref().expect("thumb cache populated");
-        (*gen, Arc::as_ptr(doc))
+        let (rgen, _, doc) = g.cached_filter_thumb_base.as_ref().expect("thumb cache populated");
+        (*rgen, Arc::as_ptr(doc))
     };
 
     // Second call with different filter at same render_generation must reuse cached base Arc
@@ -842,8 +842,8 @@ fn test_v430_filter_pro_thumbnail_base_cache_reuse_and_invalidation() {
     assert_eq!((t2.width, t2.height), (64, 64));
     let (gen_2, ptr_2) = {
         let g = eng.core.lock();
-        let (gen, _, doc) = g.cached_filter_thumb_base.as_ref().expect("thumb cache reused");
-        (*gen, Arc::as_ptr(doc))
+        let (rgen, _, doc) = g.cached_filter_thumb_base.as_ref().expect("thumb cache reused");
+        (*rgen, Arc::as_ptr(doc))
     };
     assert_eq!(gen_1, gen_2);
     assert_eq!(ptr_1, ptr_2, "filter gallery must reuse cached_filter_thumb_base Arc across filter cards");
