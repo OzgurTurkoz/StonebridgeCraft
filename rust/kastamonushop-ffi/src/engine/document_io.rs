@@ -6,7 +6,7 @@ use photocraft_geom::{Rect, Size};
 use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::{EngineCore, KastamonuEngine};
-use super::types::{DocumentInfo, EngineError, HistogramData, HistoryPanelData, HistorySnapshotItem, HistoryStateItem, SampledColorInfo};
+use super::types::{DocumentInfo, EngineError, HistogramData, HistoryPanelData, HistorySnapshotItem, HistoryStateItem, SampledColorInfo, VectorscopeData};
 use super::helpers::{buffer_to_rgba8_surface, clear_live_sessions_on_doc_switch, collapse_history_since, exact_layer_bounds_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_decode, ks_b64_encode, rollback_history_to, safe_clamp_f32, safe_div_f32, safe_f32, sync_color_blindness_gpu_locked, unlock_initial_background_layer};
 
 pub(super) fn path_to_svg_d(path: &photocraft_doc::Path) -> String {
@@ -2291,6 +2291,58 @@ impl KastamonuEngine {
         }
         let can_fade = guard.session.edit_state.fade.is_some();
         Ok(HistoryPanelData { states, snapshots, can_fade })
+    }
+
+    /// v4.3.2 (#22a): Native hue/saturation Vectorscope (128x64) computed off-lock on a <=256px thumbnail.
+    pub fn compute_vectorscope(&self) -> Result<VectorscopeData, EngineError> {
+        let doc = {
+            let guard = self.core.lock();
+            guard.active_document().ok_or(EngineError::NoActiveDocument)?
+        };
+        let buf = photocraft_compose::thumbnail_buffer(&doc, 256);
+        let vs = photocraft_algo::vectorscope::Vectorscope::from_rgba(&buf.px);
+        let max_count = vs.counts.iter().copied().max().unwrap_or(0);
+        Ok(VectorscopeData {
+            hues: photocraft_algo::vectorscope::HUES as u32,
+            saturations: photocraft_algo::vectorscope::SATURATIONS as u32,
+            samples: vs.samples,
+            max_count,
+            counts: vs.counts,
+        })
+    }
+
+    /// v4.3.2 (#22c): Selects a PhotoCraft Proof Setup simulation kind (CMYK plates, legacy Mac RGB, color blindness, profile).
+    pub fn set_proof_setup_kind(&self, kind_id: String) -> Result<String, EngineError> {
+        let kind = photocraft_engine::proof_sim::ProofKind::from_id(kind_id.trim()).ok_or_else(|| {
+            EngineError::InvalidParams {
+                detail: format!("Geçersiz prova türü: '{kind_id}'"),
+            }
+        })?;
+        let mut guard = self.core.lock();
+        let val = photocraft_engine::proof_sim::set_kind(&mut guard.session, kind)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        sync_color_blindness_gpu_locked(&guard);
+        guard.mark_full_dirty();
+        Ok(val.to_string())
+    }
+
+    /// v4.3.2 (#22c): Returns active soft-proofing 3D LUT readiness & metadata for upcoming GPU LUT binding.
+    pub fn get_proof_display_lut_info(&self, lut_size: u32) -> Result<String, EngineError> {
+        let size = lut_size.clamp(9, 33) as usize;
+        let guard = self.core.lock();
+        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        let pv = guard.session.color.proof(doc.id);
+        let lut_opt = photocraft_engine::proof_sim::display_lut(&guard.session.color, doc, size)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(json!({
+            "proofKind": pv.setup.kind.id(),
+            "profile": pv.setup.profile.description,
+            "proofEnabled": pv.enabled,
+            "lutSize": size,
+            "hasDisplayLut": lut_opt.is_some(),
+        })
+        .to_string())
     }
 }
 

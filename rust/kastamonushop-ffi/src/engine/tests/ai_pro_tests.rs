@@ -313,3 +313,21 @@ fn test_v419_render_generation_advances_on_pixel_edit_and_undo() {
     let g2 = eng.get_render_generation();
     assert!(g2 > g1, "render_generation must advance after undo: g1={g1}, g2={g2}");
 }
+
+
+#[test]
+fn test_v432_detect_faces_offline_empty_and_bounds() {
+    let eng = test_engine();
+    eng.new_document("v432_faces_flat.png".into(), 64, 64).expect("new_doc");
+
+    let faces = eng.detect_faces_offline(true, 0.5).expect("detect_faces_offline flat");
+    assert!(faces.is_empty(), "flat white canvas must detect 0 faces");
+
+    // NaN / Inf / negative min_score must be safely clamped without panic
+    let faces_nan = eng.detect_faces_offline(true, f32::NAN).expect("detect_faces_offline NaN");
+    assert!(faces_nan.is_empty());
+    let faces_neg = eng.detect_faces_offline(false, -5.0).expect("detect_faces_offline neg");
+    assert!(faces_neg.is_empty());
+    let faces_inf = eng.detect_faces_offline(true, f32::INFINITY).expect("detect_faces_offline inf");
+    assert!(faces_inf.is_empty());
+}

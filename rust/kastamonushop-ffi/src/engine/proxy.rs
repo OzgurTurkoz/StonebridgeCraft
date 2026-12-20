@@ -1,3 +1,5 @@
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use photocraft_color::{ColorMode, PixelFormat, SampleType};
 use photocraft_doc::{Document, Layer, LayerContent, LayerId};
@@ -344,6 +346,7 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
                 tilt_base_rgba: None,
                 clarity_blur_cache: None,
                 mesh_warp_base_cache: None,
+                camera_raw_base_px: None,
             });
             return Ok(());
         }
@@ -374,6 +377,7 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
         tilt_base_rgba: None,
         clarity_blur_cache: None,
         mesh_warp_base_cache: None,
+        camera_raw_base_px: None,
     });
     Ok(())
 }
@@ -823,6 +827,7 @@ impl KastamonuEngine {
             tilt_base_rgba: None,
             clarity_blur_cache: None,
             mesh_warp_base_cache: None,
+            camera_raw_base_px: None,
         });
         guard.mark_full_dirty();
         Ok(())
@@ -830,6 +835,8 @@ impl KastamonuEngine {
 
     /// 60 FPS Proxy Preview for PhotoCraft's native Camera Raw develop pipeline
     /// (Exposure, Shadows, Highlights, Vibrance, Temperature, Tint, Clarity, Dehaze).
+    /// Attempts Vulkan GPU `CameraRawDevelop` first (releasing `self.core` lock before GPU access)
+    /// and automatically falls back to CPU `filter.cameraRaw` when unsupported, headless, or masked.
     pub fn update_proxy_camera_light(
         &self,
         exposure: f32,
@@ -841,15 +848,6 @@ impl KastamonuEngine {
         clarity: f32,
         dehaze: f32,
     ) -> Result<(), EngineError> {
-        let mut guard = self.core.lock();
-        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
-        let all_layers = guard.effect_target_all_layers;
-        guard.dismiss_compare();
-        ensure_proxy_preview_locked(&mut guard)?;
-        let Some(proxy) = guard.proxy_preview.as_mut() else {
-            return Ok(());
-        };
-        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let params = json!({
             "exposure": safe_clamp_f32(exposure, -5.0, 5.0, 0.0) as f64,
             "shadows": safe_clamp_f32(shadows, -100.0, 100.0, 0.0) as f64,
@@ -860,10 +858,7 @@ impl KastamonuEngine {
             "clarity": safe_clamp_f32(clarity, -100.0, 100.0, 0.0) as f64,
             "dehaze": safe_clamp_f32(dehaze, -100.0, 100.0, 0.0) as f64
         });
-        execute_filter_cmd_with_target(&mut ps, all_layers, "filter.cameraRaw", params, None)?;
-        proxy.session = ps;
-        guard.mark_proxy_frame_dirty();
-        Ok(())
+        run_proxy_camera_raw_gpu_or_cpu(self, params, true)
     }
 
     /// Commits PhotoCraft's native Camera Raw develop pipeline once on the active photo layer.
@@ -1404,4 +1399,124 @@ impl KastamonuEngine {
             dirty: ds.is_dirty(),
         })
     }
+}
+
+
+/// Shared GPU-first (`CameraRawDevelop`) + CPU-fallback (`filter.cameraRaw`) proxy runner.
+/// Strictly drops `engine.core` lock BEFORE acquiring `runtime().renderer` lock (AB-BA deadlock guard).
+pub(super) fn run_proxy_camera_raw_gpu_or_cpu(
+    engine: &KastamonuEngine,
+    params: Value,
+    mark_proxy_frame_only: bool,
+) -> Result<(), EngineError> {
+    let gpu_job = {
+        let mut guard = engine.core.lock();
+        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+        let all_layers = guard.effect_target_all_layers;
+        guard.dismiss_compare();
+        ensure_proxy_preview_locked(&mut guard)?;
+        let Some(proxy) = guard.proxy_preview.as_mut() else {
+            return Ok(());
+        };
+        // DUVAR-1C: when an active selection exists, fall back to CPU filter.cameraRaw so masking is exact.
+        let has_selection = proxy
+            .base_doc
+            .selection
+            .as_ref()
+            .is_some_and(|s| !s.content_bounds().is_empty());
+        let cr_opt = if has_selection {
+            None
+        } else {
+            serde_json::from_value::<photocraft_algo::camera_raw::CameraRaw>(params.clone()).ok()
+        };
+        if let Some(cr) = cr_opt {
+            let mut hasher = DefaultHasher::new();
+            (Arc::as_ptr(&proxy.base_doc) as usize).hash(&mut hasher);
+            active_id.map(|id| id.0).hash(&mut hasher);
+            all_layers.hash(&mut hasher);
+            let source_key = hasher.finish();
+
+            let (w, h, base_px) = match proxy.camera_raw_base_px.as_ref() {
+                Some((k, cw, ch, px)) if *k == source_key => (*cw, *ch, Arc::clone(px)),
+                _ => {
+                    let (rw, rh, raw_px) = extract_proxy_target_rgba(proxy, active_id, all_layers);
+                    let arc_px = Arc::new(raw_px);
+                    proxy.camera_raw_base_px = Some((source_key, rw, rh, Arc::clone(&arc_px)));
+                    (rw, rh, arc_px)
+                }
+            };
+            let inputs = photocraft_algo::camera_raw::DevelopInputs {
+                seed: params.get("seed").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+                pixel_scale: proxy.scale.max(0.01),
+                encoding_gamma: 0.0,
+            };
+            photocraft_algo::camera_raw::per_pixel(&cr, &inputs, w, h, false, None)
+                .map(|stages| (active_id, all_layers, source_key, w, h, base_px, stages))
+        } else {
+            None
+        }
+        // `guard` drops here BEFORE calling into `renderer.lock()` (DUVAR-1A)
+    };
+
+    if let Some((active_id, all_layers, source_key, w, h, base_px, stages)) = gpu_job {
+        if let Some(developed_px) = crate::renderer::try_gpu_camera_raw_develop(
+            &base_px,
+            Some(source_key),
+            [w as u32, h as u32],
+            &stages,
+        ) {
+            let mut guard = engine.core.lock();
+            if let Some(proxy) = guard.proxy_preview.as_mut() {
+                let still_matches = proxy
+                    .camera_raw_base_px
+                    .as_ref()
+                    .is_some_and(|(k, pw, ph, _)| *k == source_key && *pw == w && *ph == h);
+                if still_matches && developed_px.len() == w.saturating_mul(h) {
+                    let mut bytes = Vec::with_capacity(developed_px.len() * 4);
+                    for p in &developed_px {
+                        bytes.push((p[0].clamp(0.0, 1.0) * 255.0).round() as u8);
+                        bytes.push((p[1].clamp(0.0, 1.0) * 255.0).round() as u8);
+                        bytes.push((p[2].clamp(0.0, 1.0) * 255.0).round() as u8);
+                        bytes.push((p[3].clamp(0.0, 1.0) * 255.0).round() as u8);
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    let surf = Surface::from_interleaved(
+                        fmt,
+                        Rect::new(0, 0, w as i32, h as i32),
+                        &bytes,
+                    );
+                    write_proxy_target_surface(
+                        proxy,
+                        active_id,
+                        all_layers,
+                        surf,
+                        "Camera Raw GPU Preview",
+                    );
+                    if mark_proxy_frame_only {
+                        guard.mark_proxy_frame_dirty();
+                    } else {
+                        guard.mark_full_dirty();
+                    }
+                }
+            }
+            return Ok(());
+        }
+    }
+
+    // Automatic CPU fallback (headless CI, unsupported GPU, Detail/Calibration active, or active selection)
+    let mut guard = engine.core.lock();
+    let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+    let all_layers = guard.effect_target_all_layers;
+    let Some(proxy) = guard.proxy_preview.as_mut() else {
+        return Ok(());
+    };
+    let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+    execute_filter_cmd_with_target(&mut ps, all_layers, "filter.cameraRaw", params, None)?;
+    proxy.session = ps;
+    if mark_proxy_frame_only {
+        guard.mark_proxy_frame_dirty();
+    } else {
+        guard.mark_full_dirty();
+    }
+    Ok(())
 }

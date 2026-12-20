@@ -2691,3 +2691,109 @@ fn test_v430_local_light_mask_rayon_and_portrait_blur_rollback() {
     let after_past = super::super::helpers::history_past_len(&eng_flat.core.lock().session);
     assert!(after_past <= before_past + 1, "smart_portrait_blur must never leak partial history steps");
 }
+
+
+#[test]
+fn test_v432_camera_raw_gpu_fallback_on_headless_and_selection() {
+    let eng = test_engine();
+    let mut rgba = vec![0u8; 64 * 64 * 4];
+    for c in rgba.chunks_exact_mut(4) {
+        c[0] = 110; c[1] = 120; c[2] = 130; c[3] = 255;
+    }
+    eng.open_rgba_bytes("v432_camraw.png".into(), 64, 64, rgba).expect("open");
+
+    let base_px = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.session.active().unwrap().doc()).into_px()
+    };
+
+    // 1) Headless CI (renderer == None): update_proxy_camera_light & update_proxy_cinema_look fall back cleanly to CPU
+    eng.update_proxy_camera_light(1.2, 20.0, -15.0, 15.0, 10.0, 0.0, 10.0, 5.0)
+        .expect("camera_light headless fallback");
+    let cam_px = {
+        let g = eng.core.lock();
+        let p = g.proxy_preview.as_ref().expect("proxy active");
+        assert!(p.camera_raw_base_px.is_some(), "camera_raw_base_px cache must populate");
+        photocraft_compose::flatten(p.session.active().unwrap().doc()).into_px()
+    };
+    assert_ne!(base_px, cam_px, "camera_light must alter preview pixels via CPU fallback");
+
+    eng.update_proxy_cinema_look("golden".into(), 80.0, -20.0, 15.0)
+        .expect("cinema_look headless fallback");
+    let cin_px = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc()).into_px()
+    };
+    assert_ne!(base_px, cin_px, "cinema_look must alter preview pixels via CPU fallback");
+
+    // 2) Active selection: pixels outside selection must stay untouched (DUVAR-1C)
+    eng.end_proxy_preview();
+    eng.select_rect(16, 16, 32, 32, false, "replace".into()).expect("select_rect");
+    eng.update_proxy_camera_light(2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        .expect("camera_light with selection");
+    {
+        let g = eng.core.lock();
+        let p = g.proxy_preview.as_ref().expect("proxy with selection");
+        let flat = photocraft_compose::flatten(p.session.active().unwrap().doc());
+        let outside = flat.px[2 * 64 + 2];
+        let inside = flat.px[32 * 64 + 32];
+        assert!(
+            (outside[0] - base_px[2 * 64 + 2][0]).abs() < 0.02,
+            "pixel outside selection must remain untouched, got {outside:?} vs {:?}",
+            base_px[2 * 64 + 2]
+        );
+        assert!(
+            inside[0] > outside[0] + 0.15,
+            "pixel inside selection must be brightened by +2.0 EV, got inside={inside:?}, outside={outside:?}"
+        );
+    }
+
+    // 3) end_proxy_preview clears proxy_preview (including camera_raw_base_px)
+    eng.end_proxy_preview();
+    assert!(eng.core.lock().proxy_preview.is_none());
+}
+
+#[test]
+fn test_v432_camera_raw_per_pixel_detail_stays_on_cpu() {
+    let cr_detail: photocraft_algo::camera_raw::CameraRaw = serde_json::from_value(json!({
+        "exposure": 0.5,
+        "sharpening": 45.0,
+        "sharpenRadius": 1.2
+    }))
+    .expect("parse CameraRaw with sharpening");
+    let inputs = photocraft_algo::camera_raw::DevelopInputs::default();
+    assert!(
+        photocraft_algo::camera_raw::per_pixel(&cr_detail, &inputs, 64, 64, false, None).is_none(),
+        "Detail/sharpening active must return None from per_pixel (CPU fallback)"
+    );
+
+    let eng = test_engine();
+    eng.new_document("v432_detail.png".into(), 64, 64).expect("new_doc");
+    eng.core.lock().session.execute("edit.fill", json!({"contents": "color", "color": "#778899"})).expect("fill");
+    eng.update_proxy_camera_light(0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        .expect("camera_light must succeed on CPU fallback");
+}
+
+#[test]
+fn test_v432_clear_proxy_preview_resets_camera_raw_cache() {
+    let eng = test_engine();
+    eng.new_document("v432_clear_cache.png".into(), 64, 64).expect("new_doc");
+    eng.core.lock().session.execute("edit.fill", json!({"contents": "color", "color": "#667788"})).expect("fill");
+
+    eng.begin_proxy_preview().expect("begin_proxy_preview");
+    eng.update_proxy_camera_light(0.8, 10.0, -10.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        .expect("update_proxy_camera_light");
+    assert!(
+        eng.core.lock().proxy_preview.as_ref().and_then(|p| p.camera_raw_base_px.as_ref()).is_some(),
+        "camera_raw_base_px must be populated after update_proxy_camera_light"
+    );
+
+    eng.end_proxy_preview();
+    assert!(eng.core.lock().proxy_preview.is_none(), "end_proxy_preview must drop proxy & camera_raw_base_px");
+
+    eng.begin_proxy_preview().expect("begin_proxy_preview 2");
+    eng.update_proxy_camera_light(0.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        .expect("update_proxy_camera_light 2");
+    eng.core.lock().clear_all_live_sessions();
+    assert!(eng.core.lock().proxy_preview.is_none(), "clear_all_live_sessions must drop proxy & camera_raw_base_px");
+}

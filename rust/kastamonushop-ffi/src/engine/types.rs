@@ -415,6 +415,7 @@ pub(super) struct ProxyPreviewSession {
     pub(super) tilt_base_rgba: Option<(usize, usize, Vec<[f32; 4]>)>,
     pub(super) clarity_blur_cache: Option<(usize, Vec<[f32; 4]>)>,
     pub(super) mesh_warp_base_cache: Option<(Option<LayerId>, bool, Surface)>,
+    pub(super) camera_raw_base_px: Option<(u64, usize, usize, Arc<Vec<[f32; 4]>>)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -591,4 +592,24 @@ pub struct AiLayerRasterInput {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+}
+
+
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct VectorscopeData {
+    pub hues: u32,
+    pub saturations: u32,
+    pub samples: u64,
+    pub max_count: u32,
+    pub counts: Vec<u32>,
+}
+
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct DetectedFace {
+    pub score: f32,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub landmarks_xy: Vec<f32>,
 }

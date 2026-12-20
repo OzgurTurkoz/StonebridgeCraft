@@ -1,6 +1,7 @@
 //! Offline AI Background Removal engine module (u2netp.onnx matting pipeline).
 //! Leaf domain module: zero cross-domain imports, zero unwrap/expect/panic!.
 
+use std::sync::Arc;
 use photocraft_color::PixelFormat;
 use photocraft_doc::{LayerContent, LayerMask};
 use photocraft_geom::Rect;
@@ -10,7 +11,7 @@ use serde_json::json;
 use super::helpers::{
     collapse_history_since, history_past_len, rollback_history_to, safe_clamp_f32,
 };
-use super::types::{AiLayerRasterInput, DocumentInfo, EngineError};
+use super::types::{AiLayerRasterInput, DetectedFace, DocumentInfo, EngineError};
 use super::KastamonuEngine;
 
 const MAX_MASK_DIM: u32 = 4096;
@@ -689,5 +690,39 @@ impl KastamonuEngine {
         guard.mark_full_dirty();
         guard.mark_selection_dirty();
         self.info_from_locked(&guard)
+    }
+
+    /// v4.3.2 (#22b): Offline CNN face detection (`libfacedetection` via `photocraft_engine::cmd::face_cmds::faces_in`).
+    /// Releases `self.core` lock BEFORE running CNN inference so the UI/render thread never blocks.
+    pub fn detect_faces_offline(
+        &self,
+        all_layers: bool,
+        min_score: f32,
+    ) -> Result<Vec<DetectedFace>, EngineError> {
+        let (doc, active_id) = {
+            let guard = self.core.lock();
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            (Arc::clone(ds.doc()), ds.active_layer())
+        };
+        let score = safe_clamp_f32(min_score, 0.1, 0.99, 0.5);
+        let faces = photocraft_engine::cmd::face_cmds::faces_in(&doc, active_id, all_layers, score)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        Ok(faces
+            .into_iter()
+            .map(|f| DetectedFace {
+                score: f.score,
+                x: f.rect[0],
+                y: f.rect[1],
+                width: f.rect[2],
+                height: f.rect[3],
+                landmarks_xy: vec![
+                    f.landmarks[0][0], f.landmarks[0][1],
+                    f.landmarks[1][0], f.landmarks[1][1],
+                    f.landmarks[2][0], f.landmarks[2][1],
+                    f.landmarks[3][0], f.landmarks[3][1],
+                    f.landmarks[4][0], f.landmarks[4][1],
+                ],
+            })
+            .collect())
     }
 }

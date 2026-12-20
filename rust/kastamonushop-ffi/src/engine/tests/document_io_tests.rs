@@ -876,3 +876,60 @@ fn test_v430_export_headroom_oom_guard_and_fx_cache_purge() {
     let msg = eng.purge_history_ram_pro().expect("purge_history_ram_pro");
     assert!(!msg.is_empty(), "purge message must be non-empty");
 }
+
+
+#[test]
+fn test_v432_compute_vectorscope_color_and_empty_doc() {
+    let eng = test_engine();
+    let mut rgba = vec![0u8; 64 * 64 * 4];
+    for y in 0..64usize {
+        for x in 0..64usize {
+            let o = (y * 64 + x) * 4;
+            if x < 32 {
+                rgba[o] = 240; rgba[o + 1] = 20; rgba[o + 2] = 20; rgba[o + 3] = 255;
+            } else {
+                rgba[o] = 20; rgba[o + 1] = 40; rgba[o + 2] = 240; rgba[o + 3] = 255;
+            }
+        }
+    }
+    eng.open_rgba_bytes("v432_vs_color.png".into(), 64, 64, rgba).expect("open color");
+    let vs = eng.compute_vectorscope().expect("compute_vectorscope color");
+    assert_eq!(vs.hues, 128);
+    assert_eq!(vs.saturations, 64);
+    assert_eq!(vs.counts.len(), 8192);
+    assert!(vs.samples > 0, "colored doc must have samples > 0");
+    assert!(vs.max_count > 0, "colored doc must have max_count > 0");
+
+    // Fully transparent doc: samples == 0, no panic
+    let transparent = vec![0u8; 32 * 32 * 4];
+    eng.open_rgba_bytes("v432_vs_empty.png".into(), 32, 32, transparent).expect("open transparent");
+    let vs_empty = eng.compute_vectorscope().expect("compute_vectorscope transparent");
+    assert_eq!(vs_empty.hues, 128);
+    assert_eq!(vs_empty.saturations, 64);
+    assert_eq!(vs_empty.counts.len(), 8192);
+    assert_eq!(vs_empty.samples, 0);
+    assert_eq!(vs_empty.max_count, 0);
+}
+
+#[test]
+fn test_v432_proof_setup_kind_and_display_lut_info() {
+    let eng = test_engine();
+    eng.new_document("v432_proof.png".into(), 64, 64).expect("new_doc");
+
+    let set_json = eng.set_proof_setup_kind("workingCmyPlate".into()).expect("set workingCmyPlate");
+    let set_val: serde_json::Value = serde_json::from_str(&set_json).expect("valid set_proof JSON");
+    assert_eq!(set_val["proof"].as_str(), Some("workingCmyPlate"));
+    assert_eq!(set_val["proofColors"].as_bool(), Some(true));
+
+    let lut_json = eng.get_proof_display_lut_info(17).expect("get_proof_display_lut_info");
+    let lut_val: serde_json::Value = serde_json::from_str(&lut_json).expect("valid lut JSON");
+    assert_eq!(lut_val["proofKind"].as_str(), Some("workingCmyPlate"));
+    assert_eq!(lut_val["lutSize"].as_u64(), Some(17));
+    assert_eq!(lut_val["hasDisplayLut"].as_bool(), Some(true));
+
+    let bad = eng.set_proof_setup_kind("nonExistentProofKind".into());
+    assert!(
+        matches!(bad, Err(EngineError::InvalidParams { .. })),
+        "invalid proof kind must return InvalidParams, got: {bad:?}"
+    );
+}

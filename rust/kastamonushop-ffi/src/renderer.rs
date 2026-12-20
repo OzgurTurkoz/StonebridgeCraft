@@ -77,6 +77,9 @@ pub struct VulkanRenderer {
     last_overview_gen: u64,
     last_overview_doc_size: (u32, u32),
     overview_upload_buf: Vec<u8>,
+    camera_raw_supported: bool,
+    camera_raw_dev: Option<photocraft_gpu::CameraRawDevelop>,
+    camera_raw_failed: bool,
 }
 
 impl VulkanRenderer {
@@ -111,6 +114,7 @@ impl VulkanRenderer {
             adapter.get_info().backend
         );
 
+        let camera_raw_supported = photocraft_gpu::CameraRawDevelop::supported(&adapter);
         let acc_format = choose_mobile_acc_format(&adapter);
         let sampling = resolve_doc_sampling_config(acc_format, adapter.features());
 
@@ -356,7 +360,39 @@ impl VulkanRenderer {
             last_overview_gen: 0,
             last_overview_doc_size: (0, 0),
             overview_upload_buf: Vec::new(),
+            camera_raw_supported,
+            camera_raw_dev: None,
+            camera_raw_failed: false,
         })
+    }
+
+    pub fn try_develop_camera_raw(
+        &mut self,
+        source: &[[f32; 4]],
+        key: Option<u64>,
+        size: [u32; 2],
+        stages: &photocraft_algo::camera_raw::PerPixel,
+    ) -> Option<Vec<[f32; 4]>> {
+        if !self.camera_raw_supported || self.camera_raw_failed {
+            return None;
+        }
+        if self.camera_raw_dev.is_none() {
+            match photocraft_gpu::CameraRawDevelop::new(&self.device) {
+                Ok(dev) => self.camera_raw_dev = Some(dev),
+                Err(_) => {
+                    self.camera_raw_failed = true;
+                    return None;
+                }
+            }
+        }
+        let dev = self.camera_raw_dev.as_mut()?;
+        match dev.develop(&self.device, &self.queue, None, source, key, size, stages) {
+            Ok(px) => Some(px),
+            Err(_) => {
+                self.camera_raw_failed = true;
+                None
+            }
+        }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -1098,6 +1134,19 @@ pub(crate) fn resolve_doc_sampling_config(
         sampler_binding_type,
         min_filter,
     }
+}
+
+/// Crate-level GPU Camera Raw bridge. Caller MUST NOT hold `EngineCore` lock (AB-BA deadlock guard).
+pub(crate) fn try_gpu_camera_raw_develop(
+    source: &[[f32; 4]],
+    key: Option<u64>,
+    size: [u32; 2],
+    stages: &photocraft_algo::camera_raw::PerPixel,
+) -> Option<Vec<[f32; 4]>> {
+    let mut r_guard = crate::runtime().renderer.lock();
+    r_guard
+        .as_mut()?
+        .try_develop_camera_raw(source, key, size, stages)
 }
 
 #[cfg(test)]

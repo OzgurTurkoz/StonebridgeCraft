@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerThumbnail};
 use super::helpers::{buffer_to_rgba8_surface, collapse_history_since, collect_visible_content_layers, ellipse_mask, find_primary_photo_raster_layer, flatten_to_surface, has_visible_content_recursive, hide_layer_and_above_recursive, history_past_len, insert_layer_below_recursive, is_layer_effectively_editable, resolve_explicit_target_layer, rollback_history_to, safe_clamp_f32, safe_f32};
-use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, write_proxy_target_surface};
+use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, run_proxy_camera_raw_gpu_or_cpu, write_proxy_target_surface};
 
 fn rgba_f32_to_surface_par(rgba: &[[f32; 4]], w: usize, h: usize) -> Surface {
     let n = w * h;
@@ -1341,6 +1341,7 @@ impl KastamonuEngine {
     }
 
     /// 60 FPS Live Proxy Preview for Cinematic Looks + Vignette + Film Grain (`filter.cameraRaw`).
+    /// Uses Vulkan GPU `CameraRawDevelop` when available and falls back to CPU seamlessly.
     pub fn update_proxy_cinema_look(
         &self,
         preset: String,
@@ -1348,20 +1349,8 @@ impl KastamonuEngine {
         vignette: f32,
         grain: f32,
     ) -> Result<(), EngineError> {
-        let mut guard = self.core.lock();
-        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
-        let all_layers = guard.effect_target_all_layers;
-        guard.dismiss_compare();
-        ensure_proxy_preview_locked(&mut guard)?;
-        let Some(proxy) = guard.proxy_preview.as_mut() else {
-            return Ok(());
-        };
-        let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let params = build_cinema_look_params(&preset, intensity, vignette, grain);
-        execute_filter_cmd_with_target(&mut ps, all_layers, "filter.cameraRaw", params, None)?;
-        proxy.session = ps;
-        guard.mark_full_dirty();
-        Ok(())
+        run_proxy_camera_raw_gpu_or_cpu(self, params, false)
     }
 
     /// Commits Cinematic Look + Vignette + Film Grain once at full resolution.

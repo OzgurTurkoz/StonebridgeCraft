@@ -24,7 +24,7 @@ pub use types::{
     DocumentInfo, EngineError, GalleryFilterMeta, GalleryParamMeta, GalleryThumbEntry, HistogramData, HistoryPanelData, HistorySnapshotItem,
     HistoryStateItem, LayerBounds, LayerBoundsEntry, LayerSummary, LayerThumbnail,
     LiquifyHistoryState, PuppetPinPoint, SampledColorInfo, SelectionBounds, SmartFilterItem,
-    StrokeSample, TextLayerStyle, TextProExtras,
+    DetectedFace, StrokeSample, TextLayerStyle, TextProExtras, VectorscopeData,
 };
 
 use std::sync::Arc;
