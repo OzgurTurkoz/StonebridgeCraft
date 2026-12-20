@@ -2095,6 +2095,12 @@ impl KastamonuEngine {
             } else {
                 let layer = doc.layer(aid)
                     .ok_or_else(|| EngineError::CommandFailed { detail: "Aktif katman bulunamadı".into() })?;
+                let is_bg = doc.background().map(|l| l.id) == Some(aid);
+                if !is_bg && (layer.locks.pixels || layer.locks.all) {
+                    return Err(EngineError::CommandFailed {
+                        detail: "Aktif katmanın pikselleri kilitli olduğu için Alan Derinliği uygulanamıyor. Çözüm: Katman kilidini açın veya 'Tüm Katmanlar' hedefini kullanın.".into(),
+                    });
+                }
                 match &layer.content {
                     LayerContent::Raster(s) => s.clone(),
                     _ => {

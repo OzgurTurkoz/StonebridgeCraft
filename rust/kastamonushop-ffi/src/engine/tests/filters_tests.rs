@@ -2541,3 +2541,53 @@ fn test_v429_cast_shadow_and_light_wrap_native_blur_with_mask() {
     assert!(flat.px.iter().all(|p| p.iter().all(|c| c.is_finite())), "all pixels must remain finite");
     assert!(doc.layers.iter().any(|l| l.name == "Zemin Gölgesi"), "cast shadow layer must be inserted");
 }
+
+#[test]
+fn test_v4210_apply_tilt_iris_pro_rejects_pixel_locked_layer() {
+    let eng = test_engine();
+    eng.new_document("v4210_tilt_lock".into(), 64, 64).expect("new_doc");
+    eng.add_layer("LockedTop".into()).expect("add layer");
+    let top_id = {
+        let mut g = eng.core.lock();
+        let tid = g.session.active().unwrap().active_layer().unwrap();
+        let mut px = vec![0u8; 64 * 64 * 4];
+        for y in 16..48usize {
+            for x in 16..48usize {
+                let i = (y * 64 + x) * 4;
+                px[i] = 220;
+                px[i + 1] = 60;
+                px[i + 2] = 40;
+                px[i + 3] = 255;
+            }
+        }
+        let surf = Surface::from_interleaved(PixelFormat::RGBA8, Rect::new(0, 0, 64, 64), &px);
+        g.session.edit("seed locked layer", |doc, _| {
+            if let Some(l) = doc.layer_mut(tid) {
+                l.content = LayerContent::Raster(surf.clone());
+                l.locks.pixels = true;
+            }
+            Ok(())
+        }).expect("seed");
+        tid
+    };
+
+    let before_px = {
+        let g = eng.core.lock();
+        let doc = g.session.active().unwrap().doc();
+        doc.layer(top_id).unwrap().surface().unwrap().read_region(Rect::new(0, 0, 64, 64))
+    };
+
+    eng.set_effect_target_all_layers(false).expect("single layer mode");
+    let res = eng.apply_tilt_iris_pro("tilt".into(), 0.5, 0.5, 0.25, 0.2, 0.0, 12.0, 0.3);
+    assert!(
+        matches!(res, Err(EngineError::CommandFailed { .. })),
+        "apply_tilt_iris_pro must reject pixel-locked non-background layer, got: {res:?}"
+    );
+
+    let after_px = {
+        let g = eng.core.lock();
+        let doc = g.session.active().unwrap().doc();
+        doc.layer(top_id).unwrap().surface().unwrap().read_region(Rect::new(0, 0, 64, 64))
+    };
+    assert_eq!(before_px, after_px, "pixel-locked layer pixels must remain untouched");
+}

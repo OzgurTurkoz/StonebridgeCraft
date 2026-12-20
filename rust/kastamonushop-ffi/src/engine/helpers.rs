@@ -59,35 +59,6 @@ pub(super) fn smoothstep01(t: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
-#[allow(dead_code)]
-pub(super) fn downscale_rgba_bilinear(src: &[[f32; 4]], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u8> {
-    let mut dst = vec![0u8; dw * dh * 4];
-    if src.is_empty() { return dst; }
-    for y in 0..dh {
-        let sy = ((y as f32 + 0.5) * (sh as f32 / dh as f32) - 0.5).clamp(0.0, (sh - 1) as f32);
-        let y0 = sy.floor() as usize;
-        let y1 = (y0 + 1).min(sh - 1);
-        let fy = sy - y0 as f32;
-        for x in 0..dw {
-            let sx = ((x as f32 + 0.5) * (sw as f32 / dw as f32) - 0.5).clamp(0.0, (sw - 1) as f32);
-            let x0 = sx.floor() as usize;
-            let x1 = (x0 + 1).min(sw - 1);
-            let fx = sx - x0 as f32;
-            let p00 = src[(y0 * sw + x0).min(src.len() - 1)];
-            let p10 = src[(y0 * sw + x1).min(src.len() - 1)];
-            let p01 = src[(y1 * sw + x0).min(src.len() - 1)];
-            let p11 = src[(y1 * sw + x1).min(src.len() - 1)];
-            let di = (y * dw + x) * 4;
-            for c in 0..4 {
-                let top = p00[c] * (1.0 - fx) + p10[c] * fx;
-                let bot = p01[c] * (1.0 - fx) + p11[c] * fx;
-                dst[di + c] = ((top * (1.0 - fy) + bot * fy).clamp(0.0, 1.0) * 255.0).round() as u8;
-            }
-        }
-    }
-    dst
-}
-
 pub(super) fn auto_unlock_background_if_active(session: &mut Session) {
     let is_bg = session
         .active()
@@ -185,16 +156,8 @@ pub(super) fn sync_color_blindness_gpu_locked(guard: &EngineCore) {
 }
 
 pub(super) fn clear_live_sessions_on_doc_switch(guard: &mut EngineCore) {
-    guard.live_stroke = None;
-    guard.live_dab = None;
-    guard.live_clone = None;
-    guard.live_mixer = None;
-    guard.live_paint_eraser = None;
-    guard.live_liquify = None;
+    guard.clear_all_live_sessions();
     guard.ai_matte_before_past = None;
-    guard.live_adjustment = None;
-    guard.live_filter = None;
-    guard.clear_proxy_preview();
     guard.cached_proxy_base = None;
     guard.transform_hidden_layer = None;
     guard.dismiss_compare();

@@ -2413,3 +2413,48 @@ fn test_v429_live_paint_eraser_active_document_visibility_and_undo() {
     let after_finish_px = photocraft_compose::flatten(eng.core.lock().active_document().unwrap().as_ref()).into_px();
     assert_ne!(before_px, after_finish_px, "finish must commit erased pixels");
 }
+
+#[test]
+fn test_v4210_live_paint_eraser_cleared_on_undo_and_new_document() {
+    let eng = test_engine();
+    eng.new_document("v4210_live_pe_reset".into(), 96, 96).expect("new_doc");
+    let pts_json = json!([[16.0, 48.0], [48.0, 48.0], [80.0, 48.0]]).to_string();
+    eng.apply_bezier_path_pro(pts_json, false, "stroke".into(), 24.0, "#EF4444".into())
+        .expect("seed stroke");
+
+    let before_stroke_px = {
+        let tmp_eng = test_engine();
+        tmp_eng.new_document("ref".into(), 96, 96).expect("ref");
+        let d = tmp_eng.core.lock().active_document().expect("ref doc");
+        photocraft_compose::flatten(d.as_ref()).into_px()
+    };
+
+    let sample = |x: f32, y: f32| StrokeSample { x, y, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 };
+
+    // 1) Start live paint eraser without finish/cancel, then call undo()
+    eng.begin_live_paint_eraser(sample(36.0, 48.0), 32.0, 1.0, 1.0).expect("begin 1");
+    eng.push_live_paint_eraser(vec![sample(48.0, 48.0), sample(60.0, 48.0)]).expect("push 1");
+    assert!(eng.core.lock().live_paint_eraser.is_some(), "live_paint_eraser must be active");
+
+    eng.undo().expect("undo while live_paint_eraser active");
+    {
+        let g = eng.core.lock();
+        assert!(g.live_paint_eraser.is_none(), "undo() must clear live_paint_eraser");
+        let active_doc = g.active_document().expect("active doc after undo");
+        let after_undo_px = photocraft_compose::flatten(active_doc.as_ref()).into_px();
+        assert_eq!(after_undo_px, before_stroke_px, "active_document() must reflect undone doc, not stale live snapshot");
+    }
+
+    // 2) Start live paint eraser without finish/cancel, then call new_document()
+    eng.begin_live_paint_eraser(sample(32.0, 32.0), 24.0, 1.0, 1.0).expect("begin 2");
+    eng.push_live_paint_eraser(vec![sample(48.0, 48.0)]).expect("push 2");
+    assert!(eng.core.lock().live_paint_eraser.is_some(), "live_paint_eraser must be active before new_document");
+
+    eng.new_document("v4210_fresh".into(), 128, 64).expect("new_document");
+    {
+        let g = eng.core.lock();
+        assert!(g.live_paint_eraser.is_none(), "new_document() must clear live_paint_eraser");
+        let active_doc = g.active_document().expect("active doc after new_document");
+        assert_eq!((active_doc.size.width, active_doc.size.height), (128, 64), "active_document() must return new document dimensions");
+    }
+}

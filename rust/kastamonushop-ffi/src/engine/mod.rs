@@ -264,6 +264,18 @@ impl EngineCore {
         had
     }
 
+    pub(crate) fn clear_all_live_sessions(&mut self) {
+        self.live_stroke = None;
+        self.live_dab = None;
+        self.live_clone = None;
+        self.live_mixer = None;
+        self.live_paint_eraser = None;
+        self.live_liquify = None;
+        self.live_adjustment = None;
+        self.live_filter = None;
+        self.clear_proxy_preview();
+    }
+
     pub fn dismiss_compare(&mut self) {
         if self.compare_original {
             self.compare_original = false;

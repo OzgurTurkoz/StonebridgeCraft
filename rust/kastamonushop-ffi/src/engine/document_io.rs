@@ -408,11 +408,7 @@ impl KastamonuEngine {
         let src_h = imported.document.size.height.max(1);
 
         let mut guard = self.core.lock();
-        guard.live_stroke = None;
-        guard.live_dab = None;
-        guard.live_adjustment = None;
-        guard.live_filter = None;
-        guard.clear_proxy_preview();
+        guard.clear_all_live_sessions();
         guard.dismiss_compare();
 
         let (doc_w, doc_h, doc_fmt) = {
@@ -678,12 +674,7 @@ impl KastamonuEngine {
         }
         let top_id = doc.layers.last().map(|l| l.id);
         let mut guard = self.core.lock();
-        guard.live_stroke = None;
-        guard.live_dab = None;
-        guard.live_adjustment = None;
-        guard.clear_proxy_preview();
-        guard.live_liquify = None;
-        guard.live_filter = None;
+        guard.clear_all_live_sessions();
         while guard.session.close(0).is_some() {}
         let idx = guard.session.add_document(doc, None);
         guard.session.set_active(idx);
@@ -721,12 +712,7 @@ impl KastamonuEngine {
         doc.layers.push(bg);
 
         let mut guard = self.core.lock();
-        guard.live_stroke = None;
-        guard.live_dab = None;
-        guard.live_adjustment = None;
-        guard.clear_proxy_preview();
-        guard.live_liquify = None;
-        guard.live_filter = None;
+        guard.clear_all_live_sessions();
         while guard.session.close(0).is_some() {}
         let idx = guard.session.add_document(doc, None);
         guard.session.set_active(idx);
@@ -921,12 +907,7 @@ impl KastamonuEngine {
 
     pub fn new_document(&self, name: String, width: u32, height: u32) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
-        guard.live_stroke = None;
-        guard.live_dab = None;
-        guard.live_adjustment = None;
-        guard.clear_proxy_preview();
-        guard.live_liquify = None;
-        guard.live_filter = None;
+        guard.clear_all_live_sessions();
         while guard.session.close(0).is_some() {}
         guard
             .session
@@ -966,9 +947,11 @@ impl KastamonuEngine {
         loop_forever: bool,
         use_layers_as_frames: bool,
     ) -> Result<Vec<u8>, EngineError> {
-        let guard = self.core.lock();
-        let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-        let base_doc = (**ds.doc()).clone();
+        let base_doc = {
+            let guard = self.core.lock();
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            (**ds.doc()).clone()
+        };
         let sw = base_doc.size.width.max(1) as usize;
         let sh = base_doc.size.height.max(1) as usize;
         let cap = max_dim.clamp(64, 1080) as usize;
@@ -1071,12 +1054,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.selection_generation = guard.selection_generation.wrapping_add(1);
-        guard.live_stroke = None;
-        guard.live_dab = None;
-        guard.live_adjustment = None;
-        guard.clear_proxy_preview();
-        guard.live_liquify = None;
-        guard.live_filter = None;
+        guard.clear_all_live_sessions();
         guard
             .session
             .execute("edit.undo", json!({}))
@@ -1089,12 +1067,7 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
         guard.selection_generation = guard.selection_generation.wrapping_add(1);
-        guard.live_stroke = None;
-        guard.live_dab = None;
-        guard.live_adjustment = None;
-        guard.clear_proxy_preview();
-        guard.live_liquify = None;
-        guard.live_filter = None;
+        guard.clear_all_live_sessions();
         guard
             .session
             .execute("edit.redo", json!({}))
@@ -1112,7 +1085,7 @@ impl KastamonuEngine {
     /// so it can immediately be moved, scaled, rotated, or styled with `fx`!
     pub fn layer_via_copy(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
-        guard.live_stroke = None;
+        guard.clear_all_live_sessions();
         let has_sel = guard
             .active_document()
             .and_then(|d| d.selection.as_ref().map(|s| !s.content_bounds().is_empty()))
@@ -1192,8 +1165,7 @@ impl KastamonuEngine {
     pub fn paste_layer_style_to_active(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.live_stroke = None;
-        guard.clear_proxy_preview();
+        guard.clear_all_live_sessions();
         let copied = guard.copied_effects.clone().filter(|e| !e.items.is_empty()).ok_or_else(|| {
             EngineError::CommandFailed {
                 detail: "Önce bir katmandan stil kopyalamalısınız. Çözüm: Kaynak katmanda 'Stili Kopyala'ya dokunun.".into(),
@@ -2066,8 +2038,7 @@ impl KastamonuEngine {
     /// and collapsing Background conversion + cut + deselect into a single Undo step.
     pub fn layer_via_cut_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
-        guard.live_stroke = None;
-        guard.clear_proxy_preview();
+        guard.clear_all_live_sessions();
         guard.dismiss_compare();
         let has_sel = guard
             .active_document()
@@ -2161,8 +2132,7 @@ impl KastamonuEngine {
     /// in a single Undo step, preserving all underlying layers untouched.
     pub fn copy_merged_to_new_layer_pro(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
-        guard.live_stroke = None;
-        guard.clear_proxy_preview();
+        guard.clear_all_live_sessions();
         guard.dismiss_compare();
         let saved_sel = guard.active_document().and_then(|d| d.selection.clone());
         let before_past = history_past_len(&guard.session);
@@ -2229,9 +2199,7 @@ impl KastamonuEngine {
     /// Purges undo/history RAM caches (`edit.purge.histories`) to reclaim mobile memory on large documents.
     pub fn purge_history_ram_pro(&self) -> Result<String, EngineError> {
         let mut guard = self.core.lock();
-        guard.clear_proxy_preview();
-        guard.live_stroke = None;
-        guard.live_dab = None;
+        guard.clear_all_live_sessions();
         let val = guard
             .session
             .execute("edit.purge.histories", json!({}))
