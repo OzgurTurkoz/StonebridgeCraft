@@ -2445,7 +2445,8 @@ fn test_v4210_live_paint_eraser_cleared_on_undo_and_new_document() {
         assert_eq!(after_undo_px, before_stroke_px, "active_document() must reflect undone doc, not stale live snapshot");
     }
 
-    // 2) Start live paint eraser without finish/cancel, then call new_document()
+    // 2) Re-apply stroke via redo(), start live paint eraser without finish/cancel, then call new_document()
+    eng.redo().expect("redo stroke before begin 2");
     eng.begin_live_paint_eraser(sample(32.0, 32.0), 24.0, 1.0, 1.0).expect("begin 2");
     eng.push_live_paint_eraser(vec![sample(48.0, 48.0)]).expect("push 2");
     assert!(eng.core.lock().live_paint_eraser.is_some(), "live_paint_eraser must be active before new_document");
