@@ -2490,10 +2490,21 @@ fn test_v430_live_retouch_healing_brush_and_spot_heal_guard() {
     let spot_res = eng.begin_live_retouch_cmd("paint.spotHealing", json!({ "size": 16.0 }), sample.clone());
     assert!(spot_res.is_err(), "LiveRetouch must never accept paint.spotHealing");
 
-    // 2) Flatten to create background layer, lock its pixels, start live healingBrush -> must succeed & restore lock on cancel (DUVAR-14C)
-    eng.core.lock().session.execute("layer.flattenImage", json!({})).expect("flatten to bg");
+    // 2) Mark bottom raster layer as pixel-locked Background, start live healingBrush -> must succeed & restore lock on cancel (DUVAR-14C)
     let bg_id = eng.get_layers().unwrap()[0].id;
-    eng.core.lock().session.execute("layer.setProps", json!({ "layer": bg_id, "locks": { "transparency": true, "position": true, "pixels": true } })).expect("lock bg pixels");
+    {
+        let mut g = eng.core.lock();
+        if let Some(ds) = g.session.active_mut() {
+            let doc = Arc::make_mut(ds.doc_mut());
+            if let Some(bg) = doc.layers.first_mut() {
+                bg.locks = Default::default();
+                bg.locks.transparency = true;
+                bg.locks.position = true;
+                bg.locks.pixels = true;
+            }
+        }
+    }
+    assert!(eng.core.lock().session.active().unwrap().doc().background().is_some(), "doc must have background layer");
     assert!(eng.core.lock().session.active().unwrap().doc().layer(LayerId(bg_id)).unwrap().locks.pixels, "bg must start pixel-locked");
     eng.begin_live_retouch_cmd(
         "paint.healingBrush",
