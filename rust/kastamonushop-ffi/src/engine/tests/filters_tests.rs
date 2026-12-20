@@ -2833,20 +2833,39 @@ fn test_v433_camera_raw_non_raster_layer_skips_gpu_path() {
 #[test]
 fn test_v433_camera_raw_source_key_changes_across_render_generation() {
     let eng = test_engine();
-    eng.new_document("v433_aba_key.png".into(), 64, 64).expect("new_doc");
+    eng.new_document("v434_cache_and_aba_key.png".into(), 64, 64).expect("new_doc");
     eng.core.lock().session.execute("edit.fill", json!({"contents": "color", "color": "#556677"})).expect("fill 1");
 
+    // 1. 60 FPS cache hit: consecutive slider ticks inside the same ProxyPreviewSession
+    // must preserve the exact same source_key despite render_generation incrementing per frame.
     eng.begin_proxy_preview().expect("begin_proxy_preview 1");
     eng.update_proxy_camera_light(0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-        .expect("update_proxy_camera_light 1");
-    let key1 = eng
+        .expect("update_proxy_camera_light tick 1");
+    let key1_tick1 = eng
         .core
         .lock()
         .proxy_preview
         .as_ref()
         .and_then(|p| p.camera_raw_base_px.as_ref().map(|(k, _, _, _)| *k))
-        .expect("key1 must be populated");
+        .expect("key1_tick1 must be populated");
 
+    eng.update_proxy_camera_light(1.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        .expect("update_proxy_camera_light tick 2");
+    let key1_tick2 = eng
+        .core
+        .lock()
+        .proxy_preview
+        .as_ref()
+        .and_then(|p| p.camera_raw_base_px.as_ref().map(|(k, _, _, _)| *k))
+        .expect("key1_tick2 must be populated");
+
+    assert_eq!(
+        key1_tick1, key1_tick2,
+        "consecutive slider ticks within the same ProxyPreviewSession must hit the same Camera Raw source_key (60 FPS cache)"
+    );
+
+    // 2. ABA protection: closing proxy, editing document, and starting a new ProxyPreviewSession
+    // must yield a strictly different source_key via monotonic session_uid.
     eng.end_proxy_preview();
     eng.select_rect(8, 8, 32, 32, false, "replace".into()).expect("select_rect");
     eng.fill_selection_pixels("#CC4422".into()).expect("fill_selection_pixels");
@@ -2854,7 +2873,7 @@ fn test_v433_camera_raw_source_key_changes_across_render_generation() {
 
     eng.begin_proxy_preview().expect("begin_proxy_preview 2");
     eng.update_proxy_camera_light(0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-        .expect("update_proxy_camera_light 2");
+        .expect("update_proxy_camera_light session 2");
     let key2 = eng
         .core
         .lock()
@@ -2864,8 +2883,8 @@ fn test_v433_camera_raw_source_key_changes_across_render_generation() {
         .expect("key2 must be populated");
 
     assert_ne!(
-        key1, key2,
-        "monotonic render_generation must produce distinct Camera Raw source_key across edits (ABA fix)"
+        key1_tick1, key2,
+        "monotonic session_uid must produce distinct Camera Raw source_key across proxy sessions (ABA fix)"
     );
     eng.end_proxy_preview();
 }

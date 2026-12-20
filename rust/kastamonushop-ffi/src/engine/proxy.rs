@@ -1,6 +1,9 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_PROXY_SESSION_UID: AtomicU64 = AtomicU64::new(1);
 use photocraft_color::{ColorMode, PixelFormat, SampleType};
 use photocraft_doc::{Document, Layer, LayerContent, LayerId};
 use photocraft_engine::Session;
@@ -337,6 +340,7 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
             guard.proxy_adj_cache = None;
             guard.cached_refine_edge = None;
             guard.proxy_preview = Some(ProxyPreviewSession {
+                session_uid: NEXT_PROXY_SESSION_UID.fetch_add(1, Ordering::Relaxed),
                 base_generation: guard.render_generation,
                 base_doc,
                 session: ps,
@@ -368,6 +372,7 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
     guard.proxy_adj_cache = None;
     guard.cached_refine_edge = None;
     guard.proxy_preview = Some(ProxyPreviewSession {
+        session_uid: NEXT_PROXY_SESSION_UID.fetch_add(1, Ordering::Relaxed),
         base_generation: guard.render_generation,
         base_doc,
         session: ps,
@@ -818,6 +823,7 @@ impl KastamonuEngine {
         guard.proxy_adj_cache = None;
         guard.cached_refine_edge = None;
         guard.proxy_preview = Some(ProxyPreviewSession {
+            session_uid: NEXT_PROXY_SESSION_UID.fetch_add(1, Ordering::Relaxed),
             base_generation: guard.render_generation,
             base_doc,
             session: ps,
@@ -1415,7 +1421,6 @@ pub(super) fn run_proxy_camera_raw_gpu_or_cpu(
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
-        let render_gen = guard.render_generation;
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
@@ -1440,7 +1445,7 @@ pub(super) fn run_proxy_camera_raw_gpu_or_cpu(
         };
         if let Some(cr) = cr_opt {
             let mut hasher = DefaultHasher::new();
-            render_gen.hash(&mut hasher);
+            proxy.session_uid.hash(&mut hasher);
             proxy.base_doc.id.hash(&mut hasher);
             proxy.scale.to_bits().hash(&mut hasher);
             active_id.map(|id| id.0).hash(&mut hasher);

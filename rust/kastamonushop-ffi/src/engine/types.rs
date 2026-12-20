@@ -406,6 +406,7 @@ pub(super) struct ActiveLiveMixer {
 }
 
 pub(super) struct ProxyPreviewSession {
+    pub(super) session_uid: u64,
     pub(super) base_generation: u64,
     pub(super) base_doc: Arc<Document>,
     pub(super) session: Session,
