@@ -2459,3 +2459,57 @@ fn test_v4210_live_paint_eraser_cleared_on_undo_and_new_document() {
         assert_eq!((active_doc.size.width, active_doc.size.height), (128, 64), "active_document() must return new document dimensions");
     }
 }
+
+#[test]
+fn test_v430_liquify_arc_document_zero_clone_and_dirty_sync() {
+    let eng = test_engine();
+    eng.new_document("v430_liq_arc".into(), 64, 64).expect("new_doc");
+    eng.core.lock().session.execute("edit.fill", json!({"contents": "color", "color": "#4488CC"})).expect("fill");
+    eng.begin_liquify_session().expect("begin liquify");
+
+    let (doc_a, _) = eng.core.lock().active_document_and_display_size().expect("frame 1");
+    let (doc_b, _) = eng.core.lock().active_document_and_display_size().expect("frame 2");
+    assert!(Arc::ptr_eq(&doc_a, &doc_b), "idle 60 FPS Liquify frames must return identical Arc pointer (zero clone)");
+
+    eng.liquify_stroke_begin("forward_warp".into(), 24.0, 90.0, 80.0, 20.0, 32.0).expect("stroke begin");
+    eng.liquify_stroke_move(44.0, 32.0).expect("stroke move");
+    eng.liquify_stroke_end();
+    let (doc_c, _) = eng.core.lock().active_document_and_display_size().expect("frame 3");
+    assert!(!Arc::ptr_eq(&doc_a, &doc_c), "stroke dirty sync must trigger Arc::make_mut CoW");
+    eng.cancel_liquify_session();
+}
+
+#[test]
+fn test_v430_live_retouch_healing_brush_and_spot_heal_guard() {
+    let eng = test_engine();
+    eng.new_document("v430_retouch".into(), 64, 64).expect("new_doc");
+    eng.core.lock().session.execute("edit.fill", json!({"contents": "color", "color": "#8899AA"})).expect("fill");
+    let sample = StrokeSample { x: 32.0, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 };
+
+    // 1) spotHealing must be rejected by LiveRetouch guard (DUVAR-14A)
+    let spot_res = eng.begin_live_retouch_cmd("paint.spotHealing", json!({ "size": 16.0 }), sample.clone());
+    assert!(spot_res.is_err(), "LiveRetouch must never accept paint.spotHealing");
+
+    // 2) Lock layer pixels, start live healingBrush -> must succeed & restore lock on cancel (DUVAR-14C)
+    let bg_id = eng.get_layers().unwrap()[0].id;
+    eng.core.lock().session.execute("layer.setProps", json!({ "layer": bg_id, "locks": { "pixels": true } })).expect("lock");
+    eng.begin_live_retouch_cmd(
+        "paint.healingBrush",
+        json!({ "source": [16.0, 16.0], "size": 16.0, "hardness": 80.0, "aligned": true, "sampleLayer": "current" }),
+        sample.clone(),
+    ).expect("live healingBrush");
+    assert!(eng.core.lock().live_clone.is_some(), "live_clone must hold active LiveRetouch session");
+    eng.cancel_live_clone();
+    assert!(eng.core.lock().live_clone.is_none());
+    let locked_after = eng.core.lock().session.active().unwrap().doc().layer(LayerId(bg_id)).unwrap().locks.pixels;
+    assert!(locked_after, "cancel must restore pixel lock");
+
+    // 3) clear_all_live_sessions must clear active live_clone
+    eng.begin_live_retouch_cmd(
+        "paint.healingBrush",
+        json!({ "source": [16.0, 16.0], "size": 16.0, "hardness": 80.0, "aligned": true, "sampleLayer": "current" }),
+        sample,
+    ).expect("live healingBrush 2");
+    eng.core.lock().clear_all_live_sessions();
+    assert!(eng.core.lock().live_clone.is_none(), "clear_all_live_sessions must clear live retouch");
+}

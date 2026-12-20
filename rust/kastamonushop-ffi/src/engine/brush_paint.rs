@@ -554,8 +554,7 @@ impl KastamonuEngine {
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        guard.live_stroke = None;
-        guard.live_dab = None;
+        guard.clear_all_live_sessions();
 
         let (prev_active, target_id, was_locked) = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
@@ -901,69 +900,18 @@ impl KastamonuEngine {
         hardness: f32,
         opacity: f32,
     ) -> Result<(), EngineError> {
-        let mut guard = self.core.lock();
-        guard.dismiss_compare();
-        guard.live_stroke = None;
-        guard.live_dab = None;
-        guard.live_clone = None;
-
-        let (prev_active, target_id, was_locked) = {
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            let prev = ds.active_layer();
-            let (id, locked) = find_primary_photo_raster_layer(ds.doc(), prev).ok_or_else(|| {
-                EngineError::CommandFailed {
-                    detail: "Klonlanacak fotoğraf katmanı bulunamadı".into(),
-                }
-            })?;
-            (prev, id, locked)
-        };
-
         let clamped_size = safe_clamp_f32(size, 1.0, 400.0, 1.0);
         let clamped_hard = (safe_clamp_f32(hardness, 0.0, 1.0, 1.0) * 100.0).round();
         let clamped_op = (safe_clamp_f32(opacity, 0.05, 1.0, 1.0) * 100.0).round();
-        let pt_json = json!([safe_f32(sample.x, 0.0) as f64, safe_f32(sample.y, 0.0) as f64, safe_clamp_f32(sample.pressure, 0.05, 1.0, 1.0) as f64]);
-
-        let mut base_params = json!({
+        let base_params = json!({
             "source": [safe_f32(source_x, 0.0) as f64, safe_f32(source_y, 0.0) as f64],
             "size": clamped_size,
             "hardness": clamped_hard,
             "opacity": clamped_op,
             "aligned": true,
-            "sampleLayer": "current",
-            "points": [pt_json.clone()]
+            "sampleLayer": "current"
         });
-
-        guard.session.set_active_layer(Some(target_id));
-        if was_locked {
-            guard.session.execute("layer.setProps", json!({ "layer": target_id.0, "locks": { "pixels": false } }))
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        }
-
-        let live = match LiveRetouch::begin(&guard.session, "paint.cloneStamp", &base_params) {
-            Ok(l) => l,
-            Err(e) => {
-                if was_locked {
-                    let _ = guard.session.execute("edit.undo", json!({}));
-                }
-                if prev_active.is_some() {
-                    guard.session.set_active_layer(prev_active);
-                }
-                return Err(EngineError::CommandFailed { detail: e.to_string() });
-            }
-        };
-
-        let dmg = live.bounds();
-        base_params["points"] = Value::Array(Vec::new());
-        guard.live_clone = Some(ActiveLiveClone {
-            live,
-            base_params,
-            points_json: vec![pt_json],
-            target_id,
-            prev_active,
-            was_locked,
-        });
-        guard.mark_region_dirty(dmg);
-        Ok(())
+        self.begin_live_retouch_cmd("paint.cloneStamp", base_params, sample)
     }
 
     pub fn push_live_clone(&self, samples: Vec<StrokeSample>) -> Result<(), EngineError> {
@@ -3185,5 +3133,84 @@ impl KastamonuEngine {
                 has_sampled_tip: !matches!(*p.brush.tip, photocraft_paint::TipShape::Round),
             })
             .collect()
+    }
+}
+
+impl KastamonuEngine {
+    /// Shared native `LiveRetouch` starter for `paint.cloneStamp`, `paint.healingBrush`, and `paint.patternStamp`.
+    /// Explicitly rejects `paint.spotHealing` (unsupported by PhotoCraft's `LiveRetouch::begin`).
+    pub(crate) fn begin_live_retouch_cmd(
+        &self,
+        cmd: &str,
+        mut base_params: Value,
+        sample: StrokeSample,
+    ) -> Result<(), EngineError> {
+        if !matches!(cmd, "paint.cloneStamp" | "paint.healingBrush" | "paint.patternStamp") {
+            return Err(EngineError::InvalidParams {
+                detail: format!("LiveRetouch '{cmd}' komutunu desteklemiyor"),
+            });
+        }
+        let mut guard = self.core.lock();
+        guard.dismiss_compare();
+        guard.clear_all_live_sessions();
+
+        let (prev_active, target_id, was_locked) = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let prev = ds.active_layer();
+            let (id, locked) = find_primary_photo_raster_layer(ds.doc(), prev).ok_or_else(|| {
+                EngineError::CommandFailed {
+                    detail: "Rötuş uygulanacak fotoğraf katmanı bulunamadı".into(),
+                }
+            })?;
+            (prev, id, locked)
+        };
+
+        let pt_json = json!([
+            safe_f32(sample.x, 0.0) as f64,
+            safe_f32(sample.y, 0.0) as f64,
+            safe_clamp_f32(sample.pressure, 0.05, 1.0, 1.0) as f64
+        ]);
+        if let Some(obj) = base_params.as_object_mut() {
+            obj.insert("points".to_string(), json!([pt_json.clone()]));
+        }
+
+        guard.session.set_active_layer(Some(target_id));
+        if was_locked {
+            guard
+                .session
+                .execute(
+                    "layer.setProps",
+                    json!({ "layer": target_id.0, "locks": { "pixels": false } }),
+                )
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
+
+        let live = match LiveRetouch::begin(&guard.session, cmd, &base_params) {
+            Ok(l) => l,
+            Err(e) => {
+                if was_locked {
+                    let _ = guard.session.execute("edit.undo", json!({}));
+                }
+                if prev_active.is_some() {
+                    guard.session.set_active_layer(prev_active);
+                }
+                return Err(EngineError::CommandFailed { detail: e.to_string() });
+            }
+        };
+
+        let dmg = live.bounds();
+        if let Some(obj) = base_params.as_object_mut() {
+            obj.insert("points".to_string(), Value::Array(Vec::new()));
+        }
+        guard.live_clone = Some(ActiveLiveClone {
+            live,
+            base_params,
+            points_json: vec![pt_json],
+            target_id,
+            prev_active,
+            was_locked,
+        });
+        guard.mark_region_dirty(dmg);
+        Ok(())
     }
 }

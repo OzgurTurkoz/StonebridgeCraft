@@ -169,6 +169,31 @@ impl KastamonuEngine {
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
+        let cached_adj_id = guard.proxy_adj_cache.as_ref().and_then(|(k, aid, all, lid)| {
+            if *k == kind && *aid == active_id && *all == all_layers {
+                Some(*lid)
+            } else {
+                None
+            }
+        });
+        let updated_in_place = if let (Some(adj_id), Some(proxy)) = (cached_adj_id, guard.proxy_preview.as_mut()) {
+            let exists = proxy.session.active().is_some_and(|ds| ds.doc().layer(adj_id).is_some());
+            if exists {
+                let mut set_params = params.clone();
+                if let Some(obj) = set_params.as_object_mut() {
+                    obj.insert("layer".to_string(), json!(adj_id.0));
+                }
+                proxy.session.execute("layer.setAdjustment", set_params).is_ok()
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if updated_in_place {
+            guard.mark_full_dirty();
+            return Ok(());
+        }
         let Some(proxy) = guard.proxy_preview.as_mut() else {
             return Ok(());
         };
@@ -176,7 +201,9 @@ impl KastamonuEngine {
         ps.execute(&cmd, params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         apply_adjustment_clipping_if_single(&mut ps, all_layers);
+        let new_adj_id = ps.active().and_then(|ds| ds.active_layer());
         proxy.session = ps;
+        guard.proxy_adj_cache = new_adj_id.map(|lid| (kind, active_id, all_layers, lid));
         guard.mark_full_dirty();
         Ok(())
     }

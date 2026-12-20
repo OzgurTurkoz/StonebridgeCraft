@@ -2591,3 +2591,77 @@ fn test_v4210_apply_tilt_iris_pro_rejects_pixel_locked_layer() {
     };
     assert_eq!(before_px, after_px, "pixel-locked layer pixels must remain untouched");
 }
+
+#[test]
+fn test_v430_live_proxy_adjustment_inplace_update_and_cache_reset() {
+    let eng = test_engine();
+    let mut rgba = vec![0u8; 64 * 64 * 4];
+    for c in rgba.chunks_exact_mut(4) {
+        c[0] = 120; c[1] = 120; c[2] = 120; c[3] = 255;
+    }
+    eng.open_rgba_bytes("adj_v430.png".into(), 64, 64, rgba).expect("open");
+
+    eng.update_proxy_adjustment("exposure".into(), r#"{"exposure": 0.5, "offset": 0.0, "gamma": 1.0}"#.into())
+        .expect("adj 1");
+    let cached_1 = eng.core.lock().proxy_adj_cache.clone().expect("proxy_adj_cache populated");
+    let px_1 = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc()).into_px()
+    };
+
+    // Second update with same kind -> must reuse cached LayerId in place and change output
+    eng.update_proxy_adjustment("exposure".into(), r#"{"exposure": 1.5, "offset": 0.0, "gamma": 1.0}"#.into())
+        .expect("adj 2");
+    let cached_2 = eng.core.lock().proxy_adj_cache.clone().expect("proxy_adj_cache kept");
+    let px_2 = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc()).into_px()
+    };
+    assert_eq!(cached_1.3, cached_2.3, "same-kind adjustment must update existing layer in place");
+    assert_ne!(px_1, px_2, "in-place update must change preview pixels");
+
+    // Changing kind must refresh cache
+    eng.update_proxy_adjustment("vibrance".into(), r#"{"vibrance": 40.0, "saturation": 0.0}"#.into())
+        .expect("adj vibrance");
+    let cached_3 = eng.core.lock().proxy_adj_cache.clone().expect("proxy_adj_cache refreshed");
+    assert_eq!(cached_3.0, "vibrance");
+
+    eng.end_proxy_preview();
+    assert!(eng.core.lock().proxy_adj_cache.is_none(), "end_proxy_preview must clear proxy_adj_cache");
+}
+
+#[test]
+fn test_v430_local_light_mask_rayon_and_portrait_blur_rollback() {
+    let eng = test_engine();
+    let mut rgba = vec![0u8; 64 * 64 * 4];
+    for y in 0..64usize {
+        for x in 0..64usize {
+            let i = (y * 64 + x) * 4;
+            rgba[i] = ((x * 4) % 256) as u8;
+            rgba[i + 1] = 110;
+            rgba[i + 2] = 90;
+            rgba[i + 3] = 255;
+        }
+    }
+    eng.open_rgba_bytes("llm_v430.png".into(), 64, 64, rgba).expect("open");
+
+    eng.update_proxy_local_light_mask_pro(
+        "radial".into(), 0.5, 0.5, 0.85, 0.5, 0.4, false, 0.8, 0.3, 0.2, 0.2, 0.5
+    ).expect("proxy local light");
+    {
+        let g = eng.core.lock();
+        assert!(g.proxy_preview.as_ref().unwrap().clarity_blur_cache.is_some(), "clarity blur cache must populate");
+    }
+    let info = eng.apply_local_light_mask_pro(
+        "radial".into(), 0.5, 0.5, 0.85, 0.5, 0.4, false, 0.8, 0.3, 0.2, 0.2, 0.5
+    ).expect("apply local light");
+    assert!(info.can_undo);
+
+    // Flat single-color doc: smart_portrait_blur must cleanly rollback history if subject not found
+    let eng_flat = test_engine();
+    eng_flat.new_document("flat_portrait".into(), 64, 64).expect("new_doc");
+    let before_past = history_past_len(&eng_flat.core.lock().session);
+    let _ = eng_flat.smart_portrait_blur(8.0);
+    let after_past = history_past_len(&eng_flat.core.lock().session);
+    assert!(after_past <= before_past + 1, "smart_portrait_blur must never leak partial history steps");
+}

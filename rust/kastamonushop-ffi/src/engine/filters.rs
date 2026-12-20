@@ -1486,17 +1486,22 @@ impl KastamonuEngine {
     pub fn smart_portrait_blur(&self, radius: f32) -> Result<DocumentInfo, EngineError> {
         let r = safe_clamp_f32(radius, 2.0, 60.0, 2.0);
         let mut guard = self.core.lock();
-        guard.live_stroke = None;
-        guard.clear_proxy_preview();
-        guard.live_liquify = None;
+        guard.clear_all_live_sessions();
         guard.dismiss_compare();
         let target_id = {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            find_primary_photo_raster_layer(ds.doc(), ds.active_layer())
-                .map(|(id, _)| id)
+            let doc = ds.doc();
+            let (id, _) = find_primary_photo_raster_layer(doc, ds.active_layer())
                 .ok_or_else(|| EngineError::CommandFailed {
                     detail: "Portre bulanıklığı uygulanacak fotoğraf katmanı bulunamadı".into(),
-                })?
+                })?;
+            let is_bg = doc.background().map(|l| l.id) == Some(id);
+            if !is_bg && doc.layer(id).is_some_and(|l| l.locks.pixels || l.locks.all) {
+                return Err(EngineError::CommandFailed {
+                    detail: "Hedef katmanın pikselleri kilitli — Portre Bulanıklığı için önce katman kilidini açın".into(),
+                });
+            }
+            id
         };
         let before_past = history_past_len(&guard.session);
         guard.session.set_active_layer(Some(target_id));

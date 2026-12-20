@@ -35,7 +35,7 @@ use photocraft_engine::Session;
 use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::json;
-use self::types::{ActiveLiquifySession, ActiveLiveClone, ActiveLiveDab, ActiveLiveMixer, ActiveLivePaintEraser, ActiveLiveStroke, CachedPuppetState, CachedWideAngleState, LiveAdjustmentSession, LiveFilterSession, ProxyPreviewSession, RadialSymmetryConfig};
+use self::types::{ActiveLiquifySession, ActiveLiveClone, ActiveLiveDab, ActiveLiveMixer, ActiveLivePaintEraser, ActiveLiveStroke, CachedPuppetState, CachedRefineEdgeState, CachedWideAngleState, LiveAdjustmentSession, LiveFilterSession, ProxyPreviewSession, RadialSymmetryConfig};
 use self::helpers::unlock_initial_background_layer;
 use self::proxy::CachedProxyBase;
 
@@ -57,6 +57,9 @@ pub(crate) struct EngineCore {
     pub(crate) cached_puppet: Option<CachedPuppetState>,
     pub(crate) cached_wide_angle: Option<CachedWideAngleState>,
     pub(crate) fs_blur_cache: Option<(u32, Surface)>,
+    pub(crate) proxy_adj_cache: Option<(String, Option<LayerId>, bool, LayerId)>,
+    pub(crate) cached_refine_edge: Option<CachedRefineEdgeState>,
+    pub(crate) cached_filter_thumb_base: Option<(u64, u32, Arc<Document>)>,
     pub(super) cached_proxy_base: Option<CachedProxyBase>,
     pub proxy_max_dim: u32,
     pub copied_effects: Option<photocraft_doc::Effects>,
@@ -86,6 +89,8 @@ impl EngineCore {
                 .saturating_sub(2)
                 .clamp(2, 4);
             let _ = rayon::ThreadPoolBuilder::new().num_threads(threads).build_global();
+            let _ = photocraft_raster::memory::refresh();
+            photocraft_compose::fx_cache::set_effect_cache_budget(64 << 20);
         });
         // System-wide mobile RAM guardrails (desktop defaults are 2 GB scratch / 8 GB transform)
         photocraft_raster::scratch::set_budget(192 << 20);
@@ -127,6 +132,9 @@ impl EngineCore {
             cached_puppet: None,
             cached_wide_angle: None,
             fs_blur_cache: None,
+            proxy_adj_cache: None,
+            cached_refine_edge: None,
+            cached_filter_thumb_base: None,
             cached_proxy_base: None,
             proxy_max_dim: 768,
             copied_effects: None,
@@ -168,7 +176,7 @@ impl EngineCore {
 
     pub fn active_document_and_display_size(&self) -> Option<(Arc<Document>, (u32, u32))> {
         if let Some(liq) = &self.live_liquify {
-            return Some((Arc::new(liq.preview_doc.clone()), liq.real_size));
+            return Some((Arc::clone(&liq.preview_doc), liq.real_size));
         }
         if self.compare_original {
             if let Some(orig) = &self.original_snapshot {
@@ -261,6 +269,8 @@ impl EngineCore {
         self.cached_puppet = None;
         self.cached_wide_angle = None;
         self.fs_blur_cache = None;
+        self.proxy_adj_cache = None;
+        self.cached_refine_edge = None;
         had
     }
 
@@ -273,6 +283,7 @@ impl EngineCore {
         self.live_liquify = None;
         self.live_adjustment = None;
         self.live_filter = None;
+        self.cached_filter_thumb_base = None;
         self.clear_proxy_preview();
     }
 

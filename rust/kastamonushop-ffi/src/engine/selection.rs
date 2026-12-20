@@ -1,13 +1,17 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 use photocraft_color::{ColorMode, PixelFormat, SampleType};
 use photocraft_doc::{Document, Layer, LayerContent};
 use photocraft_engine::Session;
 use photocraft_geom::Rect;
 use photocraft_raster::Surface;
+use rayon::prelude::*;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
-use super::types::{DocumentInfo, EngineError, SelectionBounds, StrokeSample};
+use super::types::{CachedRefineEdgeState, DocumentInfo, EngineError, SelectionBounds, StrokeSample};
 use super::helpers::{collapse_history_since, commit_generated_doc_into_active, find_primary_photo_raster_layer, history_past_len, rollback_history_to, safe_clamp_f32, safe_f32};
 use super::proxy::ensure_proxy_preview_locked;
 
@@ -815,83 +819,146 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         ensure_proxy_preview_locked(&mut guard)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
-        let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
-        let scale = proxy.scale.max(0.05);
-        let mut ps = Session::new();
-        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
-        if let Some(aid) = active_id {
-            ps.set_active_layer(Some(aid));
-        }
-        let preview_output = if view_mode == "transparent" { "layerMask" } else { "selection" };
-        ps.execute(
-            "select.refineEdge",
-            json!({
-                "radius": (safe_clamp_f32(radius, 0.0, 250.0, 0.0) * scale) as f64,
-                "smartRadius": smart_radius,
-                "smooth": safe_clamp_f32(smooth, 0.0, 100.0, 0.0) as f64,
-                "feather": (safe_clamp_f32(feather, 0.0, 250.0, 0.0) * scale) as f64,
-                "contrast": safe_clamp_f32(contrast, 0.0, 100.0, 0.0) as f64,
-                "shiftEdge": safe_clamp_f32(shift_edge, -100.0, 100.0, 0.0) as f64,
-                "decontaminate": decontaminate && view_mode == "transparent",
-                "amount": safe_clamp_f32(decontaminate_amount, 0.0, 100.0, 0.0) as f64,
-                "output": preview_output
-            }),
-        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let r_gen = guard.render_generation;
+        let s_gen = guard.selection_generation;
+        let (scale, proxy_size, base_doc) = {
+            let proxy = guard.proxy_preview.as_ref().ok_or(EngineError::NoActiveDocument)?;
+            (proxy.scale.max(0.05), (proxy.base_doc.size.width, proxy.base_doc.size.height), Arc::clone(&proxy.base_doc))
+        };
+        let rad_c = safe_clamp_f32(radius, 0.0, 250.0, 0.0);
+        let smooth_c = safe_clamp_f32(smooth, 0.0, 100.0, 0.0);
+        let feather_c = safe_clamp_f32(feather, 0.0, 250.0, 0.0);
+        let contrast_c = safe_clamp_f32(contrast, 0.0, 100.0, 0.0);
+        let shift_c = safe_clamp_f32(shift_edge, -100.0, 100.0, 0.0);
+        let decon_amt_c = safe_clamp_f32(decontaminate_amount, 0.0, 100.0, 0.0);
+        let is_transparent = view_mode == "transparent";
+        let decontaminate_eff = decontaminate && is_transparent;
+
+        let mut hasher = DefaultHasher::new();
+        r_gen.hash(&mut hasher);
+        s_gen.hash(&mut hasher);
+        active_id.map(|id| id.0).hash(&mut hasher);
+        proxy_size.hash(&mut hasher);
+        rad_c.to_bits().hash(&mut hasher);
+        smart_radius.hash(&mut hasher);
+        smooth_c.to_bits().hash(&mut hasher);
+        feather_c.to_bits().hash(&mut hasher);
+        contrast_c.to_bits().hash(&mut hasher);
+        shift_c.to_bits().hash(&mut hasher);
+        decontaminate_eff.hash(&mut hasher);
+        decon_amt_c.to_bits().hash(&mut hasher);
+        is_transparent.hash(&mut hasher);
+        let key_hash = hasher.finish();
+
+        let refined_doc = if let Some(ref c) = guard.cached_refine_edge {
+            if c.key_hash == key_hash {
+                Arc::clone(&c.refined_doc)
+            } else {
+                let mut ps = Session::new();
+                let _ = ps.open_document(base_doc.as_ref().clone(), None);
+                if let Some(aid) = active_id {
+                    ps.set_active_layer(Some(aid));
+                }
+                let preview_output = if is_transparent { "layerMask" } else { "selection" };
+                ps.execute(
+                    "select.refineEdge",
+                    json!({
+                        "radius": (rad_c * scale) as f64,
+                        "smartRadius": smart_radius,
+                        "smooth": smooth_c as f64,
+                        "feather": (feather_c * scale) as f64,
+                        "contrast": contrast_c as f64,
+                        "shiftEdge": shift_c as f64,
+                        "decontaminate": decontaminate_eff,
+                        "amount": decon_amt_c as f64,
+                        "output": preview_output
+                    }),
+                ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                let rd = ps.active().map(|ds| Arc::clone(ds.doc())).ok_or(EngineError::NoActiveDocument)?;
+                guard.cached_refine_edge = Some(CachedRefineEdgeState { key_hash, refined_doc: Arc::clone(&rd) });
+                rd
+            }
+        } else {
+            let mut ps = Session::new();
+            let _ = ps.open_document(base_doc.as_ref().clone(), None);
+            if let Some(aid) = active_id {
+                ps.set_active_layer(Some(aid));
+            }
+            let preview_output = if is_transparent { "layerMask" } else { "selection" };
+            ps.execute(
+                "select.refineEdge",
+                json!({
+                    "radius": (rad_c * scale) as f64,
+                    "smartRadius": smart_radius,
+                    "smooth": smooth_c as f64,
+                    "feather": (feather_c * scale) as f64,
+                    "contrast": contrast_c as f64,
+                    "shiftEdge": shift_c as f64,
+                    "decontaminate": decontaminate_eff,
+                    "amount": decon_amt_c as f64,
+                    "output": preview_output
+                }),
+            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            let rd = ps.active().map(|ds| Arc::clone(ds.doc())).ok_or(EngineError::NoActiveDocument)?;
+            guard.cached_refine_edge = Some(CachedRefineEdgeState { key_hash, refined_doc: Arc::clone(&rd) });
+            rd
+        };
         let _ = output;
+        let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         match view_mode.as_str() {
             "overlay" => {
-                // Render refined alpha mask as live 60 FPS GPU ruby-red overlay
-                if let Some(sel_surf) = ps.active().and_then(|ds| ds.doc().selection.clone()) {
-                    let mut overlay_doc = (*proxy.base_doc).clone();
+                if let Some(sel_surf) = refined_doc.selection.clone() {
+                    let mut overlay_doc = (*base_doc).clone();
                     overlay_doc.quick_mask = Some(photocraft_doc::AlphaChannel::new("Refine Overlay", sel_surf));
                     let mut ov_ps = Session::new();
                     let _ = ov_ps.open_document(overlay_doc, None);
                     proxy.session = ov_ps;
                 } else {
-                    proxy.session = ps;
+                    let mut ov_ps = Session::new();
+                    let _ = ov_ps.open_document((*refined_doc).clone(), None);
+                    proxy.session = ov_ps;
                 }
                 proxy.selection_only = true;
             }
-            "gray" => {
-                // Render pure black-and-white matte of refined selection
-                if let Some(ds) = ps.active() {
-                    let d = ds.doc();
-                    if let Some(sel_surf) = d.selection.as_ref() {
-                        let rect = d.bounds();
-                        let w = rect.width().max(1) as usize;
-                        let h = rect.height().max(1) as usize;
-                        let raw = sel_surf.read_region(rect);
-                        let stride = sel_surf.channels().max(1) as usize;
-                        let mut rgba_f32 = vec![0.0f32; w * h * 4];
-                        for i in 0..(w * h) {
-                            let v = safe_clamp_f32(raw.get(i * stride).copied().unwrap_or(0.0), 0.0, 1.0, 0.0);
-                            rgba_f32[i * 4] = v;
-                            rgba_f32[i * 4 + 1] = v;
-                            rgba_f32[i * 4 + 2] = v;
-                            rgba_f32[i * 4 + 3] = 1.0;
-                        }
-                        let mut gray_surf = Surface::new(PixelFormat::RGBA8);
-                        gray_surf.write_region(rect, &rgba_f32);
-                        let mut gray_doc = Document::new("Refine Matte".to_string(), d.size, ColorMode::Rgb, SampleType::U8);
-                        gray_doc.layers.push(Layer::new("Matte", LayerContent::Raster(gray_surf)));
-                        let mut g_ps = Session::new();
-                        let _ = g_ps.open_document(gray_doc, None);
-                        proxy.session = g_ps;
-                    } else {
-                        proxy.session = ps;
-                    }
+            "gray" | "matte" => {
+                if let Some(sel_surf) = refined_doc.selection.as_ref() {
+                    let rect = refined_doc.bounds();
+                    let w = rect.width().max(1) as usize;
+                    let h = rect.height().max(1) as usize;
+                    let raw = sel_surf.read_region(rect);
+                    let stride = sel_surf.channels().max(1) as usize;
+                    let mut rgba_f32 = vec![0.0f32; w * h * 4];
+                    rgba_f32.par_chunks_mut(4).enumerate().for_each(|(i, px)| {
+                        let v = safe_clamp_f32(raw.get(i * stride).copied().unwrap_or(0.0), 0.0, 1.0, 0.0);
+                        px[0] = v;
+                        px[1] = v;
+                        px[2] = v;
+                        px[3] = 1.0;
+                    });
+                    let mut gray_surf = Surface::new(PixelFormat::RGBA8);
+                    gray_surf.write_region(rect, &rgba_f32);
+                    let mut gray_doc = Document::new("Refine Matte".to_string(), refined_doc.size, ColorMode::Rgb, SampleType::U8);
+                    gray_doc.layers.push(Layer::new("Matte", LayerContent::Raster(gray_surf)));
+                    let mut g_ps = Session::new();
+                    let _ = g_ps.open_document(gray_doc, None);
+                    proxy.session = g_ps;
                 } else {
-                    proxy.session = ps;
+                    let mut g_ps = Session::new();
+                    let _ = g_ps.open_document((*refined_doc).clone(), None);
+                    proxy.session = g_ps;
                 }
                 proxy.selection_only = false;
             }
             "transparent" => {
-                proxy.session = ps;
+                let mut t_ps = Session::new();
+                let _ = t_ps.open_document((*refined_doc).clone(), None);
+                proxy.session = t_ps;
                 proxy.selection_only = false;
             }
             _ => {
-                // "outline"
-                proxy.session = ps;
+                let mut o_ps = Session::new();
+                let _ = o_ps.open_document((*refined_doc).clone(), None);
+                proxy.session = o_ps;
                 proxy.selection_only = true;
             }
         }

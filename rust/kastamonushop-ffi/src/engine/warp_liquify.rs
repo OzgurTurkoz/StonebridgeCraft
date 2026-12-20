@@ -911,7 +911,7 @@ impl KastamonuEngine {
             field,
             proxy,
             proxy_rgba,
-            preview_doc,
+            preview_doc: Arc::new(preview_doc),
             real_size,
             last_point: None,
             current_stroke: LiquifyStroke::new(LiquifyTool::ForwardWarp, 120.0),

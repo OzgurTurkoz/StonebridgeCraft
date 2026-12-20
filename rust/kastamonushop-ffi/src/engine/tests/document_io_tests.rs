@@ -6,6 +6,7 @@ use photocraft_geom::Rect;
 use serde_json::{Value, json};
 use super::super::{EngineCore, KastamonuEngine};
 use super::super::helpers::history_past_len;
+use super::super::types::EngineError;
 
 #[test]
 fn test_v092_before_after_snapshot_survives_blur_and_auto_dismisses() {
@@ -810,4 +811,67 @@ fn test_v429_gif_export_render_reduced_and_cancel() {
 
     let gif = eng.export_animated_gif_bytes(10.0, 64, true, true).expect("gif export");
     assert!(gif.len() > 20 && &gif[0..6] == b"GIF89a", "must produce valid GIF89a bytes");
+}
+
+#[test]
+fn test_v430_filter_pro_thumbnail_base_cache_reuse_and_invalidation() {
+    let eng = test_engine();
+    let mut rgba = vec![0u8; 128 * 128 * 4];
+    for y in 0..128usize {
+        for x in 0..128usize {
+            let i = (y * 128 + x) * 4;
+            rgba[i] = (x * 2) as u8;
+            rgba[i + 1] = (y * 2) as u8;
+            rgba[i + 2] = 128;
+            rgba[i + 3] = 255;
+        }
+    }
+    eng.open_rgba_bytes("thumb_v430.png".into(), 128, 128, rgba).expect("open");
+
+    let t1 = eng.render_filter_pro_thumbnail("original".into(), "{}".into(), 64).expect("thumb 1");
+    assert_eq!((t1.width, t1.height), (64, 64));
+    let (gen_1, ptr_1) = {
+        let g = eng.core.lock();
+        let (gen, _, doc) = g.cached_filter_thumb_base.as_ref().expect("thumb cache populated");
+        (*gen, Arc::as_ptr(doc))
+    };
+
+    // Second call with different filter at same render_generation must reuse cached base Arc
+    let t2 = eng.render_filter_pro_thumbnail("filter.blur.gaussianBlur".into(), r#"{"radius": 2.0}"#.into(), 64)
+        .expect("thumb 2");
+    assert_eq!((t2.width, t2.height), (64, 64));
+    let (gen_2, ptr_2) = {
+        let g = eng.core.lock();
+        let (gen, _, doc) = g.cached_filter_thumb_base.as_ref().expect("thumb cache reused");
+        (*gen, Arc::as_ptr(doc))
+    };
+    assert_eq!(gen_1, gen_2);
+    assert_eq!(ptr_1, ptr_2, "filter gallery must reuse cached_filter_thumb_base Arc across filter cards");
+
+    // Mutate document -> render_generation advances -> cache must refresh
+    eng.core.lock().mark_full_dirty();
+    let _ = eng.render_filter_pro_thumbnail("original".into(), "{}".into(), 64).expect("thumb 3");
+    let gen_3 = eng.core.lock().cached_filter_thumb_base.as_ref().expect("thumb cache refreshed").0;
+    assert_ne!(gen_2, gen_3, "dirty document must invalidate and refresh cached_filter_thumb_base");
+}
+
+#[test]
+fn test_v430_export_headroom_oom_guard_and_fx_cache_purge() {
+    let eng = test_engine();
+    eng.new_document("oom_v430".into(), 512, 512).expect("new_doc");
+
+    // Simulate critically low available RAM -> export must fail gracefully instead of OOM crashing
+    photocraft_raster::headroom::simulate_available(Some(1024));
+    let res = eng.export_document_pro("png".into(), 90, 100);
+    // ALWAYS reset simulated headroom even before assertions!
+    photocraft_raster::headroom::simulate_available(None);
+
+    assert!(
+        matches!(res, Err(EngineError::CommandFailed { .. })),
+        "low headroom must return CommandFailed instead of OOM, got: {res:?}"
+    );
+
+    // purge_history_ram_pro must succeed and also purge fx_cache
+    let msg = eng.purge_history_ram_pro().expect("purge_history_ram_pro");
+    assert!(!msg.is_empty(), "purge message must be non-empty");
 }

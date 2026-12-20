@@ -85,6 +85,7 @@ impl VulkanRenderer {
         width: u32,
         height: u32,
     ) -> Result<Self, String> {
+        photocraft_compose::fx_cache::set_effect_cache_budget(64 << 20);
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -1002,45 +1003,26 @@ pub(crate) fn render_overview_rgba8_banded(
         return;
     }
 
-    let full_rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
-    let band_rows = photocraft_compose::band_rows_for(doc_w, 64).clamp(1, 64);
-
-    let _ = photocraft_compose::render_bands::<std::convert::Infallible>(
-        doc,
-        full_rect,
-        band_rows,
-        |band| {
-            if band.rect.is_empty() {
-                return Ok(());
-            }
-            let x_min = band.rect.x0;
-            let x_max = band.rect.x1.saturating_sub(1).max(x_min);
-            for y in 0..dh {
-                let sy_i32 = (((y as f32 + 0.5) * (sh as f32 / dh as f32) - 0.5)
-                    .clamp(0.0, max_sy as f32))
-                .round() as i32;
-                if sy_i32 < band.rect.y0 || sy_i32 >= band.rect.y1 {
-                    continue;
-                }
-                for x in 0..dw {
-                    let sx = ((x as f32 + 0.5) * (sw as f32 / dw as f32) - 0.5)
-                        .clamp(0.0, max_sx as f32);
-                    let x0 = (sx.floor() as i32).clamp(x_min, x_max);
-                    let x1 = (x0 + 1).min(x_max);
-                    let fx = sx - sx.floor();
-                    let p0 = band.get(x0, sy_i32);
-                    let p1 = band.get(x1, sy_i32);
-                    let di = (y * dw + x) * 4;
+    let buf = photocraft_compose::render_reduced(doc, dw as u32, dh as u32);
+    let bw = buf.rect.width().max(1) as usize;
+    let bh = buf.rect.height().max(1) as usize;
+    let px_slice = buf.px.as_slice();
+    out.par_chunks_mut(dw * 4)
+        .enumerate()
+        .for_each(|(y, row_out)| {
+            let sy = y.min(bh.saturating_sub(1));
+            let src_row = sy * bw;
+            for x in 0..dw {
+                let sx = x.min(bw.saturating_sub(1));
+                if let Some(p) = px_slice.get(src_row + sx) {
+                    let di = x * 4;
                     for c in 0..4 {
-                        let v = p0[c] * (1.0 - fx) + p1[c] * fx;
-                        let safe = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
-                        out[di + c] = (safe * 255.0).round() as u8;
+                        let safe = if p[c].is_finite() { p[c].clamp(0.0, 1.0) } else { 0.0 };
+                        row_out[di + c] = (safe * 255.0).round() as u8;
                     }
                 }
             }
-            Ok(())
-        },
-    );
+        });
 }
 
 pub(crate) fn choose_mobile_acc_format(adapter: &wgpu::Adapter) -> wgpu::TextureFormat {
@@ -1551,5 +1533,32 @@ mod v2999_renderer_tests {
             !super::can_use_fast_raster_overview(&uncached),
             "SmartObject without cache must fall back"
         );
+    }
+
+    #[test]
+    fn test_v430_renderer_overview_render_reduced_parity() {
+        let mut doc = Document::new("v430_mult", Size::new(64, 64), ColorMode::Rgb, SampleType::U8);
+        let rect = Rect::new(0, 0, 64, 64);
+        let bg_px = vec![200u8; 64 * 64 * 4];
+        let bg_surf = Surface::from_interleaved(PixelFormat::RGBA8, rect, &bg_px);
+        doc.layers.push(Layer::new("Bg", LayerContent::Raster(bg_surf)));
+
+        let mut top_px = vec![0u8; 64 * 64 * 4];
+        for c in top_px.chunks_exact_mut(4) {
+            c[0] = 180; c[1] = 120; c[2] = 60; c[3] = 255;
+        }
+        let top_surf = Surface::from_interleaved(PixelFormat::RGBA8, rect, &top_px);
+        let mut top = Layer::new("TopMultiply", LayerContent::Raster(top_surf));
+        top.blend = BlendMode::Multiply;
+        doc.layers.push(top);
+
+        assert!(!super::can_use_fast_raster_overview(&doc), "Multiply layer must use render_reduced fallback");
+        let mut out = vec![0u8; 32 * 32 * 4];
+        super::render_overview_rgba8_banded(&doc, 32, 32, &mut out);
+        assert!(out.iter().any(|&b| b > 0), "render_reduced fallback must produce non-zero RGBA8 output");
+        // Check center pixel is darkened by Multiply (~200/255 * 180/255 * 255 ~= 141)
+        let mid = (16 * 32 + 16) * 4;
+        assert!(out[mid] > 100 && out[mid] < 175, "red channel multiply mismatch: {}", out[mid]);
+        assert_eq!(out[mid + 3], 255, "alpha must be opaque");
     }
 }

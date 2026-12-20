@@ -935,6 +935,7 @@ impl KastamonuEngine {
             guard.active_document().ok_or(EngineError::NoActiveDocument)?
         };
         let export_name = format!("export.{}", format_ext.trim_start_matches('.'));
+        ensure_export_headroom(&doc, &export_name)?;
         let result = photocraft_io::export(&doc, &export_name, &photocraft_io::ExportOptions::default())
             .map_err(|e| EngineError::IoFailed { detail: e.to_string() })?;
         Ok(result.bytes)
@@ -1261,6 +1262,7 @@ impl KastamonuEngine {
         };
         let ext = format_ext.trim_start_matches('.').to_lowercase();
         let export_name = format!("export.{ext}");
+        ensure_export_headroom(&export_doc, &export_name)?;
         let mut opts = photocraft_io::ExportOptions::default();
         let q = quality.clamp(10, 100);
         opts.encode.jpeg_quality = q;
@@ -2204,7 +2206,8 @@ impl KastamonuEngine {
             .session
             .execute("edit.purge.histories", json!({}))
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        let bytes = val.get("bytes").and_then(Value::as_u64).unwrap_or(0);
+        let fx_bytes = photocraft_compose::fx_cache::purge_effect_cache() as u64;
+        let bytes = val.get("bytes").and_then(Value::as_u64).unwrap_or(0).saturating_add(fx_bytes);
         if bytes >= 1_048_576 {
             Ok(format!("{:.1} MB geçmiş belleği temizlendi", bytes as f64 / 1_048_576.0))
         } else if bytes >= 1024 {
@@ -2289,4 +2292,17 @@ impl KastamonuEngine {
         let can_fade = guard.session.edit_state.fade.is_some();
         Ok(HistoryPanelData { states, snapshots, can_fade })
     }
+}
+
+fn ensure_export_headroom(doc: &Document, export_name: &str) -> Result<(), EngineError> {
+    let est = photocraft_io::export_estimate::estimate_export_bytes(doc, export_name);
+    if photocraft_raster::headroom::ensure(est).is_err() {
+        let _ = photocraft_compose::fx_cache::purge_effect_cache();
+        if photocraft_raster::headroom::ensure(est).is_err() {
+            return Err(EngineError::CommandFailed {
+                detail: "Yetersiz bellek nedeniyle dışa aktarma başlatılamadı. Çözüm: Ölçeği düşürün veya Geçmiş Belleğini Temizle seçeneğini kullanın.".into(),
+            });
+        }
+    }
+    Ok(())
 }

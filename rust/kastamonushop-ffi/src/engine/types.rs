@@ -444,6 +444,11 @@ pub(crate) struct CachedWideAngleState {
     pub(crate) bounds: Rect,
 }
 
+pub(crate) struct CachedRefineEdgeState {
+    pub(crate) key_hash: u64,
+    pub(crate) refined_doc: Arc<Document>,
+}
+
 pub(super) struct ActiveLiquifySession {
     pub(super) target_layer_id: LayerId,
     pub(super) all_layers: bool,
@@ -452,7 +457,7 @@ pub(super) struct ActiveLiquifySession {
     pub(super) field: LiquifyField,
     pub(super) proxy: LiquifyProxyImage,
     pub(super) proxy_rgba: Vec<[u8; 4]>,
-    pub(super) preview_doc: Document,
+    pub(super) preview_doc: Arc<Document>,
     pub(super) real_size: (u32, u32),
     pub(super) last_point: Option<[f64; 3]>,
     pub(super) current_stroke: LiquifyStroke,
@@ -472,7 +477,7 @@ impl ActiveLiquifySession {
         if x0 >= x1 || y0 >= y1 {
             return;
         }
-        let Some(layer) = self.preview_doc.layer_mut(self.target_layer_id) else {
+        let Some(layer) = Arc::make_mut(&mut self.preview_doc).layer_mut(self.target_layer_id) else {
             return;
         };
         let LayerContent::Raster(surf) = &mut layer.content else {

@@ -9,7 +9,38 @@ use super::KastamonuEngine;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use super::types::{CachedWideAngleState, DocumentInfo, EngineError, GalleryFilterMeta, GalleryParamMeta, GalleryThumbEntry};
-use super::helpers::{apply_render_transform_if_needed, box_blur_rgba_f32, buffer_to_rgba8_surface, collapse_history_since, extract_render_transform_params, flatten_to_surface, history_past_len, safe_clamp_f32, smoothstep01};
+use rayon::prelude::*;
+use super::helpers::{apply_render_transform_if_needed, buffer_to_rgba8_surface, collapse_history_since, extract_render_transform_params, flatten_to_surface, history_past_len, safe_clamp_f32, smoothstep01};
+
+fn gaussian_blur_rgba_f32(work: &[[f32; 4]], w: usize, h: usize, radius: f32) -> Vec<[f32; 4]> {
+    let n = w * h;
+    if n == 0 || radius <= 0.01 {
+        return work.to_vec();
+    }
+    let bounds = Rect::new(0, 0, w as i32, h as i32);
+    let mut flat = Vec::with_capacity(n * 4);
+    for p in work.iter().take(n) {
+        flat.extend_from_slice(p);
+    }
+    let mut surf = Surface::new(PixelFormat::RGBA8);
+    surf.write_region(bounds, &flat);
+    let blurred = photocraft_algo::apply(
+        &surf,
+        &photocraft_algo::FilterParams::GaussianBlur { radius: radius.clamp(0.5, 64.0) },
+        bounds,
+        bounds,
+        None,
+    );
+    let raw = blurred.read_region(bounds);
+    let mut out = vec![[0.0f32; 4]; n];
+    for (i, dst) in out.iter_mut().enumerate() {
+        let base = i * 4;
+        if base + 3 < raw.len() {
+            *dst = [raw[base], raw[base + 1], raw[base + 2], raw[base + 3]];
+        }
+    }
+    out
+}
 use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, write_proxy_target_surface};
 
 pub(super) fn apply_local_light_mask_on_session(
@@ -46,13 +77,11 @@ pub(super) fn apply_local_light_mask_on_session(
     let mut work = flat_rgba;
     work.resize(n, [0.0f32; 4]);
 
-    // Optional clarity (local midtone contrast via blurred unsharp difference)
+    // Optional clarity (local midtone contrast via native PhotoCraft GaussianBlur)
     let clarity_amt = clarity.clamp(-1.0, 1.0);
     let blurred = if clarity_amt.abs() > 0.01 {
-        let mut bl = work.clone();
-        let rad = ((doc_w.min(doc_h) as f32 * 0.015).round() as usize).clamp(2, 16);
-        box_blur_rgba_f32(&mut bl, doc_w, doc_h, rad);
-        Some(bl)
+        let rad = ((doc_w.min(doc_h) as f32 * 0.015).round()).clamp(2.0, 16.0);
+        Some(gaussian_blur_rgba_f32(&work, doc_w, doc_h, rad))
     } else {
         None
     };
@@ -63,44 +92,40 @@ pub(super) fn apply_local_light_mask_on_session(
     let sat_mul = (1.0 + saturation.clamp(-1.0, 1.0)).max(0.0);
 
     let mut adj_u8 = vec![0u8; n * 4];
-    for i in 0..n {
-        let mut r = work[i][0] * exp_mul;
-        let mut g = work[i][1] * exp_mul;
-        let mut b = work[i][2] * exp_mul;
-        let a = work[i][3];
+    let blurred_ref = blurred.as_deref();
+    adj_u8.par_chunks_mut(4).enumerate().for_each(|(i, dst)| {
+        let sp = work[i];
+        let mut r = sp[0] * exp_mul;
+        let mut g = sp[1] * exp_mul;
+        let mut b = sp[2] * exp_mul;
+        let a = sp[3];
 
-        // Contrast around 0.5
         r = (r - 0.5) * cont_mul + 0.5;
         g = (g - 0.5) * cont_mul + 0.5;
         b = (b - 0.5) * cont_mul + 0.5;
 
-        // Warmth (temperature shift)
         r += warm_amt * 0.14;
         b -= warm_amt * 0.14;
 
-        // Saturation
         let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
         r = luma + (r - luma) * sat_mul;
         g = luma + (g - luma) * sat_mul;
         b = luma + (b - luma) * sat_mul;
 
-        // Clarity
-        if let Some(ref bl) = blurred {
-            let dr = work[i][0] - bl[i][0];
-            let dg = work[i][1] - bl[i][1];
-            let db = work[i][2] - bl[i][2];
-            r += dr * clarity_amt * 0.75;
-            g += dg * clarity_amt * 0.75;
-            b += db * clarity_amt * 0.75;
+        if let Some(bl) = blurred_ref {
+            let bp = bl[i];
+            r += (sp[0] - bp[0]) * clarity_amt * 0.75;
+            g += (sp[1] - bp[1]) * clarity_amt * 0.75;
+            b += (sp[2] - bp[2]) * clarity_amt * 0.75;
         }
 
-        adj_u8[i * 4] = (r.clamp(0.0, 1.0) * 255.0).round() as u8;
-        adj_u8[i * 4 + 1] = (g.clamp(0.0, 1.0) * 255.0).round() as u8;
-        adj_u8[i * 4 + 2] = (b.clamp(0.0, 1.0) * 255.0).round() as u8;
-        adj_u8[i * 4 + 3] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
-    }
+        dst[0] = (r.clamp(0.0, 1.0) * 255.0).round() as u8;
+        dst[1] = (g.clamp(0.0, 1.0) * 255.0).round() as u8;
+        dst[2] = (b.clamp(0.0, 1.0) * 255.0).round() as u8;
+        dst[3] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
+    });
 
-    // Build soft grayscale mask (PixelFormat::GRAY8)
+    // Build soft grayscale mask (PixelFormat::GRAY8) in parallel
     let x0 = x0_norm * doc_w as f32;
     let y0 = y0_norm * doc_h as f32;
     let x1 = x1_norm * doc_w as f32;
@@ -108,30 +133,32 @@ pub(super) fn apply_local_light_mask_on_session(
     let dx = x1 - x0;
     let dy = y1 - y0;
     let dist = (dx * dx + dy * dy).sqrt().max(1.0);
+    let dist_sq = dist * dist;
     let fth = feather.clamp(0.02, 1.0);
     let is_radial = mode == "radial";
+    let inner = (1.0 - fth).clamp(0.0, 0.98);
+    let inv_rad_band = 1.0 / (1.0 - inner).max(0.02);
+    let half_band = (fth * 0.5).max(0.01);
+    let inv_lin_band = 1.0 / (2.0 * half_band);
 
     let mut mask_u8 = vec![0u8; n];
-    for y in 0..doc_h {
+    mask_u8.par_chunks_mut(doc_w).enumerate().for_each(|(y, row_out)| {
         let py = y as f32 + 0.5;
         for x in 0..doc_w {
             let px = x as f32 + 0.5;
             let mut m = if is_radial {
                 let r = ((px - x0) * (px - x0) + (py - y0) * (py - y0)).sqrt() / dist;
-                let inner = (1.0 - fth).clamp(0.0, 0.98);
-                1.0 - smoothstep01((r - inner) / (1.0 - inner).max(0.02))
+                1.0 - smoothstep01((r - inner) * inv_rad_band)
             } else {
-                // Linear gradient: 1.0 on (x0, y0) side, transitions to 0.0 toward (x1, y1)
-                let proj = ((px - x0) * dx + (py - y0) * dy) / (dist * dist);
-                let half_band = (fth * 0.5).max(0.01);
-                1.0 - smoothstep01((proj - (0.5 - half_band)) / (2.0 * half_band))
+                let proj = ((px - x0) * dx + (py - y0) * dy) / dist_sq;
+                1.0 - smoothstep01((proj - (0.5 - half_band)) * inv_lin_band)
             };
             if invert {
                 m = 1.0 - m;
             }
-            mask_u8[y * doc_w + x] = (m.clamp(0.0, 1.0) * 255.0).round() as u8;
+            row_out[x] = (m.clamp(0.0, 1.0) * 255.0).round() as u8;
         }
-    }
+    });
 
     let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
     let adj_surf = Surface::from_interleaved(fmt, rect, &adj_u8);
@@ -308,8 +335,7 @@ impl KastamonuEngine {
                     None => true,
                 };
                 if need_blur {
-                    let mut bl = work.clone();
-                    box_blur_rgba_f32(&mut bl, doc_w, doc_h, rad);
+                    let bl = gaussian_blur_rgba_f32(work, doc_w, doc_h, rad as f32);
                     proxy.clarity_blur_cache = Some((rad, bl));
                 }
             }
@@ -340,7 +366,7 @@ impl KastamonuEngine {
             let inv_lin_band = 1.0 / (2.0 * half_band);
 
             let mut out_u8 = vec![0u8; n * 4];
-            for y in 0..doc_h {
+            out_u8.par_chunks_mut(doc_w * 4).enumerate().for_each(|(y, row_out)| {
                 let py = y as f32 + 0.5;
                 let row = y * doc_w;
                 for x in 0..doc_w {
@@ -356,12 +382,12 @@ impl KastamonuEngine {
 
                     let idx = row + x;
                     let sp = work[idx];
-                    let o = idx * 4;
+                    let o = x * 4;
                     if m <= 0.002 {
-                        out_u8[o]     = (safe_clamp_f32(sp[0], 0.0, 1.0, 0.0) * 255.0).round() as u8;
-                        out_u8[o + 1] = (safe_clamp_f32(sp[1], 0.0, 1.0, 0.0) * 255.0).round() as u8;
-                        out_u8[o + 2] = (safe_clamp_f32(sp[2], 0.0, 1.0, 0.0) * 255.0).round() as u8;
-                        out_u8[o + 3] = (safe_clamp_f32(sp[3], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                        row_out[o]     = (safe_clamp_f32(sp[0], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                        row_out[o + 1] = (safe_clamp_f32(sp[1], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                        row_out[o + 2] = (safe_clamp_f32(sp[2], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                        row_out[o + 3] = (safe_clamp_f32(sp[3], 0.0, 1.0, 0.0) * 255.0).round() as u8;
                         continue;
                     }
                     let mut r = sp[0] * exp_mul;
@@ -383,12 +409,12 @@ impl KastamonuEngine {
                         b += (sp[2] - bp[2]) * clarity_amt * 0.75;
                     }
                     let inv_m = 1.0 - m;
-                    out_u8[o]     = (safe_clamp_f32(sp[0] * inv_m + r * m, 0.0, 1.0, 0.0) * 255.0).round() as u8;
-                    out_u8[o + 1] = (safe_clamp_f32(sp[1] * inv_m + g * m, 0.0, 1.0, 0.0) * 255.0).round() as u8;
-                    out_u8[o + 2] = (safe_clamp_f32(sp[2] * inv_m + b * m, 0.0, 1.0, 0.0) * 255.0).round() as u8;
-                    out_u8[o + 3] = (safe_clamp_f32(sp[3], 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                    row_out[o]     = (safe_clamp_f32(sp[0] * inv_m + r * m, 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                    row_out[o + 1] = (safe_clamp_f32(sp[1] * inv_m + g * m, 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                    row_out[o + 2] = (safe_clamp_f32(sp[2] * inv_m + b * m, 0.0, 1.0, 0.0) * 255.0).round() as u8;
+                    row_out[o + 3] = (safe_clamp_f32(sp[3], 0.0, 1.0, 0.0) * 255.0).round() as u8;
                 }
-            }
+            });
             let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
             let rect = Rect::new(0, 0, doc_w as i32, doc_h as i32);
             let surf = Surface::from_interleaved(fmt, rect, &out_u8);

@@ -1398,3 +1398,87 @@ fn test_v427_quick_select_pinhole_closer_fills_enclosed_only() {
     assert_eq!(mask[4 * w + 1], 0, "left outer neighbor must remain 0");
     assert_eq!(mask[4 * w + 7], 0, "right outer neighbor must remain 0");
 }
+
+#[test]
+fn test_v430_proxy_document_faithful_fast_path_and_fx_fallback() {
+    let eng = test_engine();
+    eng.new_document("v430_proxy".into(), 1024, 1024).expect("new_doc");
+    eng.select_rect(128, 128, 512, 512, false, "replace".into()).expect("select rect");
+
+    let (real_doc, active_id) = {
+        let g = eng.core.lock();
+        let ds = g.session.active().unwrap();
+        (Arc::clone(ds.doc()), ds.active_layer())
+    };
+    assert!(photocraft_compose::proxy::proxy_faithful(&real_doc), "plain raster doc must be proxy_faithful");
+    let (_, base_doc, scale, target_max) =
+        crate::engine::proxy::build_downscaled_proxy_session(&real_doc, active_id, 512).expect("proxy fast path");
+    assert_eq!(base_doc.size.width, 512, "k=2 proxy_document must produce 512px width");
+    assert_eq!(target_max, 512);
+    assert!((scale - 0.5).abs() < 1e-4, "scale must match real ratio: {scale}");
+    assert!(
+        base_doc.selection.as_ref().is_some_and(|s| !s.content_bounds().is_empty()),
+        "proxy_document fast path must preserve selection"
+    );
+
+    // Add DropShadow layer effect -> proxy_faithful must become false and fall back cleanly
+    eng.add_layer("WithFx".into()).expect("add layer");
+    eng.core.lock().session.execute("edit.fill", json!({"contents": "color", "color": "#3366CC"})).expect("fill");
+    eng.apply_layer_effect("dropShadow".into(), "#000000".into(), 12.0, 75.0, 8.0).expect("drop shadow");
+    let (fx_doc, fx_aid) = {
+        let g = eng.core.lock();
+        let ds = g.session.active().unwrap();
+        (Arc::clone(ds.doc()), ds.active_layer())
+    };
+    assert!(!photocraft_compose::proxy::proxy_faithful(&fx_doc), "doc with DropShadow must not be proxy_faithful");
+    let (_, fx_base, fx_scale, _) =
+        crate::engine::proxy::build_downscaled_proxy_session(&fx_doc, fx_aid, 512).expect("fx fallback");
+    assert_eq!(fx_base.size.width, 512);
+    assert!((fx_scale - 0.5).abs() < 1e-4);
+}
+
+#[test]
+fn test_v430_refine_edge_view_mode_cache_hit_and_decontaminate_miss() {
+    let eng = test_engine();
+    let mut rgba = vec![0u8; 96 * 96 * 4];
+    for y in 0..96usize {
+        for x in 0..96usize {
+            let i = (y * 96 + x) * 4;
+            if x >= 24 && x < 72 && y >= 24 && y < 72 {
+                rgba[i] = 230; rgba[i + 1] = 60; rgba[i + 2] = 40; rgba[i + 3] = 255;
+            } else {
+                rgba[i] = 30; rgba[i + 1] = 40; rgba[i + 2] = 60; rgba[i + 3] = 255;
+            }
+        }
+    }
+    eng.open_rgba_bytes("refine_v430.png".into(), 96, 96, rgba).expect("open");
+    eng.select_rect(20, 20, 56, 56, false, "replace".into()).expect("select");
+
+    eng.update_proxy_refine_edge(4.0, true, 2.0, 1.0, 5.0, 0.0, true, 50.0, "selection".into(), "overlay".into())
+        .expect("overlay");
+    let (hash_1, ptr_1) = {
+        let g = eng.core.lock();
+        let c = g.cached_refine_edge.as_ref().expect("cache populated");
+        (c.key_hash, Arc::as_ptr(&c.refined_doc))
+    };
+
+    // Switch overlay -> matte with identical params: must hit cache without re-running refineEdge
+    eng.update_proxy_refine_edge(4.0, true, 2.0, 1.0, 5.0, 0.0, true, 50.0, "selection".into(), "matte".into())
+        .expect("matte");
+    let (hash_2, ptr_2) = {
+        let g = eng.core.lock();
+        let c = g.cached_refine_edge.as_ref().expect("cache kept");
+        (c.key_hash, Arc::as_ptr(&c.refined_doc))
+    };
+    assert_eq!(hash_1, hash_2, "overlay -> matte must share key_hash");
+    assert_eq!(ptr_1, ptr_2, "overlay -> matte must reuse cached refined_doc Arc");
+
+    // Switch to transparent with decontaminate=true: must miss cache & recompute
+    eng.update_proxy_refine_edge(4.0, true, 2.0, 1.0, 5.0, 0.0, true, 50.0, "selection".into(), "transparent".into())
+        .expect("transparent");
+    let hash_3 = eng.core.lock().cached_refine_edge.as_ref().expect("cache updated").key_hash;
+    assert_ne!(hash_2, hash_3, "transparent + decontaminate must miss cache");
+
+    eng.end_proxy_preview();
+    assert!(eng.core.lock().cached_refine_edge.is_none(), "end_proxy_preview must clear cached_refine_edge");
+}

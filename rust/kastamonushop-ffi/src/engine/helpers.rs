@@ -8,52 +8,6 @@ use serde_json::{Value, json};
 use super::EngineCore;
 use super::types::EngineError;
 
-pub(super) fn box_blur_rgba_f32(buf: &mut [[f32; 4]], w: usize, h: usize, radius: usize) {
-    if radius == 0 || w == 0 || h == 0 {
-        return;
-    }
-    let r = radius.min(64);
-    let mut tmp = vec![[0.0f32; 4]; w * h];
-    let win = (2 * r + 1) as f32;
-    for _pass in 0..2 {
-        // Horizontal
-        for y in 0..h {
-            let row = y * w;
-            let mut acc = [0.0f32; 4];
-            for dx in -(r as isize)..=(r as isize) {
-                let sx = dx.clamp(0, (w - 1) as isize) as usize;
-                let p = buf[row + sx];
-                for c in 0..4 { acc[c] += p[c]; }
-            }
-            for x in 0..w {
-                tmp[row + x] = [acc[0] / win, acc[1] / win, acc[2] / win, acc[3] / win];
-                let rm = (x as isize - r as isize).clamp(0, (w - 1) as isize) as usize;
-                let ad = (x as isize + r as isize + 1).clamp(0, (w - 1) as isize) as usize;
-                let pr = buf[row + rm];
-                let pa = buf[row + ad];
-                for c in 0..4 { acc[c] += pa[c] - pr[c]; }
-            }
-        }
-        // Vertical
-        for x in 0..w {
-            let mut acc = [0.0f32; 4];
-            for dy in -(r as isize)..=(r as isize) {
-                let sy = dy.clamp(0, (h - 1) as isize) as usize;
-                let p = tmp[sy * w + x];
-                for c in 0..4 { acc[c] += p[c]; }
-            }
-            for y in 0..h {
-                buf[y * w + x] = [acc[0] / win, acc[1] / win, acc[2] / win, acc[3] / win];
-                let rm = (y as isize - r as isize).clamp(0, (h - 1) as isize) as usize;
-                let ad = (y as isize + r as isize + 1).clamp(0, (h - 1) as isize) as usize;
-                let pr = tmp[rm * w + x];
-                let pa = tmp[ad * w + x];
-                for c in 0..4 { acc[c] += pa[c] - pr[c]; }
-            }
-        }
-    }
-}
-
 pub(super) fn smoothstep01(t: f32) -> f32 {
     let x = t.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)

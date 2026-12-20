@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use photocraft_color::PixelFormat;
+use photocraft_color::{ColorMode, PixelFormat, SampleType};
 use photocraft_doc::{Document, Layer, LayerContent, LayerId};
 use photocraft_engine::Session;
 use photocraft_geom::Rect;
@@ -75,6 +75,8 @@ pub(super) fn sync_layer_props_to_active_previews_locked(guard: &mut EngineCore,
         guard.cached_puppet = None;
         guard.cached_wide_angle = None;
         guard.fs_blur_cache = None;
+        guard.proxy_adj_cache = None;
+        guard.cached_refine_edge = None;
     }
 
     if guard.live_liquify.is_some() {
@@ -85,7 +87,7 @@ pub(super) fn sync_layer_props_to_active_previews_locked(guard: &mut EngineCore,
             .unwrap_or(false);
         if !is_all {
             if let Some(liq) = guard.live_liquify.as_mut() {
-                if let Some(ll) = liq.preview_doc.layer_mut(layer_id) {
+                if let Some(ll) = Arc::make_mut(&mut liq.preview_doc).layer_mut(layer_id) {
                     ll.visible = visible;
                     ll.opacity = opacity;
                     ll.fill_opacity = fill_opacity;
@@ -165,56 +167,74 @@ pub(super) fn build_downscaled_proxy_session(
 ) -> Result<(Session, Arc<Document>, f32, u32), EngineError> {
     let real_w = real_doc.size.width.max(1);
     let real_h = real_doc.size.height.max(1);
-    let target_max = effective_max.min(real_w.max(real_h));
-    let scale = (effective_max as f32 / real_w.max(real_h) as f32).min(1.0);
-    let pw = ((real_w as f32 * scale).round() as u32).clamp(1, effective_max);
-    let ph = ((real_h as f32 * scale).round() as u32).clamp(1, effective_max);
+    let k = (real_w.max(real_h) / effective_max.max(1)).max(1);
 
-    let mut ps = Session::new();
-    ps.add_document(real_doc.clone(), None);
-    ps.set_active(0);
-    if active_id.is_some() {
-        ps.set_active_layer(active_id);
-    }
-    // NOTE: NEVER call layer.flattenImage here — flattening destroys transparent backgrounds by filling solid white!
-    if pw < real_w || ph < real_h {
-        ps.execute(
-            "image.imageSize",
-            json!({ "width": pw, "height": ph, "resample": "bilinear" }),
-        )
-        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        // PhotoCraft's image.imageSize intentionally clears doc.selection (Photoshop behavior #13856).
-        // Resample the original selection into the downscaled proxy so Refine Edge, Transform Selection,
-        // and Modify Selection live previews work on high-resolution phone photos!
-        if let Some(orig_sel) = real_doc.selection.as_ref() {
-            let ob = orig_sel.content_bounds();
-            if !ob.is_empty() {
-                let mut buf = vec![0.0f32; (pw as usize) * (ph as usize)];
-                let sx_step = real_w as f32 / pw as f32;
-                let sy_step = real_h as f32 / ph as f32;
-                for py in 0..ph {
-                    let sy = ((py as f32 + 0.5) * sy_step).floor().clamp(0.0, (real_h - 1) as f32) as i32;
-                    let row = (py as usize) * (pw as usize);
-                    for px in 0..pw {
-                        let sx = ((px as f32 + 0.5) * sx_step).floor().clamp(0.0, (real_w - 1) as f32) as i32;
-                        buf[row + px as usize] = orig_sel.sample_channel(sx, sy, 0);
+    let (mut ps, scale, target_max) = if k >= 2 && photocraft_compose::proxy::proxy_faithful(real_doc) {
+        let proxy_doc = photocraft_compose::proxy::proxy_document(real_doc, k);
+        let proxy_w = proxy_doc.size.width.max(1);
+        let proxy_h = proxy_doc.size.height.max(1);
+        let scale = proxy_w as f32 / real_w as f32;
+        let target_max = proxy_w.max(proxy_h);
+        let mut ps = Session::new();
+        ps.add_document(proxy_doc, None);
+        ps.set_active(0);
+        if active_id.is_some() {
+            ps.set_active_layer(active_id);
+        }
+        (ps, scale, target_max)
+    } else {
+        let target_max = effective_max.min(real_w.max(real_h));
+        let scale = (effective_max as f32 / real_w.max(real_h) as f32).min(1.0);
+        let pw = ((real_w as f32 * scale).round() as u32).clamp(1, effective_max);
+        let ph = ((real_h as f32 * scale).round() as u32).clamp(1, effective_max);
+
+        let mut ps = Session::new();
+        ps.add_document(real_doc.clone(), None);
+        ps.set_active(0);
+        if active_id.is_some() {
+            ps.set_active_layer(active_id);
+        }
+        // NOTE: NEVER call layer.flattenImage here — flattening destroys transparent backgrounds by filling solid white!
+        if pw < real_w || ph < real_h {
+            ps.execute(
+                "image.imageSize",
+                json!({ "width": pw, "height": ph, "resample": "bilinear" }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            // PhotoCraft's image.imageSize intentionally clears doc.selection (Photoshop behavior #13856).
+            // Resample the original selection into the downscaled proxy so Refine Edge, Transform Selection,
+            // and Modify Selection live previews work on high-resolution phone photos!
+            if let Some(orig_sel) = real_doc.selection.as_ref() {
+                let ob = orig_sel.content_bounds();
+                if !ob.is_empty() {
+                    let mut buf = vec![0.0f32; (pw as usize) * (ph as usize)];
+                    let sx_step = real_w as f32 / pw as f32;
+                    let sy_step = real_h as f32 / ph as f32;
+                    for py in 0..ph {
+                        let sy = ((py as f32 + 0.5) * sy_step).floor().clamp(0.0, (real_h - 1) as f32) as i32;
+                        let row = (py as usize) * (pw as usize);
+                        for px in 0..pw {
+                            let sx = ((px as f32 + 0.5) * sx_step).floor().clamp(0.0, (real_w - 1) as f32) as i32;
+                            buf[row + px as usize] = orig_sel.sample_channel(sx, sy, 0);
+                        }
                     }
-                }
-                let mut scaled_sel = Surface::new(PixelFormat::GRAY8);
-                scaled_sel.write_region(Rect::new(0, 0, pw as i32, ph as i32), &buf);
-                if let Some(mut resized_doc) = ps.active().map(|ds| ds.doc().as_ref().clone()) {
-                    resized_doc.selection = Some(scaled_sel);
-                    let mut ps2 = Session::new();
-                    ps2.add_document(resized_doc, None);
-                    ps2.set_active(0);
-                    if active_id.is_some() {
-                        ps2.set_active_layer(active_id);
+                    let mut scaled_sel = Surface::new(PixelFormat::GRAY8);
+                    scaled_sel.write_region(Rect::new(0, 0, pw as i32, ph as i32), &buf);
+                    if let Some(mut resized_doc) = ps.active().map(|ds| ds.doc().as_ref().clone()) {
+                        resized_doc.selection = Some(scaled_sel);
+                        let mut ps2 = Session::new();
+                        ps2.add_document(resized_doc, None);
+                        ps2.set_active(0);
+                        if active_id.is_some() {
+                            ps2.set_active_layer(active_id);
+                        }
+                        ps = ps2;
                     }
-                    ps = ps2;
                 }
             }
         }
-    }
+        (ps, scale, target_max)
+    };
     // Unlock pixel locks on proxy clone once so ALL 17+ live proxy filters work on locked Background layers
     if let Some(locked_ids) = ps.active().map(|ds| {
         ds.doc()
@@ -280,7 +300,12 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
     };
     let real_w = real_doc.size.width.max(1);
     let real_h = real_doc.size.height.max(1);
-    let target_max = effective_max.min(real_w.max(real_h));
+    let k = (real_w.max(real_h) / effective_max.max(1)).max(1);
+    let target_max = if k >= 2 && photocraft_compose::proxy::proxy_faithful(&real_doc) {
+        real_w.div_ceil(k).max(real_h.div_ceil(k))
+    } else {
+        effective_max.min(real_w.max(real_h))
+    };
     if let Some(ref p) = guard.proxy_preview {
         let cur_max = p.base_doc.size.width.max(p.base_doc.size.height);
         if cur_max == target_max || (cur_max <= target_max && cur_max + 2 >= target_max) {
@@ -307,6 +332,8 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
             guard.cached_puppet = None;
             guard.cached_wide_angle = None;
             guard.fs_blur_cache = None;
+            guard.proxy_adj_cache = None;
+            guard.cached_refine_edge = None;
             guard.proxy_preview = Some(ProxyPreviewSession {
                 base_generation: guard.render_generation,
                 base_doc,
@@ -335,6 +362,8 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
     guard.cached_puppet = None;
     guard.cached_wide_angle = None;
     guard.fs_blur_cache = None;
+    guard.proxy_adj_cache = None;
+    guard.cached_refine_edge = None;
     guard.proxy_preview = Some(ProxyPreviewSession {
         base_generation: guard.render_generation,
         base_doc,
@@ -782,6 +811,8 @@ impl KastamonuEngine {
         guard.cached_puppet = None;
         guard.cached_wide_angle = None;
         guard.fs_blur_cache = None;
+        guard.proxy_adj_cache = None;
+        guard.cached_refine_edge = None;
         guard.proxy_preview = Some(ProxyPreviewSession {
             base_generation: guard.render_generation,
             base_doc,
@@ -888,51 +919,74 @@ impl KastamonuEngine {
         params_json: String,
         max_dim: u32,
     ) -> Result<LayerThumbnail, EngineError> {
-        let real_doc = {
-            let guard = self.core.lock();
-            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
-            Arc::clone(ds.doc())
-        };
         let cap = max_dim.clamp(48, 128);
-        let rw = real_doc.size.width.max(1);
-        let rh = real_doc.size.height.max(1);
-        let scale = (cap as f32 / rw.max(rh) as f32).min(1.0);
-        let tw = ((rw as f32 * scale).round() as u32).clamp(1, cap);
-        let th = ((rh as f32 * scale).round() as u32).clamp(1, cap);
+        let cached_or_real = {
+            let guard = self.core.lock();
+            if let Some((gen, ccap, ref tiny)) = guard.cached_filter_thumb_base {
+                if gen == guard.render_generation && ccap == cap {
+                    Ok(Arc::clone(tiny))
+                } else {
+                    let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+                    Err((guard.render_generation, Arc::clone(ds.doc())))
+                }
+            } else {
+                let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+                Err((guard.render_generation, Arc::clone(ds.doc())))
+            }
+        };
 
-        let mut ps = Session::new();
-        ps.add_document((*real_doc).clone(), None);
-        ps.set_active(0);
-        ps.execute(
-            "image.imageSize",
-            json!({ "width": tw, "height": th, "resample": "bilinear" }),
-        ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        let _ = ps.execute("layer.flattenImage", json!({}));
-        let params: serde_json::Value =
-            serde_json::from_str(&params_json).unwrap_or_else(|_| json!({}));
-        if !cmd_id.is_empty() && cmd_id != "original" {
-            ps.execute(&cmd_id, params).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        }
-        let _ = ps.execute("layer.flattenImage", json!({}));
-        let ds = ps.active().ok_or(EngineError::NoActiveDocument)?;
-        let out_doc = ds.doc();
+        let tiny_doc = match cached_or_real {
+            Ok(doc) => doc,
+            Err((gen, real_doc)) => {
+                let thumb = photocraft_compose::thumbnail_buffer(&real_doc, cap);
+                let tw = thumb.rect.width().max(1) as u32;
+                let th = thumb.rect.height().max(1) as u32;
+                let surf = super::helpers::buffer_to_rgba8_surface(&thumb);
+                let mut doc = Document::new(
+                    "ThumbBase".to_string(),
+                    photocraft_geom::Size::new(tw, th),
+                    ColorMode::Rgb,
+                    SampleType::U8,
+                );
+                doc.layers.push(Layer::new("Thumb", LayerContent::Raster(surf)));
+                let arc_doc = Arc::new(doc);
+                let mut guard = self.core.lock();
+                if guard.render_generation == gen {
+                    guard.cached_filter_thumb_base = Some((gen, cap, Arc::clone(&arc_doc)));
+                }
+                arc_doc
+            }
+        };
+
+        let out_doc: Arc<Document> = if !cmd_id.is_empty() && cmd_id != "original" {
+            let params: serde_json::Value =
+                serde_json::from_str(&params_json).unwrap_or_else(|_| json!({}));
+            let mut ps = Session::new();
+            ps.add_document((*tiny_doc).clone(), None);
+            ps.set_active(0);
+            if let Some(lid) = tiny_doc.layers.first().map(|l| l.id) {
+                ps.set_active_layer(Some(lid));
+            }
+            ps.execute(&cmd_id, params)
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            ps.active()
+                .map(|ds| Arc::clone(ds.doc()))
+                .ok_or(EngineError::NoActiveDocument)?
+        } else {
+            tiny_doc
+        };
+
         let cw = out_doc.size.width.max(1);
         let ch = out_doc.size.height.max(1);
-        let mut rgba = vec![0u8; (cw as usize) * (ch as usize) * 4];
-        if let Some(layer) = out_doc.layers.iter().rev().find(|l| l.visible) {
-            if let LayerContent::Raster(surf) = &layer.content {
-                for y in 0..ch {
-                    for x in 0..cw {
-                        let p = surf.rgba(x as i32, y as i32);
-                        let idx = ((y as usize) * (cw as usize) + (x as usize)) * 4;
-                        rgba[idx] = (p[0].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        rgba[idx + 1] = (p[1].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        rgba[idx + 2] = (p[2].clamp(0.0, 1.0) * 255.0).round() as u8;
-                        rgba[idx + 3] = (p[3].clamp(0.0, 1.0) * 255.0).round() as u8;
-                    }
-                }
-            }
+        let flat = photocraft_compose::flatten(&out_doc);
+        let mut rgba = Vec::with_capacity((cw as usize) * (ch as usize) * 4);
+        for p in &flat.px {
+            rgba.push((if p[0].is_finite() { p[0].clamp(0.0, 1.0) } else { 0.0 } * 255.0).round() as u8);
+            rgba.push((if p[1].is_finite() { p[1].clamp(0.0, 1.0) } else { 0.0 } * 255.0).round() as u8);
+            rgba.push((if p[2].is_finite() { p[2].clamp(0.0, 1.0) } else { 0.0 } * 255.0).round() as u8);
+            rgba.push((if p[3].is_finite() { p[3].clamp(0.0, 1.0) } else { 0.0 } * 255.0).round() as u8);
         }
+        rgba.resize((cw as usize) * (ch as usize) * 4, 0);
         Ok(LayerThumbnail {
             width: cw,
             height: ch,
@@ -1144,8 +1198,10 @@ impl KastamonuEngine {
     }
 
     pub fn get_layer_thumbnail(&self, layer_id: u64, max_dim: u32) -> Result<Option<LayerThumbnail>, EngineError> {
-        let guard = self.core.lock();
-        let doc = guard.active_document().ok_or(EngineError::NoActiveDocument)?;
+        let doc = {
+            let guard = self.core.lock();
+            guard.active_document().ok_or(EngineError::NoActiveDocument)?
+        };
         let Some(layer) = doc.layers.iter().find(|l| l.id.0 == layer_id) else {
             return Ok(None);
         };
