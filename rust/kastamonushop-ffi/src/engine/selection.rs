@@ -819,7 +819,6 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         ensure_proxy_preview_locked(&mut guard)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
-        let s_gen = guard.selection_generation;
         let (scale, proxy_size, base_doc) = {
             let proxy = guard.proxy_preview.as_ref().ok_or(EngineError::NoActiveDocument)?;
             (proxy.scale.max(0.05), (proxy.base_doc.size.width, proxy.base_doc.size.height), Arc::clone(&proxy.base_doc))
@@ -836,7 +835,6 @@ impl KastamonuEngine {
 
         let mut hasher = DefaultHasher::new();
         base_doc_ptr.hash(&mut hasher);
-        s_gen.hash(&mut hasher);
         active_id.map(|id| id.0).hash(&mut hasher);
         proxy_size.hash(&mut hasher);
         rad_c.to_bits().hash(&mut hasher);
