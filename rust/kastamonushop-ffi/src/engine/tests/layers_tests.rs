@@ -603,14 +603,14 @@ fn test_a2_proxy_quality_tier_scales_preview_resolution() {
         assert_eq!(p_h.base_doc.size.height, 240);
     }
 
-    // Medium tier: 768px -> heavy = 576x432
+    // Medium tier: 768px -> heavy target=576; v4.3.0 proxy_document(k = 1600/576 = 2) -> 800x600
     eng.set_proxy_quality(768);
     {
         let mut guard = eng.core.lock();
         ensure_proxy_preview_heavy_locked(&mut guard).expect("medium heavy proxy");
         let p_h = guard.proxy_preview.as_ref().expect("medium heavy proxy exists");
-        assert_eq!(p_h.base_doc.size.width, 576);
-        assert_eq!(p_h.base_doc.size.height, 432);
+        assert_eq!(p_h.base_doc.size.width, 800);
+        assert_eq!(p_h.base_doc.size.height, 600);
     }
 
     // Populate prewarm cache, then switch to High tier (1280px) -> must clear cached_proxy_base

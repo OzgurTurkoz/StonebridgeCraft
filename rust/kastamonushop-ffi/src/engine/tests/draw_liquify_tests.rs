@@ -2490,9 +2490,10 @@ fn test_v430_live_retouch_healing_brush_and_spot_heal_guard() {
     let spot_res = eng.begin_live_retouch_cmd("paint.spotHealing", json!({ "size": 16.0 }), sample.clone());
     assert!(spot_res.is_err(), "LiveRetouch must never accept paint.spotHealing");
 
-    // 2) Lock layer pixels, start live healingBrush -> must succeed & restore lock on cancel (DUVAR-14C)
+    // 2) Flatten to create locked background layer, start live healingBrush -> must succeed & restore lock on cancel (DUVAR-14C)
+    eng.core.lock().session.execute("layer.flattenImage", json!({})).expect("flatten to locked bg");
     let bg_id = eng.get_layers().unwrap()[0].id;
-    eng.core.lock().session.execute("layer.setProps", json!({ "layer": bg_id, "locks": { "pixels": true } })).expect("lock");
+    assert!(eng.core.lock().session.active().unwrap().doc().layer(LayerId(bg_id)).unwrap().locks.pixels, "bg must start pixel-locked");
     eng.begin_live_retouch_cmd(
         "paint.healingBrush",
         json!({ "source": [16.0, 16.0], "size": 16.0, "hardness": 80.0, "aligned": true, "sampleLayer": "current" }),

@@ -871,7 +871,8 @@ fn test_v430_export_headroom_oom_guard_and_fx_cache_purge() {
         "low headroom must return CommandFailed instead of OOM, got: {res:?}"
     );
 
-    // purge_history_ram_pro must succeed and also purge fx_cache
+    // Create a history entry so edit.purge.histories has history to purge, then verify purge_history_ram_pro
+    eng.core.lock().session.execute("edit.fill", json!({ "contents": "color", "color": "#334455" })).expect("fill for history");
     let msg = eng.purge_history_ram_pro().expect("purge_history_ram_pro");
     assert!(!msg.is_empty(), "purge message must be non-empty");
 }
