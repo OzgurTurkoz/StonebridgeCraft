@@ -73,6 +73,7 @@ internal fun rememberStudioLayoutInfo(): StudioLayoutInfo {
 }
 
 internal data class LandscapeCanvasPads(
+    val top: Dp = 0.dp,
     val start: Dp = 0.dp,
     val end: Dp = 0.dp
 )
@@ -81,9 +82,11 @@ internal data class LandscapeCanvasPads(
 internal fun rememberLandscapeCanvasPads(
     layout: StudioLayoutInfo,
     s: StudioSessionState,
-    focusMode: Boolean
+    focusMode: Boolean,
+    hasMultiDocTabs: Boolean = false
 ): LandscapeCanvasPads {
     if (!layout.isLandscape || focusMode) return LandscapeCanvasPads()
+    val top = if (hasMultiDocTabs) 92.dp else 48.dp
     val start = if (s.activePanel == BottomPanel.DOCK) layout.leftRailWidthDp + 16.dp else 0.dp
     val end = when {
         s.showLayers -> 308.dp
@@ -91,7 +94,7 @@ internal fun rememberLandscapeCanvasPads(
         s.activePanel != BottomPanel.DOCK && !s.landscapePanelCollapsed -> layout.sidePanelWidthDp + 12.dp
         else -> 0.dp
     }
-    return LandscapeCanvasPads(start = start, end = end)
+    return LandscapeCanvasPads(top = top, start = start, end = end)
 }
 
 @Composable

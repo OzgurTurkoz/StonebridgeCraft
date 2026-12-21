@@ -243,7 +243,7 @@ fun StonebridgeStudioScreen(
     }
 
     fun fitToSafeArea(turns: Int = s.pendingQuarterTurns, panel: BottomPanel = s.activePanel) {
-        val topPx = with(density) { (if (layout.isLandscape) 50.dp else 68.dp).toPx() }
+        val topPx = with(density) { (if (layout.isLandscape) 8.dp else 68.dp).toPx() }
         val botPx = if (layout.isLandscape) with(density) { 10.dp.toPx() } else bottomInsetPxForPanel(panel)
         s.canvasViewRef?.fitToDocument(turns, topPx, botPx)
         s.cameraTick++
@@ -790,8 +790,8 @@ fun StonebridgeStudioScreen(
         var directWasSnapY by remember { mutableStateOf(false) }
         var focusMode by remember { mutableStateOf(false) }
         var cameraLocked by remember { mutableStateOf(false) }
-        val canvasPads = rememberLandscapeCanvasPads(layout, s, focusMode)
-        LaunchedEffect(layout.isLandscape, canvasPads.start, canvasPads.end) {
+        val canvasPads = rememberLandscapeCanvasPads(layout, s, focusMode, state.openDocuments.size > 1)
+        LaunchedEffect(layout.isLandscape, canvasPads.top, canvasPads.start, canvasPads.end) {
             if (layout.isLandscape) s.measuredBottomBarPx = 0f else s.landscapePanelCollapsed = false
             kotlinx.coroutines.delay(40L)
             fitToSafeArea(s.pendingQuarterTurns, s.activePanel)
@@ -850,6 +850,11 @@ fun StonebridgeStudioScreen(
                     if (layout.isLandscape) Modifier.displayCutoutPadding().navigationBarsPadding().padding(start = canvasPads.start, end = canvasPads.end)
                     else Modifier
                 )
+        ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (layout.isLandscape) Modifier.statusBarsPadding().padding(top = canvasPads.top) else Modifier)
         ) {
         AndroidView(
             modifier = Modifier
@@ -1454,6 +1459,7 @@ fun StonebridgeStudioScreen(
             }
         }
 
+        }
         StudioTopBarAndHud(
             vm = vm,
             state = state,

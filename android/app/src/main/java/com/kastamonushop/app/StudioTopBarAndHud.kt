@@ -199,7 +199,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                     .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
                     .statusBarsPadding()
                     .padding(
-                        top = if (layout.isLandscape) (if (state.openDocuments.size > 1) 104.dp else 56.dp) else topHudOffset + 4.dp,
+                        top = if (layout.isLandscape) (if (state.openDocuments.size > 1) 96.dp else 52.dp) else topHudOffset + 4.dp,
                         start = if (layout.isLandscape) 8.dp else 12.dp,
                         end = if (layout.isLandscape) 8.dp else 12.dp
                     ),
@@ -228,7 +228,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                     .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
                     .statusBarsPadding()
                     .padding(
-                        top = if (layout.isLandscape) 52.dp else 64.dp,
+                        top = if (layout.isLandscape) 48.dp else 64.dp,
                         start = 8.dp,
                         end = 8.dp
                     )
@@ -318,21 +318,21 @@ internal fun BoxScope.StudioTopBarAndHud(
                 .padding(
                     start = 8.dp,
                     end = 8.dp,
-                    top = if (layout.isLandscape) 4.dp else 6.dp,
+                    top = if (layout.isLandscape) 2.dp else 6.dp,
                     bottom = if (layout.isLandscape) 2.dp else 6.dp
                 )
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
+                .then(if (layout.isLandscape) Modifier.wrapContentWidth() else Modifier.fillMaxWidth()),
+            shape = RoundedCornerShape(if (layout.isLandscape) 14.dp else 18.dp),
             color = StudioV2Colors.GlassBar,
             border = androidx.compose.foundation.BorderStroke(1.dp, StudioV2Colors.GlassBorder),
             tonalElevation = 6.dp
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = if (layout.isLandscape) 2.dp else 4.dp),
+                    .then(if (layout.isLandscape) Modifier.wrapContentWidth() else Modifier.fillMaxWidth())
+                    .padding(horizontal = if (layout.isLandscape) 6.dp else 4.dp, vertical = if (layout.isLandscape) 0.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly
+                horizontalArrangement = if (layout.isLandscape) Arrangement.spacedBy(2.dp) else Arrangement.SpaceEvenly
             ) {
                 TopBarButton(
                     icon = Icons.AutoMirrored.Filled.Undo,

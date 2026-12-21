@@ -286,17 +286,33 @@ internal fun TopBarButton(
         selected -> StudioV2Colors.Amber
         else -> StudioV2Colors.TextPrimary
     }
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = if (compact) 2.dp else 4.dp, vertical = if (compact) 3.dp else 5.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(if (compact) 16.dp else 18.dp))
-        Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
-        Text(text = label, color = tint, fontSize = if (compact) 8.5.sp else 9.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    if (compact) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(bg)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(16.dp))
+            Text(text = label, color = tint, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(bg)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 4.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(text = label, color = tint, fontSize = 9.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
     }
 }
 
