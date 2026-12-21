@@ -2554,7 +2554,7 @@ impl KastamonuEngine {
         }
         proxy.session = ps;
         proxy.selection_only = false;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 

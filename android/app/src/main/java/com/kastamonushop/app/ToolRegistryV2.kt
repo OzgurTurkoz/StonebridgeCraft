@@ -9,6 +9,8 @@ import com.kastamonushop.app.viewmodel.ActiveTool
 import com.kastamonushop.app.viewmodel.EditorUiState
 import com.kastamonushop.app.viewmodel.EditorViewModel
 import com.kastamonushop.app.viewmodel.beginLiquify
+import com.kastamonushop.app.viewmodel.beginProxyPreviewWithAdjustment
+import com.kastamonushop.app.viewmodel.beginProxyPreviewWithCameraLight
 import com.kastamonushop.app.viewmodel.copyMergedToNewLayerPro
 import com.kastamonushop.app.viewmodel.defineBrushFromSelectionPro
 import com.kastamonushop.app.viewmodel.duplicateDocumentPro
@@ -147,7 +149,7 @@ internal object ToolRegistryV2 {
             vm.setTool(ActiveTool.NONE)
             s.brightnessVal = 0f
             s.contrastVal = 0f
-            vm.beginProxyPreview()
+            vm.beginProxyPreviewWithAdjustment("brightnessContrast", """{"brightness":0,"contrast":0}""")
             s.activePanel = BottomPanel.LIGHT_LIVE
         },
         StudioToolSpec(
@@ -163,7 +165,7 @@ internal object ToolRegistryV2 {
             s.camExposureVal = 0f; s.camShadowsVal = 0f; s.camHighlightsVal = 0f; s.camVibranceVal = 0f
             s.camTempVal = 0f; s.camTintVal = 0f; s.camClarityVal = 0f; s.camDehazeVal = 0f
             s.showCamFineTune = false
-            vm.beginProxyPreview()
+            vm.beginProxyPreviewWithCameraLight()
             s.activePanel = BottomPanel.CAMERA_LIGHT_LIVE
         },
         StudioToolSpec(
@@ -178,7 +180,7 @@ internal object ToolRegistryV2 {
             vm.setTool(ActiveTool.NONE)
             s.hueVal = 0f
             s.saturationVal = 0f
-            vm.beginProxyPreview()
+            vm.beginProxyPreviewWithAdjustment("hueSaturation", """{"hue":0,"saturation":0,"lightness":0}""")
             s.activePanel = BottomPanel.COLOR_LIVE
         },
         StudioToolSpec(
@@ -263,7 +265,7 @@ internal object ToolRegistryV2 {
             s.curveUndoStack = emptyList()
             s.curveRedoStack = emptyList()
             s.curveOverlayExpanded = true
-            vm.beginProxyPreview()
+            vm.beginProxyPreviewWithAdjustment("curves", s.buildCurvesProJson())
             vm.refreshHistogram(force = true)
             s.activePanel = BottomPanel.CURVES_LIVE
         },
@@ -278,7 +280,7 @@ internal object ToolRegistryV2 {
         ) {
             vm.setTool(ActiveTool.NONE)
             s.resetLevelsPro()
-            vm.beginProxyPreview()
+            vm.beginProxyPreviewWithAdjustment("levels", s.buildLevelsProJson())
             vm.refreshHistogram(force = true)
             s.activePanel = BottomPanel.LEVELS_LIVE
         },
@@ -293,7 +295,7 @@ internal object ToolRegistryV2 {
         ) {
             vm.setTool(ActiveTool.NONE)
             s.resetColorBalancePro()
-            vm.beginProxyPreview()
+            vm.beginProxyPreviewWithAdjustment("colorBalance", s.buildColorBalanceProJson())
             s.activePanel = BottomPanel.COLOR_BAL_LIVE
         },
         StudioToolSpec(

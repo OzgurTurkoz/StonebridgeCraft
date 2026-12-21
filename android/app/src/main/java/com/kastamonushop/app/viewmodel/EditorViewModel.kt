@@ -382,6 +382,7 @@ class EditorViewModel : ViewModel() {
 
     @InternalEditorVmApi internal var filterGalleryThumbsJob: Job? = null
     @InternalEditorVmApi internal var prewarmProxyJob: Job? = null
+    @InternalEditorVmApi internal var proxyBusyJob: Job? = null
 
     val filterGalleryThumbs: StateFlow<Map<String, ImageBitmap>> = _filterGalleryThumbs.asStateFlow()
 
@@ -493,8 +494,8 @@ class EditorViewModel : ViewModel() {
 
     override fun onCleared() {
         super.onCleared()
-        prewarmProxyJob?.cancel()
-        prewarmProxyJob = null
+        prewarmProxyJob?.cancel(); prewarmProxyJob = null
+        proxyBusyJob?.cancel(); proxyBusyJob = null
         auxExecutor.shutdownNow()
         clearAiSessionCaches()
         com.kastamonushop.app.ai.AiRuntime.releaseSessions()
@@ -525,6 +526,7 @@ class EditorViewModel : ViewModel() {
         if (invalidateFilterThumbs) {
             layerBoundsDirty.set(true)
             invalidateFilterThumbCache()
+            schedulePrewarmProxyCache()
         }
         if (!force && !layersDrawerOpen) return
         if (!thumbRefreshScheduled.compareAndSet(false, true)) return
@@ -579,15 +581,10 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun beginProxyPreview() {
-        dismissCompareOriginal()
-        val gen = invalidateProxyQueue()
-        paintExecutor.execute {
-            if (gen != proxyGeneration.get()) return@execute
-            runCatching {
-                engine.beginProxyPreview()
-                if (gen == proxyGeneration.get()) NativeSurfaceBridge.nativeRenderFrame()
-            }
+    fun beginProxyPreview(onPrewarmEngine: (() -> Unit)? = null) {
+        runProxyBeginWithShield { gen ->
+            engine.beginProxyPreview()
+            if (gen == proxyGeneration.get()) onPrewarmEngine?.invoke()
         }
     }
 
@@ -787,10 +784,14 @@ class EditorViewModel : ViewModel() {
 
     fun endProxyPreview() {
         invalidateProxyQueue()
+        proxyBusyJob?.cancel(); proxyBusyJob = null
         histogramRefreshPending.set(false)
         _liveTextPreviewBitmap.value = null
         _puppetMeshSegments.value = emptyList()
-        _uiState.update { it.copy(liveTextBoundsDoc = null) }
+        _uiState.update {
+            if (it.busyLabel == "Önizleme hazırlanıyor...") it.copy(liveTextBoundsDoc = null, isBusy = false, busyProgress = null, busyLabel = "İşleniyor...")
+            else it.copy(liveTextBoundsDoc = null)
+        }
         paintExecutor.execute {
             runCatching {
                 engine.endProxyPreview()
@@ -959,6 +960,7 @@ class EditorViewModel : ViewModel() {
     fun cancelActiveJobsPro() {
         val wasBusy = _uiState.value.isBusy || pendingProxyJob.get() != null
         invalidateProxyQueue()
+        proxyBusyJob?.cancel(); proxyBusyJob = null
         cancelPrewarmProxyJob()
         // Lock-free instant cancel — NEVER queues behind paintExecutor or waits for engine mutex!
         runCatching { engine.requestCancelPro() }

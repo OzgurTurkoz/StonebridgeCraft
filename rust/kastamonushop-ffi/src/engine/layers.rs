@@ -281,7 +281,7 @@ impl KastamonuEngine {
         };
         ps.execute(cmd, params).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -320,7 +320,7 @@ impl KastamonuEngine {
         });
         ps.execute("gradient.fill.create", params).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -762,7 +762,7 @@ impl KastamonuEngine {
         };
 
         write_proxy_target_surface(proxy, active_id, all_layers, final_surf, "Mesh Warp Preview");
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -818,7 +818,7 @@ impl KastamonuEngine {
             execute_filter_cmd_with_target(&mut fresh, all_layers, "edit.transform", params, None)?;
             proxy.session = fresh;
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -995,7 +995,7 @@ impl KastamonuEngine {
                 proxy.session = fresh;
             }
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -1116,7 +1116,7 @@ impl KastamonuEngine {
             );
             proxy.session = fresh;
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -2135,7 +2135,7 @@ impl KastamonuEngine {
         let params = build_blend_if_params(this_black, this_white, under_black, under_white, feather);
         ps.execute("layer.layerStyle.blendingOptions", params).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -2301,7 +2301,7 @@ impl KastamonuEngine {
             ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -2605,7 +2605,7 @@ impl KastamonuEngine {
         ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
         proxy.selection_only = false;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 

@@ -2888,3 +2888,44 @@ fn test_v433_camera_raw_source_key_changes_across_render_generation() {
     );
     eng.end_proxy_preview();
 }
+
+#[test]
+fn test_v437_proxy_updates_preserve_cached_proxy_base() {
+    let eng = test_engine();
+    eng.new_document("v437_proxy_cache_preserve.png".into(), 128, 128).expect("new_doc");
+    eng.core
+        .lock()
+        .session
+        .execute("edit.fill", json!({"contents": "color", "color": "#446688"}))
+        .expect("fill");
+
+    eng.begin_proxy_preview().expect("begin_proxy_preview 1");
+    let first_base_doc = {
+        let g = eng.core.lock();
+        std::sync::Arc::clone(&g.cached_proxy_base.as_ref().expect("cached_proxy_base 1").base_doc)
+    };
+    eng.update_proxy_adjustment("hueSaturation".into(), r#"{"hue":15,"saturation":20,"lightness":0}"#.into())
+        .expect("update_proxy_adjustment hueSaturation");
+    eng.end_proxy_preview();
+
+    {
+        let g = eng.core.lock();
+        assert!(
+            g.cached_proxy_base.is_some(),
+            "pure proxy updates must preserve cached_proxy_base across end_proxy_preview"
+        );
+    }
+
+    eng.begin_proxy_preview().expect("begin_proxy_preview 2");
+    eng.update_proxy_adjustment("curves".into(), r#"{"master":[[0,0],[128,150],[255,255]]}"#.into())
+        .expect("update_proxy_adjustment curves");
+    {
+        let g = eng.core.lock();
+        let second_base_doc = &g.proxy_preview.as_ref().expect("proxy_preview 2").base_doc;
+        assert!(
+            std::sync::Arc::ptr_eq(&first_base_doc, second_base_doc),
+            "second effect session must reuse the exact cached_proxy_base Arc without rebuilding"
+        );
+    }
+    eng.end_proxy_preview();
+}

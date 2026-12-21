@@ -936,7 +936,7 @@ impl KastamonuEngine {
                 proxy.selection_only = true;
             }
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         guard.mark_selection_dirty();
         Ok(())
     }
@@ -1228,7 +1228,7 @@ impl KastamonuEngine {
         ps.execute("image.canvasSize", p).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
         proxy.selection_only = false;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 

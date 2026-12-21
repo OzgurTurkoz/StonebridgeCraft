@@ -107,7 +107,7 @@ impl KastamonuEngine {
         }
         proxy.session = ps;
         proxy.selection_only = false;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -232,7 +232,7 @@ impl KastamonuEngine {
         }
         proxy.session = ps;
         proxy.selection_only = false;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -296,7 +296,7 @@ impl KastamonuEngine {
         }
         proxy.session = ps;
         proxy.selection_only = false;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -341,7 +341,7 @@ impl KastamonuEngine {
         ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         proxy.session = ps;
         proxy.selection_only = false;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 

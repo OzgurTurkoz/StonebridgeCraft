@@ -1230,7 +1230,7 @@ impl KastamonuEngine {
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             proxy.session = fresh;
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -1293,7 +1293,7 @@ impl KastamonuEngine {
                 .unwrap_or(false);
         if active_hidden {
             proxy.session = ps;
-            guard.mark_full_dirty();
+            guard.mark_proxy_frame_dirty();
             return Ok(());
         }
         let scaled_r = safe_clamp_f32(safe_clamp_f32(radius, 0.0, 80.0, 0.0) * proxy.scale, 0.0, 60.0, 0.0);
@@ -1307,7 +1307,7 @@ impl KastamonuEngine {
             )?;
         }
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -1336,7 +1336,7 @@ impl KastamonuEngine {
             )?;
         }
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -1394,7 +1394,7 @@ impl KastamonuEngine {
             )?;
         }
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -1442,7 +1442,7 @@ impl KastamonuEngine {
             )?;
         }
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -1677,7 +1677,7 @@ impl KastamonuEngine {
             execute_filter_cmd_with_target(&mut ps, all_layers, cmd, params, None)?;
         }
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -1788,7 +1788,7 @@ impl KastamonuEngine {
             execute_filter_cmd_with_target(&mut ps, all_layers, cmd, params, None)?;
         }
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -1879,7 +1879,7 @@ impl KastamonuEngine {
             execute_filter_cmd_with_target(&mut fresh, all_layers, "filter.vanishingPoint", params, None)?;
             proxy.session = fresh;
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -1981,7 +1981,7 @@ impl KastamonuEngine {
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             write_proxy_target_surface(proxy, active_id, all_layers, surf, "FS Preview");
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -2056,7 +2056,7 @@ impl KastamonuEngine {
             );
             write_proxy_target_surface(proxy, active_id, all_layers, out_surf, "DOF Preview");
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -2186,7 +2186,7 @@ impl KastamonuEngine {
             None,
         )?;
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -2256,7 +2256,7 @@ impl KastamonuEngine {
         }
         proxy.session = ps;
         proxy.selection_only = false;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -2324,7 +2324,7 @@ impl KastamonuEngine {
             if let Some(proxy) = guard.proxy_preview.as_mut() {
                 proxy.session = prepare_proxy_session_for_target(proxy, active_id, false, true);
             }
-            guard.mark_full_dirty();
+            guard.mark_proxy_frame_dirty();
             return Ok(());
         }
         if face_rect.len() < 4 || landmarks.len() < 10 {
@@ -2362,7 +2362,7 @@ impl KastamonuEngine {
             Ok(())
         });
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -2437,7 +2437,7 @@ impl KastamonuEngine {
             let _ = apply_cast_shadow_on_session(&mut fresh, angle_deg, length_pct, blur_px * scale, opacity, offset_y_px * scale, "Zemin Gölgesi");
             proxy.session = fresh;
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -2468,7 +2468,7 @@ impl KastamonuEngine {
             let _ = apply_light_wrap_on_session(&mut fresh, (radius_px * scale).max(1.0), strength, "Işık Sarma");
             proxy.session = fresh;
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 

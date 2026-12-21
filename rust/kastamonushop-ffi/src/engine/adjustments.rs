@@ -195,7 +195,7 @@ impl KastamonuEngine {
             false
         };
         if updated_in_place {
-            guard.mark_full_dirty();
+            guard.mark_proxy_frame_dirty();
             return Ok(());
         }
         let Some(proxy) = guard.proxy_preview.as_mut() else {
@@ -208,7 +208,7 @@ impl KastamonuEngine {
         let new_adj_id = ps.active().and_then(|ds| ds.active_layer());
         proxy.session = ps;
         guard.proxy_adj_cache = new_adj_id.map(|lid| (kind, active_id, all_layers, lid));
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -429,7 +429,7 @@ impl KastamonuEngine {
             execute_filter_cmd_with_target(&mut fresh, all_layers, "filter.other.colorToAlpha", params, None)?;
             proxy.session = fresh;
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -676,7 +676,7 @@ impl KastamonuEngine {
             }
         }
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -707,7 +707,7 @@ impl KastamonuEngine {
             }
         }
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -838,7 +838,7 @@ impl KastamonuEngine {
         }
         proxy.session = ps;
         proxy.selection_only = false;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -1593,7 +1593,7 @@ impl KastamonuEngine {
             });
         }
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -1672,7 +1672,7 @@ impl KastamonuEngine {
             )?;
             proxy.session = ps;
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -1769,7 +1769,7 @@ impl KastamonuEngine {
             )?;
             proxy.session = ps;
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -1856,7 +1856,7 @@ impl KastamonuEngine {
             )?;
             proxy.session = ps;
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 

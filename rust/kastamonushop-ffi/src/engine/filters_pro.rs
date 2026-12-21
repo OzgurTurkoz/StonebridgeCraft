@@ -237,7 +237,7 @@ impl KastamonuEngine {
         }
         proxy.session = ps;
         proxy.selection_only = false;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -420,7 +420,7 @@ impl KastamonuEngine {
             let surf = Surface::from_interleaved(fmt, rect, &out_u8);
             write_proxy_target_surface(proxy, active_id, all_layers, surf, "Local Light Preview");
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -492,7 +492,7 @@ impl KastamonuEngine {
             execute_filter_cmd_with_target(&mut ps, all_layers, trimmed, json!({}), None)?;
         }
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -532,7 +532,7 @@ impl KastamonuEngine {
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         execute_filter_cmd_with_target(&mut ps, all_layers, "filter.blur.smartBlur", params, None)?;
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -586,7 +586,7 @@ impl KastamonuEngine {
             None,
         )?;
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -636,7 +636,7 @@ impl KastamonuEngine {
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         execute_filter_cmd_with_target(&mut ps, all_layers, "filter.other.custom", params, None)?;
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -693,7 +693,7 @@ impl KastamonuEngine {
             None,
         )?;
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -872,7 +872,7 @@ impl KastamonuEngine {
         if let Some(proxy) = guard.proxy_preview.as_mut() {
             proxy.session = ps;
         }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -929,7 +929,7 @@ impl KastamonuEngine {
             None,
         )?;
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -964,7 +964,7 @@ impl KastamonuEngine {
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         execute_filter_cmd_with_target(&mut ps, all_layers, "filter.other.hsbHsl", params, None)?;
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -999,7 +999,7 @@ impl KastamonuEngine {
         let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         execute_filter_cmd_with_target(&mut ps, all_layers, "filter.video.deInterlace", params, None)?;
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
@@ -1223,7 +1223,7 @@ impl KastamonuEngine {
             execute_filter_cmd_with_target(&mut ps, all_layers, f.command_id(), params, None)?;
         }
         proxy.session = ps;
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 

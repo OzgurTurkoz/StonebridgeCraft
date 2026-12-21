@@ -835,7 +835,7 @@ impl KastamonuEngine {
             mesh_warp_base_cache: None,
             camera_raw_base_px: None,
         });
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 

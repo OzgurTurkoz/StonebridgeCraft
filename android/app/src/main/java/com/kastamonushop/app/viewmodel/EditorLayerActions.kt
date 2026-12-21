@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
 import com.kastamonushop.app.bridge.NativeSurfaceBridge
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import uniffi.kastamonushop_ffi.StrokeSample
@@ -54,16 +55,44 @@ fun EditorViewModel.dismissCompareOriginal() {
 }
 
 // --- 60 FPS Exact Proxy Preview Engine ("Genel Güç") ---
-fun EditorViewModel.beginLayerProxyPreview() {
+internal fun EditorViewModel.runProxyBeginWithShield(block: (gen: Long) -> Unit) {
     dismissCompareOriginal()
     val gen = invalidateProxyQueue()
-    paintExecutor.execute {
-        if (gen != proxyGeneration.get()) return@execute
-        runCatching {
-            engine.beginLayerProxyPreview()
-            if (gen == proxyGeneration.get()) NativeSurfaceBridge.nativeRenderFrame()
+    proxyBusyJob?.cancel()
+    val shownBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    proxyBusyJob = viewModelScope.launch {
+        delay(120L)
+        if (gen == proxyGeneration.get() && !_uiState.value.isBusy) {
+            shownBusy.set(true)
+            _uiState.update { it.copy(isBusy = true, busyProgress = null, busyLabel = "Önizleme hazırlanıyor...") }
         }
     }
+    paintExecutor.execute {
+        try {
+            if (gen != proxyGeneration.get()) return@execute
+            runCatching {
+                block(gen)
+                if (gen == proxyGeneration.get()) NativeSurfaceBridge.nativeRenderFrame()
+            }
+        } finally {
+            proxyBusyJob?.cancel()
+            if (shownBusy.compareAndSet(true, false) && gen == proxyGeneration.get()) {
+                _uiState.update { it.copy(isBusy = false, busyProgress = null, busyLabel = "İşleniyor...") }
+            }
+        }
+    }
+}
+
+fun EditorViewModel.beginLayerProxyPreview() {
+    runProxyBeginWithShield { engine.beginLayerProxyPreview() }
+}
+
+fun EditorViewModel.beginProxyPreviewWithAdjustment(kind: String, paramsJson: String) {
+    beginProxyPreview { engine.updateProxyAdjustment(kind, paramsJson) }
+}
+
+fun EditorViewModel.beginProxyPreviewWithCameraLight() {
+    beginProxyPreview { engine.updateProxyCameraLight(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f) }
 }
 
 fun EditorViewModel.updateProxyLayerEffect(kind: String, colorHex: String, size: Float, opacity: Float, distance: Float) {
