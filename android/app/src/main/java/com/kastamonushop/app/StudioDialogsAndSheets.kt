@@ -114,16 +114,16 @@ internal fun BoxScope.StudioDialogsAndSheets(
         // Studio v2.0 Frosted-Glass Workspace Sheet (opens cleanly above fixed 4+1 dock)
         val openWs = s.activeWorkspaceV2
         if (openWs != null && (s.activePanel == BottomPanel.DOCK || s.activePanel == BottomPanel.DRAW_MENU || s.activePanel == BottomPanel.RETOUCH_MENU || s.activePanel == BottomPanel.SELECT_MENU)) {
+            val layout = rememberStudioLayoutInfo()
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x55000000))
+                    .background(if (layout.isLandscape) Color.Transparent else Color(0x55000000))
                     .clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null
                     ) { s.activeWorkspaceV2 = null }
             )
-            val layout = rememberStudioLayoutInfo()
             StudioWorkspaceSheetV2(
                 workspace = openWs,
                 pinnedIds = s.pinnedToolIdsV2,

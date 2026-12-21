@@ -382,7 +382,7 @@ class EditorViewModel : ViewModel() {
 
     @InternalEditorVmApi internal var filterGalleryThumbsJob: Job? = null
     @InternalEditorVmApi internal var prewarmProxyJob: Job? = null
-    @InternalEditorVmApi internal var proxyBusyJob: Job? = null
+    @Volatile @InternalEditorVmApi internal var proxyBusyJob: Job? = null
 
     val filterGalleryThumbs: StateFlow<Map<String, ImageBitmap>> = _filterGalleryThumbs.asStateFlow()
 

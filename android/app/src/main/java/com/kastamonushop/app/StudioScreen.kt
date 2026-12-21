@@ -243,35 +243,12 @@ fun StonebridgeStudioScreen(
     }
 
     fun fitToSafeArea(turns: Int = s.pendingQuarterTurns, panel: BottomPanel = s.activePanel) {
-        if (layout.isLandscape) {
-            val topPx = with(density) { 56.dp.toPx() }
-            val botPx = with(density) { 12.dp.toPx() }
-            s.canvasViewRef?.fitToDocument(turns, topPx, botPx, s.measuredLeftRailPx, s.measuredRightPanelPx)
-        } else {
-            val topPx = with(density) { 68.dp.toPx() }
-            val botPx = bottomInsetPxForPanel(panel)
-            s.canvasViewRef?.fitToDocument(turns, topPx, botPx)
-        }
+        val topPx = with(density) { (if (layout.isLandscape) 50.dp else 68.dp).toPx() }
+        val botPx = if (layout.isLandscape) with(density) { 10.dp.toPx() } else bottomInsetPxForPanel(panel)
+        s.canvasViewRef?.fitToDocument(turns, topPx, botPx)
         s.cameraTick++
     }
-
-    LaunchedEffect(layout.isLandscape) {
-        if (layout.isLandscape) {
-            s.measuredBottomBarPx = 0f
-        } else {
-            s.measuredLeftRailPx = 0f
-            s.measuredRightPanelPx = 0f
-            s.landscapePanelCollapsed = false
-        }
-        kotlinx.coroutines.delay(60L)
-        fitToSafeArea(s.pendingQuarterTurns, s.activePanel)
-    }
-    LaunchedEffect(s.activePanel, layout.isLandscape) {
-        s.landscapePanelCollapsed = false
-        if (layout.isLandscape) {
-            if (s.activePanel == BottomPanel.DOCK) s.measuredRightPanelPx = 0f else s.measuredLeftRailPx = 0f
-        }
-    }
+    LaunchedEffect(s.activePanel) { s.landscapePanelCollapsed = false }
 
     fun clearGpuPreview() {
         val hadQuarterTurns = s.pendingQuarterTurns != 0
@@ -813,6 +790,12 @@ fun StonebridgeStudioScreen(
         var directWasSnapY by remember { mutableStateOf(false) }
         var focusMode by remember { mutableStateOf(false) }
         var cameraLocked by remember { mutableStateOf(false) }
+        val canvasPads = rememberLandscapeCanvasPads(layout, s, focusMode)
+        LaunchedEffect(layout.isLandscape, canvasPads.start, canvasPads.end) {
+            if (layout.isLandscape) s.measuredBottomBarPx = 0f else s.landscapePanelCollapsed = false
+            kotlinx.coroutines.delay(40L)
+            fitToSafeArea(s.pendingQuarterTurns, s.activePanel)
+        }
         val currentCameraLocked by rememberUpdatedState(cameraLocked)
 
         // 3-second debounced background auto-save whenever document history changes
@@ -860,6 +843,14 @@ fun StonebridgeStudioScreen(
             state.layers.firstOrNull { it.id == id }
         }
 
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (layout.isLandscape) Modifier.displayCutoutPadding().navigationBarsPadding().padding(start = canvasPads.start, end = canvasPads.end)
+                    else Modifier
+                )
+        ) {
         AndroidView(
             modifier = Modifier
                 .fillMaxSize()
@@ -1350,7 +1341,7 @@ fun StonebridgeStudioScreen(
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
                 .padding(
-                    end = if (layout.isLandscape) with(density) { s.measuredRightPanelPx.toDp() } + 12.dp else 12.dp,
+                    end = 12.dp,
                     bottom = if (layout.isLandscape) 10.dp else if (s.measuredBottomBarPx > 10f) with(density) { s.measuredBottomBarPx.toDp() + 6.dp } else 94.dp
                 )
         ) {
@@ -1480,6 +1471,7 @@ fun StonebridgeStudioScreen(
             onOpenDocument = { launchers.openDocLauncher.launch(arrayOf("*/*")) },
             hasDirectSelection = directSelectedLayerId != null
         )
+        }
 
         StudioLayerDrawer(
             vm = vm,

@@ -59,14 +59,16 @@ internal fun EditorViewModel.runProxyBeginWithShield(block: (gen: Long) -> Unit)
     dismissCompareOriginal()
     val gen = invalidateProxyQueue()
     proxyBusyJob?.cancel()
-    val shownBusy = java.util.concurrent.atomic.AtomicBoolean(false)
-    proxyBusyJob = viewModelScope.launch {
+    val done = java.util.concurrent.atomic.AtomicBoolean(false)
+    val busyJob = viewModelScope.launch(Dispatchers.Main.immediate) {
         delay(120L)
-        if (gen == proxyGeneration.get() && !_uiState.value.isBusy) {
-            shownBusy.set(true)
-            _uiState.update { it.copy(isBusy = true, busyProgress = null, busyLabel = "Önizleme hazırlanıyor...") }
+        if (!done.get() && gen == proxyGeneration.get()) {
+            _uiState.update {
+                if (!it.isBusy) it.copy(isBusy = true, busyProgress = null, busyLabel = "Önizleme hazırlanıyor...") else it
+            }
         }
     }
+    proxyBusyJob = busyJob
     paintExecutor.execute {
         try {
             if (gen != proxyGeneration.get()) return@execute
@@ -75,9 +77,18 @@ internal fun EditorViewModel.runProxyBeginWithShield(block: (gen: Long) -> Unit)
                 if (gen == proxyGeneration.get()) NativeSurfaceBridge.nativeRenderFrame()
             }
         } finally {
-            proxyBusyJob?.cancel()
-            if (shownBusy.compareAndSet(true, false) && gen == proxyGeneration.get()) {
-                _uiState.update { it.copy(isBusy = false, busyProgress = null, busyLabel = "İşleniyor...") }
+            done.set(true)
+            busyJob.cancel()
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                if (gen == proxyGeneration.get() || proxyBusyJob?.isActive != true) {
+                    _uiState.update {
+                        if (it.isBusy && it.busyLabel == "Önizleme hazırlanıyor...") {
+                            it.copy(isBusy = false, busyProgress = null, busyLabel = "İşleniyor...")
+                        } else {
+                            it
+                        }
+                    }
+                }
             }
         }
     }

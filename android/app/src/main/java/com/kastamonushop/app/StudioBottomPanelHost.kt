@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import com.kastamonushop.app.viewmodel.ActiveTool
 import com.kastamonushop.app.viewmodel.EditorUiState
@@ -126,7 +127,8 @@ internal fun StudioBottomPanelHost(
             } else if (isLandscape) {
                 Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight()
+                    .wrapContentHeight()
+                    .heightIn(max = (LocalConfiguration.current.screenHeightDp - 24).dp)
                     .verticalScroll(rememberScrollState())
             } else {
                 Modifier

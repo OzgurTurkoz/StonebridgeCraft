@@ -504,9 +504,10 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                 }
                 val viewW = view.width.coerceAtLeast(1).toFloat()
                 val viewH = view.height.coerceAtLeast(1).toFloat()
-                val leftSafePx = s.measuredLeftRailPx + marginPx
-                val rightSafePx = (viewW - s.measuredRightPanelPx - marginPx).coerceAtLeast(leftSafePx + 120f)
-                val bottomSafePx = if (s.measuredRightPanelPx > 10f || s.measuredLeftRailPx > 10f) {
+                val layout = rememberStudioLayoutInfo()
+                val leftSafePx = marginPx
+                val rightSafePx = (viewW - marginPx).coerceAtLeast(leftSafePx + 120f)
+                val bottomSafePx = if (layout.isLandscape) {
                     (viewH - marginPx).coerceAtLeast(topSafePx + 120f)
                 } else {
                     (viewH - bottomBarPx).coerceAtLeast(topSafePx + 120f)

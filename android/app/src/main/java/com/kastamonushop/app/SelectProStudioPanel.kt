@@ -1018,34 +1018,41 @@ internal fun SelectProStudioPanel(
                 )
             }
 
-            categoryNames.forEachIndexed { idx, name ->
-                val sel = idx == mainTab
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { mainTab = idx },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = name,
-                        fontSize = 11.5.sp,
-                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                        color = if (sel) StudioV2Colors.Amber else StudioV2Colors.TextMuted,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Box(
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                categoryNames.forEachIndexed { idx, name ->
+                    val sel = idx == mainTab
+                    Column(
                         modifier = Modifier
-                            .width(if (sel) 16.dp else 0.dp)
-                            .height(3.dp)
-                            .clip(CircleShape)
-                            .background(if (sel) StudioV2Colors.Amber else Color.Transparent)
-                    )
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { mainTab = idx }
+                            .padding(horizontal = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = name,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                            color = if (sel) StudioV2Colors.Amber else StudioV2Colors.TextMuted,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(if (sel) 16.dp else 0.dp)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(if (sel) StudioV2Colors.Amber else Color.Transparent)
+                        )
+                    }
                 }
             }
 

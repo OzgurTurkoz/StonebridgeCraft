@@ -90,8 +90,6 @@ internal fun BoxScope.StudioTopBarAndHud(
     val context = LocalContext.current
     val density = LocalDensity.current
     val layout = rememberStudioLayoutInfo()
-    val leftInsetDp = if (layout.isLandscape) with(density) { s.measuredLeftRailPx.toDp() } else 0.dp
-    val rightInsetDp = if (layout.isLandscape) with(density) { s.measuredRightPanelPx.toDp() } else 0.dp
         // Clean loading indicator while decoding/baking heavy 12MP images (v4.0.6: live % + progress bar)
         if (state.isBusy) {
             var engineProgress by remember { mutableStateOf<Float?>(null) }
@@ -200,8 +198,8 @@ internal fun BoxScope.StudioTopBarAndHud(
                     .statusBarsPadding()
                     .padding(
                         top = if (layout.isLandscape) (if (state.openDocuments.size > 1) 104.dp else 56.dp) else topHudOffset + 4.dp,
-                        start = if (layout.isLandscape) leftInsetDp + 8.dp else 12.dp,
-                        end = if (layout.isLandscape) rightInsetDp + 8.dp else 12.dp
+                        start = if (layout.isLandscape) 8.dp else 12.dp,
+                        end = if (layout.isLandscape) 8.dp else 12.dp
                     ),
                 contentAlignment = Alignment.TopCenter
             ) {
@@ -229,8 +227,8 @@ internal fun BoxScope.StudioTopBarAndHud(
                     .statusBarsPadding()
                     .padding(
                         top = if (layout.isLandscape) 52.dp else 64.dp,
-                        start = if (layout.isLandscape) leftInsetDp + 8.dp else 8.dp,
-                        end = if (layout.isLandscape) rightInsetDp + 8.dp else 8.dp
+                        start = 8.dp,
+                        end = 8.dp
                     )
                     .fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -316,8 +314,8 @@ internal fun BoxScope.StudioTopBarAndHud(
                 .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
                 .statusBarsPadding()
                 .padding(
-                    start = if (layout.isLandscape) leftInsetDp + 8.dp else 8.dp,
-                    end = if (layout.isLandscape) rightInsetDp + 8.dp else 8.dp,
+                    start = 8.dp,
+                    end = 8.dp,
                     top = if (layout.isLandscape) 4.dp else 6.dp,
                     bottom = if (layout.isLandscape) 2.dp else 6.dp
                 )
@@ -337,6 +335,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                 TopBarButton(
                     icon = Icons.AutoMirrored.Filled.Undo,
                     label = "Geri",
+                    compact = layout.isLandscape,
                     enabled = when (s.activePanel) {
                         BottomPanel.LIQUIFY_EDIT -> state.liquifyCanUndo
                         BottomPanel.PUPPET_WARP_EDIT -> s.puppetUndoStack.isNotEmpty()
@@ -380,6 +379,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                 TopBarButton(
                     icon = Icons.AutoMirrored.Filled.Redo,
                     label = "İleri",
+                    compact = layout.isLandscape,
                     enabled = when (s.activePanel) {
                         BottomPanel.LIQUIFY_EDIT -> state.liquifyCanRedo
                         BottomPanel.PUPPET_WARP_EDIT -> s.puppetRedoStack.isNotEmpty()
@@ -426,6 +426,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                     icon = Icons.Default.Layers,
                     label = "Katman",
                     selected = s.showLayers,
+                    compact = layout.isLandscape,
                     onClick = { s.showLayers = !s.showLayers }
                 )
 
@@ -433,6 +434,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                     TopBarButton(
                         icon = Icons.Default.Save,
                         label = "Kaydet",
+                        compact = layout.isLandscape,
                         onClick = { s.showExportMenu = true }
                     )
                     DropdownMenu(
@@ -478,6 +480,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                         icon = Icons.Default.MoreVert,
                         label = "Diğer",
                         selected = s.showOpenMenu || s.singleFingerPanMode,
+                        compact = layout.isLandscape,
                         onClick = { s.showOpenMenu = true }
                     )
                     DropdownMenu(
@@ -837,7 +840,7 @@ internal fun BoxScope.StudioTopBarAndHud(
         // v2.9.54: Symmetry badge moved into canShowTopBanners Column below HUD row
 
         // Status pill above bottom dock (multi-line actionable error support)
-        state.statusMessage?.let { msg ->
+        if (state.paintRecoveryHint == null) state.statusMessage?.let { msg ->
             val isErrorMsg = "Çözüm:" in msg || "hatası" in msg.lowercase()
             Surface(
                 modifier = Modifier
@@ -845,8 +848,8 @@ internal fun BoxScope.StudioTopBarAndHud(
                     .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
                     .navigationBarsPadding()
                     .padding(
-                        start = if (layout.isLandscape) leftInsetDp + 12.dp else 16.dp,
-                        end = if (layout.isLandscape) rightInsetDp + 12.dp else 16.dp,
+                        start = if (layout.isLandscape) 12.dp else 16.dp,
+                        end = if (layout.isLandscape) 12.dp else 16.dp,
                         bottom = if (layout.isLandscape) 12.dp else if (s.measuredBottomBarPx > 10f) with(density) { s.measuredBottomBarPx.toDp() + 54.dp } else if (s.activePanel == BottomPanel.DOCK) 142.dp else 244.dp
                     )
                     .widthIn(max = 360.dp)
@@ -926,7 +929,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                     .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
                     .navigationBarsPadding()
                     .padding(
-                        start = if (layout.isLandscape) leftInsetDp + 10.dp else 12.dp,
+                        start = if (layout.isLandscape) 10.dp else 12.dp,
                         bottom = if (layout.isLandscape) 10.dp else hudBottomDp
                     )
             )
@@ -939,7 +942,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                         .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
                         .navigationBarsPadding()
                         .padding(
-                            end = if (layout.isLandscape) rightInsetDp + 10.dp else 12.dp,
+                            end = if (layout.isLandscape) 10.dp else 12.dp,
                             bottom = if (layout.isLandscape) 10.dp else hudBottomDp
                         )
                 )
@@ -960,8 +963,8 @@ internal fun BoxScope.StudioTopBarAndHud(
                     .statusBarsPadding()
                     .padding(
                         top = (if (layout.isLandscape) (if (state.openDocuments.size > 1) 102.dp else 54.dp) else topHudOffset) + if (state.selectionBounds != null && s.loupeScreenPos == null) 54.dp else 6.dp,
-                        start = if (layout.isLandscape) leftInsetDp + 8.dp else 12.dp,
-                        end = if (layout.isLandscape) rightInsetDp + 8.dp else 12.dp
+                        start = if (layout.isLandscape) 8.dp else 12.dp,
+                        end = if (layout.isLandscape) 8.dp else 12.dp
                     ),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)

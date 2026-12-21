@@ -746,7 +746,7 @@ internal fun DrawRetouchProStudioPanel(
                 .heightIn(min = 52.dp)
                 .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             // 1. ← Geri (44.dp)
             IconButton(
@@ -777,15 +777,15 @@ internal fun DrawRetouchProStudioPanel(
                         else Modifier
                     )
                     .clickable { s.showToolPopover = !s.showToolPopover }
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
                     imageVector = activeIcon,
                     contentDescription = activeLabel,
                     tint = if (s.showToolPopover) StudioV2Colors.Amber else Color.White,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
                 Text(
                     text = activeLabel,
@@ -795,13 +795,15 @@ internal fun DrawRetouchProStudioPanel(
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .widthIn(min = 44.dp)
                 )
                 Icon(
                     imageVector = if (s.showToolPopover) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                     contentDescription = "Araçlar",
                     tint = if (s.showToolPopover) StudioV2Colors.Amber else StudioV2Colors.TextMuted,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
 

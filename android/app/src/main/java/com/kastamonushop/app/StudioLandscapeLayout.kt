@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -14,11 +15,13 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -28,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,22 +54,44 @@ import com.kastamonushop.app.viewmodel.EditorViewModel
 internal data class StudioLayoutInfo(
     val isLandscape: Boolean,
     val leftRailWidthDp: Dp = 64.dp,
-    val sidePanelWidthDp: Dp = 336.dp,
-    val workspaceSheetWidthDp: Dp = 360.dp
+    val sidePanelWidthDp: Dp = 304.dp,
+    val workspaceSheetWidthDp: Dp = 320.dp
 )
 
 @Composable
 internal fun rememberStudioLayoutInfo(): StudioLayoutInfo {
     val config = LocalConfiguration.current
     val isLandscape = config.screenWidthDp > config.screenHeightDp && config.screenWidthDp >= 560
-    val sidePanelWidthDp = minOf(336.dp, (config.screenWidthDp * 0.42f).dp)
-    val workspaceSheetWidthDp = minOf(360.dp, (config.screenWidthDp * 0.44f).dp)
+    val sidePanelWidthDp = minOf(304.dp, (config.screenWidthDp * 0.37f).dp)
+    val workspaceSheetWidthDp = minOf(320.dp, (config.screenWidthDp * 0.39f).dp)
     return StudioLayoutInfo(
         isLandscape = isLandscape,
         leftRailWidthDp = 64.dp,
         sidePanelWidthDp = sidePanelWidthDp,
         workspaceSheetWidthDp = workspaceSheetWidthDp
     )
+}
+
+internal data class LandscapeCanvasPads(
+    val start: Dp = 0.dp,
+    val end: Dp = 0.dp
+)
+
+@Composable
+internal fun rememberLandscapeCanvasPads(
+    layout: StudioLayoutInfo,
+    s: StudioSessionState,
+    focusMode: Boolean
+): LandscapeCanvasPads {
+    if (!layout.isLandscape || focusMode) return LandscapeCanvasPads()
+    val start = if (s.activePanel == BottomPanel.DOCK) layout.leftRailWidthDp + 16.dp else 0.dp
+    val end = when {
+        s.showLayers -> 308.dp
+        s.activeWorkspaceV2 != null -> layout.workspaceSheetWidthDp + 12.dp
+        s.activePanel != BottomPanel.DOCK && !s.landscapePanelCollapsed -> layout.sidePanelWidthDp + 12.dp
+        else -> 0.dp
+    }
+    return LandscapeCanvasPads(start = start, end = end)
 }
 
 @Composable
@@ -156,23 +182,34 @@ internal fun LandscapePanelCollapseTab(
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)
-    Surface(
-        onClick = onToggle,
+    Box(
         modifier = modifier
-            .width(24.dp)
-            .height(64.dp),
-        shape = shape,
-        color = StudioV2Colors.GlassBar,
-        border = BorderStroke(1.dp, StudioV2Colors.GlassBorder),
-        tonalElevation = 8.dp
+            .width(44.dp)
+            .height(64.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onToggle
+            ),
+        contentAlignment = Alignment.CenterEnd
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = if (collapsed) Icons.Default.ChevronLeft else Icons.Default.ChevronRight,
-                contentDescription = if (collapsed) "Paneli Göster" else "Paneli Gizle",
-                tint = StudioV2Colors.TextPrimary,
-                modifier = Modifier.size(18.dp)
-            )
+        Surface(
+            modifier = Modifier
+                .width(24.dp)
+                .height(64.dp),
+            shape = shape,
+            color = StudioV2Colors.GlassBar,
+            border = BorderStroke(1.dp, StudioV2Colors.GlassBorder),
+            tonalElevation = 8.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (collapsed) Icons.Default.ChevronLeft else Icons.Default.ChevronRight,
+                    contentDescription = if (collapsed) "Paneli Göster" else "Paneli Gizle",
+                    tint = StudioV2Colors.TextPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
@@ -264,7 +301,8 @@ internal fun BoxScope.StudioLandscapeChromeHost(
                 Surface(
                     modifier = Modifier
                         .width(layout.sidePanelWidthDp)
-                        .fillMaxHeight()
+                        .wrapContentHeight()
+                        .heightIn(max = (LocalConfiguration.current.screenHeightDp - 16).dp)
                         .onGloballyPositioned { coords ->
                             val w = coords.size.width.toFloat() + with(density) { 12.dp.toPx() }
                             if (kotlin.math.abs(w - s.measuredRightPanelPx) > 4f) {

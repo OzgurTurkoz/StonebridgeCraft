@@ -39,7 +39,7 @@ internal fun CurvesProBottomPanel(
 ) {
     val density = LocalDensity.current
     val layout = rememberStudioLayoutInfo()
-    val topInsetPx = with(density) { if (layout.isLandscape) 56.dp.toPx() else 68.dp.toPx() }
+    val topInsetPx = with(density) { if (layout.isLandscape) 50.dp.toPx() else 68.dp.toPx() }
     val bottomInsetPx = if (layout.isLandscape) {
         with(density) { 16.dp.toPx() }
     } else if (s.measuredBottomBarPx > 10f) {
@@ -142,7 +142,7 @@ internal fun CurvesProBottomPanel(
                             focusedLayerId = targetLayerId
                             s.curveFocusBounds = floatArrayOf(arr[0], arr[1], arr[2], arr[3])
                             s.curveFocusActiveLayer = true
-                            s.canvasViewRef?.fitToDocRect(arr[0], arr[1], arr[2], arr[3], topInsetPx, bottomInsetPx, s.measuredLeftRailPx, s.measuredRightPanelPx)
+                            s.canvasViewRef?.fitToDocRect(arr[0], arr[1], arr[2], arr[3], topInsetPx, bottomInsetPx, 0f, 0f)
                             s.cameraTick++
                         } else {
                             vm.showActionHud("Seçili katmanda odaklanacak içerik yok")

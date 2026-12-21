@@ -277,6 +277,7 @@ internal fun TopBarButton(
     label: String,
     selected: Boolean = false,
     enabled: Boolean = true,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
     val bg = if (selected) StudioV2Colors.AmberSoft else Color.Transparent
@@ -290,12 +291,12 @@ internal fun TopBarButton(
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 5.dp),
+            .padding(horizontal = if (compact) 2.dp else 4.dp, vertical = if (compact) 3.dp else 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(text = label, color = tint, fontSize = 9.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(if (compact) 16.dp else 18.dp))
+        Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
+        Text(text = label, color = tint, fontSize = if (compact) 8.5.sp else 9.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
