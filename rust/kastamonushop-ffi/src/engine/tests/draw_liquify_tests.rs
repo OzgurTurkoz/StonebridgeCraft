@@ -2590,3 +2590,156 @@ fn test_v430_live_retouch_healing_brush_and_spot_heal_guard() {
     };
     assert_eq!(before_px, undone_px, "single undo must cleanly restore pre-healingBrush pixels");
 }
+
+#[test]
+fn test_v435_puppet_cache_hit_inplace_history_bounded_and_preserves_proxy_base() {
+    let eng = test_engine();
+    eng.new_document("v435_puppet_60fps.png".into(), 128, 128).expect("new_doc");
+    eng.core
+        .lock()
+        .session
+        .execute("edit.fill", json!({"contents": "color", "color": "#4477AA"}))
+        .expect("fill");
+    eng.begin_proxy_preview().expect("begin_proxy_preview");
+
+    let mut first_target_id = None;
+    for step in 1..=20 {
+        let dx = step as f32 * 0.8;
+        let pins = vec![
+            PuppetPinPoint { src_x: 32.0, src_y: 32.0, dst_x: 32.0, dst_y: 32.0, rotate_deg: None, depth: 0 },
+            PuppetPinPoint { src_x: 96.0, src_y: 96.0, dst_x: 96.0 + dx, dst_y: 96.0 - dx * 0.5, rotate_deg: None, depth: 0 },
+        ];
+        let segs = eng
+            .update_proxy_puppet_warp_with_mesh(pins, "normal".into(), "normal".into(), 2.0, true)
+            .expect("update_proxy_puppet_warp_with_mesh");
+        assert!(!segs.is_empty(), "frame {step} must return mesh segments");
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        let past_len = proxy.session.active().expect("proxy active doc").history.past_len();
+        assert!(
+            past_len <= 1,
+            "60 FPS puppet cache hit must keep proxy history bounded (past_len={past_len} on frame {step})"
+        );
+        assert!(
+            g.cached_proxy_base.is_some(),
+            "mark_proxy_frame_dirty must preserve cached_proxy_base on frame {step}"
+        );
+        let cached = g.cached_puppet.as_ref().expect("cached_puppet must stay populated");
+        assert!(cached.proxy_target_layer_id.is_some(), "proxy_target_layer_id must be cached");
+        if step == 1 {
+            first_target_id = cached.proxy_target_layer_id;
+        } else {
+            assert_eq!(
+                cached.proxy_target_layer_id, first_target_id,
+                "cache hit must reuse the same proxy_target_layer_id in place"
+            );
+        }
+    }
+    eng.end_proxy_preview();
+}
+
+#[test]
+fn test_v435_puppet_reset_to_unchanged_pins_restores_base_pixels() {
+    let eng = test_engine();
+    eng.new_document("v435_puppet_reset.png".into(), 128, 128).expect("new_doc");
+    eng.select_rect(24, 24, 80, 80, false, "replace".into()).expect("select_rect");
+    eng.fill_selection_pixels("#E63946".into()).expect("fill_selection_pixels");
+    eng.select_deselect().expect("deselect");
+    eng.begin_proxy_preview().expect("begin_proxy_preview");
+
+    let base_pins = vec![
+        PuppetPinPoint { src_x: 40.0, src_y: 40.0, dst_x: 40.0, dst_y: 40.0, rotate_deg: None, depth: 0 },
+        PuppetPinPoint { src_x: 88.0, src_y: 88.0, dst_x: 88.0, dst_y: 88.0, rotate_deg: None, depth: 0 },
+    ];
+    eng.update_proxy_puppet_warp_with_mesh(base_pins.clone(), "normal".into(), "normal".into(), 2.0, false)
+        .expect("identity frame");
+    let baseline_px = {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        photocraft_compose::flatten(proxy.session.active().expect("proxy doc").doc()).into_px()
+    };
+
+    // Drag pin far away so proxy pixels visibly deform
+    let moved_pins = vec![
+        PuppetPinPoint { src_x: 40.0, src_y: 40.0, dst_x: 40.0, dst_y: 40.0, rotate_deg: None, depth: 0 },
+        PuppetPinPoint { src_x: 88.0, src_y: 88.0, dst_x: 112.0, dst_y: 64.0, rotate_deg: None, depth: 0 },
+    ];
+    eng.update_proxy_puppet_warp_with_mesh(moved_pins, "normal".into(), "normal".into(), 2.0, false)
+        .expect("warped frame");
+    let warped_px = {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        photocraft_compose::flatten(proxy.session.active().expect("proxy doc").doc()).into_px()
+    };
+    assert_ne!(baseline_px, warped_px, "dragging pin must deform proxy pixels");
+
+    // Drag pin back to exact src position (cache hit + !any_changed) -> must NOT stay frozen
+    eng.update_proxy_puppet_warp_with_mesh(base_pins, "normal".into(), "normal".into(), 2.0, false)
+        .expect("reset to src frame");
+    let restored_px = {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        photocraft_compose::flatten(proxy.session.active().expect("proxy doc").doc()).into_px()
+    };
+    assert_eq!(baseline_px, restored_px, "returning pins to src must restore clean base pixels");
+
+    // Also test deleting all pins (empty vec) after another warp
+    let moved_again = vec![
+        PuppetPinPoint { src_x: 40.0, src_y: 40.0, dst_x: 40.0, dst_y: 40.0, rotate_deg: None, depth: 0 },
+        PuppetPinPoint { src_x: 88.0, src_y: 88.0, dst_x: 108.0, dst_y: 72.0, rotate_deg: None, depth: 0 },
+    ];
+    eng.update_proxy_puppet_warp_with_mesh(moved_again, "normal".into(), "normal".into(), 2.0, false)
+        .expect("warped frame 2");
+    eng.update_proxy_puppet_warp_with_mesh(vec![], "normal".into(), "normal".into(), 2.0, false)
+        .expect("empty pins frame");
+    let restored_empty_px = {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        photocraft_compose::flatten(proxy.session.active().expect("proxy doc").doc()).into_px()
+    };
+    assert_eq!(baseline_px, restored_empty_px, "deleting all pins must restore clean base pixels");
+    eng.end_proxy_preview();
+}
+
+#[test]
+fn test_v435_puppet_apply_single_undo_step_restores_original() {
+    let eng = test_engine();
+    eng.new_document("v435_puppet_undo.png".into(), 128, 128).expect("new_doc");
+    eng.select_rect(24, 24, 80, 80, false, "replace".into()).expect("select_rect");
+    eng.fill_selection_pixels("#2A9D8F".into()).expect("fill_selection_pixels");
+    eng.select_deselect().expect("deselect");
+
+    let before_px = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.session.active().expect("doc").doc()).into_px()
+    };
+
+    let pins = vec![
+        PuppetPinPoint { src_x: 40.0, src_y: 40.0, dst_x: 40.0, dst_y: 40.0, rotate_deg: None, depth: 0 },
+        PuppetPinPoint { src_x: 88.0, src_y: 88.0, dst_x: 110.0, dst_y: 66.0, rotate_deg: None, depth: 0 },
+    ];
+    eng.begin_proxy_preview().expect("begin_proxy_preview");
+    eng.update_proxy_puppet_warp_with_mesh(pins.clone(), "normal".into(), "normal".into(), 2.0, true)
+        .expect("update_proxy_puppet_warp_with_mesh");
+
+    let info_after = eng
+        .apply_puppet_warp(pins, "normal".into(), "normal".into(), 2.0)
+        .expect("apply_puppet_warp");
+    assert!(info_after.can_undo, "apply_puppet_warp must record an undoable step");
+    {
+        let g = eng.core.lock();
+        assert!(g.proxy_preview.is_none(), "apply_puppet_warp must clear proxy_preview");
+    }
+    let after_px = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.session.active().expect("doc").doc()).into_px()
+    };
+    assert_ne!(before_px, after_px, "apply_puppet_warp must modify document pixels");
+
+    eng.undo().expect("single undo must revert puppet warp");
+    let undone_px = {
+        let g = eng.core.lock();
+        photocraft_compose::flatten(g.session.active().expect("doc").doc()).into_px()
+    };
+    assert_eq!(before_px, undone_px, "single undo must restore exact original pixels");
+}

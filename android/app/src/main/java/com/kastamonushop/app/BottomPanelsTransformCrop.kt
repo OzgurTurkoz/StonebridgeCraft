@@ -383,10 +383,20 @@ internal fun BottomPanelsTransformCrop(
                         },
                         onApply = {
                             if (s.puppetPins.isNotEmpty()) {
-                                vm.applyPuppetWarp(s.puppetPins, s.puppetMode, s.puppetDensity, s.puppetExpansion)
-                                s.puppetPins = emptyList()
-                                s.puppetSelectedIdx = -1
-                                vm.beginProxyPreview()
+                                vm.applyPuppetWarp(
+                                    s.puppetPins,
+                                    s.puppetMode,
+                                    s.puppetDensity,
+                                    s.puppetExpansion
+                                ) {
+                                    s.puppetPins = emptyList()
+                                    s.puppetSelectedIdx = -1
+                                    s.puppetShowMesh = false
+                                    s.puppetUndoStack = emptyList()
+                                    s.puppetRedoStack = emptyList()
+                                    s.activePanel = BottomPanel.DOCK
+                                    s.activeWorkspaceV2 = null
+                                }
                             }
                         }
                     )

@@ -29,7 +29,8 @@ pub(super) fn parse_liquify_tool(name: &str) -> LiquifyTool {
 fn extract_unique_mesh_segments(
     verts: &[[f64; 2]],
     tris: &[[usize; 3]],
-    inv_scale: f64,
+    inv_scale_x: f64,
+    inv_scale_y: f64,
 ) -> Vec<f32> {
     let mut seen = std::collections::HashSet::with_capacity(tris.len() * 2);
     let mut out = Vec::with_capacity(tris.len() * 8);
@@ -38,10 +39,10 @@ fn extract_unique_mesh_segments(
             let key = if u < v { (u, v) } else { (v, u) };
             if seen.insert(key) {
                 if let (Some(p0), Some(p1)) = (verts.get(u), verts.get(v)) {
-                    let x0 = (p0[0] * inv_scale) as f32;
-                    let y0 = (p0[1] * inv_scale) as f32;
-                    let x1 = (p1[0] * inv_scale) as f32;
-                    let y1 = (p1[1] * inv_scale) as f32;
+                    let x0 = (p0[0] * inv_scale_x) as f32;
+                    let y0 = (p0[1] * inv_scale_y) as f32;
+                    let x1 = (p1[0] * inv_scale_x) as f32;
+                    let y1 = (p1[1] * inv_scale_y) as f32;
                     if x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite() {
                         out.push(x0);
                         out.push(y0);
@@ -182,7 +183,7 @@ fn run_puppet_warp_all_layers_with_mesh(
         (s_solver, s_def, s_ord)
     };
     if let Some(out_segs) = out_mesh_segments {
-        *out_segs = extract_unique_mesh_segments(&deformed, &solver.mesh.tris, inv_scale);
+        *out_segs = extract_unique_mesh_segments(&deformed, &solver.mesh.tris, inv_scale, inv_scale);
     }
     let before_past = history_past_len(session);
     for lid in targets {
@@ -297,7 +298,8 @@ fn build_puppet_warp_checked(
     mode: &str,
     density: &str,
     expansion: f32,
-    scale: f64,
+    scale_x: f64,
+    scale_y: f64,
 ) -> Result<photocraft_algo::puppet::PuppetWarp, EngineError> {
     let mut out_pins = Vec::with_capacity(pins.len());
     for p in pins {
@@ -316,8 +318,8 @@ fn build_puppet_warp_checked(
             .map(|r| safe_clamp_f64(r as f64, -3600.0, 3600.0, 0.0))
             .filter(|r| r.abs() > 0.05);
         out_pins.push(photocraft_algo::puppet::PuppetPin {
-            src: [(p.src_x as f64) * scale, (p.src_y as f64) * scale],
-            dst: [(p.dst_x as f64) * scale, (p.dst_y as f64) * scale],
+            src: [(p.src_x as f64) * scale_x, (p.src_y as f64) * scale_y],
+            dst: [(p.dst_x as f64) * scale_x, (p.dst_y as f64) * scale_y],
             rotate: rot,
             depth: p.depth,
         });
@@ -328,7 +330,7 @@ fn build_puppet_warp_checked(
             .unwrap_or(photocraft_algo::puppet::PuppetMode::Normal),
         density: photocraft_algo::puppet::PuppetDensity::parse(density)
             .unwrap_or(photocraft_algo::puppet::PuppetDensity::Normal),
-        expansion: safe_clamp_f64((expansion as f64) * scale, -20.0, 60.0, 0.0),
+        expansion: safe_clamp_f64((expansion as f64) * scale_x.min(scale_y), -20.0, 60.0, 0.0),
     })
 }
 
@@ -349,16 +351,21 @@ impl KastamonuEngine {
         let all_layers = guard.effect_target_all_layers;
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
-        let (scale, base_generation, proxy_size) = {
+        let (scale_x, scale_y, inv_scale_x, inv_scale_y, base_generation, proxy_size) = {
             let Some(proxy) = guard.proxy_preview.as_ref() else {
                 return Ok(Vec::new());
             };
             let psz = proxy.base_doc.size;
-            (proxy.scale as f64, proxy.base_generation, (psz.width.max(1), psz.height.max(1)))
+            let real_w = proxy.real_size.0.max(1) as f64;
+            let real_h = proxy.real_size.1.max(1) as f64;
+            let sx = (psz.width.max(1) as f64) / real_w;
+            let sy = (psz.height.max(1) as f64) / real_h;
+            let inv_sx = if sx > 1e-5 { 1.0 / sx } else { 1.0 };
+            let inv_sy = if sy > 1e-5 { 1.0 / sy } else { 1.0 };
+            (sx, sy, inv_sx, inv_sy, proxy.base_generation, (psz.width.max(1), psz.height.max(1)))
         };
-        let inv_scale = if scale > 1e-5 { 1.0 / scale } else { 1.0 };
         // [DUVAR-4C] Validate NaN/Inf BEFORE any cache lookup so bad input never poisons cache
-        let warp = build_puppet_warp_checked(&pins, &mode, &density, expansion, scale)?;
+        let warp = build_puppet_warp_checked(&pins, &mode, &density, expansion, scale_x, scale_y)?;
         let any_changed = pins.iter().any(|p| {
             (p.dst_x - p.src_x).hypot(p.dst_y - p.src_y) > 0.5
                 || p.rotate_deg.is_some_and(|r| r.abs() > 0.1)
@@ -385,20 +392,19 @@ impl KastamonuEngine {
             fixed_rot: fixed_rot.clone(),
         };
 
-        let mut ps = {
-            let Some(proxy) = guard.proxy_preview.as_ref() else {
-                return Ok(Vec::new());
-            };
-            prepare_proxy_session_for_target(proxy, active_id, all_layers, false)
-        };
-        let target_tid = ps.active().and_then(|ds| ds.active_layer());
-
         let cache_hit = guard
             .cached_puppet
             .as_ref()
             .is_some_and(|c| c.key == cache_key);
 
         if !cache_hit {
+            let mut ps = {
+                let Some(proxy) = guard.proxy_preview.as_ref() else {
+                    return Ok(Vec::new());
+                };
+                prepare_proxy_session_for_target(proxy, active_id, all_layers, false)
+            };
+            let target_tid = ps.active().and_then(|ds| ds.active_layer());
             let extracted: Option<(Surface, Rect, Option<Surface>)> = ps.active().and_then(|ds| {
                 let doc = ds.doc();
                 if all_layers {
@@ -430,6 +436,24 @@ impl KastamonuEngine {
                 }
             });
             if let Some((base_surf, bounds, mask_surf)) = extracted {
+                let proxy_target_layer_id = if all_layers {
+                    // [DUVAR-4B] Replace all proxy layers once with a single composite (no ghost underneath)
+                    let mut created_comp_id = None;
+                    ps.edit("Kukla Bükme Önizleme", |doc, active| {
+                        let comp = Layer::new("Kukla Önizleme", LayerContent::Raster(base_surf.clone()));
+                        let comp_id = comp.id;
+                        doc.layers.clear();
+                        doc.layers.push(comp);
+                        *active = Some(comp_id);
+                        created_comp_id = Some(comp_id);
+                        Ok(())
+                    })
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                    let _ = ps.execute("edit.purge.histories", json!({}));
+                    created_comp_id
+                } else {
+                    target_tid
+                };
                 let mesh = photocraft_algo::puppet::build_mesh(
                     &base_surf,
                     bounds,
@@ -444,92 +468,145 @@ impl KastamonuEngine {
                     bounds,
                     mask_surf,
                     last_deformed: None,
+                    proxy_target_layer_id,
                 });
             } else {
                 guard.cached_puppet = None;
             }
+            if let Some(proxy) = guard.proxy_preview.as_mut() {
+                proxy.session = ps;
+            }
         }
 
         let mut segments: Vec<f32> = Vec::new();
-        if let Some(cached) = guard.cached_puppet.as_mut() {
-            if !pins.is_empty() && any_changed {
-                let warm_init = cached.last_deformed.as_deref().filter(|v| {
-                    v.len() == cached.solver.mesh.verts.len()
-                        && v.iter().all(|p| p[0].is_finite() && p[1].is_finite())
+        {
+            let core = &mut *guard;
+            if let (Some(cached), Some(proxy)) = (core.cached_puppet.as_mut(), core.proxy_preview.as_mut()) {
+                let target_present = cached.proxy_target_layer_id.is_some_and(|tid| {
+                    proxy
+                        .session
+                        .active()
+                        .and_then(|ds| ds.doc().layer(tid))
+                        .is_some()
                 });
-                let iters = if warm_init.is_some() { 3 } else { 6 };
-                let (deformed, _) = cached.solver.solve(
-                    &pin_dst,
-                    &rotations,
-                    warp.mode,
-                    iters,
-                    warm_init,
-                );
-                let order = cached.solver.draw_order(&depths, &pin_src);
-                if include_mesh {
-                    segments = extract_unique_mesh_segments(&deformed, &cached.solver.mesh.tris, inv_scale);
+                if !target_present {
+                    let mut rebuilt = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
+                    let rebuilt_tid = if all_layers {
+                        let mut created_comp_id = None;
+                        rebuilt
+                            .edit("Kukla Bükme Önizleme", |doc, active| {
+                                let comp = Layer::new("Kukla Önizleme", LayerContent::Raster(cached.base_surf.clone()));
+                                let comp_id = comp.id;
+                                doc.layers.clear();
+                                doc.layers.push(comp);
+                                *active = Some(comp_id);
+                                created_comp_id = Some(comp_id);
+                                Ok(())
+                            })
+                            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                        let _ = rebuilt.execute("edit.purge.histories", json!({}));
+                        created_comp_id
+                    } else {
+                        rebuilt.active().and_then(|ds| ds.active_layer())
+                    };
+                    proxy.session = rebuilt;
+                    cached.proxy_target_layer_id = rebuilt_tid;
                 }
-                let warped = photocraft_algo::puppet::render(
-                    &cached.base_surf,
-                    cached.bounds,
-                    &cached.solver.mesh,
-                    &deformed,
-                    &order,
-                    photocraft_algo::transform::Interp::Bilinear,
-                );
-                let warped_mask = cached.mask_surf.as_ref().map(|ms| {
-                    photocraft_algo::puppet::render_mask(
-                        ms,
+
+                if !pins.is_empty() && any_changed {
+                    let warm_init = cached.last_deformed.as_deref().filter(|v| {
+                        v.len() == cached.solver.mesh.verts.len()
+                            && v.iter().all(|p| p[0].is_finite() && p[1].is_finite())
+                    });
+                    let iters = if warm_init.is_some() { 5 } else { 8 };
+                    let (deformed, _) = cached.solver.solve(
+                        &pin_dst,
+                        &rotations,
+                        warp.mode,
+                        iters,
+                        warm_init,
+                    );
+                    let order = cached.solver.draw_order(&depths, &pin_src);
+                    if include_mesh {
+                        segments = extract_unique_mesh_segments(
+                            &deformed,
+                            &cached.solver.mesh.tris,
+                            inv_scale_x,
+                            inv_scale_y,
+                        );
+                    }
+                    let warped = photocraft_algo::puppet::render(
+                        &cached.base_surf,
+                        cached.bounds,
                         &cached.solver.mesh,
                         &deformed,
                         &order,
                         photocraft_algo::transform::Interp::Bilinear,
-                    )
-                });
-                if deformed.iter().all(|p| p[0].is_finite() && p[1].is_finite()) {
-                    cached.last_deformed = Some(deformed);
-                } else {
-                    cached.last_deformed = None;
-                }
+                    );
+                    let warped_mask = cached.mask_surf.as_ref().map(|ms| {
+                        photocraft_algo::puppet::render_mask(
+                            ms,
+                            &cached.solver.mesh,
+                            &deformed,
+                            &order,
+                            photocraft_algo::transform::Interp::Bilinear,
+                        )
+                    });
+                    if deformed.iter().all(|p| p[0].is_finite() && p[1].is_finite()) {
+                        cached.last_deformed = Some(deformed);
+                    } else {
+                        cached.last_deformed = None;
+                    }
 
-                if all_layers {
-                    // [DUVAR-4B] Replace all proxy layers with single deformed composite (no ghost underneath)
-                    ps.edit("Kukla Bükme Önizleme", |doc, active| {
-                        let comp = Layer::new("Kukla Önizleme", LayerContent::Raster(warped.clone()));
-                        let comp_id = comp.id;
-                        doc.layers.clear();
-                        doc.layers.push(comp);
-                        *active = Some(comp_id);
-                        Ok(())
-                    })
-                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-                } else if let Some(tid) = target_tid {
-                    ps.edit("Kukla Bükme Önizleme", |doc, _| {
-                        if let Some(layer) = doc.layer_mut(tid) {
-                            layer.content = LayerContent::Raster(warped.clone());
-                            if let (Some(mask), Some(wm)) = (layer.mask.as_mut(), warped_mask.as_ref()) {
-                                if mask.linked {
-                                    mask.surface = wm.clone();
+                    if let Some(tid) = cached.proxy_target_layer_id {
+                        proxy
+                            .session
+                            .edit("Kukla Bükme Önizleme", |doc, _| {
+                                if let Some(layer) = doc.layer_mut(tid) {
+                                    layer.content = LayerContent::Raster(warped.clone());
+                                    if let (Some(mask), Some(wm)) = (layer.mask.as_mut(), warped_mask.as_ref()) {
+                                        if mask.linked {
+                                            mask.surface = wm.clone();
+                                        }
+                                    }
                                 }
-                            }
-                        }
-                        Ok(())
-                    })
-                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                                Ok(())
+                            })
+                            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                        let _ = proxy.session.execute("edit.purge.histories", json!({}));
+                    }
+                } else {
+                    if let Some(tid) = cached.proxy_target_layer_id {
+                        proxy
+                            .session
+                            .edit("Kukla Bükme Önizleme", |doc, _| {
+                                if let Some(layer) = doc.layer_mut(tid) {
+                                    layer.content = LayerContent::Raster(cached.base_surf.clone());
+                                    if let (Some(mask), Some(ms)) = (layer.mask.as_mut(), cached.mask_surf.as_ref()) {
+                                        if mask.linked {
+                                            mask.surface = ms.clone();
+                                        }
+                                    }
+                                }
+                                Ok(())
+                            })
+                            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                        let _ = proxy.session.execute("edit.purge.histories", json!({}));
+                    }
+                    cached.last_deformed = None;
+                    if include_mesh {
+                        segments = extract_unique_mesh_segments(
+                            &cached.solver.mesh.verts,
+                            &cached.solver.mesh.tris,
+                            inv_scale_x,
+                            inv_scale_y,
+                        );
+                    }
                 }
-            } else if include_mesh {
-                segments = extract_unique_mesh_segments(
-                    &cached.solver.mesh.verts,
-                    &cached.solver.mesh.tris,
-                    inv_scale,
-                );
             }
         }
 
-        if let Some(proxy) = guard.proxy_preview.as_mut() {
-            proxy.session = ps;
-        }
-        guard.mark_full_dirty();
+        guard.mark_proxy_frame_dirty();
         Ok(segments)
     }
 
@@ -547,9 +624,14 @@ impl KastamonuEngine {
         let Some(proxy) = guard.proxy_preview.as_ref() else {
             return Ok(Vec::new());
         };
-        let scale = proxy.scale as f64;
-        let inv_scale = if scale > 1e-5 { 1.0 / scale } else { 1.0 };
-        let warp = build_puppet_warp_checked(&pins, &mode, &density, expansion, scale)?;
+        let psz = proxy.base_doc.size;
+        let real_w = proxy.real_size.0.max(1) as f64;
+        let real_h = proxy.real_size.1.max(1) as f64;
+        let scale_x = (psz.width.max(1) as f64) / real_w;
+        let scale_y = (psz.height.max(1) as f64) / real_h;
+        let inv_scale_x = if scale_x > 1e-5 { 1.0 / scale_x } else { 1.0 };
+        let inv_scale_y = if scale_y > 1e-5 { 1.0 / scale_y } else { 1.0 };
+        let warp = build_puppet_warp_checked(&pins, &mode, &density, expansion, scale_x, scale_y)?;
         let ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
         let Some(ds) = ps.active() else {
             return Ok(Vec::new());
@@ -586,7 +668,7 @@ impl KastamonuEngine {
             let (solver, deformed, _) = photocraft_algo::puppet::deform(surf, bounds, &warp, 6);
             (deformed, solver.mesh.tris)
         };
-        Ok(extract_unique_mesh_segments(&verts, &tris, inv_scale))
+        Ok(extract_unique_mesh_segments(&verts, &tris, inv_scale_x, inv_scale_y))
     }
 
     pub fn apply_puppet_warp(

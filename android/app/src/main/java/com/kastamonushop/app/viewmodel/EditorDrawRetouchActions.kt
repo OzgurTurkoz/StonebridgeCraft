@@ -55,7 +55,8 @@ fun EditorViewModel.applyPuppetWarp(
     pins: List<PuppetPinPoint>,
     mode: String,
     density: String = "normal",
-    expansion: Float = 2f
+    expansion: Float = 2f,
+    onApplied: () -> Unit = {}
 ) {
     invalidateProxyQueue()
     dismissCompareOriginal()
@@ -65,10 +66,12 @@ fun EditorViewModel.applyPuppetWarp(
         runCatching {
             val info = engine.applyPuppetWarp(pins, mode, density, expansion)
             val layers = engine.getLayers()
+            _puppetMeshSegments.value = emptyList()
             _uiState.update { it.copy(docInfo = info, layers = layers, isBusy = false) }
             NativeSurfaceBridge.nativeRenderFrame()
             refreshLayerThumbnails()
             showStatus("Kukla bükme uygulandı", 1800L)
+            viewModelScope.launch(Dispatchers.Main) { onApplied() }
         }.onFailure { err ->
             _uiState.update { it.copy(isBusy = false) }
             showStatus("Kukla bükme hatası: ${translateEngineErrorTr(err)}", 2600L)

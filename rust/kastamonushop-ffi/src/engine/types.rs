@@ -438,6 +438,7 @@ pub(crate) struct CachedPuppetState {
     pub(crate) bounds: Rect,
     pub(crate) mask_surf: Option<Surface>,
     pub(crate) last_deformed: Option<Vec<[f64; 2]>>,
+    pub(crate) proxy_target_layer_id: Option<LayerId>,
 }
 
 pub(crate) struct CachedWideAngleState {
