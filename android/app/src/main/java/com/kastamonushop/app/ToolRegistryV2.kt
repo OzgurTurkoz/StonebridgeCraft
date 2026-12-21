@@ -295,7 +295,7 @@ internal object ToolRegistryV2 {
         ) {
             vm.setTool(ActiveTool.NONE)
             s.resetColorBalancePro()
-            vm.beginProxyPreviewWithAdjustment("colorBalance", s.buildColorBalanceProJson())
+            vm.beginProxyPreviewWithAdjustment("colorBalance", """{"shadows":[0,0,0],"midtones":[0,0,0],"highlights":[0,0,0],"preserveLuminosity":true}""")
             s.activePanel = BottomPanel.COLOR_BAL_LIVE
         },
         StudioToolSpec(
