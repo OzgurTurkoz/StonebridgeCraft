@@ -741,7 +741,28 @@ impl KastamonuEngine {
                 Some("Kukla Bükme"),
             )?;
         } else {
-            execute_filter_cmd_with_target(
+            let before_past = history_past_len(&guard.session);
+            let needs_rasterize = guard.session.active().is_some_and(|ds| {
+                let Some(aid) = ds.active_layer() else {
+                    return false;
+                };
+                if is_layer_effectively_editable(&ds.doc().layers, aid) != Some(true) {
+                    return false;
+                }
+                ds.doc().layer(aid).is_some_and(|l| {
+                    matches!(
+                        l.content,
+                        LayerContent::Smart(_) | LayerContent::Text(_) | LayerContent::Shape(_)
+                    )
+                })
+            });
+            if needs_rasterize {
+                if let Err(e) = guard.session.execute("layer.rasterize.layer", json!({})) {
+                    rollback_history_to(&mut guard.session, before_past);
+                    return Err(EngineError::CommandFailed { detail: e.to_string() });
+                }
+            }
+            if let Err(e) = execute_filter_cmd_with_target(
                 &mut guard.session,
                 false,
                 "edit.puppetWarp",
@@ -751,8 +772,12 @@ impl KastamonuEngine {
                     "density": dens_str,
                     "expansion": safe_clamp_f64(expansion as f64, -20.0, 60.0, 0.0),
                 }),
-                Some("Kukla Bükme"),
-            )?;
+                None,
+            ) {
+                rollback_history_to(&mut guard.session, before_past);
+                return Err(e);
+            }
+            collapse_history_since(&mut guard.session, before_past, Some("Kukla Bükme"));
         }
         guard.mark_full_dirty();
         self.info_from_locked(&guard)

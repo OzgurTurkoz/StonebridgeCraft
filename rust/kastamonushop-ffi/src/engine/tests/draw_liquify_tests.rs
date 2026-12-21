@@ -2743,3 +2743,99 @@ fn test_v435_puppet_apply_single_undo_step_restores_original() {
     };
     assert_eq!(before_px, undone_px, "single undo must restore exact original pixels");
 }
+
+#[test]
+fn test_v436_puppet_warp_bakes_smart_object_survives_transform_and_single_undo() {
+    let e = test_engine();
+    e.new_document("v436_puppet_bake_so".into(), 64, 64).expect("new_doc");
+    e.add_layer("GreenSO".into()).expect("add layer");
+    let so_id = {
+        let mut g = e.core.lock();
+        let tid = g.session.active().expect("doc").active_layer().expect("active");
+        g.session
+            .edit("fill green square", |doc, _| {
+                if let Some(l) = doc.layer_mut(tid) {
+                    let mut px = vec![0u8; 64 * 64 * 4];
+                    for y in 16..44 {
+                        for x in 16..44 {
+                            let o = (y * 64 + x) * 4;
+                            px[o] = 0;
+                            px[o + 1] = 255;
+                            px[o + 2] = 0;
+                            px[o + 3] = 255;
+                        }
+                    }
+                    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+                    l.content = LayerContent::Raster(Surface::from_interleaved(
+                        fmt,
+                        Rect::new(0, 0, 64, 64),
+                        &px,
+                    ));
+                }
+                Ok(())
+            })
+            .expect("fill green square");
+        g.session
+            .execute("layer.smartObjects.convertToSmartObject", json!({}))
+            .expect("convert SO");
+        g.session.active().expect("doc").active_layer().expect("so active").0
+    };
+    e.select_layer(so_id).expect("select SO");
+    e.set_effect_target_all_layers(false).expect("single mode");
+
+    let pins = vec![
+        PuppetPinPoint { src_x: 22.0, src_y: 30.0, dst_x: 22.0, dst_y: 30.0, rotate_deg: None, depth: 0 },
+        PuppetPinPoint { src_x: 38.0, src_y: 30.0, dst_x: 52.0, dst_y: 30.0, rotate_deg: None, depth: 0 },
+    ];
+    e.apply_puppet_warp(pins, "normal".into(), "normal".into(), 2.0)
+        .expect("apply_puppet_warp on Smart Object");
+
+    // Assert 1: active layer is now baked Raster (no live SmartFilter::PuppetWarp left behind)
+    {
+        let g = e.core.lock();
+        let ds = g.session.active().expect("doc");
+        let aid = ds.active_layer().expect("active layer");
+        let layer = ds.doc().layer(aid).expect("layer");
+        assert!(
+            matches!(layer.content, LayerContent::Raster(_)),
+            "apply_puppet_warp must rasterize and bake Smart Object into Raster pixels"
+        );
+    }
+
+    // Assert 2: follow-up transform (scale + rotate) succeeds and leaves non-empty content
+    e.transform_active_layer(2.0, -2.0, 120.0, 15.0)
+        .expect("transform_active_layer after baked puppet warp");
+    {
+        let g = e.core.lock();
+        let flat = photocraft_compose::flatten(g.session.active().expect("doc").doc());
+        let green_count = flat.px.iter().filter(|p| p[1] > 0.5 && p[3] > 0.5).count();
+        assert!(
+            green_count > 50,
+            "transformed layer after baked puppet warp must not be empty/corrupted (green_count={green_count})"
+        );
+    }
+
+    // Assert 3: 1st undo reverts transform (still baked Raster); 2nd undo reverts Kukla Bükme in one step back to Smart Object
+    e.undo().expect("undo 1 (transform)");
+    {
+        let g = e.core.lock();
+        let ds = g.session.active().expect("doc");
+        let aid = ds.active_layer().expect("active layer");
+        let layer = ds.doc().layer(aid).expect("layer");
+        assert!(
+            matches!(layer.content, LayerContent::Raster(_)),
+            "after undoing transform, layer should still be the baked Raster from puppet warp"
+        );
+    }
+    e.undo().expect("undo 2 (Kukla Bükme)");
+    {
+        let g = e.core.lock();
+        let ds = g.session.active().expect("doc");
+        let aid = ds.active_layer().expect("active layer");
+        let layer = ds.doc().layer(aid).expect("layer");
+        assert!(
+            matches!(layer.content, LayerContent::Smart(_)),
+            "single undo of Kukla Bükme must restore the original Smart Object layer"
+        );
+    }
+}
