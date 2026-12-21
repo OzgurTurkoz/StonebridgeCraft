@@ -41,6 +41,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.kastamonushop.app.viewmodel.dismissPaintRecoveryHint
 import com.kastamonushop.app.viewmodel.dropFloatingSelectionPro
+import com.kastamonushop.app.viewmodel.enterMaskPaintMode
 import com.kastamonushop.app.viewmodel.exitMaskPaintMode
 import com.kastamonushop.app.viewmodel.floatSelectionPro
 import com.kastamonushop.app.viewmodel.liquifyRedo
@@ -56,6 +57,7 @@ import com.kastamonushop.app.viewmodel.saveToDeviceGallery
 import com.kastamonushop.app.viewmodel.selectInverse
 import com.kastamonushop.app.viewmodel.setColorBlindnessProofPro
 import com.kastamonushop.app.viewmodel.setCompareOriginalHold
+import com.kastamonushop.app.viewmodel.smartObjectAction
 import com.kastamonushop.app.viewmodel.switchDocumentTabPro
 import com.kastamonushop.app.viewmodel.toggleLayerVisibility
 import com.kastamonushop.app.viewmodel.toggleQuickMaskMode
@@ -1043,30 +1045,88 @@ internal fun BoxScope.StudioTopBarAndHud(
                     )
                 }
                 state.paintRecoveryHint?.let { hintMsg ->
+                    val activeLayer = remember(state.layers) { state.layers.firstOrNull { it.isActive } }
+                    val canRasterize = activeLayer != null && !activeLayer.locked && (activeLayer.isSmartObject || activeLayer.isText)
+                    val isEraserTool = state.activeTool == ActiveTool.ERASER || state.activeTool == ActiveTool.PAINT_ERASER
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = Color(0xF01C2130),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF4F9CFF)),
                         tonalElevation = 8.dp
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(hintMsg, color = Color.White, fontSize = 11.5.sp, modifier = Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Button(
-                                onClick = {
-                                    vm.addLayer()
-                                    vm.dismissPaintRecoveryHint()
-                                },
-                                modifier = Modifier.heightIn(min = 44.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text("Üstüne Çizim Katmanı Aç", fontSize = 11.sp)
+                                Text(
+                                    hintMsg,
+                                    color = Color.White,
+                                    fontSize = 11.5.sp,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                IconButton(onClick = { vm.dismissPaintRecoveryHint() }, modifier = Modifier.size(44.dp)) {
+                                    Icon(Icons.Default.Close, contentDescription = "Kapat", tint = Color(0xFFB4BCD0), modifier = Modifier.size(16.dp))
+                                }
                             }
-                            IconButton(onClick = { vm.dismissPaintRecoveryHint() }, modifier = Modifier.size(44.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Kapat", tint = Color(0xFFB4BCD0), modifier = Modifier.size(16.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (canRasterize) {
+                                    Button(
+                                        onClick = {
+                                            vm.smartObjectAction("rasterizeLayer")
+                                            vm.dismissPaintRecoveryHint()
+                                        },
+                                        modifier = Modifier.heightIn(min = 44.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("Piksele Çevir", fontSize = 11.sp, maxLines = 1)
+                                    }
+                                }
+                                if (canRasterize && isEraserTool) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            vm.enterMaskPaintMode(hideWithBlack = true)
+                                            vm.dismissPaintRecoveryHint()
+                                        },
+                                        modifier = Modifier.heightIn(min = 44.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("Maske ile Sil", fontSize = 11.sp, maxLines = 1, color = Color.White)
+                                    }
+                                }
+                                if (!isEraserTool || activeLayer?.locked == true || activeLayer?.isGroup == true) {
+                                    if (canRasterize) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                vm.addLayer()
+                                                vm.dismissPaintRecoveryHint()
+                                            },
+                                            modifier = Modifier.heightIn(min = 44.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Text("Yeni Katman", fontSize = 11.sp, maxLines = 1, color = Color.White)
+                                        }
+                                    } else {
+                                        Button(
+                                            onClick = {
+                                                vm.addLayer()
+                                                vm.dismissPaintRecoveryHint()
+                                            },
+                                            modifier = Modifier.heightIn(min = 44.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Text("Üstüne Katman Aç", fontSize = 11.sp, maxLines = 1)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

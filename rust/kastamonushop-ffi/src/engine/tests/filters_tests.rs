@@ -2929,3 +2929,35 @@ fn test_v437_proxy_updates_preserve_cached_proxy_base() {
     }
     eng.end_proxy_preview();
 }
+
+#[test]
+fn test_v4310_update_proxy_warp_pro_smart_object_512_and_identity() {
+    let eng = test_engine();
+    eng.new_document("v4310_warp_proxy".into(), 1200, 900).expect("new_doc");
+    eng.add_layer("SmartWarp".into()).expect("add layer");
+    eng.fill_selection_pixels("#3388FF".into()).expect("fill raster");
+    eng.smart_object_action("convert".into()).expect("convert to smart");
+
+    eng.update_proxy_warp_pro("arc".into(), 50.0, 0.0, 0.0, false, "bicubic".into())
+        .expect("update_proxy_warp_pro arc");
+
+    {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy_preview populated");
+        let max_dim = proxy.base_doc.size.width.max(proxy.base_doc.size.height);
+        assert!(max_dim <= 512, "warp proxy base_doc max dim must be <= 512, got {max_dim}");
+
+        let real_ds = g.session.active().expect("real active doc");
+        let real_aid = real_ds.active_layer().expect("real active id");
+        let real_layer = real_ds.doc().layer(real_aid).expect("real active layer");
+        assert!(
+            matches!(real_layer.content, LayerContent::Smart(_)),
+            "real document active layer must remain Smart Object during warp proxy preview"
+        );
+    }
+
+    // Identity short-circuit (bend=0, h_distort=0, v_distort=0) must succeed cleanly
+    eng.update_proxy_warp_pro("arc".into(), 0.0, 0.0, 0.0, false, "bicubic".into())
+        .expect("update_proxy_warp_pro identity");
+    eng.end_proxy_preview();
+}

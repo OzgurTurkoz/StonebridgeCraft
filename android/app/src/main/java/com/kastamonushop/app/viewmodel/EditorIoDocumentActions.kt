@@ -700,9 +700,11 @@ fun EditorViewModel.smartObjectAction(action: String) {
                 "resetTransform" -> "Akıllı Nesne dönüşümü sıfırlandı"
                 "toLayers" -> "Katmanlara açıldı"
                 "rasterize" -> "Rasterleştirildi"
+                "rasterizeLayer" -> "Katman piksele çevrildi — artık doğrudan düzenleyebilirsin"
                 "toggleFilters" -> "Akıllı filtreler değiştirildi"
                 else -> "Tamamlandı"
             }
+            dismissPaintRecoveryHint()
             showStatus(msg, 1800L)
         }.onFailure { err -> showStatus("Akıllı Nesne: ${translateEngineErrorTr(err)}", 2600L) }
     }

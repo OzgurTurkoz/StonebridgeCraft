@@ -1520,11 +1520,7 @@ impl KastamonuEngine {
                 return Err(EngineError::CommandFailed { detail: e.to_string() });
             }
         } else if is_raster {
-            let before_past = history_past_len(&guard.session);
-            let _ = guard
-                .session
-                .execute("layer.smartObjects.convertToSmartObject", json!({}));
-            let res = guard.session.execute(
+            if let Err(e) = guard.session.execute(
                 "edit.transform",
                 json!({
                     "dx": dx as f64,
@@ -1534,9 +1530,7 @@ impl KastamonuEngine {
                     "rotate": rotate_deg as f64,
                     "interpolation": "bicubic"
                 }),
-            );
-            if let Err(e) = res {
-                rollback_history_to(&mut guard.session, before_past);
+            ) {
                 restore_hidden_dirty(
                     &mut guard,
                     prev_hidden,
@@ -1546,7 +1540,6 @@ impl KastamonuEngine {
                 );
                 return Err(EngineError::CommandFailed { detail: e.to_string() });
             }
-            collapse_history_since(&mut guard.session, before_past, Some("Dönüştür"));
         } else if let Some((theta, cx, cy)) =
             smart_local_info.filter(|(th, _, _)| th.abs() > 1e-4 && (sx - sy).abs() > 0.01)
         {
@@ -2539,6 +2532,7 @@ impl KastamonuEngine {
             "resetTransform" => "layer.smartObjects.resetTransform",
             "toLayers" => "layer.smartObjects.convertToLayers",
             "rasterize" => "layer.smartObjects.rasterize",
+            "rasterizeLayer" => "layer.rasterize.layer",
             "toggleFilters" => "layer.smartFilter.disableSmartFilters",
             _ => return Err(EngineError::InvalidParams { detail: format!("unknown smart object action: {action}") }),
         };

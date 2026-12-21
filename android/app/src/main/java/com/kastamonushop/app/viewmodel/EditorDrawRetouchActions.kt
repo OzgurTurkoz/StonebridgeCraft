@@ -452,16 +452,20 @@ fun EditorViewModel.beginLiveStroke(sample: StrokeSample) {
     val isPaintEraser = s.activeTool == ActiveTool.PAINT_ERASER
     if (!isBrushOrEraser && !isMixer && !isDab && !isClone && !isPaintEraser) return
 
-    if (isBrushOrEraser) {
+    if (isBrushOrEraser || isPaintEraser) {
         val activeLayer = s.layers.firstOrNull { it.isActive }
         if (activeLayer?.locked == true) {
             triggerPaintRecoveryHint("Aktif katman kilitli — üstüne yeni çizim katmanı ekleyebilirsin")
-            showStatus("Aktif katman kilitli — üstüne çizim katmanı açabilir veya kilidi kaldırabilirsin", 3200L)
             return
         }
-        if (activeLayer != null && (activeLayer.isText || activeLayer.isGroup || activeLayer.isSmartObject)) {
-            triggerPaintRecoveryHint("Aktif katman raster değil (${activeLayer.name}) — üstüne çizim katmanı aç")
-            showStatus("Bu katman türüne doğrudan çizilemez — üstüne yeni çizim katmanı aç", 3200L)
+        if (activeLayer != null && !s.maskPaintMode && (activeLayer.isText || activeLayer.isGroup || activeLayer.isSmartObject)) {
+            val isEraser = s.activeTool == ActiveTool.ERASER || s.activeTool == ActiveTool.PAINT_ERASER
+            val hint = when {
+                activeLayer.isGroup -> "Aktif katman bir grup (${activeLayer.name}) — üstüne çizim katmanı aç"
+                isEraser -> "Aktif katman piksel değil (${activeLayer.name}) — silmek için piksele çevir veya maske kullan"
+                else -> "Aktif katman piksel değil (${activeLayer.name}) — düzenlemek için piksele çevir veya üstüne katman aç"
+            }
+            triggerPaintRecoveryHint(hint)
             return
         }
     }

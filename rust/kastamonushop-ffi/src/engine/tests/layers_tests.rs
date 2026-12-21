@@ -1049,7 +1049,8 @@ fn test_v2976_smart_object_oriented_bounds_and_rot_deg() {
     eng.add_layer("Obj".into()).expect("add layer");
     eng.fill_selection_pixels("#3399FF".into()).expect("fill raster");
 
-    // Scale to 50% and rotate +30 deg -> auto-converts to Smart Object
+    // Explicitly convert to Smart Object, then scale to 50% and rotate +30 deg
+    eng.smart_object_action("convert".into()).expect("convert to smart");
     eng.transform_active_layer_xy(0.0, 0.0, 50.0, 50.0, 30.0).expect("rotate +30");
     let active_id = eng.get_layers().expect("layers").into_iter().find(|l| l.is_active).expect("active").id;
     let bounds_30 = eng.get_all_layer_bounds().into_iter().find(|b| b.layer_id == active_id).expect("bounds 30");
@@ -1079,6 +1080,7 @@ fn test_v2977_local_axis_smart_stretch_zero_shear_and_locked_bg_on_open() {
     eng.new_document("local_stretch_zero_shear".into(), 300, 300).expect("new_doc");
     eng.add_layer("Card".into()).expect("add layer");
     eng.fill_selection_pixels("#FF8800".into()).expect("fill raster");
+    eng.smart_object_action("convert".into()).expect("convert to smart");
     eng.transform_active_layer_xy(0.0, 0.0, 40.0, 40.0, 30.0).expect("scale 40% + rot 30");
     eng.transform_active_layer_xy(0.0, 0.0, 100.0, 200.0, 0.0).expect("local Y stretch 200%");
 
@@ -2186,4 +2188,61 @@ fn test_v425_curves_proxy_single_and_all_layers_real_pixel_diff() {
         eng.update_proxy_adjustment("nonexistent_adjustment_kind".into(), "{}".into()).is_err(),
         "unknown adjustment command must return Err"
     );
+}
+
+#[test]
+fn test_v4310_transform_active_layer_keeps_raster_layer() {
+    let eng = test_engine();
+    eng.new_document("v4310_raster_tx".into(), 200, 200).expect("new_doc");
+    eng.add_layer("Photo".into()).expect("add layer");
+    eng.fill_selection_pixels("#22AA66".into()).expect("fill raster");
+
+    eng.transform_active_layer_xy(10.0, 5.0, 80.0, 80.0, 15.0)
+        .expect("transform raster layer");
+
+    let active = eng
+        .get_layers()
+        .expect("get_layers")
+        .into_iter()
+        .find(|l| l.is_active)
+        .expect("active layer");
+    assert!(!active.is_smart_object, "normal raster layer must remain raster after transform_active_layer_xy");
+    let g = eng.core.lock();
+    let ds = g.session.active().expect("active doc");
+    let aid = ds.active_layer().expect("active id");
+    let layer = ds.doc().layer(aid).expect("layer");
+    assert!(matches!(layer.content, LayerContent::Raster(_)), "layer content must stay LayerContent::Raster");
+}
+
+#[test]
+fn test_v4310_smart_object_action_rasterize_layer() {
+    let eng = test_engine();
+    eng.new_document("v4310_rasterize_layer".into(), 200, 200).expect("new_doc");
+    eng.add_layer("SmartPhoto".into()).expect("add layer");
+    eng.fill_selection_pixels("#FF6633".into()).expect("fill raster");
+    eng.smart_object_action("convert".into()).expect("convert to smart");
+
+    let before = eng
+        .get_layers()
+        .expect("layers before")
+        .into_iter()
+        .find(|l| l.is_active)
+        .expect("active before");
+    assert!(before.is_smart_object, "layer must be Smart Object before rasterizeLayer");
+
+    eng.smart_object_action("rasterizeLayer".into()).expect("rasterizeLayer");
+
+    let after = eng
+        .get_layers()
+        .expect("layers after")
+        .into_iter()
+        .find(|l| l.is_active)
+        .expect("active after");
+    assert!(!after.is_smart_object, "layer must not be Smart Object after rasterizeLayer");
+    assert!(!after.is_text, "layer must not be Text after rasterizeLayer");
+    let g = eng.core.lock();
+    let ds = g.session.active().expect("active doc");
+    let aid = ds.active_layer().expect("active id");
+    let layer = ds.doc().layer(aid).expect("layer");
+    assert!(matches!(layer.content, LayerContent::Raster(_)), "layer content must be LayerContent::Raster");
 }

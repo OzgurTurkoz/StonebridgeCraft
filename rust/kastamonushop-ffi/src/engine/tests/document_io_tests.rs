@@ -672,15 +672,24 @@ fn test_v2973_lossless_smart_object_transform_and_single_undo() {
         ds.history.past_len()
     };
 
-    // 1. Scale down to 10% -> auto-converts to Smart Object and transforms in 1 Undo step
+    // Explicit convert to Smart Object (v4.3.10: raster layers stay raster on transform unless explicitly converted)
+    eng.smart_object_action("convert".into()).expect("convert to smart");
+    let after_convert_past = {
+        let g = eng.core.lock();
+        let ds = g.session.active().expect("active doc");
+        assert_eq!(ds.history.past_len(), before_past + 1);
+        ds.history.past_len()
+    };
+
+    // 1. Scale down to 10% -> transforms Smart Object in 1 Undo step
     eng.transform_active_layer_xy(0.0, 0.0, 10.0, 10.0, 0.0).expect("scale down 10%");
     {
         let g = eng.core.lock();
         let ds = g.session.active().expect("active doc");
         let aid = ds.active_layer().expect("active layer");
         let l = ds.doc().layers.iter().find(|l| l.id == aid).expect("layer");
-        assert!(matches!(l.content, LayerContent::Smart(_)), "raster must auto-convert to Smart on scale");
-        assert_eq!(ds.history.past_len(), before_past + 1, "convert + transform must collapse to 1 Undo step");
+        assert!(matches!(l.content, LayerContent::Smart(_)), "smart layer must remain Smart on scale");
+        assert_eq!(ds.history.past_len(), after_convert_past + 1, "transform must add 1 Undo step");
     }
 
     // 2. Scale back up 1000% -> stays Smart Object (lossless from original source)
@@ -691,18 +700,19 @@ fn test_v2973_lossless_smart_object_transform_and_single_undo() {
         let aid = ds.active_layer().expect("active layer");
         let l = ds.doc().layers.iter().find(|l| l.id == aid).expect("layer");
         assert!(matches!(l.content, LayerContent::Smart(_)), "layer must remain Smart on subsequent scale");
-        assert_eq!(ds.history.past_len(), before_past + 2, "second transform adds 1 Undo step");
+        assert_eq!(ds.history.past_len(), after_convert_past + 2, "second transform adds 1 Undo step");
     }
 
-    // 3. Undo both steps -> returns to original Raster in exact 2 Undos (1 per transform)
+    // 3. Undo both transforms + convert -> returns to original Raster cleanly
     eng.undo().expect("undo scale up");
-    eng.undo().expect("undo scale down + smart convert");
+    eng.undo().expect("undo scale down");
+    eng.undo().expect("undo convert to smart");
     {
         let g = eng.core.lock();
         let ds = g.session.active().expect("active doc");
         let aid = ds.active_layer().expect("active layer");
         let l = ds.doc().layers.iter().find(|l| l.id == aid).expect("layer");
-        assert!(matches!(l.content, LayerContent::Raster(_)), "single undo must revert auto-Smart back to Raster");
+        assert!(matches!(l.content, LayerContent::Raster(_)), "undoing convert must revert Smart back to Raster");
         assert_eq!(ds.history.past_len(), before_past);
     }
 }

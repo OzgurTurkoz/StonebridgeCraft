@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerThumbnail};
 use super::helpers::{buffer_to_rgba8_surface, collapse_history_since, collect_visible_content_layers, ellipse_mask, find_primary_photo_raster_layer, flatten_to_surface, has_visible_content_recursive, hide_layer_and_above_recursive, history_past_len, insert_layer_below_recursive, is_layer_effectively_editable, resolve_explicit_target_layer, rollback_history_to, safe_clamp_f32, safe_f32};
-use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, run_proxy_camera_raw_gpu_or_cpu, write_proxy_target_surface};
+use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, run_proxy_camera_raw_gpu_or_cpu, write_proxy_target_surface};
 
 fn rgba_f32_to_surface_par(rgba: &[[f32; 4]], w: usize, h: usize) -> Surface {
     let n = w * h;
@@ -2230,27 +2230,46 @@ impl KastamonuEngine {
         h_distort: f32,
         v_distort: f32,
         vertical: bool,
-        interpolation: String,
+        _interpolation: String,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        ensure_proxy_preview_locked(&mut guard)?;
+        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
+        let b = safe_clamp_f32(bend, -100.0, 100.0, 0.0);
+        let hd = safe_clamp_f32(h_distort, -100.0, 100.0, 0.0);
+        let vd = safe_clamp_f32(v_distort, -100.0, 100.0, 0.0);
+        let is_identity = style == "none" || (b.abs() < 0.05 && hd.abs() < 0.05 && vd.abs() < 0.05);
+        let mut proxy_doc = proxy.base_doc.as_ref().clone();
+        if !is_identity {
+            if let Some(aid) = active_id {
+                if let Some(layer) = proxy_doc.layer_mut(aid) {
+                    let cached_surf = if let LayerContent::Smart(sm) = &mut layer.content {
+                        sm.cache.take()
+                    } else {
+                        None
+                    };
+                    if let Some(cache) = cached_surf {
+                        layer.content = LayerContent::Raster(cache);
+                    }
+                }
+            }
+        }
         let mut ps = Session::new();
-        let _ = ps.open_document(proxy.base_doc.as_ref().clone(), None);
+        let _ = ps.open_document(proxy_doc, None);
         if let Some(aid) = active_id {
             ps.set_active_layer(Some(aid));
         }
-        if style != "none" {
+        if !is_identity {
             ps.execute(
                 "edit.transform.warp",
                 json!({
                     "style": style,
-                    "bend": safe_clamp_f32(bend, -100.0, 100.0, 0.0) as f64,
-                    "hDistort": safe_clamp_f32(h_distort, -100.0, 100.0, 0.0) as f64,
-                    "vDistort": safe_clamp_f32(v_distort, -100.0, 100.0, 0.0) as f64,
+                    "bend": b as f64,
+                    "hDistort": hd as f64,
+                    "vDistort": vd as f64,
                     "vertical": vertical,
-                    "interpolation": interpolation
+                    "interpolation": "bilinear"
                 }),
             ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
