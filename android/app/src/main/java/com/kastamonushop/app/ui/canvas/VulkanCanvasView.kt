@@ -194,7 +194,9 @@ class VulkanCanvasView(
     fun fitToDocument(
         previewQuarterTurnsCw: Int = 0,
         topInsetPx: Float = 0f,
-        bottomInsetPx: Float = 0f
+        bottomInsetPx: Float = 0f,
+        leftInsetPx: Float = 0f,
+        rightInsetPx: Float = 0f
     ) {
         val (rawW, rawH) = getDocSize()
         val turns = ((previewQuarterTurnsCw % 4) + 4) % 4
@@ -202,10 +204,11 @@ class VulkanCanvasView(
         val effH = if (turns % 2 == 1) rawW else rawH
         val viewW = width.coerceAtLeast(1).toFloat()
         val viewH = height.coerceAtLeast(1).toFloat()
+        val availW = (viewW - leftInsetPx - rightInsetPx).coerceAtLeast(120f)
         val availH = (viewH - topInsetPx - bottomInsetPx).coerceAtLeast(120f)
-        val padFactor = if (bottomInsetPx > 10f) 0.90f else 0.86f
-        val fitZoom = min(viewW / effW.coerceAtLeast(1), availH / effH.coerceAtLeast(1)) * padFactor
-        panX = 0f
+        val padFactor = if (bottomInsetPx > 10f || rightInsetPx > 10f || leftInsetPx > 10f) 0.90f else 0.86f
+        val fitZoom = min(availW / effW.coerceAtLeast(1), availH / effH.coerceAtLeast(1)) * padFactor
+        panX = (leftInsetPx - rightInsetPx) * 0.5f
         panY = (topInsetPx - bottomInsetPx) * 0.5f
         zoom = fitZoom.coerceIn(0.05f, 16f)
         rotationRad = (turns * (PI / 2.0)).toFloat()
@@ -222,23 +225,27 @@ class VulkanCanvasView(
         maxX: Float,
         maxY: Float,
         topInsetPx: Float = 0f,
-        bottomInsetPx: Float = 0f
+        bottomInsetPx: Float = 0f,
+        leftInsetPx: Float = 0f,
+        rightInsetPx: Float = 0f
     ) {
         val (docW, docH) = getDocSize()
         val rectW = (maxX - minX).coerceAtLeast(16f)
         val rectH = (maxY - minY).coerceAtLeast(16f)
         val viewW = width.coerceAtLeast(1).toFloat()
         val viewH = height.coerceAtLeast(1).toFloat()
+        val availW = (viewW - leftInsetPx - rightInsetPx).coerceAtLeast(120f)
         val availH = (viewH - topInsetPx - bottomInsetPx).coerceAtLeast(120f)
-        val fitZoom = min(viewW / rectW, availH / rectH) * 0.84f
+        val fitZoom = min(availW / rectW, availH / rectH) * 0.84f
         zoom = fitZoom.coerceIn(0.05f, 16f)
         rotationRad = 0f
         rawRotationRad = 0f
         wasRotSnapped = true
         val rectCx = (minX + maxX) * 0.5f
         val rectCy = (minY + maxY) * 0.5f
+        val targetScreenCx = (leftInsetPx - rightInsetPx) * 0.5f
         val targetScreenCy = (topInsetPx - bottomInsetPx) * 0.5f
-        panX = -(rectCx - docW * 0.5f) * zoom
+        panX = targetScreenCx - (rectCx - docW * 0.5f) * zoom
         panY = targetScreenCy - (rectCy - docH * 0.5f) * zoom
         NativeSurfaceBridge.nativeSetCamera(panX, panY, zoom, rotationRad)
         NativeSurfaceBridge.nativeRenderFrame()

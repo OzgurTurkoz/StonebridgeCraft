@@ -6,6 +6,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -134,8 +136,12 @@ internal fun ProColorWheelDialog(
             color = Color(0xFF23242A),
             tonalElevation = 8.dp
         ) {
+            val maxDialogH = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.90f).dp
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier
+                    .heightIn(max = maxDialogH)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Header: Renk + [Çark] [Favoriler]

@@ -78,7 +78,8 @@ internal fun StudioBottomPanelHost(
     cinemaThumbs: List<ImageBitmap>,
     galleryThumbs: List<ImageBitmap>,
     lightDistortThumbs: List<ImageBitmap>,
-    actions: BottomPanelHostActions
+    actions: BottomPanelHostActions,
+    isLandscape: Boolean = false
 ) {
     val activeColor = remember(state.colorHex) {
         runCatching { Color(AndroidColor.parseColor(state.colorHex)) }
@@ -122,6 +123,11 @@ internal fun StudioBottomPanelHost(
         Box(
             modifier = if (panel == BottomPanel.DOCK) {
                 Modifier.fillMaxWidth()
+            } else if (isLandscape) {
+                Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
             } else {
                 Modifier
                     .fillMaxWidth()

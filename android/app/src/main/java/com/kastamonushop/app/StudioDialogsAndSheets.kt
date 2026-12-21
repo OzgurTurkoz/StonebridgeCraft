@@ -123,6 +123,7 @@ internal fun BoxScope.StudioDialogsAndSheets(
                         indication = null
                     ) { s.activeWorkspaceV2 = null }
             )
+            val layout = rememberStudioLayoutInfo()
             StudioWorkspaceSheetV2(
                 workspace = openWs,
                 pinnedIds = s.pinnedToolIdsV2,
@@ -145,10 +146,22 @@ internal fun BoxScope.StudioDialogsAndSheets(
                     spec.onLaunch(ctx)
                 },
                 onDismiss = { s.activeWorkspaceV2 = null },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 84.dp, start = 8.dp, end = 8.dp)
+                modifier = if (layout.isLandscape) {
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .displayCutoutPadding()
+                        .navigationBarsPadding()
+                        .statusBarsPadding()
+                        .padding(end = 8.dp, top = 8.dp, bottom = 8.dp)
+                        .width(layout.workspaceSheetWidthDp)
+                        .fillMaxHeight()
+                } else {
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 84.dp, start = 8.dp, end = 8.dp)
+                },
+                isLandscape = layout.isLandscape
             )
         }
         // v2.9.39: Unsaved edits panel exit confirmation dialog

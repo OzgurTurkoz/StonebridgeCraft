@@ -157,6 +157,7 @@ fun StonebridgeStudioScreen(
     val activeLayerPrev by vm.activeLayerPreview.collectAsState()
     val context = LocalContext.current
     val density = LocalDensity.current
+    val layout = rememberStudioLayoutInfo()
 
     val currentHandPanState by rememberUpdatedState(s.singleFingerPanMode)
 
@@ -242,10 +243,34 @@ fun StonebridgeStudioScreen(
     }
 
     fun fitToSafeArea(turns: Int = s.pendingQuarterTurns, panel: BottomPanel = s.activePanel) {
-        val topPx = with(density) { 68.dp.toPx() }
-        val botPx = bottomInsetPxForPanel(panel)
-        s.canvasViewRef?.fitToDocument(turns, topPx, botPx)
+        if (layout.isLandscape) {
+            val topPx = with(density) { 56.dp.toPx() }
+            val botPx = with(density) { 12.dp.toPx() }
+            s.canvasViewRef?.fitToDocument(turns, topPx, botPx, s.measuredLeftRailPx, s.measuredRightPanelPx)
+        } else {
+            val topPx = with(density) { 68.dp.toPx() }
+            val botPx = bottomInsetPxForPanel(panel)
+            s.canvasViewRef?.fitToDocument(turns, topPx, botPx)
+        }
         s.cameraTick++
+    }
+
+    LaunchedEffect(layout.isLandscape) {
+        if (layout.isLandscape) {
+            s.measuredBottomBarPx = 0f
+        } else {
+            s.measuredLeftRailPx = 0f
+            s.measuredRightPanelPx = 0f
+            s.landscapePanelCollapsed = false
+        }
+        kotlinx.coroutines.delay(60L)
+        fitToSafeArea(s.pendingQuarterTurns, s.activePanel)
+    }
+    LaunchedEffect(s.activePanel, layout.isLandscape) {
+        s.landscapePanelCollapsed = false
+        if (layout.isLandscape) {
+            if (s.activePanel == BottomPanel.DOCK) s.measuredRightPanelPx = 0f else s.measuredLeftRailPx = 0f
+        }
     }
 
     fun clearGpuPreview() {
@@ -1324,7 +1349,10 @@ fun StonebridgeStudioScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 12.dp, bottom = if (s.measuredBottomBarPx > 10f) with(density) { s.measuredBottomBarPx.toDp() + 6.dp } else 94.dp)
+                .padding(
+                    end = if (layout.isLandscape) with(density) { s.measuredRightPanelPx.toDp() } + 12.dp else 12.dp,
+                    bottom = if (layout.isLandscape) 10.dp else if (s.measuredBottomBarPx > 10f) with(density) { s.measuredBottomBarPx.toDp() + 6.dp } else 94.dp
+                )
         ) {
             val isPending = directHasPendingTransform
             Surface(
@@ -1481,31 +1509,7 @@ fun StonebridgeStudioScreen(
             onLaunchLutCubeSave = { title -> launchers.lutCubeExportLauncher.launch("${title.trim().ifBlank { "StonebridgeCraft_LUT" }.replace(Regex("[^A-Za-z0-9_\\-]"), "_")}.cube") }
         )
 
-        // Studio v2.0 Fixed 4+1 Bottom Dock & Focused Tool Host
-        AnimatedVisibility(
-            visible = !focusMode,
-            enter = slideInVertically(tween(200)) { it / 3 } + fadeIn(tween(180)),
-            exit = slideOutVertically(tween(160)) { it / 3 } + fadeOut(tween(150)),
-            modifier = Modifier.align(Alignment.BottomCenter)
-        ) {
-        Surface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 8.dp)
-                .onGloballyPositioned { coords ->
-                    val h = coords.size.height.toFloat()
-                    if (kotlin.math.abs(h - s.measuredBottomBarPx) > 4f) {
-                        s.measuredBottomBarPx = h
-                    }
-                },
-            shape = RoundedCornerShape(22.dp),
-            color = StudioV2Colors.GlassBar,
-            border = androidx.compose.foundation.BorderStroke(1.dp, StudioV2Colors.GlassBorder),
-            tonalElevation = 10.dp
-        ) {
-            val bottomPanelActions = remember(context, vm, s, density) {
+        val bottomPanelActions = remember(context, vm, s, density) {
                 BottomPanelHostActions(
                     context = context,
                     dockScrollState = dockScrollState,
@@ -1546,17 +1550,44 @@ fun StonebridgeStudioScreen(
                     onExportLutCube = { s.showExportLutDialog = true }
                 )
             }
-            StudioBottomPanelHost(
-                vm = vm,
-                state = state,
-                s = s,
-                studioFonts = studioFonts,
-                cinemaThumbs = cinemaThumbs,
-                galleryThumbs = galleryThumbs,
-                lightDistortThumbs = lightDistortThumbs,
-                actions = bottomPanelActions
+        // Studio v2.0 Fixed 4+1 Bottom Dock (Portrait) / Pro Studio Side Rail & Inspector (Landscape)
+        if (!layout.isLandscape) {
+            AnimatedVisibility(
+                visible = !focusMode,
+                enter = slideInVertically(tween(200)) { it / 3 } + fadeIn(tween(180)),
+                exit = slideOutVertically(tween(160)) { it / 3 } + fadeOut(tween(150)),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .onGloballyPositioned { coords ->
+                            val h = coords.size.height.toFloat()
+                            if (kotlin.math.abs(h - s.measuredBottomBarPx) > 4f) {
+                                s.measuredBottomBarPx = h
+                            }
+                        },
+                    shape = RoundedCornerShape(22.dp),
+                    color = StudioV2Colors.GlassBar,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StudioV2Colors.GlassBorder),
+                    tonalElevation = 10.dp
+                ) {
+                    StudioBottomPanelHost(
+                        vm = vm, state = state, s = s, studioFonts = studioFonts,
+                        cinemaThumbs = cinemaThumbs, galleryThumbs = galleryThumbs,
+                        lightDistortThumbs = lightDistortThumbs, actions = bottomPanelActions, isLandscape = false
+                    )
+                }
+            }
+        } else if (!focusMode) {
+            StudioLandscapeChromeHost(
+                layout = layout, vm = vm, state = state, s = s, studioFonts = studioFonts,
+                cinemaThumbs = cinemaThumbs, galleryThumbs = galleryThumbs,
+                lightDistortThumbs = lightDistortThumbs, actions = bottomPanelActions
             )
-        }
         }
 
         // Studio v2.0 Instant Command Palette (Fuzzy Search across all registered tools)

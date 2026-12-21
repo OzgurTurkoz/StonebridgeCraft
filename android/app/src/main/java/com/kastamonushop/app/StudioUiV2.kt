@@ -172,7 +172,8 @@ internal fun StudioWorkspaceSheetV2(
     onTogglePin: (String) -> Unit,
     onSelectTool: (StudioToolSpec) -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isLandscape: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
     val groups = remember(workspace) { ToolRegistryV2.groupsFor(workspace) }
@@ -195,25 +196,24 @@ internal fun StudioWorkspaceSheetV2(
     }
 
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(max = 390.dp),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        modifier = if (isLandscape) modifier.fillMaxHeight() else modifier.fillMaxWidth().heightIn(max = 390.dp),
+        shape = if (isLandscape) RoundedCornerShape(22.dp) else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         color = StudioV2Colors.GlassSheet,
         border = androidx.compose.foundation.BorderStroke(1.dp, StudioV2Colors.GlassBorder),
         tonalElevation = 12.dp
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Drag indicator
-            Box(
-                modifier = Modifier
-                    .padding(top = 8.dp)
-                    .align(Alignment.CenterHorizontally)
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x33FFFFFF))
-            )
+        Column(modifier = if (isLandscape) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
+            if (!isLandscape) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x33FFFFFF))
+                )
+            }
 
             // Sheet Header
             Row(
@@ -309,11 +309,11 @@ internal fun StudioWorkspaceSheetV2(
                 }
                 LazyVerticalGrid(
                     state = gridState,
-                    columns = GridCells.Fixed(3),
+                    columns = GridCells.Fixed(if (isLandscape) 2 else 3),
                     contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = if (isLandscape) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth()
                 ) {
                     groupedForAll.forEach { (sectionTitle, sectionTools) ->
                         if (sectionTitle.isNotEmpty()) {
@@ -429,17 +429,20 @@ internal fun StudioCommandPaletteV2(
     val results = remember(query) { ToolRegistryV2.search(query) }
     val haptic = LocalHapticFeedback.current
 
+    val layout = rememberStudioLayoutInfo()
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xE807080A))
             .statusBarsPadding()
-            .navigationBarsPadding().imePadding()
-            .clickable(enabled = true, onClick = {}) // absorb background taps
+            .navigationBarsPadding()
+            .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
+            .imePadding()
+            .clickable(enabled = true, onClick = {}), // absorb background taps
+        contentAlignment = if (layout.isLandscape) Alignment.Center else Alignment.TopStart
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
+            modifier = (if (layout.isLandscape) Modifier.widthIn(max = 560.dp).fillMaxHeight(0.92f) else Modifier.fillMaxSize())
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
             // Search Bar Row

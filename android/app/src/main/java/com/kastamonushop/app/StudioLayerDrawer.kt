@@ -95,13 +95,25 @@ internal fun BoxScope.StudioLayerDrawer(
                 )
             }
             var layersDrawerTab by remember { mutableIntStateOf(0) } // 0: Katmanlar, 1: Özellikler
+            val layout = rememberStudioLayoutInfo()
             Surface(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(end = 10.dp, top = topDrawerOffset, bottom = 104.dp)
-                    .width(276.dp)
-                    .fillMaxHeight(0.72f),
+                modifier = if (layout.isLandscape) {
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .displayCutoutPadding()
+                        .navigationBarsPadding()
+                        .statusBarsPadding()
+                        .padding(end = 8.dp, top = 8.dp, bottom = 8.dp)
+                        .width(300.dp)
+                        .fillMaxHeight()
+                } else {
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(end = 10.dp, top = topDrawerOffset, bottom = 104.dp)
+                        .width(276.dp)
+                        .fillMaxHeight(0.72f)
+                },
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                 tonalElevation = 8.dp

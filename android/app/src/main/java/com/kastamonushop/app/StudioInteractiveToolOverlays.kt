@@ -504,14 +504,20 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                 }
                 val viewW = view.width.coerceAtLeast(1).toFloat()
                 val viewH = view.height.coerceAtLeast(1).toFloat()
-                val bottomSafePx = (viewH - bottomBarPx).coerceAtLeast(topSafePx + 120f)
-                val maxSafeW = (viewW - marginPx * 2f).coerceAtLeast(120f)
+                val leftSafePx = s.measuredLeftRailPx + marginPx
+                val rightSafePx = (viewW - s.measuredRightPanelPx - marginPx).coerceAtLeast(leftSafePx + 120f)
+                val bottomSafePx = if (s.measuredRightPanelPx > 10f || s.measuredLeftRailPx > 10f) {
+                    (viewH - marginPx).coerceAtLeast(topSafePx + 120f)
+                } else {
+                    (viewH - bottomBarPx).coerceAtLeast(topSafePx + 120f)
+                }
+                val maxSafeW = (rightSafePx - leftSafePx).coerceAtLeast(120f)
                 val maxSafeH = (bottomSafePx - topSafePx).coerceAtLeast(120f)
                 val rawCx = (rawL + rawR) * 0.5f
                 val rawCy = (rawT + rawB) * 0.5f
                 val boxW = abs(rawR - rawL).coerceIn(min(minBoxPx, maxSafeW), maxSafeW)
                 val boxH = abs(rawB - rawT).coerceIn(min(minBoxPx, maxSafeH), maxSafeH)
-                val boxL = (rawCx - boxW * 0.5f).coerceIn(marginPx, (viewW - marginPx - boxW).coerceAtLeast(marginPx))
+                val boxL = (rawCx - boxW * 0.5f).coerceIn(leftSafePx, (rightSafePx - boxW).coerceAtLeast(leftSafePx))
                 val boxT = (rawCy - boxH * 0.5f).coerceIn(topSafePx, (bottomSafePx - boxH).coerceAtLeast(topSafePx))
                 val boxR = boxL + boxW
                 val boxB = boxT + boxH

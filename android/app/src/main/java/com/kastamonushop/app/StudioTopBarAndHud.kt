@@ -89,6 +89,9 @@ internal fun BoxScope.StudioTopBarAndHud(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val layout = rememberStudioLayoutInfo()
+    val leftInsetDp = if (layout.isLandscape) with(density) { s.measuredLeftRailPx.toDp() } else 0.dp
+    val rightInsetDp = if (layout.isLandscape) with(density) { s.measuredRightPanelPx.toDp() } else 0.dp
         // Clean loading indicator while decoding/baking heavy 12MP images (v4.0.6: live % + progress bar)
         if (state.isBusy) {
             var engineProgress by remember { mutableStateOf<Float?>(null) }
@@ -193,8 +196,13 @@ internal fun BoxScope.StudioTopBarAndHud(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
                     .statusBarsPadding()
-                    .padding(top = topHudOffset + 4.dp, start = 12.dp, end = 12.dp),
+                    .padding(
+                        top = if (layout.isLandscape) (if (state.openDocuments.size > 1) 104.dp else 56.dp) else topHudOffset + 4.dp,
+                        start = if (layout.isLandscape) leftInsetDp + 8.dp else 12.dp,
+                        end = if (layout.isLandscape) rightInsetDp + 8.dp else 12.dp
+                    ),
                 contentAlignment = Alignment.TopCenter
             ) {
                 StudioSelectionActionPill(
@@ -217,8 +225,13 @@ internal fun BoxScope.StudioTopBarAndHud(
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
+                    .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
                     .statusBarsPadding()
-                    .padding(top = 64.dp, start = 8.dp, end = 8.dp)
+                    .padding(
+                        top = if (layout.isLandscape) 52.dp else 64.dp,
+                        start = if (layout.isLandscape) leftInsetDp + 8.dp else 8.dp,
+                        end = if (layout.isLandscape) rightInsetDp + 8.dp else 8.dp
+                    )
                     .fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 color = StudioV2Colors.GlassBar,
@@ -300,8 +313,14 @@ internal fun BoxScope.StudioTopBarAndHud(
         Surface(
             modifier = Modifier
                 .align(Alignment.TopCenter)
+                .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
                 .statusBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .padding(
+                    start = if (layout.isLandscape) leftInsetDp + 8.dp else 8.dp,
+                    end = if (layout.isLandscape) rightInsetDp + 8.dp else 8.dp,
+                    top = if (layout.isLandscape) 4.dp else 6.dp,
+                    bottom = if (layout.isLandscape) 2.dp else 6.dp
+                )
                 .fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
             color = StudioV2Colors.GlassBar,
@@ -311,7 +330,7 @@ internal fun BoxScope.StudioTopBarAndHud(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                    .padding(horizontal = 4.dp, vertical = if (layout.isLandscape) 2.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
@@ -823,11 +842,12 @@ internal fun BoxScope.StudioTopBarAndHud(
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
                     .navigationBarsPadding()
                     .padding(
-                        start = 16.dp,
-                        end = 16.dp,
-                        bottom = if (s.measuredBottomBarPx > 10f) with(density) { s.measuredBottomBarPx.toDp() + 54.dp } else if (s.activePanel == BottomPanel.DOCK) 142.dp else 244.dp
+                        start = if (layout.isLandscape) leftInsetDp + 12.dp else 16.dp,
+                        end = if (layout.isLandscape) rightInsetDp + 12.dp else 16.dp,
+                        bottom = if (layout.isLandscape) 12.dp else if (s.measuredBottomBarPx > 10f) with(density) { s.measuredBottomBarPx.toDp() + 54.dp } else if (s.activePanel == BottomPanel.DOCK) 142.dp else 244.dp
                     )
                     .widthIn(max = 360.dp)
                     .clickable { vm.clearStatus() },
@@ -860,12 +880,19 @@ internal fun BoxScope.StudioTopBarAndHud(
                 bucketTolerance = s.bucketTolerance,
                 onBucketTolerance = { s.bucketTolerance = it },
                 onBrushSizePreview = { s.brushSizePreviewTick++ },
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(
-                        start = 6.dp,
-                        bottom = if (s.measuredBottomBarPx > 10f) with(density) { (s.measuredBottomBarPx * 0.5f).toDp() } else 90.dp
-                    )
+                modifier = if (layout.isLandscape) {
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .displayCutoutPadding()
+                        .padding(start = 8.dp, bottom = 0.dp)
+                } else {
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(
+                            start = 6.dp,
+                            bottom = if (s.measuredBottomBarPx > 10f) with(density) { (s.measuredBottomBarPx * 0.5f).toDp() } else 90.dp
+                        )
+                }
             )
         }
         // v4.0.4 Split Bottom HUD: Zoom/Lock (bottom-left) + Hold-to-Compare (bottom-right)
@@ -896,8 +923,12 @@ internal fun BoxScope.StudioTopBarAndHud(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomStart)
+                    .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
                     .navigationBarsPadding()
-                    .padding(start = 12.dp, bottom = hudBottomDp)
+                    .padding(
+                        start = if (layout.isLandscape) leftInsetDp + 10.dp else 12.dp,
+                        bottom = if (layout.isLandscape) 10.dp else hudBottomDp
+                    )
             )
             if (!hasDirectSelection) {
                 StudioComparePill(
@@ -905,8 +936,12 @@ internal fun BoxScope.StudioTopBarAndHud(
                     onCompareHold = { hold -> vm.setCompareOriginalHold(hold) },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
+                        .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
                         .navigationBarsPadding()
-                        .padding(end = 12.dp, bottom = hudBottomDp)
+                        .padding(
+                            end = if (layout.isLandscape) rightInsetDp + 10.dp else 12.dp,
+                            bottom = if (layout.isLandscape) 10.dp else hudBottomDp
+                        )
                 )
             }
         }
@@ -921,11 +956,12 @@ internal fun BoxScope.StudioTopBarAndHud(
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
+                    .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
                     .statusBarsPadding()
                     .padding(
-                        top = topHudOffset + if (state.selectionBounds != null && s.loupeScreenPos == null) 54.dp else 6.dp,
-                        start = 12.dp,
-                        end = 12.dp
+                        top = (if (layout.isLandscape) (if (state.openDocuments.size > 1) 102.dp else 54.dp) else topHudOffset) + if (state.selectionBounds != null && s.loupeScreenPos == null) 54.dp else 6.dp,
+                        start = if (layout.isLandscape) leftInsetDp + 8.dp else 12.dp,
+                        end = if (layout.isLandscape) rightInsetDp + 8.dp else 12.dp
                     ),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)

@@ -1053,6 +1053,9 @@ internal class StudioSessionState {
     }
     var cameraTick by mutableIntStateOf(0)
     var measuredBottomBarPx by mutableFloatStateOf(0f)
+    var measuredLeftRailPx by mutableFloatStateOf(0f)
+    var measuredRightPanelPx by mutableFloatStateOf(0f)
+    var landscapePanelCollapsed by mutableStateOf(false)
     var showToolPopover by mutableStateOf(false)
     var showQuickColorWheel by mutableStateOf(false)
     var brightnessVal by mutableFloatStateOf(0f)
