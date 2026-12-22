@@ -351,8 +351,6 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
                 clarity_blur_cache: None,
                 mesh_warp_base_cache: None,
                 camera_raw_base_px: None,
-            cas_base_cache: None,
-        cas_base_cache: None,
                 cas_base_cache: None,
             });
             return Ok(());
@@ -386,6 +384,7 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
         clarity_blur_cache: None,
         mesh_warp_base_cache: None,
         camera_raw_base_px: None,
+        cas_base_cache: None,
     });
     Ok(())
 }
@@ -912,6 +911,7 @@ impl KastamonuEngine {
             clarity_blur_cache: None,
             mesh_warp_base_cache: None,
             camera_raw_base_px: None,
+            cas_base_cache: None,
         });
         guard.mark_proxy_frame_dirty();
         Ok(())
