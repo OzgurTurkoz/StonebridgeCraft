@@ -613,7 +613,7 @@ pub(super) fn warp_surface_fast_triangles(
             let (dx, dy) = map(sx, sy);
             let dx = if dx.is_finite() { dx } else { sx };
             let dy = if dy.is_finite() { dy } else { sy };
-            verts.push(([sx, sy], [dx, dy]));
+            verts.push(([dx, dy], [sx, sy]));
         }
     }
     let mut tris = Vec::with_capacity(n * n * 2);

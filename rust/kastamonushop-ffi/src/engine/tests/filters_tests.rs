@@ -8,7 +8,7 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::super::{EngineCore, KastamonuEngine};
 use super::super::types::EngineError;
-use super::super::proxy::{ensure_proxy_preview_locked, proxy_standard_cap, write_proxy_target_surface};
+use super::super::proxy::{ensure_proxy_preview_locked, proxy_standard_cap, warp_surface_fast_triangles, write_proxy_target_surface};
 use super::super::filters::apply_cast_shadow_on_session;
 
 #[test]
@@ -3069,4 +3069,111 @@ fn test_v4312_cas_proxy_base_cache_reuse_and_full_proxy_cap() {
         assert_eq!(real_doc.size.height, 900);
     }
     eng.end_proxy_preview();
+}
+
+#[test]
+fn test_v4313_warp_surface_fast_triangles_and_warp_pro_direction_match() {
+    fn alpha_centroid(surf: &Surface) -> (f64, f64) {
+        let cb = surf.content_bounds();
+        assert!(!cb.is_empty(), "surface must have non-empty content bounds");
+        let w = cb.width() as usize;
+        let h = cb.height() as usize;
+        let mut px = vec![[0.0f32; 4]; w * h];
+        surf.read_rgba_into(cb, &mut px);
+        let (mut sum_a, mut sum_x, mut sum_y) = (0.0f64, 0.0f64, 0.0f64);
+        for y in 0..h {
+            for x in 0..w {
+                let a = px[y * w + x][3] as f64;
+                if a > 0.01 {
+                    sum_a += a;
+                    sum_x += a * (cb.x0 as f64 + x as f64 + 0.5);
+                    sum_y += a * (cb.y0 as f64 + y as f64 + 0.5);
+                }
+            }
+        }
+        assert!(sum_a > 0.0, "surface must contain visible alpha");
+        (sum_x / sum_a, sum_y / sum_a)
+    }
+
+    // 1) Direct translation check: map(x, y) = (x + 12.0, y) must shift content RIGHT (+12 px), never LEFT
+    let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+    let block_rect = Rect::new(16, 24, 32, 40);
+    let block_bytes = vec![255u8; 16 * 16 * 4];
+    let src_surf = Surface::from_interleaved(fmt, block_rect, &block_bytes);
+    let (cx_before, cy_before) = alpha_centroid(&src_surf);
+    let shifted = warp_surface_fast_triangles(
+        &src_surf,
+        Rect::new(0, 0, 64, 64),
+        |x, y| (x + 12.0, y),
+        20,
+        photocraft_algo::transform::Interp::Bilinear,
+    );
+    let (cx_after, cy_after) = alpha_centroid(&shifted);
+    assert!(
+        (cx_after - (cx_before + 12.0)).abs() < 2.0,
+        "warp_surface_fast_triangles must shift RIGHT by +12px: before={cx_before}, after={cx_after}"
+    );
+    assert!(
+        (cy_after - cy_before).abs() < 1.5,
+        "y centroid should remain unchanged: before={cy_before}, after={cy_after}"
+    );
+
+    // 2) update_proxy_warp_pro vs apply_warp_pro direction match on ("arc", -50, -80, 0, false)
+    let eng = test_engine();
+    eng.new_document("v4313_dir_match".into(), 200, 200).expect("new_doc");
+    eng.add_layer("WarpTarget".into()).expect("add layer");
+    eng.fill_selection_pixels("#3399FF".into()).expect("fill raster");
+
+    let (base_cx, base_cy) = {
+        let g = eng.core.lock();
+        let ds = g.session.active().expect("active doc");
+        let aid = ds.active_layer().expect("active layer");
+        let layer = ds.doc().layer(aid).expect("layer");
+        let LayerContent::Raster(ref s) = layer.content else {
+            panic!("expected raster layer");
+        };
+        alpha_centroid(s)
+    };
+
+    eng.update_proxy_warp_pro("arc".into(), -50.0, -80.0, 0.0, false, "bicubic".into())
+        .expect("update_proxy_warp_pro");
+    let (proxy_cx, proxy_cy, proxy_scale) = {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        let ds = proxy.session.active().expect("proxy doc");
+        let aid = ds.active_layer().expect("proxy active layer");
+        let layer = ds.doc().layer(aid).expect("proxy layer");
+        let LayerContent::Raster(ref s) = layer.content else {
+            panic!("expected raster proxy layer");
+        };
+        let (cx, cy) = alpha_centroid(s);
+        (cx, cy, proxy.scale as f64)
+    };
+    eng.end_proxy_preview();
+
+    eng.apply_warp_pro("arc".into(), -50.0, -80.0, 0.0, false, "bicubic".into())
+        .expect("apply_warp_pro");
+    let (apply_cx, apply_cy) = {
+        let g = eng.core.lock();
+        let ds = g.session.active().expect("active doc");
+        let aid = ds.active_layer().expect("active layer");
+        let layer = ds.doc().layer(aid).expect("layer");
+        let LayerContent::Raster(ref s) = layer.content else {
+            panic!("expected raster layer after apply");
+        };
+        alpha_centroid(s)
+    };
+
+    let proxy_dx = (proxy_cx / proxy_scale) - base_cx;
+    let proxy_dy = (proxy_cy / proxy_scale) - base_cy;
+    let apply_dx = apply_cx - base_cx;
+    let apply_dy = apply_cy - base_cy;
+    assert!(
+        proxy_dx * apply_dx > 0.0,
+        "proxy and apply X shift must have same sign: proxy_dx={proxy_dx}, apply_dx={apply_dx}"
+    );
+    assert!(
+        proxy_dy * apply_dy > 0.0,
+        "proxy and apply Y shift must have same sign: proxy_dy={proxy_dy}, apply_dy={apply_dy}"
+    );
 }
