@@ -405,6 +405,17 @@ pub(super) struct ActiveLiveMixer {
     pub(super) was_locked: bool,
 }
 
+pub(super) struct CasProxyBaseCache {
+    pub(super) target_layer: Option<LayerId>,
+    pub(super) all_layers: bool,
+    pub(super) region: Rect,
+    pub(super) work_w: usize,
+    pub(super) work_h: usize,
+    pub(super) work_rgba: Vec<f32>,
+    pub(super) skin_mask_cache: Vec<f32>,
+    pub(super) base_surf: Surface,
+}
+
 pub(super) struct ProxyPreviewSession {
     pub(super) session_uid: u64,
     pub(super) base_generation: u64,
@@ -417,6 +428,7 @@ pub(super) struct ProxyPreviewSession {
     pub(super) clarity_blur_cache: Option<(usize, Vec<[f32; 4]>)>,
     pub(super) mesh_warp_base_cache: Option<(Option<LayerId>, bool, Surface)>,
     pub(super) camera_raw_base_px: Option<(u64, usize, usize, Arc<Vec<[f32; 4]>>)>,
+    pub(super) cas_base_cache: Option<CasProxyBaseCache>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

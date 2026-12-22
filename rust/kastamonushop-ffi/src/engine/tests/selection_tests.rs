@@ -954,7 +954,7 @@ fn test_v415_mesh_warp_fast_all_layers_and_single_layer_cache_invalidation() {
     // 1. all_layers = true -> fast mesh warp populates cache and warps proxy composite
     eng.set_effect_target_all_layers(true).unwrap();
     let base_pts = make_grid(0.0, 0.0);
-    eng.update_proxy_mesh_warp_fast(vec![0.0, 0.0, 128.0, 128.0], 3, 3, base_pts)
+    eng.update_proxy_mesh_warp_fast(vec![0.0, 0.0, 128.0, 128.0], 3, 3, base_pts, "bilinear".into())
         .unwrap();
     let proxy_before = {
         let g = eng.core.lock();
@@ -968,7 +968,7 @@ fn test_v415_mesh_warp_fast_all_layers_and_single_layer_cache_invalidation() {
     };
 
     let warped_pts = make_grid(28.0, 24.0);
-    eng.update_proxy_mesh_warp_fast(vec![0.0, 0.0, 128.0, 128.0], 3, 3, warped_pts.clone())
+    eng.update_proxy_mesh_warp_fast(vec![0.0, 0.0, 128.0, 128.0], 3, 3, warped_pts.clone(), "bilinear".into())
         .unwrap();
     let proxy_after = {
         let g = eng.core.lock();
@@ -1010,7 +1010,7 @@ fn test_v415_mesh_warp_fast_all_layers_and_single_layer_cache_invalidation() {
             .read_rgba_into(Rect::new(0, 0, 128, 128), &mut buf);
         buf
     };
-    eng.update_proxy_mesh_warp_fast(vec![0.0, 0.0, 128.0, 128.0], 3, 3, warped_pts)
+    eng.update_proxy_mesh_warp_fast(vec![0.0, 0.0, 128.0, 128.0], 3, 3, warped_pts, "bilinear".into())
         .unwrap();
     {
         let g = eng.core.lock();
@@ -1032,7 +1032,7 @@ fn test_v415_mesh_warp_fast_all_layers_and_single_layer_cache_invalidation() {
     let mut bad_pts = make_grid(0.0, 0.0);
     bad_pts[0] = f32::NAN;
     assert!(
-        eng.update_proxy_mesh_warp_fast(vec![0.0, 0.0, 128.0, 128.0], 3, 3, bad_pts)
+        eng.update_proxy_mesh_warp_fast(vec![0.0, 0.0, 128.0, 128.0], 3, 3, bad_pts, "bilinear".into())
             .is_err(),
         "NaN coordinates must be rejected by update_proxy_mesh_warp_fast"
     );
@@ -1106,6 +1106,7 @@ fn test_v416_mesh_warp_fast_supports_non_raster_layer() {
         3,
         3,
         make_grid(24.0, 20.0),
+        "bilinear".into(),
     )
     .unwrap();
 

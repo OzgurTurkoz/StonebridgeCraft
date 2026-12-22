@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerThumbnail};
 use super::helpers::{buffer_to_rgba8_surface, collapse_history_since, collect_visible_content_layers, ellipse_mask, find_primary_photo_raster_layer, flatten_to_surface, has_visible_content_recursive, hide_layer_and_above_recursive, history_past_len, insert_layer_below_recursive, is_layer_effectively_editable, resolve_explicit_target_layer, rollback_history_to, safe_clamp_f32, safe_f32};
-use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, ensure_proxy_preview_sized_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, run_proxy_camera_raw_gpu_or_cpu, write_proxy_target_surface};
+use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, extract_proxy_target_rgba, prepare_proxy_session_for_target, run_proxy_camera_raw_gpu_or_cpu, warp_surface_fast_triangles, write_proxy_target_surface};
 
 fn rgba_f32_to_surface_par(rgba: &[[f32; 4]], w: usize, h: usize) -> Surface {
     let n = w * h;
@@ -2233,28 +2233,83 @@ impl KastamonuEngine {
         _interpolation: String,
     ) -> Result<(), EngineError> {
         let mut guard = self.core.lock();
-        ensure_proxy_preview_sized_locked(&mut guard, 512)?;
+        guard.dismiss_compare();
+        ensure_proxy_preview_locked(&mut guard)?;
         let active_id = guard.session.active().and_then(|d| d.active_layer());
         let proxy = guard.proxy_preview.as_mut().ok_or(EngineError::NoActiveDocument)?;
         let b = safe_clamp_f32(bend, -100.0, 100.0, 0.0);
         let hd = safe_clamp_f32(h_distort, -100.0, 100.0, 0.0);
         let vd = safe_clamp_f32(v_distort, -100.0, 100.0, 0.0);
         let is_identity = style == "none" || (b.abs() < 0.05 && hd.abs() < 0.05 && vd.abs() < 0.05);
-        let mut proxy_doc = proxy.base_doc.as_ref().clone();
-        if !is_identity {
-            if let Some(aid) = active_id {
-                if let Some(layer) = proxy_doc.layer_mut(aid) {
-                    let cached_surf = if let LayerContent::Smart(sm) = &mut layer.content {
-                        sm.cache.take()
-                    } else {
-                        None
-                    };
-                    if let Some(cache) = cached_surf {
-                        layer.content = LayerContent::Raster(cache);
+
+        let fast_raster_capable = active_id
+            .and_then(|aid| proxy.base_doc.layer(aid))
+            .is_some_and(|layer| match &layer.content {
+                LayerContent::Raster(_) => true,
+                LayerContent::Smart(sm) => sm.cache.is_some(),
+                _ => false,
+            });
+
+        if fast_raster_capable {
+            let cache_hit = proxy
+                .mesh_warp_base_cache
+                .as_ref()
+                .is_some_and(|(cached_id, cached_all, _)| *cached_id == active_id && !*cached_all);
+            if !cache_hit {
+                if let Some(aid) = active_id {
+                    if let Some(layer) = proxy.base_doc.layer(aid) {
+                        let base_opt = match &layer.content {
+                            LayerContent::Raster(s) => Some(s.clone()),
+                            LayerContent::Smart(sm) => sm.cache.clone(),
+                            _ => None,
+                        };
+                        if let Some(base) = base_opt {
+                            proxy.mesh_warp_base_cache = Some((active_id, false, base));
+                        }
                     }
                 }
             }
+
+            if let Some((_, _, base_surf)) = proxy.mesh_warp_base_cache.as_ref() {
+                let out_surf = if is_identity {
+                    base_surf.clone()
+                } else {
+                    let cb = base_surf.content_bounds();
+                    let style_warp = if cb.is_empty() {
+                        None
+                    } else {
+                        let bounds = [cb.x0 as f64, cb.y0 as f64, cb.x1 as f64, cb.y1 as f64];
+                        photocraft_geom::warp::WarpStyle::parse(&style).and_then(|ws| {
+                            photocraft_geom::warp::StyleWarp::new(
+                                ws,
+                                b as f64,
+                                hd as f64,
+                                vd as f64,
+                                vertical,
+                                bounds,
+                            )
+                        })
+                    };
+                    if let Some(sw) = style_warp {
+                        warp_surface_fast_triangles(
+                            base_surf,
+                            cb,
+                            |x, y| sw.apply(x, y),
+                            20,
+                            photocraft_algo::transform::Interp::Bilinear,
+                        )
+                    } else {
+                        base_surf.clone()
+                    }
+                };
+                write_proxy_target_surface(proxy, active_id, false, out_surf, "Warp Preview");
+                proxy.selection_only = false;
+                guard.mark_proxy_frame_dirty();
+                return Ok(());
+            }
         }
+
+        let proxy_doc = proxy.base_doc.as_ref().clone();
         let mut ps = Session::new();
         let _ = ps.open_document(proxy_doc, None);
         if let Some(aid) = active_id {
@@ -2271,7 +2326,8 @@ impl KastamonuEngine {
                     "vertical": vertical,
                     "interpolation": "bilinear"
                 }),
-            ).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         proxy.session = ps;
         proxy.selection_only = false;

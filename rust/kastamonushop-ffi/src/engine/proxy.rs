@@ -351,6 +351,9 @@ pub(super) fn ensure_proxy_preview_sized_locked(guard: &mut EngineCore, max_prox
                 clarity_blur_cache: None,
                 mesh_warp_base_cache: None,
                 camera_raw_base_px: None,
+            cas_base_cache: None,
+        cas_base_cache: None,
+                cas_base_cache: None,
             });
             return Ok(());
         }
@@ -537,6 +540,38 @@ pub(super) fn write_proxy_target_surface(
     surf: Surface,
     label: &str,
 ) {
+    let can_update_in_place = if let Some(ds) = proxy.session.active() {
+        if all_layers {
+            ds.doc().layers.len() == 1
+                && ds.doc().layers[0].name == label
+                && matches!(ds.doc().layers[0].content, LayerContent::Raster(_))
+        } else if let Some(aid) = active_id {
+            ds.active_layer() == Some(aid)
+                && ds.doc().layers.len() == proxy.base_doc.layers.len()
+                && ds.doc().layer(aid).is_some()
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+
+    if can_update_in_place {
+        if let Some(ds) = proxy.session.active_mut() {
+            let doc = Arc::make_mut(ds.doc_mut());
+            if all_layers {
+                if let Some(first) = doc.layers.first_mut() {
+                    first.content = LayerContent::Raster(surf);
+                }
+            } else if let Some(aid) = active_id {
+                if let Some(layer) = doc.layer_mut(aid) {
+                    layer.content = LayerContent::Raster(surf);
+                }
+            }
+            return;
+        }
+    }
+
     let mut ps = prepare_proxy_session_for_target(proxy, active_id, all_layers, false);
     if let Some(ds) = ps.active_mut() {
         let tid = ds.active_layer();
@@ -551,6 +586,49 @@ pub(super) fn write_proxy_target_surface(
         }
     }
     proxy.session = ps;
+}
+
+pub(super) fn warp_surface_fast_triangles(
+    src: &Surface,
+    src_rect: Rect,
+    map: impl Fn(f64, f64) -> (f64, f64),
+    grid_steps: usize,
+    interp: photocraft_algo::transform::Interp,
+) -> Surface {
+    if src_rect.is_empty() || grid_steps == 0 {
+        return src.clone();
+    }
+    let n = grid_steps.clamp(4, 48);
+    let stride = n + 1;
+    let x0 = src_rect.x0 as f64;
+    let y0 = src_rect.y0 as f64;
+    let w = (src_rect.x1 - src_rect.x0) as f64;
+    let h = (src_rect.y1 - src_rect.y0) as f64;
+    let mut verts = Vec::with_capacity(stride * stride);
+    for r in 0..=n {
+        let v = r as f64 / n as f64;
+        let sy = y0 + h * v;
+        for c in 0..=n {
+            let u = c as f64 / n as f64;
+            let sx = x0 + w * u;
+            let (dx, dy) = map(sx, sy);
+            let dx = if dx.is_finite() { dx } else { sx };
+            let dy = if dy.is_finite() { dy } else { sy };
+            verts.push(([sx, sy], [dx, dy]));
+        }
+    }
+    let mut tris = Vec::with_capacity(n * n * 2);
+    for r in 0..n {
+        for c in 0..n {
+            let i00 = r * stride + c;
+            let i10 = i00 + 1;
+            let i01 = i00 + stride;
+            let i11 = i01 + 1;
+            tris.push([i00, i10, i11]);
+            tris.push([i00, i11, i01]);
+        }
+    }
+    photocraft_algo::warp::warp_triangles(src, src_rect, &verts, &tris, interp)
 }
 
 pub(super) fn execute_single_layer_filter_with_fallback(

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerBoundsEntry, LayerSummary, LayerThumbnail, SelectionBounds, StrokeSample};
 use super::helpers::{collapse_history_since, commit_generated_doc_into_active, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, render_layer_thumbnail_from_region, rollback_history_to, safe_clamp_f32, safe_f32};
-use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, prepare_proxy_session_for_target, sync_layer_props_to_active_previews_locked, write_proxy_target_surface};
+use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, prepare_proxy_session_for_target, sync_layer_props_to_active_previews_locked, warp_surface_fast_triangles, write_proxy_target_surface};
 
 pub(super) fn apply_radial_array_on_session(
     session: &mut Session,
@@ -558,6 +558,7 @@ impl KastamonuEngine {
         cols: u32,
         rows: u32,
         points: Vec<f32>,
+        interpolation: String,
     ) -> Result<(), EngineError> {
         let cols_usize = cols as usize;
         let rows_usize = rows as usize;
@@ -577,10 +578,15 @@ impl KastamonuEngine {
                 detail: "Kafes bükme koordinatları geçersiz (NaN/Inf)".into(),
             });
         }
+        let interp = match interpolation.as_str() {
+            "nearest" | "nearestNeighbor" => photocraft_algo::transform::Interp::Nearest,
+            "bicubic" => photocraft_algo::transform::Interp::Bicubic,
+            _ => photocraft_algo::transform::Interp::Bilinear,
+        };
 
         let mut guard = self.core.lock();
         guard.dismiss_compare();
-        ensure_proxy_preview_heavy_locked(&mut guard)?;
+        ensure_proxy_preview_locked(&mut guard)?;
         let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
 
@@ -695,70 +701,62 @@ impl KastamonuEngine {
             proxy.mesh_warp_base_cache = Some((active_id, all_layers, baked));
         }
 
-        let base_surf = proxy
-            .mesh_warp_base_cache
-            .as_ref()
-            .map(|(_, _, s)| s.clone())
-            .ok_or_else(|| EngineError::CommandFailed {
-                detail: "Kafes bükme önizleme önbelleği hazırlanamadı".into(),
-            })?;
+        let final_surf = {
+            let base_surf = proxy
+                .mesh_warp_base_cache
+                .as_ref()
+                .map(|(_, _, s)| s)
+                .ok_or_else(|| EngineError::CommandFailed {
+                    detail: "Kafes bükme önizleme önbelleği hazırlanamadı".into(),
+                })?;
 
-        let map = |x: f64, y: f64| warp.map(x, y);
-        let warped = photocraft_algo::warp::warp_mesh_surface_with(
-            &base_surf,
-            scaled_rect,
-            &map,
-            photocraft_algo::warp::Fold::IN_PLACE,
-            photocraft_algo::transform::Interp::Bilinear,
-            &photocraft_raster::Interrupt::NONE,
-        )
-        .ok_or_else(|| EngineError::CommandFailed {
-            detail: "Kafes bükme hesaplaması iptal edildi".into(),
-        })?;
+            let map = |x: f64, y: f64| warp.map(x, y);
+            let warped = warp_surface_fast_triangles(base_surf, scaled_rect, &map, 20, interp);
 
-        let base_cb = base_surf.content_bounds();
-        let final_surf = if base_cb.is_empty()
-            || (base_cb.x0 >= scaled_rect.x0
-                && base_cb.y0 >= scaled_rect.y0
-                && base_cb.x1 <= scaled_rect.x1
-                && base_cb.y1 <= scaled_rect.y1)
-        {
-            warped
-        } else {
-            let fmt = base_surf.format();
-            let mut rest = if fmt.alpha {
-                base_surf.clone()
+            let base_cb = base_surf.content_bounds();
+            if base_cb.is_empty()
+                || (base_cb.x0 >= scaled_rect.x0
+                    && base_cb.y0 >= scaled_rect.y0
+                    && base_cb.x1 <= scaled_rect.x1
+                    && base_cb.y1 <= scaled_rect.y1)
+            {
+                warped
             } else {
-                base_surf.convert(PixelFormat::new(fmt.mode, fmt.sample, true))
-            };
-            rest.fill_rect(scaled_rect, &[0.0, 0.0, 0.0, 0.0]);
-            let wb = warped.content_bounds();
-            if !wb.is_empty() {
-                let w = wb.width() as usize;
-                let h = wb.height() as usize;
-                let mut dst_px = vec![[0.0f32; 4]; w * h];
-                let mut src_px = vec![[0.0f32; 4]; w * h];
-                rest.read_rgba_into(wb, &mut dst_px);
-                warped.read_rgba_into(wb, &mut src_px);
-                let mut out_flat = Vec::with_capacity(w * h * 4);
-                for (d, s) in dst_px.iter().zip(src_px.iter()) {
-                    let sa = s[3].clamp(0.0, 1.0);
-                    let da = d[3].clamp(0.0, 1.0);
-                    let out_a = sa + da * (1.0 - sa);
-                    if out_a > 1e-6 {
-                        let inv = 1.0 / out_a;
-                        out_flat.push((s[0] * sa + d[0] * da * (1.0 - sa)) * inv);
-                        out_flat.push((s[1] * sa + d[1] * da * (1.0 - sa)) * inv);
-                        out_flat.push((s[2] * sa + d[2] * da * (1.0 - sa)) * inv);
-                        out_flat.push(out_a);
-                    } else {
-                        out_flat.extend_from_slice(&[0.0, 0.0, 0.0, 0.0]);
+                let fmt = base_surf.format();
+                let mut rest = if fmt.alpha {
+                    base_surf.clone()
+                } else {
+                    base_surf.convert(PixelFormat::new(fmt.mode, fmt.sample, true))
+                };
+                rest.fill_rect(scaled_rect, &[0.0, 0.0, 0.0, 0.0]);
+                let wb = warped.content_bounds();
+                if !wb.is_empty() {
+                    let w = wb.width() as usize;
+                    let h = wb.height() as usize;
+                    let mut dst_px = vec![[0.0f32; 4]; w * h];
+                    let mut src_px = vec![[0.0f32; 4]; w * h];
+                    rest.read_rgba_into(wb, &mut dst_px);
+                    warped.read_rgba_into(wb, &mut src_px);
+                    let mut out_flat = Vec::with_capacity(w * h * 4);
+                    for (d, s) in dst_px.iter().zip(src_px.iter()) {
+                        let sa = s[3].clamp(0.0, 1.0);
+                        let da = d[3].clamp(0.0, 1.0);
+                        let out_a = sa + da * (1.0 - sa);
+                        if out_a > 1e-6 {
+                            let inv = 1.0 / out_a;
+                            out_flat.push((s[0] * sa + d[0] * da * (1.0 - sa)) * inv);
+                            out_flat.push((s[1] * sa + d[1] * da * (1.0 - sa)) * inv);
+                            out_flat.push((s[2] * sa + d[2] * da * (1.0 - sa)) * inv);
+                            out_flat.push(out_a);
+                        } else {
+                            out_flat.extend_from_slice(&[0.0, 0.0, 0.0, 0.0]);
+                        }
                     }
+                    rest.write_region(wb, &out_flat);
                 }
-                rest.write_region(wb, &out_flat);
+                rest.prune();
+                rest
             }
-            rest.prune();
-            rest
         };
 
         write_proxy_target_surface(proxy, active_id, all_layers, final_surf, "Mesh Warp Preview");

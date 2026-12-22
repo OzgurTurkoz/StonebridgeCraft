@@ -703,7 +703,7 @@ fn test_v2910_mesh_warp_and_free_distort_pro() {
         "mesh": { "us": [0.0, 1.0], "vs": [0.0, 1.0], "points": pts },
         "interpolation": "bicubic"
     }).to_string();
-    eng.update_proxy_mesh_warp_fast(vec![20.0, 20.0, 100.0, 100.0], 4, 4, flat_pts).unwrap();
+    eng.update_proxy_mesh_warp_fast(vec![20.0, 20.0, 100.0, 100.0], 4, 4, flat_pts, "bilinear".into()).unwrap();
     let info2 = eng.apply_mesh_warp_pro(warp_json).unwrap();
     assert!(info2.can_undo);
 }
@@ -781,7 +781,7 @@ fn test_v2911_mesh_warp_and_free_distort_auto_unlock_background() {
         "mesh": { "us": [0.0, 1.0], "vs": [0.0, 1.0], "points": pts },
         "interpolation": "bicubic"
     }).to_string();
-    eng.update_proxy_mesh_warp_fast(vec![10.0, 10.0, 118.0, 118.0], 4, 4, flat_pts).expect("proxy mesh warp on bg");
+    eng.update_proxy_mesh_warp_fast(vec![10.0, 10.0, 118.0, 118.0], 4, 4, flat_pts, "bilinear".into()).expect("proxy mesh warp on bg");
     let info = eng.apply_mesh_warp_pro(warp_params).expect("apply mesh warp on bg");
     assert!(info.can_undo);
 

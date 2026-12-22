@@ -191,7 +191,7 @@ class EditorViewModel : ViewModel() {
             val warpVDist: Float
         ) : ProxyJob()
         data class PuppetWarp(val pins: List<PuppetPinPoint>, val mode: String, val density: String, val expansion: Float, val includeMesh: Boolean = false) : ProxyJob()
-        data class MeshWarp(val rect: List<Float>, val cols: Int, val rows: Int, val points: List<Float>) : ProxyJob()
+        data class MeshWarp(val rect: List<Float>, val cols: Int, val rows: Int, val points: List<Float>, val interpolation: String = "bilinear") : ProxyJob()
         data class BlendIf(val thisBlack: Int, val thisWhite: Int, val underBlack: Int, val underWhite: Int, val feather: Int) : ProxyJob()
         data class CameraRawJson(val paramsJson: String) : ProxyJob()
         data class LensCorrection(
@@ -641,7 +641,7 @@ class EditorViewModel : ViewModel() {
                         val segs = engine.updateProxyPuppetWarpWithMesh(job.pins, job.mode, job.density, job.expansion, job.includeMesh)
                         if (job.includeMesh) _puppetMeshSegments.value = segs
                     }
-                    is ProxyJob.MeshWarp -> engine.updateProxyMeshWarpFast(job.rect, job.cols.toUInt(), job.rows.toUInt(), job.points)
+                    is ProxyJob.MeshWarp -> engine.updateProxyMeshWarpFast(job.rect, job.cols.toUInt(), job.rows.toUInt(), job.points, job.interpolation)
                     is ProxyJob.BlendIf -> engine.updateProxyBlendIf(
                         job.thisBlack.coerceIn(0, 255).toUByte(),
                         job.thisWhite.coerceIn(0, 255).toUByte(),

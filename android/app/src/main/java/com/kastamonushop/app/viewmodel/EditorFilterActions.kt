@@ -480,7 +480,7 @@ fun EditorViewModel.updateProxyMeshWarpPro(
     cols: Int,
     rows: Int,
     points: List<Pair<Float, Float>>,
-    @Suppress("UNUSED_PARAMETER") interpolation: String
+    interpolation: String
 ) {
     if (rect.size != 4 || points.size != cols * rows) return
     val flat = ArrayList<Float>(points.size * 2)
@@ -488,7 +488,7 @@ fun EditorViewModel.updateProxyMeshWarpPro(
         flat.add(p.first)
         flat.add(p.second)
     }
-    enqueueProxyJob(EditorViewModel.ProxyJob.MeshWarp(rect, cols, rows, flat))
+    enqueueProxyJob(EditorViewModel.ProxyJob.MeshWarp(rect, cols, rows, flat, interpolation))
 }
 
 fun EditorViewModel.applyMeshWarpPro(

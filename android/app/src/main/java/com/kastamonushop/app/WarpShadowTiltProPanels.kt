@@ -206,7 +206,12 @@ private fun MeshWarpProPanel(
             listOf("bicubic" to "Bicubic (Keskin)", "bilinear" to "Bilinear", "nearest" to "Piksel").forEach { (id, lbl) ->
                 ProPill(
                     selected = s.meshWarpInterp == id,
-                    onClick = { s.meshWarpInterp = id },
+                    onClick = {
+                        s.meshWarpInterp = id
+                        if (s.meshWarpRect.size == 4 && s.meshWarpPoints.size == s.meshWarpCols * s.meshWarpRows) {
+                            vm.updateProxyMeshWarpPro(s.meshWarpRect, s.meshWarpCols, s.meshWarpRows, s.meshWarpPoints, id)
+                        }
+                    },
                     label = { Text(lbl, fontSize = 10.5.sp) }
                 )
             }

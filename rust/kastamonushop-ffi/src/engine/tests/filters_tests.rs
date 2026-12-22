@@ -8,7 +8,7 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::super::{EngineCore, KastamonuEngine};
 use super::super::types::EngineError;
-use super::super::proxy::{ensure_proxy_preview_locked, write_proxy_target_surface};
+use super::super::proxy::{ensure_proxy_preview_locked, proxy_standard_cap, write_proxy_target_surface};
 use super::super::filters::apply_cast_shadow_on_session;
 
 #[test]
@@ -2944,8 +2944,12 @@ fn test_v4310_update_proxy_warp_pro_smart_object_512_and_identity() {
     {
         let g = eng.core.lock();
         let proxy = g.proxy_preview.as_ref().expect("proxy_preview populated");
+        let expected_cap = proxy_standard_cap(g.proxy_max_dim);
         let max_dim = proxy.base_doc.size.width.max(proxy.base_doc.size.height);
-        assert!(max_dim <= 512, "warp proxy base_doc max dim must be <= 512, got {max_dim}");
+        assert!(
+            max_dim <= expected_cap && max_dim > 512,
+            "v4.3.12 warp proxy must preserve full proxy_standard_cap ({expected_cap}), got {max_dim}"
+        );
 
         let real_ds = g.session.active().expect("real active doc");
         let real_aid = real_ds.active_layer().expect("real active id");
@@ -2959,5 +2963,110 @@ fn test_v4310_update_proxy_warp_pro_smart_object_512_and_identity() {
     // Identity short-circuit (bend=0, h_distort=0, v_distort=0) must succeed cleanly
     eng.update_proxy_warp_pro("arc".into(), 0.0, 0.0, 0.0, false, "bicubic".into())
         .expect("update_proxy_warp_pro identity");
+    eng.end_proxy_preview();
+}
+
+#[test]
+fn test_v4312_warp_pro_full_proxy_cap_smart_object_and_identity() {
+    let eng = test_engine();
+    eng.new_document("v4312_warp_pro".into(), 1200, 900).expect("new_doc");
+    eng.add_layer("SmartWarp4312".into()).expect("add layer");
+    eng.fill_selection_pixels("#22AA66".into()).expect("fill raster");
+    eng.smart_object_action("convert".into()).expect("convert to smart");
+
+    eng.update_proxy_warp_pro("arc".into(), 45.0, 10.0, -5.0, false, "bilinear".into())
+        .expect("warp pro arc");
+    {
+        let g = eng.core.lock();
+        let expected_cap = proxy_standard_cap(g.proxy_max_dim);
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        let max_dim = proxy.base_doc.size.width.max(proxy.base_doc.size.height);
+        assert!(
+            max_dim <= expected_cap && max_dim > 512,
+            "warp pro must keep full proxy cap ({expected_cap}), got {max_dim}"
+        );
+        assert!(proxy.mesh_warp_base_cache.is_some(), "warp pro must populate mesh_warp_base_cache");
+        let real_ds = g.session.active().expect("real active");
+        let real_aid = real_ds.active_layer().expect("real aid");
+        let real_layer = real_ds.doc().layer(real_aid).expect("real layer");
+        assert!(matches!(real_layer.content, LayerContent::Smart(_)));
+    }
+    eng.update_proxy_warp_pro("arc".into(), 0.0, 0.0, 0.0, false, "bilinear".into())
+        .expect("warp pro identity");
+    eng.end_proxy_preview();
+}
+
+#[test]
+fn test_v4312_mesh_warp_fast_interpolations_and_full_proxy_cap() {
+    let eng = test_engine();
+    eng.new_document("v4312_mesh_warp".into(), 1200, 900).expect("new_doc");
+    eng.fill_selection_pixels("#CC4422".into()).expect("fill");
+    let mut pts = Vec::with_capacity(18);
+    for r in 0..3 {
+        for c in 0..3 {
+            let x = c as f32 * 600.0 + if r == 1 && c == 1 { 40.0 } else { 0.0 };
+            let y = r as f32 * 450.0 + if r == 1 && c == 1 { -30.0 } else { 0.0 };
+            pts.push(x);
+            pts.push(y);
+        }
+    }
+    for interp in ["nearest", "bilinear", "bicubic"] {
+        eng.update_proxy_mesh_warp_fast(
+            vec![0.0, 0.0, 1200.0, 900.0],
+            3,
+            3,
+            pts.clone(),
+            interp.into(),
+        )
+        .expect("mesh warp interp");
+    }
+    {
+        let g = eng.core.lock();
+        let expected_cap = proxy_standard_cap(g.proxy_max_dim);
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        let max_dim = proxy.base_doc.size.width.max(proxy.base_doc.size.height);
+        assert!(
+            max_dim <= expected_cap && max_dim > 512,
+            "mesh warp must keep full proxy cap ({expected_cap}), got {max_dim}"
+        );
+        assert!(proxy.mesh_warp_base_cache.is_some());
+    }
+    eng.end_proxy_preview();
+}
+
+#[test]
+fn test_v4312_cas_proxy_base_cache_reuse_and_full_proxy_cap() {
+    let eng = test_engine();
+    eng.new_document("v4312_cas".into(), 1200, 900).expect("new_doc");
+    eng.fill_selection_pixels("#4466AA".into()).expect("fill");
+
+    eng.update_proxy_content_aware_scale_pro(90.0, 100.0, 80.0, true, vec![])
+        .expect("cas frame 1");
+    let (uid_1, work_w_1) = {
+        let g = eng.core.lock();
+        let expected_cap = proxy_standard_cap(g.proxy_max_dim);
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        let max_dim = proxy.base_doc.size.width.max(proxy.base_doc.size.height);
+        assert!(
+            max_dim <= expected_cap && max_dim > 512,
+            "CAS proxy must keep full proxy cap ({expected_cap}), got {max_dim}"
+        );
+        let cache = proxy.cas_base_cache.as_ref().expect("cas_base_cache populated");
+        assert!(cache.work_w <= 360 && cache.work_h <= 360);
+        (proxy.session_uid, cache.work_w)
+    };
+
+    eng.update_proxy_content_aware_scale_pro(85.0, 100.0, 60.0, true, vec![])
+        .expect("cas frame 2");
+    {
+        let g = eng.core.lock();
+        let proxy = g.proxy_preview.as_ref().expect("proxy active");
+        assert_eq!(proxy.session_uid, uid_1, "CAS must reuse proxy session");
+        let cache = proxy.cas_base_cache.as_ref().expect("cas_base_cache reused");
+        assert_eq!(cache.work_w, work_w_1);
+        let real_doc = g.session.active().expect("real active").doc();
+        assert_eq!(real_doc.size.width, 1200);
+        assert_eq!(real_doc.size.height, 900);
+    }
     eng.end_proxy_preview();
 }

@@ -579,6 +579,7 @@ impl VulkanRenderer {
             self.doc_texture = Some(tex);
             self.doc_tex_size = (tex_w, tex_h);
             self.doc_tex_window_rect = Rect::EMPTY;
+            self.doc_tex_window_uv = [0.0, 0.0, 1.0, 1.0];
             self.rebuild_blit_bind_group();
             self.last_rendered_gen = 0;
             self.last_overview_gen = 0;

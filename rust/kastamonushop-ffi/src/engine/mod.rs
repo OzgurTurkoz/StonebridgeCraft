@@ -360,6 +360,7 @@ pub struct KastamonuEngine {
     pub(super) core: Arc<Mutex<EngineCore>>,
     cancel_requested: Arc<std::sync::atomic::AtomicBool>,
     progress_permille: Arc<std::sync::atomic::AtomicU32>,
+    pub(super) cas_preview_gen: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl KastamonuEngine {
@@ -368,6 +369,7 @@ impl KastamonuEngine {
             core,
             cancel_requested: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             progress_permille: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            cas_preview_gen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         }
     }
 

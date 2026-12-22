@@ -1465,7 +1465,7 @@ fn test_v307_mesh_warp_and_free_distort_text_layer_single_mode_proxy_commit_pari
         "mesh": { "us": [0.0, 1.0], "vs": [0.0, 1.0], "points": pts },
         "interpolation": "bicubic"
     }).to_string();
-    eng.update_proxy_mesh_warp_fast(vec![20.0, 20.0, 100.0, 100.0], 4, 4, flat_pts).unwrap();
+    eng.update_proxy_mesh_warp_fast(vec![20.0, 20.0, 100.0, 100.0], 4, 4, flat_pts, "bilinear".into()).unwrap();
     let info_mw = eng.apply_mesh_warp_pro(warp_json).unwrap();
     assert!(info_mw.can_undo, "apply_mesh_warp_pro on Text layer in single mode must succeed");
 

@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use photocraft_color::{ColorMode, PixelFormat, SampleType};
 use photocraft_doc::{Document, Layer, LayerContent};
 use photocraft_engine::Session;
@@ -7,9 +8,9 @@ use photocraft_raster::Surface;
 use photocraft_algo::liquify::{LiquifyField, LiquifyStroke, LiquifyTool, ProxyImage as LiquifyProxyImage, apply_liquify, auto_cell};
 use serde_json::{Value, json};
 use super::KastamonuEngine;
-use super::types::{ActiveLiquifySession, CachedPuppetKey, CachedPuppetState, CafSamplingStrokeInput, DocumentInfo, EngineError, LiquifyHistoryState, PuppetPinPoint, StrokeSample};
+use super::types::{ActiveLiquifySession, CachedPuppetKey, CachedPuppetState, CafSamplingStrokeInput, CasProxyBaseCache, DocumentInfo, EngineError, LiquifyHistoryState, PuppetPinPoint, StrokeSample};
 use super::helpers::{auto_unlock_background_if_active, buffer_to_rgba8_surface, collapse_history_since, collect_visible_content_layers, ensure_paint_target_unlocked_locked, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, is_layer_effectively_editable, rollback_history_to, safe_clamp_f32, safe_clamp_f64, safe_f32, set_only_layer_visible_recursive};
-use super::proxy::{ensure_proxy_preview_heavy_locked, ensure_proxy_preview_locked, execute_filter_cmd_with_target, execute_single_layer_filter_with_fallback, prepare_proxy_session_for_target, proxy_standard_cap};
+use super::proxy::{ensure_proxy_preview_locked, execute_filter_cmd_with_target, execute_single_layer_filter_with_fallback, prepare_proxy_session_for_target, proxy_standard_cap, write_proxy_target_surface};
 
 pub(super) fn parse_liquify_tool(name: &str) -> LiquifyTool {
     match name {
@@ -2029,47 +2030,243 @@ impl KastamonuEngine {
         protect_skin_tones: bool,
         protect_strokes: Vec<CafSamplingStrokeInput>,
     ) -> Result<(), EngineError> {
-        let mut guard = self.core.lock();
-        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
-        let all_layers = guard.effect_target_all_layers;
-        let primary_target = if all_layers {
-            None
-        } else {
-            guard
-                .session
-                .active()
-                .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
-        };
-        guard.dismiss_compare();
-        ensure_proxy_preview_heavy_locked(&mut guard)?;
-        let Some(proxy) = guard.proxy_preview.as_mut() else {
-            return Ok(());
-        };
-        let sc = proxy.scale;
-        let mut ps = prepare_proxy_session_for_target(proxy, primary_target.or(active_id), all_layers, !all_layers);
-        if all_layers || primary_target.is_some() {
-            let has_protect = paint_cas_protect_channel(&mut ps, &protect_strokes, sc);
-            let mut params = json!({
-                "scaleX": safe_clamp_f32(scale_x, 40.0, 200.0, 100.0) as f64,
-                "scaleY": safe_clamp_f32(scale_y, 40.0, 200.0, 100.0) as f64,
-                "amount": safe_clamp_f32(amount, 0.0, 100.0, 0.0) as f64,
-                "protectSkinTones": protect_skin_tones
-            });
-            if has_protect {
-                params["protect"] = json!("__cas_protect");
-            }
-            if all_layers {
-                let targets = ps.active().map(|ds| collect_visible_content_layers(ds.doc())).unwrap_or_default();
-                for lid in targets {
-                    execute_single_layer_filter_with_fallback(&mut ps, lid, "edit.contentAwareScale", params.clone())?;
-                }
+        let my_gen = self.cas_preview_gen.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+        let sx = safe_clamp_f32(scale_x, 40.0, 200.0, 100.0);
+        let sy = safe_clamp_f32(scale_y, 40.0, 200.0, 100.0);
+        let amt = (safe_clamp_f32(amount, 0.0, 100.0, 0.0) / 100.0).clamp(0.0, 1.0);
+
+        let (session_uid, target_layer, all_layers, sc, region, work_w, work_h, work_rgba, skin_mask_opt) = {
+            let mut guard = self.core.lock();
+            let active_id = guard.session.active().and_then(|ds| ds.active_layer());
+            let all_layers = guard.effect_target_all_layers;
+            let primary_target = if all_layers {
+                None
             } else {
-                auto_unlock_background_if_active(&mut ps);
-                ps.execute("edit.contentAwareScale", params).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                guard
+                    .session
+                    .active()
+                    .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
+            };
+            let target_layer = if all_layers {
+                None
+            } else {
+                primary_target.or(active_id)
+            };
+            guard.dismiss_compare();
+            ensure_proxy_preview_locked(&mut guard)?;
+            let Some(proxy) = guard.proxy_preview.as_mut() else {
+                return Ok(());
+            };
+            let sc = proxy.scale;
+            let session_uid = proxy.session_uid;
+
+            let cache_hit = proxy
+                .cas_base_cache
+                .as_ref()
+                .is_some_and(|c| c.target_layer == target_layer && c.all_layers == all_layers);
+            if !cache_hit {
+                let base_surf = if all_layers {
+                    flatten_to_surface(&proxy.base_doc)
+                } else if let Some(tid) = target_layer {
+                    if let Some(layer) = proxy.base_doc.layer(tid) {
+                        match &layer.content {
+                            LayerContent::Raster(s) => s.clone(),
+                            _ => {
+                                if let Some(s) = layer.surface() {
+                                    s.clone()
+                                } else {
+                                    let buf = photocraft_compose::render_layer_in(
+                                        &proxy.base_doc,
+                                        layer,
+                                        proxy.base_doc.bounds(),
+                                    );
+                                    buffer_to_rgba8_surface(&buf)
+                                }
+                            }
+                        }
+                    } else {
+                        flatten_to_surface(&proxy.base_doc)
+                    }
+                } else {
+                    flatten_to_surface(&proxy.base_doc)
+                };
+
+                let cb = base_surf.content_bounds();
+                let region = if cb.is_empty() {
+                    proxy.base_doc.bounds()
+                } else {
+                    cb
+                };
+                let rw = region.width().max(1) as usize;
+                let rh = region.height().max(1) as usize;
+                let mut rgba_px = vec![[0.0f32; 4]; rw * rh];
+                base_surf.read_rgba_into(region, &mut rgba_px);
+                let mut flat = Vec::with_capacity(rw * rh * 4);
+                for p in &rgba_px {
+                    flat.extend_from_slice(p);
+                }
+                const CAS_WORK_MAX: usize = 360;
+                let (work_w, work_h, work_rgba) = if rw.max(rh) > CAS_WORK_MAX {
+                    let ratio = CAS_WORK_MAX as f32 / rw.max(rh) as f32;
+                    let ww = ((rw as f32 * ratio).round() as usize).clamp(1, CAS_WORK_MAX);
+                    let wh = ((rh as f32 * ratio).round() as usize).clamp(1, CAS_WORK_MAX);
+                    let resized = photocraft_algo::seam::resize_bilinear(rw, rh, 4, &flat, ww, wh);
+                    (ww, wh, resized)
+                } else {
+                    (rw, rh, flat)
+                };
+                let skin_mask_cache = photocraft_algo::seam::skin_mask(work_w, work_h, 4, &work_rgba);
+                proxy.cas_base_cache = Some(CasProxyBaseCache {
+                    target_layer,
+                    all_layers,
+                    region,
+                    work_w,
+                    work_h,
+                    work_rgba,
+                    skin_mask_cache,
+                    base_surf,
+                });
+            }
+
+            if (sx - 100.0).abs() < 0.05 && (sy - 100.0).abs() < 0.05 {
+                if let Some(base_surf) = proxy.cas_base_cache.as_ref().map(|c| c.base_surf.clone()) {
+                    write_proxy_target_surface(proxy, target_layer, all_layers, base_surf, "CAS Preview");
+                    proxy.selection_only = false;
+                    guard.mark_proxy_frame_dirty();
+                }
+                return Ok(());
+            }
+
+            let Some(cache) = proxy.cas_base_cache.as_ref() else {
+                return Ok(());
+            };
+            (
+                session_uid,
+                target_layer,
+                all_layers,
+                sc,
+                cache.region,
+                cache.work_w,
+                cache.work_h,
+                cache.work_rgba.clone(),
+                if protect_skin_tones {
+                    Some(cache.skin_mask_cache.clone())
+                } else {
+                    None
+                },
+            )
+        };
+
+        let rw = region.width().max(1) as usize;
+        let rh = region.height().max(1) as usize;
+        let has_strokes = !protect_strokes.is_empty() && protect_strokes.iter().any(|s| !s.points.is_empty());
+        let protect_opt = if skin_mask_opt.is_some() || has_strokes {
+            let mut mask = skin_mask_opt.unwrap_or_else(|| vec![0.0f32; work_w * work_h]);
+            if has_strokes {
+                let sx_to_work = work_w as f32 / rw as f32;
+                let sy_to_work = work_h as f32 / rh as f32;
+                let scale_avg = 0.5 * (sx_to_work + sy_to_work);
+                for st in &protect_strokes {
+                    let rad = ((st.size * sc * scale_avg * 0.5).clamp(1.0, 120.0)).ceil() as i32;
+                    let r2 = (rad * rad) as f32;
+                    let val = if st.add { 1.0f32 } else { 0.0f32 };
+                    for pt in &st.points {
+                        if !pt.x.is_finite() || !pt.y.is_finite() {
+                            continue;
+                        }
+                        let cx = ((pt.x * sc - region.x0 as f32) * sx_to_work).round() as i32;
+                        let cy = ((pt.y * sc - region.y0 as f32) * sy_to_work).round() as i32;
+                        let x0 = (cx - rad).clamp(0, work_w as i32 - 1);
+                        let y0 = (cy - rad).clamp(0, work_h as i32 - 1);
+                        let x1 = (cx + rad + 1).clamp(x0 + 1, work_w as i32);
+                        let y1 = (cy + rad + 1).clamp(y0 + 1, work_h as i32);
+                        for py in y0..y1 {
+                            let dy = py - cy;
+                            let row_off = py as usize * work_w;
+                            for px in x0..x1 {
+                                let dx = px - cx;
+                                if (dx * dx + dy * dy) as f32 <= r2 {
+                                    mask[row_off + px as usize] = val;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Some(mask)
+        } else {
+            None
+        };
+
+        let new_w = ((work_w as f32 * sx / 100.0).round() as usize).clamp(1, (work_w * 2).max(1));
+        let new_h = ((work_h as f32 * sy / 100.0).round() as usize).clamp(1, (work_h * 2).max(1));
+
+        let gen_ref = Arc::clone(&self.cas_preview_gen);
+        let cancel_fn = move || gen_ref.load(Ordering::Relaxed) != my_gen;
+        let ctl = photocraft_raster::Interrupt::cancel_only(&cancel_fn);
+
+        let carved = match photocraft_algo::seam::carve_with(
+            work_w,
+            work_h,
+            4,
+            &work_rgba,
+            protect_opt.as_deref(),
+            new_w,
+            new_h,
+            &ctl,
+        ) {
+            Ok(v) => v,
+            Err(_) => return Ok(()),
+        };
+
+        if self.cas_preview_gen.load(Ordering::Relaxed) != my_gen {
+            return Ok(());
+        }
+
+        let blended = if amt < 0.999 {
+            let lin = photocraft_algo::seam::resize_bilinear(work_w, work_h, 4, &work_rgba, new_w, new_h);
+            let inv = 1.0 - amt;
+            carved
+                .iter()
+                .zip(lin.iter())
+                .map(|(&c, &l)| c * amt + l * inv)
+                .collect::<Vec<f32>>()
+        } else {
+            carved
+        };
+
+        let dst_w = ((rw as f32 * sx / 100.0).round() as usize).max(1);
+        let dst_h = ((rh as f32 * sy / 100.0).round() as usize).max(1);
+        let upscaled = if new_w == dst_w && new_h == dst_h {
+            blended
+        } else {
+            photocraft_algo::seam::resize_bilinear(new_w, new_h, 4, &blended, dst_w, dst_h)
+        };
+
+        let mut u8_buf = Vec::with_capacity(dst_w * dst_h * 4);
+        for &v in &upscaled {
+            u8_buf.push((v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        }
+        let fmt = PixelFormat::new(ColorMode::Rgb, SampleType::U8, true);
+        let out_rect = Rect::new(
+            region.x0,
+            region.y0,
+            region.x0 + dst_w as i32,
+            region.y0 + dst_h as i32,
+        );
+        let out_surf = Surface::from_interleaved(fmt, out_rect, &u8_buf);
+
+        let mut guard = self.core.lock();
+        if self.cas_preview_gen.load(Ordering::Relaxed) != my_gen {
+            return Ok(());
+        }
+        if let Some(proxy) = guard.proxy_preview.as_mut() {
+            if proxy.session_uid == session_uid {
+                write_proxy_target_surface(proxy, target_layer, all_layers, out_surf, "CAS Preview");
+                proxy.selection_only = false;
+                guard.mark_proxy_frame_dirty();
             }
         }
-        proxy.session = ps;
-        guard.mark_proxy_frame_dirty();
         Ok(())
     }
 
