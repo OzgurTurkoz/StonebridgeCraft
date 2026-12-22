@@ -200,7 +200,8 @@ fn test_v250_parca4_selection_refine_edge_and_transform_selection() {
 #[test]
 fn test_v253_highres_proxy_preserves_selection_for_refine_edge() {
     let eng = test_engine();
-    // 1024x1024 forces ensure_proxy_preview_sized_locked(512) to run image.imageSize!
+    // Explicitly test 512px proxy downscale path on a 1024x1024 document (v4.3.14 default is 1280px)
+    eng.set_proxy_quality(512);
     eng.new_document("HighResRefine".into(), 1024, 1024).unwrap();
     eng.select_rect(256, 256, 512, 512, false, "replace".into()).unwrap();
 
