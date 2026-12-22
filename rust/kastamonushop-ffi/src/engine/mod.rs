@@ -136,7 +136,7 @@ impl EngineCore {
             cached_refine_edge: None,
             cached_filter_thumb_base: None,
             cached_proxy_base: None,
-            proxy_max_dim: 768,
+            proxy_max_dim: 1280,
             copied_effects: None,
             live_liquify: None,
             transform_hidden_layer: None,

@@ -634,7 +634,10 @@ private fun QualitySettingsDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = "Canlı önizleme keskinliğini ve bellek tavanını cihazına göre seçebilirsin. Dışa aktarma her zaman tam çözünürlükte yapılır.",
                     color = StudioDesignTokens.TextSecondary,

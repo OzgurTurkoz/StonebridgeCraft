@@ -8,7 +8,7 @@ use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::super::{EngineCore, KastamonuEngine};
 use super::super::types::EngineError;
-use super::super::proxy::{ensure_proxy_preview_locked, proxy_standard_cap, warp_surface_fast_triangles, write_proxy_target_surface};
+use super::super::proxy::{ensure_proxy_preview_locked, proxy_heavy_cap, proxy_standard_cap, warp_surface_fast_triangles, write_proxy_target_surface};
 use super::super::filters::apply_cast_shadow_on_session;
 
 #[test]
@@ -3176,4 +3176,57 @@ fn test_v4313_warp_surface_fast_triangles_and_warp_pro_direction_match() {
         proxy_dy * apply_dy > 0.0,
         "proxy and apply Y shift must have same sign: proxy_dy={proxy_dy}, apply_dy={apply_dy}"
     );
+}
+
+#[test]
+fn test_v4314_proxy_quality_high_2048_tier() {
+    let eng = test_engine();
+    eng.set_proxy_quality(2048);
+    let g = eng.core.lock();
+    assert_eq!(g.proxy_max_dim, 2048);
+    assert_eq!(proxy_standard_cap(g.proxy_max_dim), 2048);
+    assert_eq!(proxy_heavy_cap(g.proxy_max_dim), 1280);
+}
+
+#[test]
+fn test_v4314_proxy_quality_ultra_4096_tier_and_clamp() {
+    let eng = test_engine();
+    eng.set_proxy_quality(4096);
+    {
+        let g = eng.core.lock();
+        assert_eq!(g.proxy_max_dim, 4096);
+        assert_eq!(proxy_standard_cap(g.proxy_max_dim), 4096);
+        assert_eq!(proxy_heavy_cap(g.proxy_max_dim), 2048);
+    }
+    eng.set_proxy_quality(9999);
+    {
+        let g = eng.core.lock();
+        assert_eq!(g.proxy_max_dim, 4096);
+    }
+}
+
+#[test]
+fn test_v4314_proxy_quality_medium_low_potato_tiers() {
+    let eng = test_engine();
+    // Default EngineCore::new() matches Medium (1280px)
+    {
+        let g = eng.core.lock();
+        assert_eq!(g.proxy_max_dim, 1280);
+        assert_eq!(proxy_standard_cap(1280), 1280);
+        assert_eq!(proxy_heavy_cap(1280), 960);
+    }
+    eng.set_proxy_quality(768);
+    {
+        let g = eng.core.lock();
+        assert_eq!(g.proxy_max_dim, 768);
+        assert_eq!(proxy_standard_cap(768), 768);
+        assert_eq!(proxy_heavy_cap(768), 576);
+    }
+    eng.set_proxy_quality(512);
+    {
+        let g = eng.core.lock();
+        assert_eq!(g.proxy_max_dim, 512);
+        assert_eq!(proxy_standard_cap(512), 512);
+        assert_eq!(proxy_heavy_cap(512), 384);
+    }
 }

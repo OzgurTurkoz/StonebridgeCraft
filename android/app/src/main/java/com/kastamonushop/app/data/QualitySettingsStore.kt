@@ -11,37 +11,45 @@ enum class QualityProfile(
     val maxCanvasEdge: Int,
     val historySteps: Int
 ) {
+    ULTRA(
+        id = "ultra",
+        labelTr = "Ultra (Maksimum)",
+        subtitleTr = "4096px (1:1 Orijinal) · 8192px tuval · 250 geri alma · Amiral gemisi (8+ GB RAM)",
+        proxyMaxDim = 4096,
+        maxCanvasEdge = 8192,
+        historySteps = 250
+    ),
     HIGH(
         id = "high",
         labelTr = "Yüksek",
+        subtitleTr = "2048px önizleme · 6144px tuval · 200 geri alma",
+        proxyMaxDim = 2048,
+        maxCanvasEdge = 6144,
+        historySteps = 200
+    ),
+    MEDIUM(
+        id = "medium",
+        labelTr = "Orta (Varsayılan)",
         subtitleTr = "1280px önizleme · 4096px tuval · 150 geri alma",
         proxyMaxDim = 1280,
         maxCanvasEdge = 4096,
         historySteps = 150
     ),
-    MEDIUM(
-        id = "medium",
-        labelTr = "Orta (Varsayılan)",
+    LOW(
+        id = "low",
+        labelTr = "Düşük",
         subtitleTr = "768px önizleme · 3072px tuval · 100 geri alma",
         proxyMaxDim = 768,
         maxCanvasEdge = 3072,
         historySteps = 100
     ),
-    LOW(
-        id = "low",
-        labelTr = "Düşük",
-        subtitleTr = "512px önizleme · 2048px tuval · 60 geri alma",
-        proxyMaxDim = 512,
-        maxCanvasEdge = 2048,
-        historySteps = 60
-    ),
     POTATO(
         id = "potato",
         labelTr = "Patates",
-        subtitleTr = "320px önizleme · 1536px tuval · 35 geri alma · Düşük RAM",
-        proxyMaxDim = 320,
-        maxCanvasEdge = 1536,
-        historySteps = 35
+        subtitleTr = "512px önizleme · 2048px tuval · 60 geri alma · Düşük RAM",
+        proxyMaxDim = 512,
+        maxCanvasEdge = 2048,
+        historySteps = 60
     );
 
     companion object {
@@ -54,7 +62,7 @@ object QualitySettingsStore {
     private const val PREFS_NAME = "stonebridge_settings"
     private const val KEY_QUALITY = "quality_profile"
     private const val KEY_HISTORY_LIMIT = "history_limit_steps"
-    val HISTORY_LIMIT_OPTIONS = listOf(35, 60, 100, 150, 200)
+    val HISTORY_LIMIT_OPTIONS = listOf(60, 100, 150, 200, 250)
 
     fun load(context: Context): QualityProfile {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -70,7 +78,7 @@ object QualitySettingsStore {
 
     fun loadHistoryLimit(context: Context): Int {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getInt(KEY_HISTORY_LIMIT, 100).coerceIn(20, 250)
+        return prefs.getInt(KEY_HISTORY_LIMIT, 150).coerceIn(20, 250)
     }
 
     fun saveHistoryLimit(context: Context, steps: Int) {

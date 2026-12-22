@@ -578,7 +578,7 @@ impl KastamonuEngine {
 
     pub fn set_proxy_quality(&self, max_dim: u32) {
         let mut guard = self.core.lock();
-        let clamped = max_dim.clamp(256, 1536);
+        let clamped = max_dim.clamp(320, 4096);
         if guard.proxy_max_dim != clamped {
             guard.proxy_max_dim = clamped;
             guard.clear_proxy_preview();

@@ -278,12 +278,18 @@ pub(super) fn commit_prewarm_cache_if_fresh_locked(
 }
 
 pub(super) fn proxy_standard_cap(proxy_max_dim: u32) -> u32 {
-    proxy_max_dim.clamp(320, 1536)
+    proxy_max_dim.clamp(320, 4096)
 }
 
 pub(super) fn proxy_heavy_cap(proxy_max_dim: u32) -> u32 {
     let user_cap = proxy_standard_cap(proxy_max_dim);
-    ((user_cap.saturating_mul(3)) / 4).clamp(320, 960)
+    if user_cap >= 3072 {
+        2048
+    } else if user_cap >= 1792 {
+        1280
+    } else {
+        ((user_cap.saturating_mul(3)) / 4).clamp(384, 960)
+    }
 }
 
 pub(super) fn ensure_proxy_preview_locked(guard: &mut EngineCore) -> Result<(), EngineError> {
