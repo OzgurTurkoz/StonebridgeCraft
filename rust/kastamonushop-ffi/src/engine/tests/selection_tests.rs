@@ -1512,7 +1512,8 @@ fn test_v4315_ai_smart_erase_fine_3px_does_not_wipe_distant_selection() {
 
     let (near_alpha, distant_alpha) = {
         let g = eng.core.lock();
-        let sel = g.active_document().unwrap().selection.as_ref().unwrap();
+        let doc = g.active_document().unwrap();
+        let sel = doc.selection.as_ref().unwrap();
         (sel.sample_channel(20, 64, 0), sel.sample_channel(48, 64, 0))
     };
     assert!(near_alpha < 0.05, "stroke center must be erased, got {near_alpha}");
@@ -1556,7 +1557,8 @@ fn test_v4315_quick_select_fine_3px_stops_at_crisp_vertical_edge() {
 
     let (inside_alpha, across_edge_alpha) = {
         let g = eng.core.lock();
-        let sel = g.active_document().unwrap().selection.as_ref().unwrap();
+        let doc = g.active_document().unwrap();
+        let sel = doc.selection.as_ref().unwrap();
         (sel.sample_channel(118, 128, 0), sel.sample_channel(136, 128, 0))
     };
     assert!(inside_alpha > 0.5, "painted dark side must be selected, got {inside_alpha}");
