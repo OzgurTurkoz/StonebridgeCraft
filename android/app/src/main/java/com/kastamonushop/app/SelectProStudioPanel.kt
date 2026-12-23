@@ -553,31 +553,50 @@ internal fun SelectProStudioPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SelectCompactDualPill(
-                    leftLabel = if (isRectMode) "Kutu" else "Ekle +",
-                    rightLabel = if (isRectMode) "Elips" else "Sil -",
-                    rightSelected = if (isRectMode) state.selectEllipse else isSubMode,
-                    onSelectLeft = {
-                        when {
-                            isRectMode -> if (state.selectEllipse) vm.toggleSelectEllipse()
-                            state.quickMaskMode -> {
-                                vm.updateBrush(colorHex = "#FFFFFF")
-                                vm.setTool(ActiveTool.BRUSH)
+                if (state.activeTool != ActiveTool.SELECT_AI_ERASER) {
+                    SelectCompactDualPill(
+                        leftLabel = if (isRectMode) "Kutu" else "Ekle +",
+                        rightLabel = if (isRectMode) "Elips" else "Sil -",
+                        rightSelected = if (isRectMode) state.selectEllipse else isSubMode,
+                        onSelectLeft = {
+                            when {
+                                isRectMode -> if (state.selectEllipse) vm.toggleSelectEllipse()
+                                state.quickMaskMode -> {
+                                    vm.updateBrush(colorHex = "#FFFFFF")
+                                    vm.setTool(ActiveTool.BRUSH)
+                                }
+                                else -> vm.setTool(lastAddTool)
                             }
-                            else -> vm.setTool(lastAddTool)
-                        }
-                    },
-                    onSelectRight = {
-                        when {
-                            isRectMode -> if (!state.selectEllipse) vm.toggleSelectEllipse()
-                            state.quickMaskMode -> {
-                                vm.updateBrush(colorHex = "#000000")
-                                vm.setTool(ActiveTool.BRUSH)
+                        },
+                        onSelectRight = {
+                            when {
+                                isRectMode -> if (!state.selectEllipse) vm.toggleSelectEllipse()
+                                state.quickMaskMode -> {
+                                    vm.updateBrush(colorHex = "#000000")
+                                    vm.setTool(ActiveTool.BRUSH)
+                                }
+                                else -> vm.setTool(ActiveTool.SELECT_BRUSH_SUB)
                             }
-                            else -> vm.setTool(ActiveTool.SELECT_BRUSH_SUB)
                         }
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0x28FF5252))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Akıllı Silgi • Silme Modu",
+                            color = Color(0xFFFF8A80),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                )
+                }
                 if (isRectMode) {
                     val combineMode = when {
                         state.selectSubtractMode -> "subtract"

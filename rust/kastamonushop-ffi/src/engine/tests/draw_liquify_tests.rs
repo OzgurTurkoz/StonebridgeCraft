@@ -1685,18 +1685,21 @@ fn test_v305_content_aware_proxy_targets_primary_raster_when_adjustment_active()
         read_rgba(g.session.active().unwrap().doc(), bg_id)
     };
 
-    // 1) With an Adjustment layer active, neither proxy nor commit may hijack bg_id
+    // 1) v4.3.15: With an Adjustment layer active, CAS proxy & commit resolve to the underlying pixel layer
     eng.update_proxy_content_aware_scale(70.0, 100.0, 100.0, false).unwrap();
     let proxy_bg_adj = {
         let g = eng.core.lock();
         let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
         read_rgba(pdoc, bg_id)
     };
-    assert_eq!(proxy_bg_adj, orig_bg, "CAS proxy must not hijack bg_id when an adjustment layer is active");
-    assert!(
-        eng.apply_content_aware_scale(70.0, 100.0, 100.0, false).is_err(),
-        "CAS commit must reject non-raster adjustment layer instead of hijacking bg_id"
-    );
+    assert_ne!(proxy_bg_adj, orig_bg, "v4.3.15: CAS proxy must target underlying raster layer when an adjustment layer is active");
+    eng.apply_content_aware_scale(70.0, 100.0, 100.0, false).unwrap();
+    let commit_bg_adj = {
+        let g = eng.core.lock();
+        read_rgba(g.session.active().unwrap().doc(), bg_id)
+    };
+    assert_ne!(commit_bg_adj, orig_bg, "v4.3.15: CAS commit must target underlying raster layer when an adjustment layer is active");
+    eng.undo().unwrap();
 
     // 2) With active_layer == None, find_primary_photo_raster_layer resolves bg_id in BOTH proxy and commit
     {
@@ -2836,6 +2839,65 @@ fn test_v436_puppet_warp_bakes_smart_object_survives_transform_and_single_undo()
         assert!(
             matches!(layer.content, LayerContent::Smart(_)),
             "single undo of Kukla Bükme must restore the original Smart Object layer"
+        );
+    }
+}
+
+#[test]
+fn test_v4315_puppet_warp_works_when_adjustment_layer_is_active() {
+    let e = test_engine();
+    let mut rgba = vec![0u8; 64 * 64 * 4];
+    for y in 16..48usize {
+        for x in 16..48usize {
+            let i = (y * 64 + x) * 4;
+            rgba[i] = 40;
+            rgba[i + 1] = 200;
+            rgba[i + 2] = 90;
+            rgba[i + 3] = 255;
+        }
+    }
+    e.open_rgba_bytes("v4315_adj_puppet.png".into(), 64, 64, rgba)
+        .expect("open");
+    // Add an Adjustment layer on top so active layer is an Adjustment layer
+    test_exec(
+        &e,
+        "layer.newAdjustmentLayer.brightnessContrast",
+        r#"{"brightness":20,"contrast":0}"#,
+    )
+    .expect("add adjustment layer");
+    e.set_effect_target_all_layers(false).expect("single layer mode");
+
+    let adj_id = {
+        let g = e.core.lock();
+        let ds = g.session.active().expect("doc");
+        let aid = ds.active_layer().expect("active layer");
+        assert!(
+            matches!(ds.doc().layer(aid).expect("layer").content, LayerContent::Adjustment(_)),
+            "active layer must be an Adjustment layer before puppet warp"
+        );
+        aid
+    };
+
+    let pins = vec![
+        PuppetPinPoint { src_x: 24.0, src_y: 32.0, dst_x: 24.0, dst_y: 32.0, rotate_deg: None, depth: 0 },
+        PuppetPinPoint { src_x: 40.0, src_y: 32.0, dst_x: 50.0, dst_y: 32.0, rotate_deg: None, depth: 0 },
+    ];
+    let segs = e
+        .update_proxy_puppet_warp_with_mesh(pins.clone(), "normal".into(), "normal".into(), 2.0, true)
+        .expect("proxy puppet warp with active adjustment layer");
+    assert!(!segs.is_empty(), "mesh segments must be generated for underlying pixel layer");
+
+    let info = e
+        .apply_puppet_warp(pins, "normal".into(), "normal".into(), 2.0)
+        .expect("apply_puppet_warp with active adjustment layer");
+    assert!(info.can_undo, "apply_puppet_warp must push undo step");
+    {
+        let g = e.core.lock();
+        let ds = g.session.active().expect("doc");
+        assert_eq!(ds.active_layer(), Some(adj_id), "active Adjustment layer should remain selected");
+        assert!(
+            matches!(ds.doc().layer(adj_id).expect("adj").content, LayerContent::Adjustment(_)),
+            "Adjustment layer itself must remain intact"
         );
     }
 }

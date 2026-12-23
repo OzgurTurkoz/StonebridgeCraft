@@ -1,10 +1,12 @@
 //! v4.2.7: High-precision 1:1 local ROI Quick Selection engine + isolated 1px pinhole closer.
 
 use std::sync::Arc;
-use photocraft_color::{ColorMode, PixelFormat, SampleType};
-use photocraft_doc::{Document, Layer, LayerContent};
+use photocraft_algo::matting::{RefineParams, refine_surface, region_surface};
+use photocraft_algo::segment::SurfaceSampler;
+use photocraft_algo::segment::quick::{Tuning, quick_select_with};
+use photocraft_color::PixelFormat;
 use photocraft_engine::Session;
-use photocraft_geom::{Rect, Size};
+use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::{Value, json};
 
@@ -17,6 +19,65 @@ use super::types::{EngineError, SelectionBounds, StrokeSample};
 const MAX_QUICK_DIM: u32 = 1280;
 const FINE_BRUSH_ROI_MAX_SIZE: f32 = 20.0;
 const MAX_LOCAL_ROI_DIM: u32 = 1024;
+const MAX_LOCAL_ROI_PIXELS: u64 = 512 * 512;
+
+fn fine_quick_tuning(clamped_size: f32) -> Tuning {
+    let base = Tuning::default();
+    let t_fine = ((clamped_size - 1.0) / 15.0).clamp(0.0, 1.0);
+    Tuning {
+        grow: 0.15 + (base.grow - 0.15) * t_fine,
+        sigma: 0.025 + (base.sigma - 0.025) * t_fine,
+        floor: 0.010 + (base.floor - 0.010) * t_fine,
+        area: base.area * (1.0 + 2.0 * (1.0 - t_fine)),
+        ..base
+    }
+}
+
+fn mask_touches_interior_roi_wall(
+    mask: &[u8],
+    rw: usize,
+    rh: usize,
+    rx0: i32,
+    ry0: i32,
+    rx1: i32,
+    ry1: i32,
+    doc_w: i32,
+    doc_h: i32,
+) -> bool {
+    if rw == 0 || rh == 0 || mask.len() < rw.saturating_mul(rh) {
+        return false;
+    }
+    if rx0 > 0 {
+        for y in 0..rh {
+            if mask[y * rw] >= 128 {
+                return true;
+            }
+        }
+    }
+    if rx1 < doc_w {
+        for y in 0..rh {
+            if mask[y * rw + (rw - 1)] >= 128 {
+                return true;
+            }
+        }
+    }
+    if ry0 > 0 {
+        for x in 0..rw {
+            if mask[x] >= 128 {
+                return true;
+            }
+        }
+    }
+    if ry1 < doc_h {
+        let base = (rh - 1) * rw;
+        for x in 0..rw {
+            if mask[base + x] >= 128 {
+                return true;
+            }
+        }
+    }
+    false
+}
 
 /// Closes isolated 1px pinholes enclosed by >= 7 selected (alpha >= 128) neighbors
 /// without ever expanding outer selection boundaries.
@@ -84,7 +145,7 @@ pub(crate) fn run_quick_select_stroke_pro(
     let is_multilayer = real_doc.layers.len() > 1;
     let mode = if subtract { "subtract" } else { "add" };
     let clamped_size = safe_clamp_f32(size, 1.0, 400.0, 1.0);
-    let effective_enhance = enhance_edge && clamped_size > 16.0;
+    let effective_enhance = enhance_edge;
 
     let mut valid_pts: Vec<(f32, f32)> = Vec::with_capacity(samples.len());
     let mut min_x = f32::INFINITY;
@@ -116,52 +177,12 @@ pub(crate) fn run_quick_select_stroke_pro(
     let roi_w = (rx1 - rx0) as u32;
     let roi_h = (ry1 - ry0) as u32;
 
-    if doc_w.max(doc_h) <= MAX_QUICK_DIM {
-        // PATH B: Small document (<= 1280px) — already 1:1 full resolution
-        engine.set_progress_permille(200);
-        let pts: Vec<Value> = valid_pts.iter().map(|&(cx, cy)| json!([cx as f64, cy as f64])).collect();
-        let before_past = history_past_len(&guard.session);
-        guard
-            .session
-            .execute(
-                "select.quick",
-                json!({
-                    "points": pts,
-                    "size": clamped_size as f64,
-                    "mode": mode,
-                    "sampleAllLayers": is_multilayer,
-                    "enhanceEdge": effective_enhance
-                }),
-            )
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        if !subtract && clamped_size <= FINE_BRUSH_ROI_MAX_SIZE {
-            let roi = Rect::new(rx0, ry0, rx1, ry1);
-            guard
-                .session
-                .edit("Hızlı Seçim", |doc, _| {
-                    if let Some(ref mut sel) = doc.selection {
-                        let fbuf = sel.read_region(roi);
-                        let n = (roi_w as usize).saturating_mul(roi_h as usize);
-                        if fbuf.len() >= n {
-                            let mut u8_buf = vec![0u8; n];
-                            for i in 0..n {
-                                u8_buf[i] = (fbuf[i].clamp(0.0, 1.0) * 255.0).round() as u8;
-                            }
-                            close_isolated_pinholes_gray8(roi_w as usize, roi_h as usize, &mut u8_buf);
-                            let out_f32: Vec<f32> = u8_buf.iter().map(|&v| v as f32 / 255.0).collect();
-                            sel.write_region(roi, &out_f32);
-                        }
-                    }
-                    Ok(())
-                })
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-            collapse_history_since(&mut guard.session, before_past, Some("Hızlı Seçim"));
-        }
-        engine.set_progress_permille(950);
-        guard.dismiss_compare();
-        guard.mark_selection_dirty();
-    } else if clamped_size <= FINE_BRUSH_ROI_MAX_SIZE && roi_w <= MAX_LOCAL_ROI_DIM && roi_h <= MAX_LOCAL_ROI_DIM {
-        // PATH A: High-res document + fine brush -> 1:1 full-resolution local ROI
+    if clamped_size <= FINE_BRUSH_ROI_MAX_SIZE
+        && roi_w <= MAX_LOCAL_ROI_DIM
+        && roi_h <= MAX_LOCAL_ROI_DIM
+        && (roi_w as u64).saturating_mul(roi_h as u64) <= MAX_LOCAL_ROI_PIXELS
+    {
+        // PATH A: Fine brush (<= 20px) -> 1:1 full-resolution local ROI with direct fine_quick_tuning + anti-block guard
         engine.set_progress_permille(180);
         let roi = Rect::new(rx0, ry0, rx1, ry1);
         let comp = if is_multilayer {
@@ -180,38 +201,60 @@ pub(crate) fn run_quick_select_stroke_pro(
         }
         let local_rect = Rect::new(0, 0, roi_w as i32, roi_h as i32);
         let surf = Surface::from_interleaved(PixelFormat::RGBA8, local_rect, &rgba_u8);
-        let mut roi_doc = Document::new("Quick ROI", Size::new(roi_w, roi_h), ColorMode::Rgb, SampleType::U8);
-        let roi_layer = Layer::new("ROI", LayerContent::Raster(surf));
-        let roi_layer_id = roi_layer.id;
-        roi_doc.layers.push(roi_layer);
-
-        let mut qs = Session::new();
-        qs.add_document(roi_doc, None);
-        qs.set_active(0);
-        qs.set_active_layer(Some(roi_layer_id));
-
-        let local_pts: Vec<Value> = valid_pts
+        let sampler = SurfaceSampler(&surf);
+        let local_pts: Vec<(f32, f32)> = valid_pts
             .iter()
-            .map(|&(cx, cy)| json!([(cx - rx0 as f32) as f64, (cy - ry0 as f32) as f64]))
+            .map(|&(cx, cy)| (cx - rx0 as f32, cy - ry0 as f32))
             .collect();
-        engine.set_progress_permille(350);
-        qs.execute(
-            "select.quick",
-            json!({
-                "points": local_pts,
-                "size": clamped_size as f64,
-                "mode": "replace",
-                "sampleAllLayers": false,
-                "enhanceEdge": effective_enhance
-            }),
-        )
-        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
 
-        engine.set_progress_permille(750);
+        engine.set_progress_permille(350);
+        let mut tuning = fine_quick_tuning(clamped_size);
+        let mut mask_surf_opt = quick_select_with(&sampler, local_rect, &local_pts, clamped_size, &tuning)
+            .map(|reg| region_surface(&reg));
+
         let n = (roi_w as usize).saturating_mul(roi_h as usize);
         let mut roi_mask_u8 = vec![0u8; n];
-        if let Some(local_sel) = qs.active().and_then(|ds| ds.doc().selection.as_ref()) {
-            let fbuf = local_sel.read_region(local_rect);
+        if let Some(ref mask_surf) = mask_surf_opt {
+            let fbuf = mask_surf.read_region(local_rect);
+            for (dst, &v) in roi_mask_u8.iter_mut().zip(fbuf.iter()) {
+                *dst = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+            if mask_touches_interior_roi_wall(
+                &roi_mask_u8,
+                roi_w as usize,
+                roi_h as usize,
+                rx0,
+                ry0,
+                rx1,
+                ry1,
+                doc_w as i32,
+                doc_h as i32,
+            ) {
+                tuning.area *= 2.5;
+                if let Some(retry_reg) = quick_select_with(&sampler, local_rect, &local_pts, clamped_size, &tuning) {
+                    mask_surf_opt = Some(region_surface(&retry_reg));
+                }
+            }
+        }
+
+        if effective_enhance {
+            if let Some(ref mask_surf) = mask_surf_opt {
+                if let Ok(Some(refined)) = refine_surface(
+                    &sampler,
+                    mask_surf,
+                    local_rect,
+                    &RefineParams::default(),
+                    None,
+                ) {
+                    mask_surf_opt = Some(refined);
+                }
+            }
+        }
+
+        engine.set_progress_permille(750);
+        roi_mask_u8.fill(0);
+        if let Some(ref mask_surf) = mask_surf_opt {
+            let fbuf = mask_surf.read_region(local_rect);
             for (dst, &v) in roi_mask_u8.iter_mut().zip(fbuf.iter()) {
                 *dst = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
             }
@@ -254,6 +297,50 @@ pub(crate) fn run_quick_select_stroke_pro(
         guard.dismiss_compare();
         guard.mark_selection_dirty();
         engine.set_progress_permille(980);
+    } else if doc_w.max(doc_h) <= MAX_QUICK_DIM {
+        // PATH B: Small document (<= 1280px) with larger brush — already 1:1 full resolution
+        engine.set_progress_permille(200);
+        let pts: Vec<Value> = valid_pts.iter().map(|&(cx, cy)| json!([cx as f64, cy as f64])).collect();
+        let before_past = history_past_len(&guard.session);
+        guard
+            .session
+            .execute(
+                "select.quick",
+                json!({
+                    "points": pts,
+                    "size": clamped_size as f64,
+                    "mode": mode,
+                    "sampleAllLayers": is_multilayer,
+                    "enhanceEdge": effective_enhance
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        if !subtract && clamped_size <= FINE_BRUSH_ROI_MAX_SIZE {
+            let roi = Rect::new(rx0, ry0, rx1, ry1);
+            guard
+                .session
+                .edit("Hızlı Seçim", |doc, _| {
+                    if let Some(ref mut sel) = doc.selection {
+                        let fbuf = sel.read_region(roi);
+                        let n = (roi_w as usize).saturating_mul(roi_h as usize);
+                        if fbuf.len() >= n {
+                            let mut u8_buf = vec![0u8; n];
+                            for i in 0..n {
+                                u8_buf[i] = (fbuf[i].clamp(0.0, 1.0) * 255.0).round() as u8;
+                            }
+                            close_isolated_pinholes_gray8(roi_w as usize, roi_h as usize, &mut u8_buf);
+                            let out_f32: Vec<f32> = u8_buf.iter().map(|&v| v as f32 / 255.0).collect();
+                            sel.write_region(roi, &out_f32);
+                        }
+                    }
+                    Ok(())
+                })
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            collapse_history_since(&mut guard.session, before_past, Some("Hızlı Seçim"));
+        }
+        engine.set_progress_permille(950);
+        guard.dismiss_compare();
+        guard.mark_selection_dirty();
     } else {
         // PATH C: High-res document + large brush (> 20px) or wide stroke -> 1280px working copy
         let mut qs = Session::new();

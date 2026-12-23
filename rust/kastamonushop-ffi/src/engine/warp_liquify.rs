@@ -9,7 +9,7 @@ use photocraft_algo::liquify::{LiquifyField, LiquifyStroke, LiquifyTool, ProxyIm
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{ActiveLiquifySession, CachedPuppetKey, CachedPuppetState, CafSamplingStrokeInput, CasProxyBaseCache, DocumentInfo, EngineError, LiquifyHistoryState, PuppetPinPoint, StrokeSample};
-use super::helpers::{auto_unlock_background_if_active, buffer_to_rgba8_surface, collapse_history_since, collect_visible_content_layers, ensure_paint_target_unlocked_locked, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, is_layer_effectively_editable, rollback_history_to, safe_clamp_f32, safe_clamp_f64, safe_f32, set_only_layer_visible_recursive};
+use super::helpers::{auto_unlock_background_if_active, buffer_to_rgba8_surface, collapse_history_since, collect_visible_content_layers, ensure_paint_target_unlocked_locked, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, is_layer_effectively_editable, resolve_editable_pixel_layer_with_adj_fallback, rollback_history_to, safe_clamp_f32, safe_clamp_f64, safe_f32, set_only_layer_visible_recursive};
 use super::proxy::{ensure_proxy_preview_locked, execute_filter_cmd_with_target, execute_single_layer_filter_with_fallback, prepare_proxy_session_for_target, proxy_standard_cap, write_proxy_target_surface};
 
 pub(super) fn parse_liquify_tool(name: &str) -> LiquifyTool {
@@ -348,8 +348,22 @@ impl KastamonuEngine {
         include_mesh: bool,
     ) -> Result<Vec<f32>, EngineError> {
         let mut guard = self.core.lock();
-        let active_id = guard.session.active().and_then(|ds| ds.active_layer());
         let all_layers = guard.effect_target_all_layers;
+        let active_id = if all_layers {
+            guard.session.active().and_then(|ds| ds.active_layer())
+        } else {
+            guard.session.active().and_then(|ds| {
+                let raw = ds.active_layer();
+                if raw
+                    .and_then(|id| ds.doc().layer(id))
+                    .is_some_and(|l| matches!(l.content, LayerContent::Adjustment(_)))
+                {
+                    resolve_editable_pixel_layer_with_adj_fallback(ds.doc(), raw).ok()
+                } else {
+                    raw
+                }
+            })
+        };
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
         let (scale_x, scale_y, inv_scale_x, inv_scale_y, base_generation, proxy_size) = {
@@ -619,8 +633,22 @@ impl KastamonuEngine {
         expansion: f32,
     ) -> Result<Vec<f32>, EngineError> {
         let mut guard = self.core.lock();
-        let active_id = guard.session.active().and_then(|d| d.active_layer());
         let all_layers = guard.effect_target_all_layers;
+        let active_id = if all_layers {
+            guard.session.active().and_then(|d| d.active_layer())
+        } else {
+            guard.session.active().and_then(|d| {
+                let raw = d.active_layer();
+                if raw
+                    .and_then(|id| d.doc().layer(id))
+                    .is_some_and(|l| matches!(l.content, LayerContent::Adjustment(_)))
+                {
+                    resolve_editable_pixel_layer_with_adj_fallback(d.doc(), raw).ok()
+                } else {
+                    raw
+                }
+            })
+        };
         ensure_proxy_preview_locked(&mut guard)?;
         let Some(proxy) = guard.proxy_preview.as_ref() else {
             return Ok(Vec::new());
@@ -743,6 +771,22 @@ impl KastamonuEngine {
             )?;
         } else {
             let before_past = history_past_len(&guard.session);
+            let prev_active = guard.session.active().and_then(|ds| ds.active_layer());
+            let resolved_adj_target = {
+                let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+                let raw = ds.active_layer();
+                if raw
+                    .and_then(|id| ds.doc().layer(id))
+                    .is_some_and(|l| matches!(l.content, LayerContent::Adjustment(_)))
+                {
+                    Some(resolve_editable_pixel_layer_with_adj_fallback(ds.doc(), raw)?)
+                } else {
+                    None
+                }
+            };
+            if let Some(tid) = resolved_adj_target {
+                guard.session.set_active_layer(Some(tid));
+            }
             let needs_rasterize = guard.session.active().is_some_and(|ds| {
                 let Some(aid) = ds.active_layer() else {
                     return false;
@@ -759,6 +803,9 @@ impl KastamonuEngine {
             });
             if needs_rasterize {
                 if let Err(e) = guard.session.execute("layer.rasterize.layer", json!({})) {
+                    if resolved_adj_target.is_some() {
+                        guard.session.set_active_layer(prev_active);
+                    }
                     rollback_history_to(&mut guard.session, before_past);
                     return Err(EngineError::CommandFailed { detail: e.to_string() });
                 }
@@ -775,8 +822,14 @@ impl KastamonuEngine {
                 }),
                 None,
             ) {
+                if resolved_adj_target.is_some() {
+                    guard.session.set_active_layer(prev_active);
+                }
                 rollback_history_to(&mut guard.session, before_past);
                 return Err(e);
+            }
+            if resolved_adj_target.is_some() {
+                guard.session.set_active_layer(prev_active);
             }
             collapse_history_since(&mut guard.session, before_past, Some("Kukla Bükme"));
         }
@@ -852,17 +905,21 @@ impl KastamonuEngine {
                         let l = doc.layer(aid).ok_or_else(|| EngineError::CommandFailed {
                             detail: "Seçili katman bulunamadı".into(),
                         })?;
-                        if is_layer_effectively_editable(&doc.layers, aid) != Some(true) {
-                            return Err(EngineError::CommandFailed {
-                                detail: "Seçili katman gizli veya kilitli — Sıvılaştırma uygulanamaz".into(),
-                            });
+                        if matches!(l.content, LayerContent::Adjustment(_)) {
+                            resolve_editable_pixel_layer_with_adj_fallback(doc, Some(aid))?
+                        } else {
+                            if is_layer_effectively_editable(&doc.layers, aid) != Some(true) {
+                                return Err(EngineError::CommandFailed {
+                                    detail: "Seçili katman gizli veya kilitli — Sıvılaştırma uygulanamaz".into(),
+                                });
+                            }
+                            if matches!(l.content, LayerContent::Group(_)) {
+                                return Err(EngineError::CommandFailed {
+                                    detail: "Seçili katman sıvılaştırılamaz".into(),
+                                });
+                            }
+                            aid
                         }
-                        if matches!(l.content, LayerContent::Group(_) | LayerContent::Adjustment(_)) {
-                            return Err(EngineError::CommandFailed {
-                                detail: "Seçili katman sıvılaştırılamaz".into(),
-                            });
-                        }
-                        aid
                     }
                     None => collect_visible_content_layers(doc).last().copied().ok_or_else(|| {
                         EngineError::CommandFailed {
@@ -2042,10 +2099,11 @@ impl KastamonuEngine {
             let primary_target = if all_layers {
                 None
             } else {
-                guard
-                    .session
-                    .active()
-                    .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
+                guard.session.active().and_then(|ds| {
+                    find_primary_photo_raster_layer(ds.doc(), ds.active_layer())
+                        .map(|(id, _)| id)
+                        .or_else(|| resolve_editable_pixel_layer_with_adj_fallback(ds.doc(), ds.active_layer()).ok())
+                })
             };
             let target_layer = if all_layers {
                 None
@@ -2337,6 +2395,14 @@ impl KastamonuEngine {
             let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
             let prev = ds.active_layer();
             let (id, locked) = find_primary_photo_raster_layer(ds.doc(), prev)
+                .or_else(|| {
+                    resolve_editable_pixel_layer_with_adj_fallback(ds.doc(), prev)
+                        .ok()
+                        .map(|tid| {
+                            let lck = ds.doc().layer(tid).is_some_and(|l| l.locks.pixels);
+                            (tid, lck)
+                        })
+                })
                 .ok_or_else(|| EngineError::CommandFailed { detail: "Ölçeklenecek katman bulunamadı".into() })?;
             (prev, id, locked)
         };
@@ -2406,10 +2472,11 @@ impl KastamonuEngine {
         let primary_target = if all_layers {
             None
         } else {
-            guard
-                .session
-                .active()
-                .and_then(|ds| find_primary_photo_raster_layer(ds.doc(), ds.active_layer()).map(|(id, _)| id))
+            guard.session.active().and_then(|ds| {
+                find_primary_photo_raster_layer(ds.doc(), ds.active_layer())
+                    .map(|(id, _)| id)
+                    .or_else(|| resolve_editable_pixel_layer_with_adj_fallback(ds.doc(), ds.active_layer()).ok())
+            })
         };
         guard.dismiss_compare();
         ensure_proxy_preview_locked(&mut guard)?;
@@ -2553,6 +2620,14 @@ impl KastamonuEngine {
             });
             let (id, locked) = active_content
                 .or_else(|| find_primary_photo_raster_layer(ds.doc(), prev))
+                .or_else(|| {
+                    resolve_editable_pixel_layer_with_adj_fallback(ds.doc(), prev)
+                        .ok()
+                        .map(|tid| {
+                            let lck = ds.doc().layer(tid).is_some_and(|l| l.locks.pixels);
+                            (tid, lck)
+                        })
+                })
                 .ok_or_else(|| EngineError::CommandFailed {
                     detail: "Perspektif bükme uygulanacak katman bulunamadı".into(),
                 })?;

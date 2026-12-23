@@ -13,7 +13,7 @@ use photocraft_algo::liquify::ProxyImage as LiquifyProxyImage;
 use serde_json::{Value, json};
 use super::{EngineCore, KastamonuEngine};
 use super::types::{DocumentInfo, EngineError, LayerThumbnail, LiveAdjustmentSession, LiveFilterSession, ProxyPreviewSession};
-use super::helpers::{auto_unlock_background_if_active, collapse_history_since, collect_visible_content_layers, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, normalize_sampler_size, render_layer_thumbnail_from_region, resolve_explicit_target_layer, rollback_history_to, safe_clamp_f32, safe_f32};
+use super::helpers::{auto_unlock_background_if_active, collapse_history_since, collect_visible_content_layers, exact_layer_bounds_locked, find_primary_photo_raster_layer, flatten_to_surface, history_past_len, normalize_sampler_size, render_layer_thumbnail_from_region, resolve_editable_pixel_layer_with_adj_fallback, rollback_history_to, safe_clamp_f32, safe_f32};
 
 /// Ensures a 512px alpha- & layer-preserving ProxyPreviewSession exists on `guard`.
 /// If `undo()`, `redo()`, or another action cleared `proxy_preview`, this rebuilds it
@@ -410,7 +410,21 @@ pub(super) fn prepare_proxy_session_for_target(
         }
     } else {
         if let Some(aid) = active_id {
-            ps.set_active_layer(Some(aid));
+            let target_aid = if !for_adjustment_layer {
+                ps.active()
+                    .and_then(|ds| {
+                        let doc = ds.doc();
+                        if doc.layer(aid).is_some_and(|l| matches!(l.content, LayerContent::Adjustment(_))) {
+                            resolve_editable_pixel_layer_with_adj_fallback(doc, Some(aid)).ok()
+                        } else {
+                            Some(aid)
+                        }
+                    })
+                    .unwrap_or(aid)
+            } else {
+                aid
+            };
+            ps.set_active_layer(Some(target_aid));
         }
         if !for_adjustment_layer {
             let needs_rasterize = ps
@@ -476,7 +490,7 @@ pub(super) fn prepare_commit_targets_for_filter(
         list
     } else {
         let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
-        vec![resolve_explicit_target_layer(ds.doc(), ds.active_layer())?]
+        vec![resolve_editable_pixel_layer_with_adj_fallback(ds.doc(), ds.active_layer())?]
     };
     if require_raster {
         for &lid in &targets {
@@ -740,7 +754,7 @@ pub(super) fn execute_filter_cmd_with_target_and_fade(
     }
     let aid = {
         let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
-        resolve_explicit_target_layer(ds.doc(), ds.active_layer())?
+        resolve_editable_pixel_layer_with_adj_fallback(ds.doc(), ds.active_layer())?
     };
     match execute_single_layer_filter_with_fallback(session, aid, cmd, params) {
         Ok(()) => {

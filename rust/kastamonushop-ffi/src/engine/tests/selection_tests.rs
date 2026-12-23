@@ -1484,3 +1484,84 @@ fn test_v430_refine_edge_view_mode_cache_hit_and_decontaminate_miss() {
     eng.end_proxy_preview();
     assert!(eng.core.lock().cached_refine_edge.is_none(), "end_proxy_preview must clear cached_refine_edge");
 }
+
+#[test]
+fn test_v4315_ai_smart_erase_fine_3px_does_not_wipe_distant_selection() {
+    let eng = test_engine();
+    let mut rgba = vec![0u8; 128 * 128 * 4];
+    for px in rgba.chunks_exact_mut(4) {
+        px[0] = 120;
+        px[1] = 124;
+        px[2] = 132;
+        px[3] = 255;
+    }
+    eng.open_rgba_bytes("v4315_fine_eraser.png".into(), 128, 128, rgba)
+        .expect("open");
+    eng.select_rect(4, 4, 120, 120, false, "replace".into())
+        .expect("select_rect");
+
+    // 3px fine brush stroke at (20, 64) on uniform color with no AI mask
+    let stroke = vec![
+        StrokeSample { x: 20.0, y: 62.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 20.0, y: 66.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+    ];
+    let bounds = eng
+        .ai_smart_erase_selection_stroke_pro(stroke, 3.0, Vec::new(), 0, 0)
+        .expect("smart erase 3px");
+    assert!(bounds.is_some(), "distant selection must remain intact");
+
+    let (near_alpha, distant_alpha) = {
+        let g = eng.core.lock();
+        let sel = g.active_document().unwrap().selection.as_ref().unwrap();
+        (sel.sample_channel(20, 64, 0), sel.sample_channel(48, 64, 0))
+    };
+    assert!(near_alpha < 0.05, "stroke center must be erased, got {near_alpha}");
+    assert!(
+        distant_alpha > 0.95,
+        "fine 3px eraser must not wipe distant selection (28px away), got {distant_alpha}"
+    );
+}
+
+#[test]
+fn test_v4315_quick_select_fine_3px_stops_at_crisp_vertical_edge() {
+    let eng = test_engine();
+    let mut rgba = vec![0u8; 256 * 256 * 4];
+    for y in 0..256usize {
+        for x in 0..256usize {
+            let i = (y * 256 + x) * 4;
+            if x < 128 {
+                rgba[i] = 28;
+                rgba[i + 1] = 42;
+                rgba[i + 2] = 74;
+                rgba[i + 3] = 255;
+            } else {
+                rgba[i] = 236;
+                rgba[i + 1] = 214;
+                rgba[i + 2] = 172;
+                rgba[i + 3] = 255;
+            }
+        }
+    }
+    eng.open_rgba_bytes("v4315_quick_edge.png".into(), 256, 256, rgba)
+        .expect("open");
+
+    let stroke = vec![
+        StrokeSample { x: 118.0, y: 120.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 118.0, y: 136.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+    ];
+    let bounds = eng
+        .select_quick_stroke_pro(stroke, 3.0, false, false)
+        .expect("quick select 3px");
+    assert!(bounds.is_some(), "quick select must produce a non-empty selection");
+
+    let (inside_alpha, across_edge_alpha) = {
+        let g = eng.core.lock();
+        let sel = g.active_document().unwrap().selection.as_ref().unwrap();
+        (sel.sample_channel(118, 128, 0), sel.sample_channel(136, 128, 0))
+    };
+    assert!(inside_alpha > 0.5, "painted dark side must be selected, got {inside_alpha}");
+    assert!(
+        across_edge_alpha < 0.05,
+        "fine 3px quick select must stop at crisp vertical edge, got {across_edge_alpha}"
+    );
+}

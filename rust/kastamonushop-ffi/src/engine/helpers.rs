@@ -419,6 +419,53 @@ pub(super) fn resolve_explicit_target_layer(doc: &Document, active: Option<Layer
     }
 }
 
+fn find_editable_below_in_list(layers: &[Layer], aid: LayerId) -> Option<Option<LayerId>> {
+    for (idx, l) in layers.iter().enumerate() {
+        if l.id == aid {
+            for cand in layers[..idx].iter().rev() {
+                if cand.visible
+                    && !cand.locks.all
+                    && !cand.locks.pixels
+                    && !matches!(cand.content, LayerContent::Adjustment(_) | LayerContent::Group(_))
+                {
+                    return Some(Some(cand.id));
+                }
+            }
+            return Some(None);
+        }
+        if let LayerContent::Group(grp) = &l.content {
+            if let Some(res) = find_editable_below_in_list(&grp.children, aid) {
+                return Some(res);
+            }
+        }
+    }
+    None
+}
+
+pub(super) fn resolve_editable_pixel_layer_with_adj_fallback(
+    doc: &Document,
+    active: Option<LayerId>,
+) -> Result<LayerId, EngineError> {
+    if let Some(aid) = active {
+        if let Some(l) = doc.layer(aid) {
+            if matches!(l.content, LayerContent::Adjustment(_)) {
+                if let Some(Some(below_id)) = find_editable_below_in_list(&doc.layers, aid) {
+                    if is_layer_effectively_editable(&doc.layers, below_id) == Some(true) {
+                        return Ok(below_id);
+                    }
+                }
+                return collect_visible_content_layers(doc)
+                    .last()
+                    .copied()
+                    .ok_or_else(|| EngineError::CommandFailed {
+                        detail: "Ayar katmanının altında düzenlenebilir görsel katmanı bulunamadı".into(),
+                    });
+            }
+        }
+    }
+    resolve_explicit_target_layer(doc, active)
+}
+
 pub(super) fn is_layer_effectively_editable(layers: &[Layer], target: LayerId) -> Option<bool> {
     fn walk(layers: &[Layer], target: LayerId, parent_blocked: bool) -> Option<bool> {
         for l in layers {

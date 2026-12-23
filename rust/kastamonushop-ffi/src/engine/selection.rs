@@ -1375,7 +1375,8 @@ impl KastamonuEngine {
             }
             let dw = doc.size.width.max(1) as i32;
             let dh = doc.size.height.max(1) as i32;
-            let radius = safe_clamp_f32(brush_size_px * 0.5, 2.0, 240.0, 14.0);
+            let radius = safe_clamp_f32(brush_size_px * 0.5, 1.0, 240.0, 14.0);
+            let max_reach_px = (radius * 3.0).clamp(6.0, 96.0);
             let mut min_x = f32::INFINITY;
             let mut min_y = f32::INFINITY;
             let mut max_x = f32::NEG_INFINITY;
@@ -1386,7 +1387,7 @@ impl KastamonuEngine {
                 max_x = max_x.max(s.x);
                 max_y = max_y.max(s.y);
             }
-            let margin = (radius * 2.5 + 24.0).clamp(24.0, 220.0);
+            let margin = (max_reach_px + radius + 4.0).clamp(12.0, 140.0);
             let x0 = ((min_x - margin).floor() as i32).clamp(0, dw);
             let y0 = ((min_y - margin).floor() as i32).clamp(0, dh);
             let x1 = ((max_x + margin).ceil() as i32).clamp(0, dw);
@@ -1438,8 +1439,10 @@ impl KastamonuEngine {
         };
 
         // Rasterize stroke core seeds & compute seed average RGB and AI subject probability
-        let radius = safe_clamp_f32(brush_size_px * 0.5, 2.0, 240.0, 14.0);
-        let core_r = (radius * 0.65).max(1.5);
+        let radius = safe_clamp_f32(brush_size_px * 0.5, 1.0, 240.0, 14.0);
+        let core_r = (radius * 0.65).max(0.75);
+        let max_reach_px = (radius * 3.0).clamp(6.0, 96.0);
+        let dist_step = 1.0 / max_reach_px;
         let mut is_seed = vec![false; n];
         let mut in_brush = vec![false; n];
         let mut mark_disc = |cx: f32, cy: f32| {
@@ -1539,7 +1542,14 @@ impl KastamonuEngine {
             }
         }
 
-        let max_cost = if spillover_mode { 0.48f32 } else { 0.30f32 };
+        let max_cost = if spillover_mode { 1.0f32 } else { 0.65f32 };
+        let rgb_dist = |a: [f32; 4], b: [f32; 4]| -> f32 {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2))
+                .max(0.0)
+                .sqrt()
+                / 1.7320508
+        };
+        let mean_rgba = [mean_rgb[0], mean_rgb[1], mean_rgb[2], 1.0];
         let mut best_cost = vec![f32::INFINITY; n];
         let mut erase_mask = vec![0.0f32; n];
         let mut heap: BinaryHeap<QueueNode> = BinaryHeap::new();
@@ -1596,17 +1606,10 @@ impl KastamonuEngine {
                     continue;
                 }
                 let nc = comp_px[n_idx];
-                let d_seed = ((nc[0] - mean_rgb[0]).powi(2)
-                    + (nc[1] - mean_rgb[1]).powi(2)
-                    + (nc[2] - mean_rgb[2]).powi(2))
-                .sqrt()
-                    * 0.58;
-                let d_step = ((nc[0] - cur_c[0]).powi(2)
-                    + (nc[1] - cur_c[1]).powi(2)
-                    + (nc[2] - cur_c[2]).powi(2))
-                .sqrt()
-                    * 0.45;
-                let next_cost = node.cost * 0.85 + d_seed * 0.55 + d_step * 0.55 + ai_barrier;
+                let d_step = rgb_dist(nc, cur_c);
+                let d_seed = rgb_dist(nc, mean_rgba);
+                let step_cost = dist_step + d_step * 2.2 + d_seed * 0.45 + ai_barrier;
+                let next_cost = node.cost + step_cost;
                 if next_cost < max_cost && next_cost < best_cost[n_idx] {
                     best_cost[n_idx] = next_cost;
                     heap.push(QueueNode {
