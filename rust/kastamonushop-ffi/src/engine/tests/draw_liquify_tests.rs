@@ -1685,21 +1685,18 @@ fn test_v305_content_aware_proxy_targets_primary_raster_when_adjustment_active()
         read_rgba(g.session.active().unwrap().doc(), bg_id)
     };
 
-    // 1) v4.3.15: With an Adjustment layer active, CAS proxy & commit resolve to the underlying pixel layer
+    // 1) With an Adjustment layer active, neither proxy nor commit may hijack bg_id
     eng.update_proxy_content_aware_scale(70.0, 100.0, 100.0, false).unwrap();
     let proxy_bg_adj = {
         let g = eng.core.lock();
         let pdoc = g.proxy_preview.as_ref().unwrap().session.active().unwrap().doc();
         read_rgba(pdoc, bg_id)
     };
-    assert_ne!(proxy_bg_adj, orig_bg, "v4.3.15: CAS proxy must target underlying raster layer when an adjustment layer is active");
-    eng.apply_content_aware_scale(70.0, 100.0, 100.0, false).unwrap();
-    let commit_bg_adj = {
-        let g = eng.core.lock();
-        read_rgba(g.session.active().unwrap().doc(), bg_id)
-    };
-    assert_ne!(commit_bg_adj, orig_bg, "v4.3.15: CAS commit must target underlying raster layer when an adjustment layer is active");
-    eng.undo().unwrap();
+    assert_eq!(proxy_bg_adj, orig_bg, "CAS proxy must not hijack bg_id when an adjustment layer is active");
+    assert!(
+        eng.apply_content_aware_scale(70.0, 100.0, 100.0, false).is_err(),
+        "CAS commit must reject non-raster adjustment layer instead of hijacking bg_id"
+    );
 
     // 2) With active_layer == None, find_primary_photo_raster_layer resolves bg_id in BOTH proxy and commit
     {

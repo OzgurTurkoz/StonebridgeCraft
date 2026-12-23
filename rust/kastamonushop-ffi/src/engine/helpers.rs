@@ -419,13 +419,14 @@ pub(super) fn resolve_explicit_target_layer(doc: &Document, active: Option<Layer
     }
 }
 
-fn find_editable_below_in_list(layers: &[Layer], aid: LayerId) -> Option<Option<LayerId>> {
+fn find_editable_below_in_list(layers: &[Layer], aid: LayerId, bg_id: Option<LayerId>) -> Option<Option<LayerId>> {
     for (idx, l) in layers.iter().enumerate() {
         if l.id == aid {
             for cand in layers[..idx].iter().rev() {
+                let is_bg = bg_id == Some(cand.id);
                 if cand.visible
                     && !cand.locks.all
-                    && !cand.locks.pixels
+                    && (is_bg || !cand.locks.pixels)
                     && !matches!(cand.content, LayerContent::Adjustment(_) | LayerContent::Group(_))
                 {
                     return Some(Some(cand.id));
@@ -434,7 +435,7 @@ fn find_editable_below_in_list(layers: &[Layer], aid: LayerId) -> Option<Option<
             return Some(None);
         }
         if let LayerContent::Group(grp) = &l.content {
-            if let Some(res) = find_editable_below_in_list(&grp.children, aid) {
+            if let Some(res) = find_editable_below_in_list(&grp.children, aid, bg_id) {
                 return Some(res);
             }
         }
@@ -449,14 +450,17 @@ pub(super) fn resolve_editable_pixel_layer_with_adj_fallback(
     if let Some(aid) = active {
         if let Some(l) = doc.layer(aid) {
             if matches!(l.content, LayerContent::Adjustment(_)) {
-                if let Some(Some(below_id)) = find_editable_below_in_list(&doc.layers, aid) {
-                    if is_layer_effectively_editable(&doc.layers, below_id) == Some(true) {
+                let bg_id = doc.background().map(|b| b.id);
+                if let Some(Some(below_id)) = find_editable_below_in_list(&doc.layers, aid, bg_id) {
+                    let is_bg = bg_id == Some(below_id);
+                    if is_bg || is_layer_effectively_editable(&doc.layers, below_id) == Some(true) {
                         return Ok(below_id);
                     }
                 }
                 return collect_visible_content_layers(doc)
                     .last()
                     .copied()
+                    .or_else(|| find_primary_photo_raster_layer(doc, None).map(|(id, _)| id))
                     .ok_or_else(|| EngineError::CommandFailed {
                         detail: "Ayar katmanının altında düzenlenebilir görsel katmanı bulunamadı".into(),
                     });
