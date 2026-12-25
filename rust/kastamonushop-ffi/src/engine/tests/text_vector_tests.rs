@@ -1890,7 +1890,7 @@ fn test_v4316_inspect_text_layer_resolves_from_background_shape_layer() {
     eng.apply_text_pro_extras("#FFFFFF".into(), extras)
         .expect("apply bg extras");
 
-    let layers = eng.get_layers();
+    let layers = eng.get_layers().expect("layers");
     let bg_layer = layers
         .iter()
         .find(|l| l.name.starts_with("Metin Arka Planı #"))

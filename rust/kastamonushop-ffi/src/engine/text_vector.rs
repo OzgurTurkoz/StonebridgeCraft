@@ -786,7 +786,7 @@ impl KastamonuEngine {
                 photocraft_doc::text::TextDirection::Auto => "auto",
             }.to_string();
         }
-        extras.runs_json = serialize_text_char_runs_json(&t.text, char_runs, size_pt);
+        extras.runs_json = serialize_text_char_runs_json(&t.text, &char_runs, size_pt);
         if let photocraft_doc::text::TextShape::Box { width, .. } = t.shape {
             if width > 1.0 {
                 extras.box_width_norm = (width / doc_w).clamp(0.0, 1.0);
