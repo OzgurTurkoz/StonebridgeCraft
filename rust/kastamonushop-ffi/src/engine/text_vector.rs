@@ -5,7 +5,7 @@ use photocraft_geom::Rect;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerBounds, LayerThumbnail, TextLayerStyle, TextProExtras};
-use super::helpers::{collapse_history_since, exact_layer_bounds_locked, history_past_len, render_layer_thumbnail_from_region, rollback_history_to, safe_clamp_f32, safe_clamp_f64, safe_div_f32, safe_f32, safe_f64};
+use super::helpers::{collapse_history_since, exact_layer_bounds_locked, history_past_len, render_layer_thumbnail_from_region, rollback_history_to, safe_clamp_f32, safe_clamp_f64, safe_div_f32, safe_f32, safe_f64, serialize_text_char_runs_json};
 use super::proxy::{ensure_proxy_preview_locked, execute_filter_cmd_with_target};
 
 pub(super) fn active_vector_target_is_shape_layer(session: &Session) -> bool {
@@ -198,103 +198,6 @@ pub(super) fn apply_text_paragraph_and_runs_locked(
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
     }
 
-    // 3. Per-range Rich Text Runs via upstream type.edit {"runs": [...]}
-    let trimmed_runs = extras.runs_json.trim();
-    if trimmed_runs.starts_with('[') && trimmed_runs.len() > 2 {
-        if let Ok(Value::Array(raw_runs)) = serde_json::from_str::<Value>(trimmed_runs) {
-            let char_len = session
-                .active()
-                .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
-                .and_then(|l| match &l.content {
-                    LayerContent::Text(t) => Some(t.text.chars().count()),
-                    _ => None,
-                })
-                .unwrap_or(0);
-            if char_len > 0 {
-                let mut out_runs: Vec<Value> = Vec::new();
-                for r in raw_runs {
-                    let Some(obj) = r.as_object() else { continue };
-                    let s_idx = obj.get("start").and_then(Value::as_u64).unwrap_or(0) as usize;
-                    let e_idx = obj.get("end").and_then(Value::as_u64).unwrap_or(0) as usize;
-                    let s_clamped = s_idx.min(char_len);
-                    let e_clamped = e_idx.min(char_len);
-                    if e_clamped <= s_clamped {
-                        continue;
-                    }
-                    let mut entry = serde_json::Map::new();
-                    entry.insert("start".into(), json!(s_clamped as u64));
-                    entry.insert("end".into(), json!(e_clamped as u64));
-                    if let Some(c) = obj.get("color").and_then(Value::as_str).filter(|c| !c.is_empty()) {
-                        entry.insert("color".into(), json!(c));
-                    }
-                    if let Some(sz) = obj.get("size").and_then(Value::as_f64) {
-                        entry.insert("size".into(), json!((sz * sc as f64).clamp(1.0, 1296.0)));
-                    } else if let Some(sz_sc) = obj.get("sizeScale").and_then(Value::as_f64) {
-                        let pt = (base_size_pt as f64 * sz_sc.clamp(0.4, 3.0)).clamp(1.0, 1296.0);
-                        entry.insert("size".into(), json!(pt));
-                    }
-                    if let Some(fnt) = obj.get("font").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                        entry.insert("font".into(), json!(fnt));
-                    }
-                    if let Some(w) = obj.get("weight").and_then(Value::as_u64) {
-                        entry.insert("weight".into(), json!(w.clamp(100, 900)));
-                        entry.insert("fauxBold".into(), json!(w >= 600));
-                    } else if let Some(b) = obj.get("bold").and_then(Value::as_bool) {
-                        entry.insert("weight".into(), json!(if b { 700 } else { 400 }));
-                        entry.insert("fauxBold".into(), json!(b));
-                    }
-                    if let Some(it) = obj.get("italic").and_then(Value::as_bool) {
-                        entry.insert("italic".into(), json!(it));
-                        entry.insert("fauxItalic".into(), json!(it));
-                    }
-                    if let Some(ul) = obj.get("underline").and_then(Value::as_bool) {
-                        entry.insert("underline".into(), json!(ul));
-                    }
-                    if let Some(st) = obj.get("strikethrough").and_then(Value::as_bool) {
-                        entry.insert("strikethrough".into(), json!(st));
-                    }
-                    if let Some(trk) = obj.get("tracking").and_then(Value::as_f64).filter(|v| v.is_finite()) {
-                        entry.insert("tracking".into(), json!(trk.clamp(-200.0, 500.0)));
-                    }
-                    if let Some(krn) = obj.get("kerning").and_then(Value::as_f64).filter(|v| v.is_finite()) {
-                        entry.insert("kerning".into(), json!(krn.clamp(-500.0, 500.0)));
-                    } else if let Some(kstr) = obj.get("kerning").and_then(Value::as_str).filter(|s| matches!(*s, "metrics" | "optical" | "off")) {
-                        entry.insert("kerning".into(), json!(kstr));
-                    }
-                    if let Some(bs) = obj.get("baselineShift").and_then(Value::as_f64).filter(|v| v.is_finite()) {
-                        entry.insert("baselineShift".into(), json!(bs.clamp(-100.0, 100.0)));
-                    }
-                    if let Some(hs) = obj.get("horizontalScale").and_then(Value::as_f64).filter(|v| v.is_finite()) {
-                        entry.insert("horizontalScale".into(), json!(hs.clamp(25.0, 300.0)));
-                    }
-                    if let Some(vs) = obj.get("verticalScale").and_then(Value::as_f64).filter(|v| v.is_finite()) {
-                        entry.insert("verticalScale".into(), json!(vs.clamp(25.0, 300.0)));
-                    }
-                    if let Some(caps) = obj.get("caps").and_then(Value::as_str).filter(|s| matches!(*s, "normal" | "allCaps" | "smallCaps")) {
-                        entry.insert("caps".into(), json!(caps));
-                    }
-                    if let Some(bl) = obj.get("baseline").and_then(Value::as_str).filter(|s| matches!(*s, "normal" | "superscript" | "subscript")) {
-                        entry.insert("baseline".into(), json!(bl));
-                    }
-                    if entry.len() > 2 {
-                        out_runs.push(Value::Object(entry));
-                    }
-                }
-                if !out_runs.is_empty() {
-                    session
-                        .execute(
-                            "type.edit",
-                            json!({
-                                "layer": layer_id,
-                                "runs": out_runs
-                            }),
-                        )
-                        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-                }
-            }
-        }
-    }
-
     // 4. Pro Character Typography (weight, fauxBold/Italic, baseline, kerning, Variable Font axes)
     let is_text_layer = session
         .active()
@@ -421,6 +324,103 @@ pub(super) fn apply_text_paragraph_and_runs_locked(
                 .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
     }
+    // 3. Per-range Rich Text Runs via upstream type.edit {"runs": [...]}
+    let trimmed_runs = extras.runs_json.trim();
+    if trimmed_runs.starts_with('[') && trimmed_runs.len() > 2 {
+        if let Ok(Value::Array(raw_runs)) = serde_json::from_str::<Value>(trimmed_runs) {
+            let char_len = session
+                .active()
+                .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
+                .and_then(|l| match &l.content {
+                    LayerContent::Text(t) => Some(t.text.chars().count()),
+                    _ => None,
+                })
+                .unwrap_or(0);
+            if char_len > 0 {
+                let mut out_runs: Vec<Value> = Vec::new();
+                for r in raw_runs {
+                    let Some(obj) = r.as_object() else { continue };
+                    let s_idx = obj.get("start").and_then(Value::as_u64).unwrap_or(0) as usize;
+                    let e_idx = obj.get("end").and_then(Value::as_u64).unwrap_or(0) as usize;
+                    let s_clamped = s_idx.min(char_len);
+                    let e_clamped = e_idx.min(char_len);
+                    if e_clamped <= s_clamped {
+                        continue;
+                    }
+                    let mut entry = serde_json::Map::new();
+                    entry.insert("start".into(), json!(s_clamped as u64));
+                    entry.insert("end".into(), json!(e_clamped as u64));
+                    if let Some(c) = obj.get("color").and_then(Value::as_str).filter(|c| !c.is_empty()) {
+                        entry.insert("color".into(), json!(c));
+                    }
+                    if let Some(sz) = obj.get("size").and_then(Value::as_f64) {
+                        entry.insert("size".into(), json!((sz * sc as f64).clamp(1.0, 1296.0)));
+                    } else if let Some(sz_sc) = obj.get("sizeScale").and_then(Value::as_f64) {
+                        let pt = (base_size_pt as f64 * sz_sc.clamp(0.4, 3.0)).clamp(1.0, 1296.0);
+                        entry.insert("size".into(), json!(pt));
+                    }
+                    if let Some(fnt) = obj.get("font").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                        entry.insert("font".into(), json!(fnt));
+                    }
+                    if let Some(w) = obj.get("weight").and_then(Value::as_u64) {
+                        entry.insert("weight".into(), json!(w.clamp(100, 900)));
+                        entry.insert("fauxBold".into(), json!(w >= 600));
+                    } else if let Some(b) = obj.get("bold").and_then(Value::as_bool) {
+                        entry.insert("weight".into(), json!(if b { 700 } else { 400 }));
+                        entry.insert("fauxBold".into(), json!(b));
+                    }
+                    if let Some(it) = obj.get("italic").and_then(Value::as_bool) {
+                        entry.insert("italic".into(), json!(it));
+                        entry.insert("fauxItalic".into(), json!(it));
+                    }
+                    if let Some(ul) = obj.get("underline").and_then(Value::as_bool) {
+                        entry.insert("underline".into(), json!(ul));
+                    }
+                    if let Some(st) = obj.get("strikethrough").and_then(Value::as_bool) {
+                        entry.insert("strikethrough".into(), json!(st));
+                    }
+                    if let Some(trk) = obj.get("tracking").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                        entry.insert("tracking".into(), json!(trk.clamp(-200.0, 500.0)));
+                    }
+                    if let Some(krn) = obj.get("kerning").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                        entry.insert("kerning".into(), json!(krn.clamp(-500.0, 500.0)));
+                    } else if let Some(kstr) = obj.get("kerning").and_then(Value::as_str).filter(|s| matches!(*s, "metrics" | "optical" | "off")) {
+                        entry.insert("kerning".into(), json!(kstr));
+                    }
+                    if let Some(bs) = obj.get("baselineShift").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                        entry.insert("baselineShift".into(), json!(bs.clamp(-100.0, 100.0)));
+                    }
+                    if let Some(hs) = obj.get("horizontalScale").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                        entry.insert("horizontalScale".into(), json!(hs.clamp(25.0, 300.0)));
+                    }
+                    if let Some(vs) = obj.get("verticalScale").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                        entry.insert("verticalScale".into(), json!(vs.clamp(25.0, 300.0)));
+                    }
+                    if let Some(caps) = obj.get("caps").and_then(Value::as_str).filter(|s| matches!(*s, "normal" | "allCaps" | "smallCaps")) {
+                        entry.insert("caps".into(), json!(caps));
+                    }
+                    if let Some(bl) = obj.get("baseline").and_then(Value::as_str).filter(|s| matches!(*s, "normal" | "superscript" | "subscript")) {
+                        entry.insert("baseline".into(), json!(bl));
+                    }
+                    if entry.len() > 2 {
+                        out_runs.push(Value::Object(entry));
+                    }
+                }
+                if !out_runs.is_empty() {
+                    session
+                        .execute(
+                            "type.edit",
+                            json!({
+                                "layer": layer_id,
+                                "runs": out_runs
+                            }),
+                        )
+                        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                }
+            }
+        }
+    }
+
     Ok(())
 }
 
@@ -551,9 +551,19 @@ impl KastamonuEngine {
     pub fn get_active_text_layer_style(&self) -> Option<TextLayerStyle> {
         let guard = self.core.lock();
         let ds = guard.session.active()?;
-        let active_id = ds.active_layer()?;
+        let mut active_id = ds.active_layer()?;
         let doc = ds.doc();
-        let layer = doc.layer(active_id)?;
+        let mut layer = doc.layer(active_id)?;
+        if matches!(&layer.content, LayerContent::Shape(_)) {
+            if let Some(id_str) = layer.name.strip_prefix("Metin Arka Planı #") {
+                if let Ok(parsed_id) = id_str.trim().parse::<u64>() {
+                    if let Some(text_layer) = doc.layer(LayerId(parsed_id)) {
+                        active_id = LayerId(parsed_id);
+                        layer = text_layer;
+                    }
+                }
+            }
+        }
         let LayerContent::Text(t) = &layer.content else {
             return None;
         };
@@ -571,7 +581,13 @@ impl KastamonuEngine {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "Montserrat".to_string());
         let size_pt = st.map(|s| s.size_pt).unwrap_or(48.0).max(0.5);
-        let size_px = (size_pt * dpi / 72.0).clamp(6.0, 600.0);
+        let tr_scale = (t.transform.m[0].hypot(t.transform.m[1]) as f32).max(0.01);
+        let scaled_size_px = if (tr_scale - 1.0).abs() > 0.02 {
+            (size_pt * dpi / 72.0) * tr_scale
+        } else {
+            size_pt * dpi / 72.0
+        };
+        let size_px = scaled_size_px.clamp(6.0, 600.0);
         let bold = st.map(|s| s.weight >= 600 || s.faux_bold).unwrap_or(false);
         let italic = st.map(|s| s.italic || s.faux_italic).unwrap_or(false);
         let underline = st.map(|s| s.underline).unwrap_or(false);
@@ -726,7 +742,37 @@ impl KastamonuEngine {
             extras.faux_bold = s.faux_bold;
             extras.faux_italic = s.faux_italic;
             extras.baseline_shift = s.baseline_shift_pt;
+            extras.kerning_mode = match s.kerning {
+                photocraft_doc::text::Kerning::Optical => "optical",
+                photocraft_doc::text::Kerning::Off => "off",
+                photocraft_doc::text::Kerning::Metrics => "metrics",
+            }.to_string();
+            extras.baseline_mode = match s.baseline {
+                photocraft_doc::text::FontBaseline::Superscript => "superscript",
+                photocraft_doc::text::FontBaseline::Subscript => "subscript",
+                photocraft_doc::text::FontBaseline::Normal => "normal",
+            }.to_string();
+            if !s.variations.is_empty() {
+                let mut vmap = serde_json::Map::new();
+                for v in &s.variations {
+                    if v.value.is_finite() {
+                        vmap.insert(v.axis.clone(), json!(v.value));
+                    }
+                }
+                if !vmap.is_empty() {
+                    extras.variations_json = Value::Object(vmap).to_string();
+                }
+            }
         }
+        extras.anti_alias = match t.antialias {
+            photocraft_doc::text::AntiAlias::None => "none",
+            photocraft_doc::text::AntiAlias::Sharp => "sharp",
+            photocraft_doc::text::AntiAlias::Crisp => "crisp",
+            photocraft_doc::text::AntiAlias::Strong => "strong",
+            photocraft_doc::text::AntiAlias::Windows => "windows",
+            photocraft_doc::text::AntiAlias::WindowsLcd => "windowsLcd",
+            photocraft_doc::text::AntiAlias::Smooth => "smooth",
+        }.to_string();
         if let Some(p) = para_runs.first() {
             extras.first_line_indent = p.style.first_line_indent_pt;
             extras.start_indent = p.style.start_indent_pt;
@@ -734,7 +780,13 @@ impl KastamonuEngine {
             extras.space_before = p.style.space_before_pt;
             extras.space_after = p.style.space_after_pt;
             extras.hyphenate = p.style.hyphenate;
+            extras.direction = match p.style.direction {
+                photocraft_doc::text::TextDirection::Ltr => "ltr",
+                photocraft_doc::text::TextDirection::Rtl => "rtl",
+                photocraft_doc::text::TextDirection::Auto => "auto",
+            }.to_string();
         }
+        extras.runs_json = serialize_text_char_runs_json(&t.text, char_runs, size_pt);
         if let photocraft_doc::text::TextShape::Box { width, .. } = t.shape {
             if width > 1.0 {
                 extras.box_width_norm = (width / doc_w).clamp(0.0, 1.0);
@@ -907,7 +959,8 @@ impl KastamonuEngine {
         let ws = warp_style.trim();
         let valid_warp = matches!(
             ws,
-            "arc" | "arch" | "flag" | "wave" | "bulge" | "fish" | "rise" | "twist" | "inflate" | "squeeze"
+            "arc" | "arcLower" | "arcUpper" | "arch" | "bulge" | "shellLower" | "shellUpper"
+                | "flag" | "wave" | "fish" | "rise" | "fisheye" | "inflate" | "squeeze" | "twist"
         );
         if let Some(lid) = target_layer_id {
             if valid_warp {
@@ -915,7 +968,9 @@ impl KastamonuEngine {
             } else if can_edit_existing.is_some() {
                 if let Err(e) = guard.session.execute("type.warpText", json!({ "layer": lid, "style": "none" })) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
             }
-            center_align_point_text_layer_if_needed(&mut guard.session, lid, x, y, align_str);
+            if can_edit_existing.is_none() {
+                center_align_point_text_layer_if_needed(&mut guard.session, lid, x, y, align_str);
+            }
         }
 
         collapse_history_since(

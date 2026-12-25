@@ -701,8 +701,45 @@ internal class StudioSessionState {
             textBold, textItalic, textUnderline, textStrike, textCaps,
             textHScale, textVScale, textTracking, textLineHeight, textVertical,
             textWarpStyle, textWarpBend, textWarpHDist, textWarpVDist,
-            textNormX, textNormY, extras
+            textNormX, textNormY, textStyleRuns, extras
         ).hashCode()
+    }
+
+    private fun parseTextStyleRunsJson(raw: String): List<TextRunOverride> {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("[") || trimmed.length < 3) return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(trimmed)
+            val out = ArrayList<TextRunOverride>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val start = obj.optInt("start", -1)
+                val end = obj.optInt("end", -1)
+                if (start < 0 || end <= start) continue
+                out.add(
+                    TextRunOverride(
+                        start = start,
+                        end = end,
+                        colorHex = obj.optString("color").takeIf { it.isNotBlank() },
+                        sizeScale = if (obj.has("sizeScale")) obj.optDouble("sizeScale", 1.0).toFloat().coerceIn(0.4f, 3.0f) else null,
+                        bold = if (obj.has("bold")) obj.optBoolean("bold") else null,
+                        italic = if (obj.has("italic")) obj.optBoolean("italic") else null,
+                        underline = if (obj.has("underline")) obj.optBoolean("underline") else null,
+                        strikethrough = if (obj.has("strikethrough")) obj.optBoolean("strikethrough") else null,
+                        fontFamily = obj.optString("font").takeIf { it.isNotBlank() },
+                        weight = if (obj.has("weight")) obj.optInt("weight").coerceIn(100, 900) else null,
+                        tracking = if (obj.has("tracking")) obj.optDouble("tracking", 0.0).toFloat().coerceIn(-200f, 500f) else null,
+                        kerning = if (obj.has("kerning")) obj.optDouble("kerning", 0.0).toFloat().coerceIn(-500f, 500f) else null,
+                        baselineShift = if (obj.has("baselineShift")) obj.optDouble("baselineShift", 0.0).toFloat().coerceIn(-100f, 100f) else null,
+                        horizontalScale = if (obj.has("horizontalScale")) obj.optDouble("horizontalScale", 100.0).toFloat().coerceIn(25f, 300f) else null,
+                        verticalScale = if (obj.has("verticalScale")) obj.optDouble("verticalScale", 100.0).toFloat().coerceIn(25f, 300f) else null,
+                        caps = obj.optString("caps").takeIf { it.isNotBlank() },
+                        baseline = obj.optString("baseline").takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
     }
 
     fun markTextStateCommitted() {
@@ -749,7 +786,13 @@ internal class StudioSessionState {
         textGlowSize = ex.glowSize.coerceAtLeast(0f)
         textGlowColor = ex.glowColor.ifBlank { "#38BDF8" }
         textGradientEnabled = ex.gradientEnabled
-        textGradientEndColor = ex.gradientEndColor.ifBlank { "#F59E0B" }
+        textGradientEndColor = if (ex.gradientEnabled && ex.gradientEndColor.isNotBlank()) {
+            ex.gradientEndColor
+        } else if (existing.colorHex.equals("#F59E0B", ignoreCase = true)) {
+            "#38BDF8"
+        } else {
+            "#F59E0B"
+        }
         textGradientAngle = ex.gradientAngle
         textBgEnabled = ex.bgEnabled
         textBgColor = ex.bgColor.ifBlank { "#111318" }
@@ -765,12 +808,24 @@ internal class StudioSessionState {
         textSpaceAfter = ex.spaceAfter
         textDirection = ex.direction.ifBlank { "auto" }
         textHyphenate = ex.hyphenate
-        textWeight = ex.weight.toInt().coerceIn(0, 900)
+        val inspectedWeight = ex.weight.toInt().coerceIn(0, 900)
+        textWeight = if ((inspectedWeight == 400 && !existing.bold) || (inspectedWeight == 700 && existing.bold)) 0 else inspectedWeight
         textFauxBold = ex.fauxBold
         textFauxItalic = ex.fauxItalic
         textBaselineMode = ex.baselineMode.ifBlank { "normal" }
         textKerningMode = ex.kerningMode.ifBlank { "metrics" }
         textAntiAlias = ex.antiAlias.ifBlank { "smooth" }
+
+        textStyleRuns = parseTextStyleRunsJson(ex.runsJson)
+        val rawVars = ex.variationsJson.trim()
+        if (rawVars.startsWith("{") && rawVars.length > 2) {
+            runCatching {
+                val obj = org.json.JSONObject(rawVars)
+                if (obj.has("wght")) textVarWght = obj.optDouble("wght", 0.0).toFloat().coerceIn(0f, 900f)
+                if (obj.has("wdth")) textVarWdth = obj.optDouble("wdth", 0.0).toFloat().coerceIn(0f, 200f)
+                if (obj.has("slnt")) textVarSlnt = obj.optDouble("slnt", 0.0).toFloat().coerceIn(-20f, 20f)
+            }
+        }
 
         markTextStateCommitted()
     }

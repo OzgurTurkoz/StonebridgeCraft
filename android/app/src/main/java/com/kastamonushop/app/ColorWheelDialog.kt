@@ -57,14 +57,14 @@ private val DEFAULT_FAVORITE_COLORS = listOf(
     "#EB2F96", "#F1E78D", "#FFFFFF", "#000000"
 )
 
-private fun loadFavoriteColors(context: Context): List<String> {
+internal fun loadFavoriteColors(context: Context): List<String> {
     val prefs = context.getSharedPreferences(COLOR_FAVS_PREFS, Context.MODE_PRIVATE)
     val raw = prefs.getString(COLOR_FAVS_KEY, null) ?: return DEFAULT_FAVORITE_COLORS
     val list = raw.split(",").map { it.trim().uppercase() }.filter { it.matches(Regex("^#[0-9A-F]{6}$")) }
     return if (list.isEmpty()) DEFAULT_FAVORITE_COLORS else list.distinct()
 }
 
-private fun saveFavoriteColors(context: Context, list: List<String>) {
+internal fun saveFavoriteColors(context: Context, list: List<String>) {
     val prefs = context.getSharedPreferences(COLOR_FAVS_PREFS, Context.MODE_PRIVATE)
     prefs.edit().putString(COLOR_FAVS_KEY, list.distinct().joinToString(",")).apply()
 }

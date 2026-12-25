@@ -115,6 +115,10 @@ class VulkanCanvasView(
     private var lastDirectTapX = 0f
     private var lastDirectTapY = 0f
     private var retouchActive = false
+    private var pendingRetouchSample: StrokeSample? = null
+    private var pendingRetouchDownMs = 0L
+    private var pendingRetouchDownX = 0f
+    private var pendingRetouchDownY = 0f
     private var rulerActive = false
     private var eyedropperActive = false
     private var colorSamplerActive = false
@@ -128,6 +132,8 @@ class VulkanCanvasView(
 
     private val retouchBuffer = ArrayList<StrokeSample>(64)
 
+    private var activePointerIdA: Int = MotionEvent.INVALID_POINTER_ID
+    private var activePointerIdB: Int = MotionEvent.INVALID_POINTER_ID
     private var prevMidX = 0f
     private var prevMidY = 0f
     private var prevDist = 1f
@@ -311,8 +317,12 @@ class VulkanCanvasView(
         val fit = min(vw / docW.coerceAtLeast(1), vh / docH.coerceAtLeast(1))
         val minZ = (fit * 0.45f).coerceIn(0.08f, 0.85f)
         zoom = zoom.coerceIn(minZ, 24f)
-        val halfW = (docW * zoom) * 0.5f + vw * 0.35f
-        val halfH = (docH * zoom) * 0.5f + vh * 0.35f
+        val c = abs(cos(rotationRad))
+        val s = abs(sin(rotationRad))
+        val rotDocW = docW * c + docH * s
+        val rotDocH = docW * s + docH * c
+        val halfW = (rotDocW * zoom) * 0.5f + vw * 0.35f
+        val halfH = (rotDocH * zoom) * 0.5f + vh * 0.35f
         panX = panX.coerceIn(-halfW, halfW)
         panY = panY.coerceIn(-halfH, halfH)
     }
@@ -455,14 +465,6 @@ class VulkanCanvasView(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.pointerCount >= 2) {
             onLoupePointer(0f, 0f, 0f, 0f, false)
-            val x0 = event.getX(0)
-            val y0 = event.getY(0)
-            val x1 = event.getX(1)
-            val y1 = event.getY(1)
-            val midX = (x0 + x1) * 0.5f
-            val midY = (y0 + y1) * 0.5f
-            val dist = hypot((x1 - x0).toDouble(), (y1 - y0).toDouble()).toFloat().coerceAtLeast(1f)
-            val angle = atan2((y1 - y0).toDouble(), (x1 - x0).toDouble()).toFloat()
 
             when (event.actionMasked) {
                 MotionEvent.ACTION_POINTER_DOWN -> {
@@ -476,17 +478,18 @@ class VulkanCanvasView(
                     isMultiTouch = true
                     singlePanActive = false
                     if (colorSamplerActive) {
-                    colorSamplerActive = false
-                    onColorSamplerUp()
-                }
-                eyedropperActive = false
+                        colorSamplerActive = false
+                        onColorSamplerUp()
+                    }
+                    eyedropperActive = false
                     mirrorDragActive = false
                     textDragActive = false
                     if (selectDragActive) {
                         selectDragActive = false
                         onSelectRectPreview(null)
                     }
-                if (retouchActive) {
+                    pendingRetouchSample = null
+                    if (retouchActive) {
                         retouchActive = false
                         retouchBuffer.clear()
                         onRetouchPreview(null)
@@ -505,23 +508,58 @@ class VulkanCanvasView(
                         strokeActive = false
                         onStrokeCancel()
                     }
-                    prevMidX = midX
-                    prevMidY = midY
-                    prevDist = dist
-                    prevAngle = angle
+                    if (activePointerIdA == MotionEvent.INVALID_POINTER_ID ||
+                        activePointerIdB == MotionEvent.INVALID_POINTER_ID ||
+                        event.findPointerIndex(activePointerIdA) < 0 ||
+                        event.findPointerIndex(activePointerIdB) < 0
+                    ) {
+                        activePointerIdA = event.getPointerId(0)
+                        activePointerIdB = event.getPointerId(1)
+                    }
+                    val idxA = event.findPointerIndex(activePointerIdA).takeIf { it >= 0 } ?: 0
+                    val idxB = event.findPointerIndex(activePointerIdB).takeIf { it >= 0 } ?: 1
+                    val ax = event.getX(idxA); val ay = event.getY(idxA)
+                    val bx = event.getX(idxB); val by = event.getY(idxB)
+                    prevMidX = (ax + bx) * 0.5f
+                    prevMidY = (ay + by) * 0.5f
+                    prevDist = hypot((bx - ax).toDouble(), (by - ay).toDouble()).toFloat().coerceAtLeast(1f)
+                    prevAngle = atan2((by - ay).toDouble(), (bx - ax).toDouble()).toFloat()
                     rotAccumRad = 0f
                     rotUnlocked = false
                     rawRotationRad = rotationRad
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (isMultiTouch) {
+                        val idxA = event.findPointerIndex(activePointerIdA)
+                        val idxB = event.findPointerIndex(activePointerIdB)
+                        if (idxA < 0 || idxB < 0) {
+                            activePointerIdA = event.getPointerId(0)
+                            activePointerIdB = event.getPointerId(1)
+                            val ax = event.getX(0); val ay = event.getY(0)
+                            val bx = event.getX(1); val by = event.getY(1)
+                            prevMidX = (ax + bx) * 0.5f
+                            prevMidY = (ay + by) * 0.5f
+                            prevDist = hypot((bx - ax).toDouble(), (by - ay).toDouble()).toFloat().coerceAtLeast(1f)
+                            prevAngle = atan2((by - ay).toDouble(), (bx - ax).toDouble()).toFloat()
+                            return true
+                        }
+                        val x0 = event.getX(idxA)
+                        val y0 = event.getY(idxA)
+                        val x1 = event.getX(idxB)
+                        val y1 = event.getY(idxB)
+                        val midX = (x0 + x1) * 0.5f
+                        val midY = (y0 + y1) * 0.5f
+                        val dist = hypot((x1 - x0).toDouble(), (y1 - y0).toDouble()).toFloat().coerceAtLeast(1f)
+                        val angle = atan2((y1 - y0).toDouble(), (x1 - x0).toDouble()).toFloat()
+
                         val dMidX = midX - prevMidX
                         val dMidY = midY - prevMidY
                         val dDist = dist - prevDist
                         multiTouchTotalMovePx += hypot(dMidX.toDouble(), dMidY.toDouble()).toFloat() + abs(dDist)
-                        // Small deadzone on pinch scale so pure 2-finger panning never jitters zoom
+                        // Distance-proportional deadzone on pinch scale so pure 2-finger panning never jitters zoom
                         val camLocked = isCameraLocked()
-                        val rawScale = if (!camLocked && prevDist > 12f && abs(dDist) > 1.2f) (dist / prevDist).coerceIn(0.82f, 1.22f) else 1f
+                        val scaleDeadzone = max(2.5f, prevDist * 0.012f)
+                        val rawScale = if (!camLocked && prevDist > 16f && abs(dDist) > scaleDeadzone) (dist / prevDist).coerceIn(0.84f, 1.20f) else 1f
                         val oldZoom = zoom.coerceAtLeast(0.05f)
                         val cx = width * 0.5f
                         val cy = height * 0.5f
@@ -530,10 +568,12 @@ class VulkanCanvasView(
                         val minZ = (fit * 0.45f).coerceIn(0.08f, 0.85f)
                         val newZoom = (oldZoom * rawScale).coerceIn(minZ, 24f)
                         val ratio = newZoom / oldZoom
-                        // Wrap-safe angle delta + 12° intentional rotation deadzone + 0°/90°/180°/270° magnetic snap
+                        // Wrap-safe angle delta + 14° intentional rotation deadzone (paused during active pinch-zoom)
                         val stepAngle = wrapAngleRad(angle - prevAngle).coerceIn(-0.45f, 0.45f)
-                        rotAccumRad += stepAngle
-                        val unlockThresh = Math.toRadians(12.0).toFloat()
+                        if (abs(dDist) <= 6f) {
+                            rotAccumRad += stepAngle
+                        }
+                        val unlockThresh = Math.toRadians(14.0).toFloat()
                         if (!camLocked && !rotUnlocked && abs(rotAccumRad) > unlockThresh) {
                             rotUnlocked = true
                             rawRotationRad = rotationRad
@@ -568,21 +608,31 @@ class VulkanCanvasView(
                     }
                 }
                 MotionEvent.ACTION_POINTER_UP -> {
-                    // Re-anchor remaining pointers cleanly so lifting 1 of 3 fingers never jumps the canvas
                     val upIdx = event.actionIndex
-                    var pA = -1
-                    var pB = -1
-                    for (idx in 0 until event.pointerCount) {
-                        if (idx == upIdx) continue
-                        if (pA == -1) pA = idx else if (pB == -1) { pB = idx; break }
-                    }
-                    if (pA != -1 && pB != -1) {
-                        val ax = event.getX(pA); val ay = event.getY(pA)
-                        val bx = event.getX(pB); val by = event.getY(pB)
-                        prevMidX = (ax + bx) * 0.5f
-                        prevMidY = (ay + by) * 0.5f
-                        prevDist = hypot((bx - ax).toDouble(), (by - ay).toDouble()).toFloat().coerceAtLeast(1f)
-                        prevAngle = atan2((by - ay).toDouble(), (bx - ax).toDouble()).toFloat()
+                    val upId = event.getPointerId(upIdx)
+                    val remaining = event.pointerCount - 1
+                    if (upId == activePointerIdA || upId == activePointerIdB) {
+                        if (remaining >= 2) {
+                            var pA = -1
+                            var pB = -1
+                            for (idx in 0 until event.pointerCount) {
+                                if (idx == upIdx) continue
+                                if (pA == -1) pA = idx else if (pB == -1) { pB = idx; break }
+                            }
+                            if (pA != -1 && pB != -1) {
+                                activePointerIdA = event.getPointerId(pA)
+                                activePointerIdB = event.getPointerId(pB)
+                                val ax = event.getX(pA); val ay = event.getY(pA)
+                                val bx = event.getX(pB); val by = event.getY(pB)
+                                prevMidX = (ax + bx) * 0.5f
+                                prevMidY = (ay + by) * 0.5f
+                                prevDist = hypot((bx - ax).toDouble(), (by - ay).toDouble()).toFloat().coerceAtLeast(1f)
+                                prevAngle = atan2((by - ay).toDouble(), (bx - ax).toDouble()).toFloat()
+                            }
+                        } else {
+                            activePointerIdA = MotionEvent.INVALID_POINTER_ID
+                            activePointerIdB = MotionEvent.INVALID_POINTER_ID
+                        }
                     }
                 }
             }
@@ -603,6 +653,8 @@ class VulkanCanvasView(
                 }
                 isMultiTouch = false
                 rotUnlocked = false
+                activePointerIdA = MotionEvent.INVALID_POINTER_ID
+                activePointerIdB = MotionEvent.INVALID_POINTER_ID
                 rotAccumRad = 0f
                 multiTouchMaxPointers = 0
                 multiTouchTotalMovePx = 0f
@@ -664,14 +716,13 @@ class VulkanCanvasView(
                     val (dx, dy) = screenToDoc(event.x, event.y)
                     onLoupePointer(event.x, event.y, dx, dy, true)
                 } else if (isRetouchActive()) {
-                    retouchActive = true
-                    retouchBuffer.clear()
                     val sample = makeSample(event.x, event.y, event.pressure, 0f, 0f)
+                    pendingRetouchSample = sample
+                    pendingRetouchDownMs = System.currentTimeMillis()
+                    pendingRetouchDownX = event.x
+                    pendingRetouchDownY = event.y
                     lastSampleDocX = sample.x
                     lastSampleDocY = sample.y
-                    retouchBuffer.add(sample)
-                    onRetouchPreview(event.x to event.y)
-                    onLoupePointer(event.x, event.y, sample.x, sample.y, true)
                 } else if (isDrawingActive()) {
                     val sample = makeSample(
                         event.x,
@@ -735,6 +786,24 @@ class VulkanCanvasView(
                     val (dx, dy) = screenToDoc(event.x, event.y)
                     onEyedropperSample(dx, dy)
                     onLoupePointer(event.x, event.y, dx, dy, true)
+                    return true
+                }
+                val pendingRetouch = pendingRetouchSample
+                if (pendingRetouch != null) {
+                    val dt = System.currentTimeMillis() - pendingRetouchDownMs
+                    val dist = hypot((event.x - pendingRetouchDownX).toDouble(), (event.y - pendingRetouchDownY).toDouble()).toFloat()
+                    if (dt >= 35L || dist >= 6f) {
+                        pendingRetouchSample = null
+                        retouchActive = true
+                        retouchBuffer.clear()
+                        retouchBuffer.add(pendingRetouch)
+                        val sample = makeSample(event.x, event.y, event.pressure, 0f, 0f)
+                        if (acceptSampleIfMoved(sample)) {
+                            retouchBuffer.add(sample)
+                        }
+                        onRetouchPreview(event.x to event.y)
+                        onLoupePointer(event.x, event.y, sample.x, sample.y, true)
+                    }
                     return true
                 }
                 if (retouchActive) {
@@ -865,6 +934,11 @@ class VulkanCanvasView(
                     onColorSamplerUp()
                 }
                 eyedropperActive = false
+                val pendingRetouchUp = pendingRetouchSample
+                if (pendingRetouchUp != null) {
+                    pendingRetouchSample = null
+                    onRetouchCommit(listOf(pendingRetouchUp))
+                }
                 if (retouchActive) {
                     retouchActive = false
                     onRetouchPreview(null)
@@ -873,6 +947,8 @@ class VulkanCanvasView(
                     }
                     retouchBuffer.clear()
                 }
+                activePointerIdA = MotionEvent.INVALID_POINTER_ID
+                activePointerIdB = MotionEvent.INVALID_POINTER_ID
                 if (rulerActive) {
                     rulerActive = false
                     onRulerPreview(null)
@@ -930,6 +1006,7 @@ class VulkanCanvasView(
                     onColorSamplerUp()
                 }
                 eyedropperActive = false
+                pendingRetouchSample = null
                 if (retouchActive) {
                     retouchActive = false
                     retouchBuffer.clear()
@@ -940,6 +1017,8 @@ class VulkanCanvasView(
                     onRulerPreview(null)
                 }
                 pendingStrokeSample = null
+                activePointerIdA = MotionEvent.INVALID_POINTER_ID
+                activePointerIdB = MotionEvent.INVALID_POINTER_ID
                 directTouchPending = false
                 if (directDraggingLayer) {
                     directDraggingLayer = false

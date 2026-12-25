@@ -758,3 +758,117 @@ pub(super) fn resample_gray8_selection_surface(
     surf.write_region(target_bbox, &dbuf);
     Some(surf)
 }
+
+pub(super) fn serialize_text_char_runs_json(
+    text: &str,
+    runs: &[photocraft_doc::text::TextRun],
+    base_size_pt: f32,
+) -> String {
+    if runs.len() <= 1 || text.is_empty() {
+        return String::new();
+    }
+    let Some(base) = runs.first().map(|r| &r.style) else {
+        return String::new();
+    };
+    let color_hex = |c: &photocraft_doc::Color| -> String {
+        let r = (c.c[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+        let g = (c.c[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+        let b = (c.c[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+        format!("#{r:02X}{g:02X}{b:02X}")
+    };
+    let norm_scale = |v: f32| -> f32 { if v <= 5.0 { v * 100.0 } else { v } };
+    let base_pt = base_size_pt.max(0.5);
+    let base_hs = norm_scale(base.horizontal_scale);
+    let base_vs = norm_scale(base.vertical_scale);
+    let base_bold = base.weight >= 600 || base.faux_bold;
+    let base_italic = base.italic || base.faux_italic;
+
+    let mut out: Vec<Value> = Vec::with_capacity(runs.len());
+    let mut byte_pos: usize = 0;
+    let mut cp_pos: usize = 0;
+
+    for run in runs {
+        let b0 = byte_pos.min(text.len());
+        let b1 = (byte_pos.saturating_add(run.len)).min(text.len());
+        let slice = text.get(b0..b1).unwrap_or("");
+        let cp_len = slice.chars().count();
+        let start_cp = cp_pos;
+        let end_cp = cp_pos + cp_len;
+        byte_pos = b1;
+        cp_pos = end_cp;
+        if end_cp <= start_cp {
+            continue;
+        }
+        let s = &run.style;
+        let mut obj = serde_json::Map::new();
+        obj.insert("start".into(), json!(start_cp));
+        obj.insert("end".into(), json!(end_cp));
+        obj.insert("color".into(), json!(color_hex(&s.color)));
+
+        let sz_scale = (s.size_pt.max(0.5) / base_pt).clamp(0.4, 3.0);
+        if (sz_scale - 1.0).abs() > 0.02 {
+            obj.insert("sizeScale".into(), json!((sz_scale * 1000.0).round() / 1000.0));
+        }
+        if !s.font_family.is_empty() && s.font_family != base.font_family {
+            obj.insert("font".into(), json!(s.font_family));
+        }
+        let r_bold = s.weight >= 600 || s.faux_bold;
+        if r_bold != base_bold {
+            obj.insert("bold".into(), json!(r_bold));
+        }
+        if s.weight != base.weight {
+            obj.insert("weight".into(), json!(s.weight));
+        }
+        let r_italic = s.italic || s.faux_italic;
+        if r_italic != base_italic {
+            obj.insert("italic".into(), json!(r_italic));
+        }
+        if s.underline != base.underline {
+            obj.insert("underline".into(), json!(s.underline));
+        }
+        if s.strikethrough != base.strikethrough {
+            obj.insert("strikethrough".into(), json!(s.strikethrough));
+        }
+        if (s.tracking - base.tracking).abs() > 0.05 {
+            obj.insert("tracking".into(), json!(s.tracking));
+        }
+        if (s.kern - base.kern).abs() > 0.05 {
+            obj.insert("kerning".into(), json!(s.kern));
+        }
+        if (s.baseline_shift_pt - base.baseline_shift_pt).abs() > 0.05 {
+            obj.insert("baselineShift".into(), json!(s.baseline_shift_pt));
+        }
+        let hs = norm_scale(s.horizontal_scale);
+        if (hs - base_hs).abs() > 0.5 {
+            obj.insert("horizontalScale".into(), json!(hs));
+        }
+        let vs = norm_scale(s.vertical_scale);
+        if (vs - base_vs).abs() > 0.5 {
+            obj.insert("verticalScale".into(), json!(vs));
+        }
+        if s.caps != base.caps {
+            let caps_str = match s.caps {
+                photocraft_doc::text::Caps::AllCaps => "allCaps",
+                photocraft_doc::text::Caps::SmallCaps => "smallCaps",
+                photocraft_doc::text::Caps::Normal => "normal",
+            };
+            obj.insert("caps".into(), json!(caps_str));
+        }
+        if s.baseline != base.baseline {
+            let bl_str = match s.baseline {
+                photocraft_doc::text::FontBaseline::Superscript => "superscript",
+                photocraft_doc::text::FontBaseline::Subscript => "subscript",
+                photocraft_doc::text::FontBaseline::Normal => "normal",
+            };
+            obj.insert("baseline".into(), json!(bl_str));
+        }
+        if obj.len() > 2 {
+            out.push(Value::Object(obj));
+        }
+    }
+    if out.is_empty() {
+        String::new()
+    } else {
+        Value::Array(out).to_string()
+    }
+}

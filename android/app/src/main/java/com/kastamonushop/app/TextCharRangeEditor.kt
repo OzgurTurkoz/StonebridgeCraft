@@ -57,9 +57,7 @@ import java.util.TreeSet
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val CHAR_RANGE_QUICK_COLORS = listOf(
-    "#FACC15", "#FB7185", "#38BDF8", "#34D399", "#C084FC", "#FFFFFF", "#111827"
-)
+
 
 private fun buildCodePointToUtf16Table(text: String): IntArray {
     if (text.isEmpty()) return IntArray(1) { 0 }
@@ -761,41 +759,16 @@ private fun CharRangeStyleControls(
         }
     }
 
-    FadedHorizontalRow(spacedBy = 4.dp) {
-        Text(
-            text = previewSnippet,
-            color = StudioV2Colors.Amber,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        RainbowColorWheelTrigger(
-            currentHex = currentRunColorHex,
-            sizeDp = 28.dp,
-            onPickHex = { hex -> onTransformRun { it.copy(colorHex = hex) } }
-        )
-        CHAR_RANGE_QUICK_COLORS.forEach { hex ->
-            val isCol = activeRun.colorHex.equals(hex, ignoreCase = true)
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable { onTransformRun { it.copy(colorHex = hex) } },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(parseSafeColorHex(hex, Color.White))
-                        .border(
-                            width = if (isCol) 2.5.dp else 1.dp,
-                            color = if (isCol) StudioV2Colors.Amber else Color(0x66FFFFFF),
-                            shape = CircleShape
-                        )
-                )
-            }
-        }
-    }
+    Text(
+        text = previewSnippet,
+        color = StudioV2Colors.Amber,
+        fontSize = 10.5.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+    ProTextColorPaletteRow(
+        selectedHex = currentRunColorHex,
+        onSelect = { hex -> onTransformRun { it.copy(colorHex = hex) } }
+    )
 
     CharRangeFormatPillsRow(activeRun = activeRun, onTransformRun = onTransformRun)
 

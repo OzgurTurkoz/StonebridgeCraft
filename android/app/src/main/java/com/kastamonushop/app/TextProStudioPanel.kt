@@ -1,6 +1,5 @@
 package com.kastamonushop.app
 
-import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,10 +48,7 @@ import com.kastamonushop.app.viewmodel.listFavoriteFontsAsync
 import com.kastamonushop.app.viewmodel.pasteLoremIpsumPro
 import kotlin.math.roundToInt
 
-private val TEXT_PRO_SWATCHES = listOf(
-    "#FFFFFF", "#111318", "#F59E0B", "#EF4444", "#38BDF8",
-    "#10B981", "#A855F7", "#F43F5E", "#FDE047", "#FB923C"
-)
+
 
 private val TEXT_PRO_BLENDS = listOf(
     "Normal" to "Normal",
@@ -507,7 +503,7 @@ internal fun TextProStudioPanel(
                                     activePreset = "Sade"
                                     s.textColorHex = "#FFFFFF"; s.textBold = false; s.textCaps = "normal"; s.textTracking = 0f
                                     s.textStrokeWidth = 0f; s.textShadowEnabled = false; s.textGlowSize = 0f
-                                    s.textGradientEnabled = false; s.textBgEnabled = false; s.textRotationDeg = 0f; s.textOpacity = 1f
+                                    s.textGradientEnabled = false; s.textBgEnabled = false; s.textOpacity = 1f
                                 }, label = { Text("Sade", fontSize = 10.5.sp) })
                                 TypographyTouchPill(selected = activePreset == "YouTube", onClick = {
                                     activePreset = "YouTube"
@@ -646,8 +642,8 @@ internal fun TextProStudioPanel(
                         // --- 1.0: TEMEL ---
                         0 -> {
                             FadedHorizontalRow {
-                                TypographyTouchPill(selected = s.textBold, onClick = { s.textBold = !s.textBold }, label = { Text("K", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp) })
-                                TypographyTouchPill(selected = s.textItalic, onClick = { s.textItalic = !s.textItalic }, label = { Text("İ", fontStyle = FontStyle.Italic, fontSize = 12.sp) })
+                                TypographyTouchPill(selected = s.textBold, onClick = { val next = !s.textBold; s.textBold = next; s.textWeight = 0; s.textFauxBold = next }, label = { Text("K", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp) })
+                                TypographyTouchPill(selected = s.textItalic, onClick = { val next = !s.textItalic; s.textItalic = next; s.textFauxItalic = next }, label = { Text("İ", fontStyle = FontStyle.Italic, fontSize = 12.sp) })
                                 TypographyTouchPill(selected = s.textUnderline, onClick = { s.textUnderline = !s.textUnderline }, label = { Text("A̲", fontSize = 12.sp) })
                                 TypographyTouchPill(selected = s.textStrike, onClick = { s.textStrike = !s.textStrike }, label = { Text("S̶", fontSize = 12.sp) })
                                 TypographyTouchPill(selected = s.textAlign == "left", onClick = { s.textAlign = "left" }, label = { Icon(Icons.Default.FormatAlignLeft, "Sol", modifier = Modifier.size(16.dp)) })
@@ -990,6 +986,13 @@ internal fun TextProStudioPanel(
                                 )
                             }
                             if (s.textGradientEnabled) {
+                                if (s.textStyleRuns.any { !it.colorHex.isNullOrBlank() }) {
+                                    Text(
+                                        text = "Not: Degrade açıkken harf bazlı renklerin üstünü kaplar",
+                                        fontSize = 10.sp,
+                                        color = StudioV2Colors.TextMuted
+                                    )
+                                }
                                 CompactSliderRow("Açı", "${s.textGradientAngle.roundToInt()}°", s.textGradientAngle, -180f..180f, 90f) { s.textGradientAngle = it }
                                 ColorSwatchRowV2(selectedHex = s.textGradientEndColor, onSelect = { s.textGradientEndColor = it })
                             }
@@ -1340,31 +1343,6 @@ internal fun RainbowColorWheelTrigger(
 
 @Composable
 private fun ColorSwatchRowV2(selectedHex: String, onSelect: (String) -> Unit) {
-    FadedHorizontalRow(spacedBy = 8.dp) {
-        RainbowColorWheelTrigger(currentHex = selectedHex, sizeDp = 28.dp, onPickHex = onSelect)
-        TEXT_PRO_SWATCHES.forEach { hex ->
-            val col = remember(hex) { runCatching { Color(AndroidColor.parseColor(hex)) }.getOrDefault(Color.White) }
-            val sel = selectedHex.equals(hex, ignoreCase = true)
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable { onSelect(hex) },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(col)
-                        .border(
-                            width = if (sel) 2.5.dp else 1.dp,
-                            color = if (sel) StudioV2Colors.Amber else Color(0x44FFFFFF),
-                            shape = CircleShape
-                        )
-                )
-            }
-        }
-    }
+    ProTextColorPaletteRow(selectedHex = selectedHex, onSelect = onSelect)
 }
 

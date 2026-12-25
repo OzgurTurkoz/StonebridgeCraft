@@ -2079,7 +2079,7 @@ fun EditorViewModel.openDocumentFromUri(resolver: ContentResolver, uri: Uri, asL
             var downscaledNote = false
             val (info, layers, proofMode) = if (!asLayer && !isComplexFormat) {
                 val userMaxEdge = _uiState.value.qualityProfile.maxCanvasEdge
-                val effectiveMaxEdge = userMaxEdge.coerceIn(1024, 4096)
+                val effectiveMaxEdge = userMaxEdge.coerceIn(1024, 8192)
                 val fastDecoded = decodeHardwareSafeRgba(resolver, uri, maxLongEdge = effectiveMaxEdge)
                 if (fastDecoded != null) {
                     val (w, h, payload) = fastDecoded

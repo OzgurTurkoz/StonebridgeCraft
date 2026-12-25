@@ -1798,3 +1798,204 @@ fn test_v420_text_char_range_extended_styles() {
     assert!(has_first, "first run must apply tracking=60, baselineShift=4, horizontalScale=1.2 (120%), caps=allCaps; runs={:?}", tl.runs);
     assert!(has_second, "second run must apply baseline=superscript and kern=-30; runs={:?}", tl.runs);
 }
+
+#[test]
+fn test_v4316_inspect_text_layer_preserves_char_runs_and_warp_arc_lower() {
+    let eng = test_engine();
+    eng.new_document("v4316_runs_warp".into(), 600, 400).expect("new_doc");
+    eng.add_or_edit_text_layer(
+        None,
+        "StonebridgeCraft".into(),
+        300.0,
+        200.0,
+        48.0,
+        "#FFFFFF".into(),
+        "center".into(),
+        "".into(),
+        false,
+        false,
+        false,
+        false,
+        "normal".into(),
+        100.0,
+        100.0,
+        0.0,
+        1.2,
+        false,
+        "arcLower".into(),
+        45.0,
+        0.0,
+        0.0,
+    )
+    .expect("create text");
+
+    let mut extras = TextProExtras::default();
+    extras.weight = 0;
+    extras.bg_enabled = true;
+    extras.bg_color = "#111318".into();
+    extras.runs_json = json!([
+        { "start": 0, "end": 5, "color": "#FF3B30" },
+        { "start": 5, "end": 11, "color": "#38BDF8" }
+    ])
+    .to_string();
+    eng.apply_text_pro_extras("#FFFFFF".into(), extras)
+        .expect("apply extras");
+
+    let inspected = eng.get_active_text_layer_style().expect("must inspect text style");
+    assert_eq!(inspected.warp_style, "arcLower", "arcLower warp must be preserved");
+    assert!(inspected.extras.bg_enabled, "bg_enabled must be preserved");
+    assert!(
+        inspected.extras.runs_json.contains("#FF3B30") && inspected.extras.runs_json.contains("#38BDF8"),
+        "char run colors must round-trip in runs_json, got: {}",
+        inspected.extras.runs_json
+    );
+}
+
+#[test]
+fn test_v4316_inspect_text_layer_resolves_from_background_shape_layer() {
+    let eng = test_engine();
+    eng.new_document("v4316_bg_resolve".into(), 600, 400).expect("new_doc");
+    eng.add_or_edit_text_layer(
+        None,
+        "ArkaPlanTest".into(),
+        300.0,
+        200.0,
+        42.0,
+        "#FFFFFF".into(),
+        "center".into(),
+        "".into(),
+        false,
+        false,
+        false,
+        false,
+        "normal".into(),
+        100.0,
+        100.0,
+        0.0,
+        1.2,
+        false,
+        "none".into(),
+        0.0,
+        0.0,
+        0.0,
+    )
+    .expect("create text");
+
+    let mut extras = TextProExtras::default();
+    extras.weight = 0;
+    extras.bg_enabled = true;
+    extras.bg_color = "#18181B".into();
+    extras.bg_radius = 20.0;
+    extras.bg_padding = 24.0;
+    eng.apply_text_pro_extras("#FFFFFF".into(), extras)
+        .expect("apply bg extras");
+
+    let layers = eng.get_layers();
+    let bg_layer = layers
+        .iter()
+        .find(|l| l.name.starts_with("Metin Arka Planı #"))
+        .expect("background shape layer must exist");
+    eng.select_layer(bg_layer.id).expect("select bg layer");
+
+    let inspected = eng
+        .get_active_text_layer_style()
+        .expect("must resolve text layer even when background shape is active");
+    assert_eq!(inspected.text, "ArkaPlanTest");
+    assert!(inspected.extras.bg_enabled, "bg_enabled must be true");
+    assert_eq!(inspected.extras.bg_color.to_uppercase(), "#18181B");
+}
+
+#[test]
+fn test_v4316_edit_text_bold_keeps_position_and_runs() {
+    let eng = test_engine();
+    eng.new_document("v4316_bold_pos_runs".into(), 600, 400).expect("new_doc");
+    eng.add_or_edit_text_layer(
+        None,
+        "Merhaba".into(),
+        300.0,
+        200.0,
+        48.0,
+        "#FFFFFF".into(),
+        "center".into(),
+        "".into(),
+        false,
+        false,
+        false,
+        false,
+        "normal".into(),
+        100.0,
+        100.0,
+        0.0,
+        1.2,
+        false,
+        "none".into(),
+        0.0,
+        0.0,
+        0.0,
+    )
+    .expect("create text");
+
+    let runs_json = json!([
+        { "start": 0, "end": 3, "color": "#F59E0B" },
+        { "start": 3, "end": 7, "color": "#2563EB" }
+    ])
+    .to_string();
+    let mut extras = TextProExtras::default();
+    extras.weight = 0;
+    extras.runs_json = runs_json.clone();
+    eng.apply_text_pro_extras("#FFFFFF".into(), extras)
+        .expect("apply initial runs");
+
+    let before = eng.get_active_text_layer_style().expect("before style");
+    let before_x = before.norm_x * 600.0;
+    let before_y = before.norm_y * 400.0;
+
+    eng.add_or_edit_text_layer(
+        Some(before.layer_id),
+        "Merhaba".into(),
+        before_x,
+        before_y,
+        48.0,
+        "#FFFFFF".into(),
+        "center".into(),
+        "".into(),
+        true,
+        false,
+        false,
+        false,
+        "normal".into(),
+        100.0,
+        100.0,
+        0.0,
+        1.2,
+        false,
+        "none".into(),
+        0.0,
+        0.0,
+        0.0,
+    )
+    .expect("edit text with bold=true");
+
+    let mut extras2 = TextProExtras::default();
+    extras2.weight = 0;
+    extras2.faux_bold = true;
+    extras2.runs_json = runs_json;
+    eng.apply_text_pro_extras("#FFFFFF".into(), extras2)
+        .expect("reapply runs after bold edit");
+
+    let after = eng.get_active_text_layer_style().expect("after style");
+    assert!(after.bold, "bold must remain true");
+    assert!(
+        (after.norm_x - before.norm_x).abs() < 0.01 && (after.norm_y - before.norm_y).abs() < 0.01,
+        "position must not jump on bold edit: before=({}, {}), after=({}, {})",
+        before.norm_x,
+        before.norm_y,
+        after.norm_x,
+        after.norm_y
+    );
+    assert!(
+        after.extras.runs_json.contains("#F59E0B") && after.extras.runs_json.contains("#2563EB"),
+        "char run colors must be preserved after bold edit, got: {}",
+        after.extras.runs_json
+    );
+}
