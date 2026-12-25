@@ -426,7 +426,7 @@ private fun StonebridgeHomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(projectDrafts, key = { it.id }) { item ->
+                    items(projectDrafts, key = { it.file.absolutePath }) { item ->
                         StudioProjectDraftCard(
                             item = item,
                             onClick = { onOpenProjectDraft(item) },
