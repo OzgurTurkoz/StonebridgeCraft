@@ -5,13 +5,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.remember
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(colorScheme = StudioDarkScheme) {
+            val fonts = rememberStudioFontFamilies()
+            val typography = remember(fonts) { buildStudioTypography(fonts) }
+            MaterialTheme(
+                colorScheme = StudioDarkScheme,
+                typography = typography
+            ) {
                 StonebridgeAppRoot()
             }
         }

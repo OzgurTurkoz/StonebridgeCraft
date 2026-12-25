@@ -37,22 +37,22 @@ import androidx.compose.ui.unit.sp
  * StonebridgeCraft Studio v2.0 OLED Charcoal + Warm Amber Design Tokens.
  */
 internal object StudioDesignTokens {
-    val Surface0 = Color(0xFF111215)      // Neutral dark studio backdrop
-    val Surface1 = Color(0xFF181A20)      // Bars & floating panels
-    val Surface2 = Color(0xFF20232B)      // Cards & secondary controls
-    val Surface3 = Color(0xFF2A2E38)      // Pressed / elevated chips
-    val Accent = Color(0xFFF59E0B)        // Single primary studio accent (Amber)
-    val AccentSoft = Color(0x2AF59E0B)
-    val AccentBorder = Color(0x66F59E0B)
-    val Success = Color(0xFF22C55E)
-    val Danger = Color(0xFFEF4444)
-    val TextPrimary = Color(0xFFF3F4F6)
-    val TextSecondary = Color(0xFFB4BAC6)
-    val TextMuted = Color(0xFF8B92A2)
-    val HairlineBorder = Color(0x1EFFFFFF)
-    val RadiusSm = 8.dp
-    val RadiusMd = 12.dp
-    val RadiusLg = 18.dp
+    val Surface0 = Color(0xFF0B0B0E)      // Obsidian gallery backdrop
+    val Surface1 = Color(0xFF14151A)      // Bars & floating panels
+    val Surface2 = Color(0xFF1C1E26)      // Cards & secondary controls
+    val Surface3 = Color(0xFF262934)      // Pressed / elevated chips
+    val Accent = Color(0xFFE8A85A)        // Warm champagne amber studio accent
+    val AccentSoft = Color(0x28E8A85A)
+    val AccentBorder = Color(0x66E8A85A)
+    val Success = Color(0xFF34D399)
+    val Danger = Color(0xFFE06C6C)
+    val TextPrimary = Color(0xFFF5F3EE)
+    val TextSecondary = Color(0xFFB5B2AA)
+    val TextMuted = Color(0xFF838078)
+    val HairlineBorder = Color(0x18FFFFFF)
+    val RadiusSm = 10.dp
+    val RadiusMd = 14.dp
+    val RadiusLg = 22.dp
     val RadiusPill = 999.dp
 }
 
@@ -63,11 +63,11 @@ internal object StudioV2Colors {
     val GlassBorder = Color(0x22FFFFFF)
     val TileBg = Color(0x12FFFFFF)
     val TileBorder = Color(0x16FFFFFF)
-    val Amber = Color(0xFFF59E0B)
-    val AmberSoft = Color(0x2AF59E0B)
-    val AmberBorder = Color(0x66F59E0B)
-    val TextPrimary = Color(0xFFF3F4F6)
-    val TextMuted = Color(0xFF9CA3AF)
+    val Amber = StudioDesignTokens.Accent
+    val AmberSoft = StudioDesignTokens.AccentSoft
+    val AmberBorder = StudioDesignTokens.AccentBorder
+    val TextPrimary = StudioDesignTokens.TextPrimary
+    val TextMuted = StudioDesignTokens.TextSecondary
     val Badge60FpsBg = Color(0x2410B981)
     val Badge60FpsText = Color(0xFF34D399)
     val BadgeProxyBg = Color(0x2438BDF8)
