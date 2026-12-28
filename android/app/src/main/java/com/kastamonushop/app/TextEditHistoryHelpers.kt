@@ -14,22 +14,25 @@ internal data class TextEditSnapshot(
     val text: String, val xNorm: Float, val yNorm: Float, val sizePx: Float,
     val rotDeg: Float, val colorHex: String, val fontName: String,
     val bold: Boolean, val italic: Boolean, val weight: Int,
-    val letterSpacing: Float, val warpStyle: String, val warpAmount: Float,
-    val runs: List<TextRunOverride>
+    val underline: Boolean, val strikethrough: Boolean, val align: String,
+    val hScale: Float, val vScale: Float, val lineHeight: Float,
+    val letterSpacing: Float, val warpStyle: String, val warpAmount: Float, val runs: List<TextRunOverride>
 )
 
 internal fun StudioSessionState.snapshotTextEdit(): TextEditSnapshot = TextEditSnapshot(
     text = textDraft, xNorm = textNormX, yNorm = textNormY, sizePx = textSizePx,
     rotDeg = textRotationDeg, colorHex = textColorHex, fontName = textFontFamily,
-    bold = textBold, italic = textItalic, weight = textWeight, letterSpacing = textTracking,
-    warpStyle = textWarpStyle, warpAmount = textWarpBend, runs = textStyleRuns.toList()
+    bold = textBold, italic = textItalic, weight = textWeight,
+    underline = textUnderline, strikethrough = textStrike, align = textAlign,
+    hScale = textHScale, vScale = textVScale, lineHeight = textLineHeight,
+    letterSpacing = textTracking, warpStyle = textWarpStyle, warpAmount = textWarpBend,
+    runs = textStyleRuns.toList()
 )
 
 internal fun StudioSessionState.pushTextUndoSnapshot() {
     val snap = snapshotTextEdit()
     if (textUndoStack.lastOrNull() == snap) return
-    textUndoStack = (textUndoStack + snap).takeLast(30)
-    textRedoStack = emptyList()
+    textUndoStack = (textUndoStack + snap).takeLast(30); textRedoStack = emptyList()
 }
 
 internal fun StudioSessionState.restoreTextEdit(snap: TextEditSnapshot) {
@@ -37,14 +40,13 @@ internal fun StudioSessionState.restoreTextEdit(snap: TextEditSnapshot) {
     textSizePx = snap.sizePx; textRotationDeg = snap.rotDeg; textColorHex = snap.colorHex
     textFontFamily = snap.fontName; textBold = snap.bold; textItalic = snap.italic
     textWeight = snap.weight; textFauxBold = snap.bold; textFauxItalic = snap.italic
+    textUnderline = snap.underline; textStrike = snap.strikethrough; textAlign = snap.align
+    textHScale = snap.hScale; textVScale = snap.vScale; textLineHeight = snap.lineHeight
     textTracking = snap.letterSpacing; textWarpStyle = snap.warpStyle
-    textWarpBend = snap.warpAmount; textStyleRuns = snap.runs
-    textProxyRefreshTick++
+    textWarpBend = snap.warpAmount; textStyleRuns = snap.runs; textProxyRefreshTick++
 }
 
-internal fun StudioSessionState.clearTextUndoHistory() {
-    textUndoStack = emptyList(); textRedoStack = emptyList()
-}
+internal fun StudioSessionState.clearTextUndoHistory() { textUndoStack = emptyList(); textRedoStack = emptyList() }
 
 internal fun parseTextStyleRunsJson(rawJson: String): List<TextRunOverride> {
     val trimmed = rawJson.trim()
@@ -56,8 +58,7 @@ internal fun parseTextStyleRunsJson(rawJson: String): List<TextRunOverride> {
             val obj = arr.optJSONObject(i) ?: continue
             val start = obj.optInt("start", -1); val end = obj.optInt("end", -1)
             if (start < 0 || end <= start) continue
-            out.add(
-                TextRunOverride(
+            out.add(TextRunOverride(
                     start = start, end = end,
                     colorHex = obj.optString("color").takeIf { it.isNotBlank() },
                     sizeScale = if (obj.has("sizeScale")) obj.optDouble("sizeScale", 1.0).toFloat().coerceIn(0.4f, 3.0f) else null,
@@ -74,8 +75,7 @@ internal fun parseTextStyleRunsJson(rawJson: String): List<TextRunOverride> {
                     verticalScale = if (obj.has("verticalScale")) obj.optDouble("verticalScale", 100.0).toFloat().coerceIn(25f, 300f) else null,
                     caps = obj.optString("caps").takeIf { it.isNotBlank() },
                     baseline = obj.optString("baseline").takeIf { it.isNotBlank() }
-                )
-            )
+            ))
         }
         out
     } catch (e: JSONException) {

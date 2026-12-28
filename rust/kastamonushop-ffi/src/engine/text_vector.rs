@@ -893,7 +893,16 @@ impl KastamonuEngine {
         });
 
         let target_layer_id = if let Some(lid) = can_edit_existing {
-            if let Err(e) = guard.session.execute("type.edit", json!({ "layer": lid, "text": text, "point": [x, y] })) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
+            let existing_tr_scale = guard.session.active()
+                .and_then(|ds| ds.doc().layer(LayerId(lid)))
+                .and_then(|l| match &l.content { LayerContent::Text(t) => Some(t.transform.m[0].hypot(t.transform.m[1]) as f32), _ => None })
+                .unwrap_or(1.0);
+            let edit_params = if (existing_tr_scale - 1.0).abs() > 0.02 {
+                json!({ "layer": lid, "text": text, "transform": [1.0, 0.0, 0.0, 1.0, x as f64, y as f64] })
+            } else {
+                json!({ "layer": lid, "text": text, "point": [x, y] })
+            };
+            if let Err(e) = guard.session.execute("type.edit", edit_params) { rollback_history_to(&mut guard.session, before_past); return Err(EngineError::CommandFailed { detail: e.to_string() }); }
             let mut style_params = json!({
                 "layer": lid,
                 "size": size_pt,
@@ -1442,7 +1451,7 @@ impl KastamonuEngine {
             };
             let orient_str = if vertical { "vertical" } else { "horizontal" };
             let px_x = safe_f32(x, 0.0) * sc;
-            let px_y = (safe_f32(y, 0.0) - safe_f32(extras.baseline_shift, 0.0)) * sc;
+            let px_y = safe_f32(y, 0.0) * sc;
             let mut params = json!({
                 "text": text,
                 "x": px_x,
@@ -1559,7 +1568,7 @@ impl KastamonuEngine {
                             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
                     }
 
-                    if extras.box_width_norm < 0.05 {
+                    if edit_layer_id.is_none() && extras.box_width_norm < 0.05 {
                         center_align_point_text_layer_if_needed(&mut ps, lid, px_x, px_y, align_str);
                     }
                     computed_text_lid = Some(lid);

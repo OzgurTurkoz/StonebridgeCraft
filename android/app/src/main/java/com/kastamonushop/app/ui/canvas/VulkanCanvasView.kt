@@ -120,6 +120,7 @@ class VulkanCanvasView(
     private var pendingRetouchDownX = 0f
     private var pendingRetouchDownY = 0f
     private var rulerActive = false
+    private var rulerWasSnapped = false
     private var eyedropperActive = false
     private var colorSamplerActive = false
     private var mirrorDragActive = false
@@ -428,17 +429,27 @@ class VulkanCanvasView(
         val len = hypot(dx.toDouble(), dy.toDouble()).toFloat()
         if (len < 4f) return Triple(sx, sy, 0 to false)
 
-        val rawDeg = (atan2(dy.toDouble(), dx.toDouble()) * 180.0 / PI).toFloat()
-        val nearest45 = (rawDeg / 45f).roundToInt() * 45f
+        val canvasRotDeg = Math.toDegrees(rotationRad.toDouble()).toFloat()
+        val rawScreenDeg = (atan2(dy.toDouble(), dx.toDouble()) * 180.0 / PI).toFloat()
+        val rawDocDeg = rawScreenDeg - canvasRotDeg
+        val nearest45 = (rawDocDeg / 45f).roundToInt() * 45f
         val isCardinal = ((nearest45.roundToInt() % 90) == 0)
-        val snapThreshold = if (isCardinal) 8.5f else 6.0f
-        val snapped = abs(rawDeg - nearest45) <= snapThreshold
-        val finalDeg = if (snapped) nearest45 else rawDeg
-        val rad = finalDeg * PI / 180.0
-        val ex = rulerStartScreenX + (cos(rad) * len).toFloat()
-        val ey = rulerStartScreenY + (sin(rad) * len).toFloat()
-        val normDeg = ((finalDeg.roundToInt() % 360) + 360) % 360
-        return Triple(ex, ey, normDeg to snapped)
+        val snapThreshold = if (isCardinal) {
+            if (rulerWasSnapped) 13.0f else 10.0f
+        } else {
+            if (rulerWasSnapped) 8.0f else 6.0f
+        }
+        val snapped = abs(rawDocDeg - nearest45) <= snapThreshold
+        if (snapped && !rulerWasSnapped) {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        rulerWasSnapped = snapped
+        val finalDocDeg = if (snapped) nearest45 else rawDocDeg
+        val finalScreenRad = (finalDocDeg + canvasRotDeg) * PI / 180.0
+        val ex = rulerStartScreenX + (cos(finalScreenRad) * len).toFloat()
+        val ey = rulerStartScreenY + (sin(finalScreenRad) * len).toFloat()
+        val normDocDeg = ((finalDocDeg.roundToInt() % 360) + 360) % 360
+        return Triple(ex, ey, normDocDeg to snapped)
     }
 
     private fun buildRulerStrokeSamples(): List<StrokeSample> {
@@ -498,6 +509,7 @@ class VulkanCanvasView(
                     }
                     if (rulerActive) {
                         rulerActive = false
+                        rulerWasSnapped = false
                         onRulerPreview(null)
                     }
                     pendingStrokeSample = null
@@ -710,6 +722,7 @@ class VulkanCanvasView(
                     onLoupePointer(event.x, event.y, dx, dy, true)
                 } else if (isRulerEnabled() && (isDrawingActive() || isRetouchActive())) {
                     rulerActive = true
+                    rulerWasSnapped = false
                     rulerStartScreenX = event.x
                     rulerStartScreenY = event.y
                     rulerEndScreenX = event.x
@@ -953,6 +966,7 @@ class VulkanCanvasView(
                 activePointerIdB = MotionEvent.INVALID_POINTER_ID
                 if (rulerActive) {
                     rulerActive = false
+                    rulerWasSnapped = false
                     onRulerPreview(null)
                     val samples = buildRulerStrokeSamples()
                     if (samples.size >= 2) {
@@ -1016,6 +1030,7 @@ class VulkanCanvasView(
                 }
                 if (rulerActive) {
                     rulerActive = false
+                    rulerWasSnapped = false
                     onRulerPreview(null)
                 }
                 pendingStrokeSample = null

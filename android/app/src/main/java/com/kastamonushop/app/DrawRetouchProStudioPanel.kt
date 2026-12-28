@@ -571,7 +571,6 @@ internal fun DrawRetouchProStudioPanel(
                                 label = symButtonLabel,
                                 selected = s.symMode != "off"
                             ) {
-                                s.showToolPopover = false
                                 val curIdx = symOrder.indexOf(s.symMode).let { if (it < 0) 0 else it }
                                 val nextMode = symOrder[(curIdx + 1) % symOrder.size]
                                 val docW = (state.docInfo?.width ?: 2048u).toFloat()
