@@ -469,6 +469,12 @@ private fun SymmetryProPanel(
     val docW = (state.docInfo?.width ?: 2048u).toFloat()
     val docH = (state.docInfo?.height ?: 2048u).toFloat()
     var savedPaths by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        if (s.symMode == "off") {
+            s.symCenterXNorm = 0.5f
+            s.symCenterYNorm = 0.5f
+        }
+    }
     LaunchedEffect(state.docInfo?.name, state.docInfo?.width, state.docInfo?.height, state.layers.size) {
         vm.listSavedPathsAsync { savedPaths = it }
     }
@@ -687,7 +693,7 @@ internal fun SymmetryGuideOverlay(
                 detectDragGestures { change, dragAmount ->
                     val (sx, sy) = canvasView.docToScreen(currentCx * currentDocW, currentCy * currentDocH)
                     val hit = hypot((change.position.x - sx).toDouble(), (change.position.y - sy).toDouble())
-                    if (hit < 96.0) {
+                    if (hit < 56.0) {
                         change.consume()
                         val (nxDoc, nyDoc) = canvasView.screenToDoc(sx + dragAmount.x, sy + dragAmount.y)
                         currentOnDrag(
@@ -747,7 +753,19 @@ internal fun SymmetryGuideOverlay(
             }
         }
 
-        drawCircle(color = Color.Black.copy(alpha = 0.55f), radius = if (draggable) 13f else 8f, center = Offset(cx, cy))
-        drawCircle(color = lineColor, radius = if (draggable) 9f else 5f, center = Offset(cx, cy))
+        if (draggable) {
+            drawCircle(color = Color.Black.copy(alpha = 0.62f), radius = 19f, center = Offset(cx, cy))
+            drawCircle(
+                color = lineColor,
+                radius = 16f,
+                center = Offset(cx, cy),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.6f)
+            )
+            drawLine(color = Color.White, start = Offset(cx - 7f, cy), end = Offset(cx + 7f, cy), strokeWidth = 2.2f)
+            drawLine(color = Color.White, start = Offset(cx, cy - 7f), end = Offset(cx, cy + 7f), strokeWidth = 2.2f)
+        } else {
+            drawCircle(color = Color.Black.copy(alpha = 0.55f), radius = 8f, center = Offset(cx, cy))
+            drawCircle(color = lineColor, radius = 5f, center = Offset(cx, cy))
+        }
     }
 }

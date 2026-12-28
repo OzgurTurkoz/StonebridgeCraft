@@ -319,6 +319,7 @@ internal fun TextCharRangeEditor(
         effectiveRunAt(s.textStyleRuns, selStart, selEnd)
     }
     val applyToSelection: ((TextRunOverride) -> TextRunOverride) -> Unit = { transform ->
+        s.pushTextUndoSnapshot()
         s.textStyleRuns = mergeTextRunInterval(s.textStyleRuns, selStart, selEnd, transform)
     }
 
@@ -463,6 +464,7 @@ private fun CharRangeModeBar(
                 TypographyTouchPill(
                     selected = false,
                     onClick = {
+                        s.pushTextUndoSnapshot()
                         s.textStyleRuns = emptyList()
                         s.textSelectionStart = 0
                         s.textSelectionEnd = 0
@@ -536,6 +538,7 @@ private fun BoxlessLiveTextRangePicker(
                             val cpIdx = utf16OffsetToCodePoint(cpToUtf16, utf16).coerceIn(0, (charCount - 1).coerceAtLeast(0))
                             val brush = latestBrush
                             if (brush != null) {
+                                s.pushTextUndoSnapshot()
                                 s.textStyleRuns = mergeTextRunInterval(s.textStyleRuns, cpIdx, cpIdx + 1) {
                                     copyStyleFieldsOnto(it, brush)
                                 }
@@ -711,6 +714,7 @@ private fun CharRangeWordPicker(
                 selected = isSelWord || hasRun,
                 onClick = {
                     if (copiedBrushStyle != null) {
+                        s.pushTextUndoSnapshot()
                         s.textStyleRuns = mergeTextRunInterval(s.textStyleRuns, cpS, cpE) {
                             copyStyleFieldsOnto(it, copiedBrushStyle)
                         }

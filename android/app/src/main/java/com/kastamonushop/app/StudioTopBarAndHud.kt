@@ -342,6 +342,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                         BottomPanel.LIQUIFY_EDIT -> state.liquifyCanUndo
                         BottomPanel.PUPPET_WARP_EDIT -> s.puppetUndoStack.isNotEmpty()
                         BottomPanel.CURVES_LIVE -> s.curveUndoStack.isNotEmpty()
+                        BottomPanel.TEXT_EDIT -> s.textUndoStack.isNotEmpty()
                         else -> state.docInfo?.canUndo == true
                     },
                     onClick = {
@@ -367,6 +368,15 @@ internal fun BoxScope.StudioTopBarAndHud(
                                     if (prev.isEmpty()) vm.resetProxyPreview() else vm.updateProxyPuppetWarp(prev, s.puppetMode, s.puppetDensity, s.puppetExpansion)
                                 }
                             }
+                            BottomPanel.TEXT_EDIT -> {
+                                if (s.textUndoStack.isNotEmpty()) {
+                                    val prev = s.textUndoStack.last()
+                                    s.textRedoStack = (s.textRedoStack + s.snapshotTextEdit()).takeLast(30)
+                                    s.textUndoStack = s.textUndoStack.dropLast(1)
+                                    s.restoreTextEdit(prev)
+                                    vm.showActionHud("Metin geri alındı")
+                                }
+                            }
                             else -> {
                                 if (s.activePanel == BottomPanel.MIRROR_EDIT || s.activePanel == BottomPanel.CROP_MENU) {
                                     onDismissLivePanelIfActive()
@@ -386,6 +396,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                         BottomPanel.LIQUIFY_EDIT -> state.liquifyCanRedo
                         BottomPanel.PUPPET_WARP_EDIT -> s.puppetRedoStack.isNotEmpty()
                         BottomPanel.CURVES_LIVE -> s.curveRedoStack.isNotEmpty()
+                        BottomPanel.TEXT_EDIT -> s.textRedoStack.isNotEmpty()
                         else -> state.docInfo?.canRedo == true
                     },
                     onClick = {
@@ -409,6 +420,15 @@ internal fun BoxScope.StudioTopBarAndHud(
                                     s.puppetPins = next
                                     s.puppetSelectedIdx = s.puppetSelectedIdx.coerceIn(-1, next.lastIndex)
                                     if (next.isEmpty()) vm.resetProxyPreview() else vm.updateProxyPuppetWarp(next, s.puppetMode, s.puppetDensity, s.puppetExpansion)
+                                }
+                            }
+                            BottomPanel.TEXT_EDIT -> {
+                                if (s.textRedoStack.isNotEmpty()) {
+                                    val next = s.textRedoStack.last()
+                                    s.textUndoStack = (s.textUndoStack + s.snapshotTextEdit()).takeLast(30)
+                                    s.textRedoStack = s.textRedoStack.dropLast(1)
+                                    s.restoreTextEdit(next)
+                                    vm.showActionHud("Metin ileri alındı")
                                 }
                             }
                             else -> {
@@ -935,10 +955,14 @@ internal fun BoxScope.StudioTopBarAndHud(
                         bottom = if (layout.isLandscape) 10.dp else hudBottomDp
                     )
             )
-            if (!hasDirectSelection) {
+            if (!hasDirectSelection && s.activePanel != BottomPanel.SYMMETRY_PRO_EDIT) {
                 StudioComparePill(
                     compareActive = state.compareOriginal,
-                    onCompareHold = { hold -> vm.setCompareOriginalHold(hold) },
+                    onCompareHold = { hold ->
+                        if (s.activePanel != BottomPanel.SYMMETRY_PRO_EDIT) {
+                            vm.setCompareOriginalHold(hold)
+                        }
+                    },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
@@ -982,25 +1006,95 @@ internal fun BoxScope.StudioTopBarAndHud(
                         else -> "Aktif"
                     }
                     Surface(
-                        modifier = Modifier
-                            .heightIn(min = 44.dp)
-                            .clickable {
-                                s.symMode = "off"
-                                vm.applySymmetryPro("off", 0f, 0f, 0f, s.symSegments)
-                            },
+                        modifier = Modifier.heightIn(min = 44.dp),
                         shape = RoundedCornerShape(22.dp),
                         color = Color(0xDD1E3A8A),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xAA60A5FA))
                     ) {
                         Row(
-                            modifier = Modifier
-                                .heightIn(min = 44.dp)
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.heightIn(min = 44.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Simetri: $symLabel", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-                            Text("✕", color = Color(0xFFBFDBFE), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .clickable {
+                                        val cycle = listOf("vertical", "horizontal", "dual", "radial")
+                                        val idx = cycle.indexOf(s.symMode)
+                                        val nextMode = cycle[(idx + 1) % cycle.size]
+                                        val docW = (state.docInfo?.width ?: 2048u).toFloat()
+                                        val docH = (state.docInfo?.height ?: 2048u).toFloat()
+                                        s.symMode = nextMode
+                                        s.symPathLabel = null
+                                        s.symShowGuide = true
+                                        vm.applySymmetryPro(
+                                            mode = nextMode,
+                                            centerX = s.symCenterXNorm * docW,
+                                            centerY = s.symCenterYNorm * docH,
+                                            rotationDeg = s.symRotationDeg,
+                                            segments = s.symSegments
+                                        )
+                                        val nextLabel = when (nextMode) {
+                                            "vertical" -> "Simetri: Dikey"
+                                            "horizontal" -> "Simetri: Yatay"
+                                            "dual" -> "Simetri: 4'lü (Çift Eksen)"
+                                            else -> "Simetri: Radyal (${s.symSegments})"
+                                        }
+                                        vm.showActionHud(nextLabel)
+                                    }
+                                    .padding(start = 14.dp, end = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Simetri: $symLabel",
+                                    color = Color.White,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(20.dp)
+                                    .background(Color(0x5593C5FD))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clickable { s.activePanel = BottomPanel.SYMMETRY_PRO_EDIT },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = StudioIcons.TuneSliders,
+                                    contentDescription = "Simetri Ayarları",
+                                    tint = Color(0xFFDBEAFE),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(20.dp)
+                                    .background(Color(0x5593C5FD))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clickable {
+                                        s.symMode = "off"
+                                        s.symPathLabel = null
+                                        vm.applySymmetryPro("off", 0f, 0f, 0f, s.symSegments)
+                                        vm.showActionHud("Simetri kapatıldı")
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = StudioIcons.CloseThin,
+                                    contentDescription = "Simetriyi Kapat",
+                                    tint = Color(0xFFBFDBFE),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                         }
                     }
                 }

@@ -430,7 +430,9 @@ class VulkanCanvasView(
 
         val rawDeg = (atan2(dy.toDouble(), dx.toDouble()) * 180.0 / PI).toFloat()
         val nearest45 = (rawDeg / 45f).roundToInt() * 45f
-        val snapped = abs(rawDeg - nearest45) <= 4.5f
+        val isCardinal = ((nearest45.roundToInt() % 90) == 0)
+        val snapThreshold = if (isCardinal) 8.5f else 6.0f
+        val snapped = abs(rawDeg - nearest45) <= snapThreshold
         val finalDeg = if (snapped) nearest45 else rawDeg
         val rad = finalDeg * PI / 180.0
         val ex = rulerStartScreenX + (cos(rad) * len).toFloat()

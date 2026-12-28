@@ -694,6 +694,72 @@ internal class StudioSessionState {
     var textSnapY by mutableStateOf(false)
     var textSavedFingerprint by mutableIntStateOf(0)
 
+    data class TextEditSnapshot(
+        val text: String,
+        val xNorm: Float,
+        val yNorm: Float,
+        val sizePx: Float,
+        val rotDeg: Float,
+        val colorHex: String,
+        val fontName: String,
+        val bold: Boolean,
+        val italic: Boolean,
+        val letterSpacing: Float,
+        val warpStyle: String,
+        val warpAmount: Float,
+        val runs: List<TextRunOverride>
+    )
+
+    var textUndoStack by mutableStateOf<List<TextEditSnapshot>>(emptyList())
+    var textRedoStack by mutableStateOf<List<TextEditSnapshot>>(emptyList())
+
+    fun snapshotTextEdit(): TextEditSnapshot = TextEditSnapshot(
+        text = textDraft,
+        xNorm = textNormX,
+        yNorm = textNormY,
+        sizePx = textSizePx,
+        rotDeg = textRotationDeg,
+        colorHex = textColorHex,
+        fontName = textFontFamily,
+        bold = textBold,
+        italic = textItalic,
+        letterSpacing = textTracking,
+        warpStyle = textWarpStyle,
+        warpAmount = textWarpBend,
+        runs = textStyleRuns.toList()
+    )
+
+    fun pushTextUndoSnapshot() {
+        val snap = snapshotTextEdit()
+        if (textUndoStack.lastOrNull() == snap) return
+        textUndoStack = (textUndoStack + snap).takeLast(30)
+        textRedoStack = emptyList()
+    }
+
+    fun restoreTextEdit(snap: TextEditSnapshot) {
+        textDraft = snap.text
+        textNormX = snap.xNorm
+        textNormY = snap.yNorm
+        textSizePx = snap.sizePx
+        textRotationDeg = snap.rotDeg
+        textColorHex = snap.colorHex
+        textFontFamily = snap.fontName
+        textBold = snap.bold
+        textItalic = snap.italic
+        textFauxBold = snap.bold
+        textFauxItalic = snap.italic
+        textTracking = snap.letterSpacing
+        textWarpStyle = snap.warpStyle
+        textWarpBend = snap.warpAmount
+        textStyleRuns = snap.runs
+        textProxyRefreshTick++
+    }
+
+    fun clearTextUndoHistory() {
+        textUndoStack = emptyList()
+        textRedoStack = emptyList()
+    }
+
     fun computeTextStateFingerprint(): Int {
         val extras = toTextProExtras()
         return listOf(
@@ -1076,6 +1142,7 @@ internal class StudioSessionState {
     }
 
     fun resetTextProDefaults(docW: Float) {
+        clearTextUndoHistory()
         textEditLayerId = null
         textDraft = "StonebridgeCraft"
         textFontFamily = "Montserrat"

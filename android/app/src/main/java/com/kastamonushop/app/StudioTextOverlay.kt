@@ -198,6 +198,7 @@ internal fun BoxScope.StudioTextOverlay(
 
                                         fun startGpuGestureIfNeeded() {
                                             if (!gpuHiddenStarted) {
+                                                s.pushTextUndoSnapshot()
                                                 gpuHiddenStarted = true
                                                 textGestureActive = true
                                                 s.textGestureInProgress = true

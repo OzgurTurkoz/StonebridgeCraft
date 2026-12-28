@@ -1027,6 +1027,8 @@ fun StonebridgeStudioScreen(
                             s.puppetPins = prev
                             s.puppetSelectedIdx = s.puppetSelectedIdx.coerceIn(-1, prev.lastIndex)
                             if (prev.isEmpty() && !s.puppetShowMesh) vm.resetProxyPreview() else vm.updateProxyPuppetWarp(prev, s.puppetMode, s.puppetDensity, s.puppetExpansion, includeMesh = s.puppetShowMesh)
+                        } else if (s.activePanel == BottomPanel.TEXT_EDIT && s.textUndoStack.isNotEmpty()) {
+                            val prev = s.textUndoStack.last(); s.textRedoStack = (s.textRedoStack + s.snapshotTextEdit()).takeLast(30); s.textUndoStack = s.textUndoStack.dropLast(1); s.restoreTextEdit(prev); vm.showActionHud("Metin geri alındı")
                         } else {
                             vm.undo()
                         }
@@ -1039,6 +1041,8 @@ fun StonebridgeStudioScreen(
                             s.puppetPins = next
                             s.puppetSelectedIdx = s.puppetSelectedIdx.coerceIn(-1, next.lastIndex)
                             if (next.isEmpty() && !s.puppetShowMesh) vm.resetProxyPreview() else vm.updateProxyPuppetWarp(next, s.puppetMode, s.puppetDensity, s.puppetExpansion, includeMesh = s.puppetShowMesh)
+                        } else if (s.activePanel == BottomPanel.TEXT_EDIT && s.textRedoStack.isNotEmpty()) {
+                            val next = s.textRedoStack.last(); s.textUndoStack = (s.textUndoStack + s.snapshotTextEdit()).takeLast(30); s.textRedoStack = s.textRedoStack.dropLast(1); s.restoreTextEdit(next); vm.showActionHud("Metin ileri alındı")
                         } else {
                             vm.redo()
                         }

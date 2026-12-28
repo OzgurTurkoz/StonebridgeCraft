@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.kastamonushop.app.viewmodel.ActiveTool
 import com.kastamonushop.app.viewmodel.EditorUiState
 import com.kastamonushop.app.viewmodel.EditorViewModel
+import com.kastamonushop.app.viewmodel.applySymmetryPro
 import com.kastamonushop.app.viewmodel.defineBrushFromSelectionPro
 import com.kastamonushop.app.viewmodel.deleteBrushPresetPro
 import com.kastamonushop.app.viewmodel.mixerBrushCleanPro
@@ -555,9 +556,52 @@ internal fun DrawRetouchProStudioPanel(
                             DrawIconToolItem(Icons.Default.Straighten, "Cetvel", state.rulerEnabled) {
                                 vm.toggleRuler()
                             }
-                            DrawIconToolItem(Icons.Default.AutoAwesomeMosaic, "Simetri") {
+                            val symOrder = listOf("off", "vertical", "horizontal", "dual", "radial")
+                            val symButtonLabel = when (s.symMode) {
+                                "vertical" -> "Dikey"
+                                "horizontal" -> "Yatay"
+                                "dual" -> "4'lü"
+                                "radial" -> "Radyal"
+                                "mandala" -> "Mandala"
+                                "diagonal" -> "Çapraz"
+                                else -> "Simetri"
+                            }
+                            DrawIconToolItem(
+                                icon = Icons.Default.AutoAwesomeMosaic,
+                                label = symButtonLabel,
+                                selected = s.symMode != "off"
+                            ) {
                                 s.showToolPopover = false
-                                onOpenSymmetryPro()
+                                val curIdx = symOrder.indexOf(s.symMode).let { if (it < 0) 0 else it }
+                                val nextMode = symOrder[(curIdx + 1) % symOrder.size]
+                                val docW = (state.docInfo?.width ?: 2048u).toFloat()
+                                val docH = (state.docInfo?.height ?: 2048u).toFloat()
+                                if (s.symMode == "off") {
+                                    s.symCenterXNorm = 0.5f
+                                    s.symCenterYNorm = 0.5f
+                                    s.symRotationDeg = 0f
+                                }
+                                s.symMode = nextMode
+                                s.symPathLabel = null
+                                s.symShowGuide = true
+                                vm.applySymmetryPro(
+                                    mode = nextMode,
+                                    centerX = s.symCenterXNorm * docW,
+                                    centerY = s.symCenterYNorm * docH,
+                                    rotationDeg = s.symRotationDeg,
+                                    segments = s.symSegments
+                                )
+                                if (nextMode != "off" && state.activeTool == ActiveTool.NONE) {
+                                    vm.setTool(ActiveTool.BRUSH)
+                                }
+                                val hudMsg = when (nextMode) {
+                                    "vertical" -> "Simetri: Dikey"
+                                    "horizontal" -> "Simetri: Yatay"
+                                    "dual" -> "Simetri: 4'lü (Çift Eksen)"
+                                    "radial" -> "Simetri: Radyal (${s.symSegments})"
+                                    else -> "Simetri kapatıldı"
+                                }
+                                vm.showActionHud(hudMsg)
                             }
                             DrawIconToolItem(Icons.Default.Colorize, "Damlalık", state.activeTool == ActiveTool.EYEDROPPER) {
                                 pickTool(ActiveTool.EYEDROPPER)

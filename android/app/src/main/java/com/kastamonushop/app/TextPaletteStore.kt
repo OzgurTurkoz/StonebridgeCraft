@@ -358,6 +358,8 @@ internal fun ProTextColorPaletteRow(
                 val activeCol = remember(normSelected) {
                     runCatching { Color(AndroidColor.parseColor(normSelected)) }.getOrDefault(Color.White)
                 }
+                val activeLuma = 0.299f * activeCol.red + 0.587f * activeCol.green + 0.114f * activeCol.blue
+                val activeIsDark = activeLuma < 0.18f
                 Box(
                     modifier = Modifier
                         .size(44.dp)
@@ -370,8 +372,16 @@ internal fun ProTextColorPaletteRow(
                             .size(26.dp)
                             .clip(CircleShape)
                             .background(activeCol)
-                            .border(2.5.dp, StudioV2Colors.Amber, CircleShape)
-                    )
+                            .border(2.dp, StudioDesignTokens.Accent, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Seçili Renk",
+                            tint = if (activeIsDark) Color.White else Color(0xFF111215),
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                 }
             }
 
@@ -380,6 +390,8 @@ internal fun ProTextColorPaletteRow(
                     runCatching { Color(AndroidColor.parseColor(hex)) }.getOrDefault(Color.White)
                 }
                 val sel = selectedHex.equals(hex, ignoreCase = true)
+                val luma = 0.299f * col.red + 0.587f * col.green + 0.114f * col.blue
+                val isDarkSwatch = luma < 0.18f
                 Box(
                     modifier = Modifier
                         .size(44.dp)
@@ -407,11 +419,25 @@ internal fun ProTextColorPaletteRow(
                             .clip(CircleShape)
                             .background(col)
                             .border(
-                                width = if (sel) 2.5.dp else 1.dp,
-                                color = if (sel) StudioV2Colors.Amber else Color(0x55FFFFFF),
+                                width = if (sel) 2.dp else if (isDarkSwatch) 1.2.dp else 1.dp,
+                                color = when {
+                                    sel -> StudioDesignTokens.Accent
+                                    isDarkSwatch -> Color(0x66FFFFFF)
+                                    else -> Color(0x55FFFFFF)
+                                },
                                 shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (sel) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Seçili Renk",
+                                tint = if (isDarkSwatch) Color.White else Color(0xFF111215),
+                                modifier = Modifier.size(13.dp)
                             )
-                    )
+                        }
+                    }
                 }
             }
         }

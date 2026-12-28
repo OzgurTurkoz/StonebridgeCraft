@@ -488,7 +488,7 @@ internal fun TextProStudioPanel(
                                     val isFav = favoriteFonts.any { it.equals(f.family, ignoreCase = true) }
                                     TypographyTouchPill(
                                         selected = s.textFontFamily.equals(f.family, true),
-                                        onClick = { s.textFontFamily = f.family },
+                                        onClick = { s.pushTextUndoSnapshot(); s.textFontFamily = f.family },
                                         label = { Text(if (isFav) "★ ${f.displayName}" else f.displayName, fontSize = 11.sp, fontFamily = f.composeFont) }
                                     )
                                 }
@@ -642,8 +642,8 @@ internal fun TextProStudioPanel(
                         // --- 1.0: TEMEL ---
                         0 -> {
                             FadedHorizontalRow {
-                                TypographyTouchPill(selected = s.textBold, onClick = { val next = !s.textBold; s.textBold = next; s.textWeight = 0; s.textFauxBold = next }, label = { Text("K", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp) })
-                                TypographyTouchPill(selected = s.textItalic, onClick = { val next = !s.textItalic; s.textItalic = next; s.textFauxItalic = next }, label = { Text("İ", fontStyle = FontStyle.Italic, fontSize = 12.sp) })
+                                TypographyTouchPill(selected = s.textBold, onClick = { s.pushTextUndoSnapshot(); val next = !s.textBold; s.textBold = next; s.textWeight = 0; s.textFauxBold = next }, label = { Text("K", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp) })
+                                TypographyTouchPill(selected = s.textItalic, onClick = { s.pushTextUndoSnapshot(); val next = !s.textItalic; s.textItalic = next; s.textFauxItalic = next }, label = { Text("İ", fontStyle = FontStyle.Italic, fontSize = 12.sp) })
                                 TypographyTouchPill(selected = s.textUnderline, onClick = { s.textUnderline = !s.textUnderline }, label = { Text("A̲", fontSize = 12.sp) })
                                 TypographyTouchPill(selected = s.textStrike, onClick = { s.textStrike = !s.textStrike }, label = { Text("S̶", fontSize = 12.sp) })
                                 TypographyTouchPill(selected = s.textAlign == "left", onClick = { s.textAlign = "left" }, label = { Icon(Icons.Default.FormatAlignLeft, "Sol", modifier = Modifier.size(16.dp)) })
@@ -921,7 +921,7 @@ internal fun TextProStudioPanel(
                         // --- 2.0: RENK ---
                         0 -> {
                             Text("Metin Rengi", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = StudioV2Colors.TextMuted)
-                            ColorSwatchRowV2(selectedHex = s.textColorHex, onSelect = { s.textColorHex = it })
+                            ColorSwatchRowV2(selectedHex = s.textColorHex, onSelect = { s.pushTextUndoSnapshot(); s.textColorHex = it })
                         }
 
                         // --- 2.1: GÖLGE (+ Neon Işıma) ---
@@ -1041,7 +1041,7 @@ internal fun TextProStudioPanel(
                         TEXT_WARP_STYLES.forEach { (id, lbl) ->
                             TypographyTouchPill(
                                 selected = s.textWarpStyle == id,
-                                onClick = { s.textWarpStyle = id },
+                                onClick = { s.pushTextUndoSnapshot(); s.textWarpStyle = id },
                                 label = { Text(lbl, fontSize = 11.sp) }
                             )
                         }

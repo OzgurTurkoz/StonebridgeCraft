@@ -20,10 +20,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -68,8 +71,12 @@ internal fun VectorShapeOverlay(
     val shapeHaptic = LocalHapticFeedback.current
     var shapeSmartGuides by remember { mutableStateOf<List<SmartGuideLine>>(emptyList()) }
     val curOtherBounds by rememberUpdatedState(state.allLayerBounds)
+    var lastProxyDispatchMs by remember { mutableStateOf(0L) }
 
-    fun dispatchShapeProxy() {
+    fun dispatchShapeProxy(force: Boolean = false) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (!force && (now - lastProxyDispatchMs) < 55L) return
+        lastProxyDispatchMs = now
         if (s.shapeKind == "custom") {
             if (s.customShapePreset.isNotBlank()) {
                 vm.updateProxyShapePreset(
@@ -130,10 +137,14 @@ internal fun VectorShapeOverlay(
                                     var prevMid = Offset.Zero
                                     var prevSingle = down.position
 
+                                    var lineDirty = false
                                     while (true) {
                                         val ev = awaitPointerEvent()
                                         val pressed = ev.changes.filter { it.pressed }
-                                        if (pressed.isEmpty()) break
+                                        if (pressed.isEmpty()) {
+                                            if (lineDirty) dispatchShapeProxy(force = true)
+                                            break
+                                        }
 
                                         if (pressed.size >= 2) {
                                             val a0 = pressed[0].position
@@ -198,7 +209,8 @@ internal fun VectorShapeOverlay(
                                                         s.shapeY1Norm += cdy
                                                     }
                                                 }
-                                                dispatchShapeProxy()
+                                                lineDirty = true
+                                                dispatchShapeProxy(force = false)
                                                 ch.consume()
                                             }
                                         }
@@ -314,13 +326,15 @@ internal fun VectorShapeOverlay(
                                     var prevTwoAng = 0f
                                     var prevMid = Offset.Zero
 
-                                    fun commitShapeRect(cx: Float, cy: Float, w: Float, h: Float, rotDeg: Float) {
+                                    var shapeDirty = false
+                                    fun commitShapeRect(cx: Float, cy: Float, w: Float, h: Float, rotDeg: Float, forceProxy: Boolean = false) {
                                         s.shapeX0Norm = (cx - w * 0.5f) / docW
                                         s.shapeX1Norm = (cx + w * 0.5f) / docW
                                         s.shapeY0Norm = (cy - h * 0.5f) / docH
                                         s.shapeY1Norm = (cy + h * 0.5f) / docH
                                         s.shapeRotDeg = rotDeg
-                                        dispatchShapeProxy()
+                                        shapeDirty = true
+                                        dispatchShapeProxy(force = forceProxy)
                                     }
 
                                     while (true) {
@@ -328,6 +342,7 @@ internal fun VectorShapeOverlay(
                                         val pressed = ev.changes.filter { it.pressed }
                                         if (pressed.isEmpty()) {
                                             shapeSmartGuides = emptyList()
+                                            if (shapeDirty) dispatchShapeProxy(force = true)
                                             break
                                         }
 
@@ -476,11 +491,43 @@ internal fun VectorShapeOverlay(
                                                                 if ((snap.snappedX && !wasSnapX) || (snap.snappedY && !wasSnapY)) {
                                                                     shapeHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                                 }
-                                                                wasSnapX = snap.snappedX
-                                                                wasSnapY = snap.snappedY
-                                                                shapeSmartGuides = snap.guides
-                                                                curCx = (initCx + snap.dx).coerceIn(-docW * 0.2f, docW * 1.2f)
-                                                                curCy = (initCy + snap.dy).coerceIn(-docH * 0.2f, docH * 1.2f)
+                                                                var nextCx = (initCx + snap.dx).coerceIn(-docW * 0.2f, docW * 1.2f)
+                                                                var nextCy = (initCy + snap.dy).coerceIn(-docH * 0.2f, docH * 1.2f)
+                                                                val extraGuides = ArrayList<SmartGuideLine>(snap.guides)
+                                                                val edgeSnapX = docW * 0.015f
+                                                                val edgeSnapY = docH * 0.015f
+                                                                var edgeSnappedX = snap.snappedX
+                                                                var edgeSnappedY = snap.snappedY
+                                                                val leftEdge = nextCx - curW * 0.5f
+                                                                val rightEdge = nextCx + curW * 0.5f
+                                                                val topEdge = nextCy - curH * 0.5f
+                                                                val bottomEdge = nextCy + curH * 0.5f
+                                                                if (!edgeSnappedX && abs(leftEdge) <= edgeSnapX) {
+                                                                    nextCx = curW * 0.5f
+                                                                    edgeSnappedX = true
+                                                                    extraGuides.add(SmartGuideLine(isVertical = true, docCoord = 0f, isCanvasCenter = false))
+                                                                } else if (!edgeSnappedX && abs(rightEdge - docW) <= edgeSnapX) {
+                                                                    nextCx = docW - curW * 0.5f
+                                                                    edgeSnappedX = true
+                                                                    extraGuides.add(SmartGuideLine(isVertical = true, docCoord = docW, isCanvasCenter = false))
+                                                                }
+                                                                if (!edgeSnappedY && abs(topEdge) <= edgeSnapY) {
+                                                                    nextCy = curH * 0.5f
+                                                                    edgeSnappedY = true
+                                                                    extraGuides.add(SmartGuideLine(isVertical = false, docCoord = 0f, isCanvasCenter = false))
+                                                                } else if (!edgeSnappedY && abs(bottomEdge - docH) <= edgeSnapY) {
+                                                                    nextCy = docH - curH * 0.5f
+                                                                    edgeSnappedY = true
+                                                                    extraGuides.add(SmartGuideLine(isVertical = false, docCoord = docH, isCanvasCenter = false))
+                                                                }
+                                                                if ((edgeSnappedX && !wasSnapX) || (edgeSnappedY && !wasSnapY)) {
+                                                                    shapeHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                }
+                                                                wasSnapX = edgeSnappedX
+                                                                wasSnapY = edgeSnappedY
+                                                                shapeSmartGuides = extraGuides
+                                                                curCx = nextCx
+                                                                curCy = nextCy
                                                                 commitShapeRect(curCx, curCy, curW, curH, curRotDeg)
                                                             }
                                                         }
@@ -567,6 +614,27 @@ internal fun VectorShapeOverlay(
 
             val accent = StudioDesignTokens.Accent
             val turquoiseStretch = Color(0xFF14B8A6)
+            if (s.shapeKind == "roundedRect" && s.shapeCornerRadius > 1f) {
+                val (scx, scy) = viewRef.docToScreen(cx, cy)
+                val screenW = hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat().coerceAtLeast(1f)
+                val screenH = hypot((p3.x - p0.x).toDouble(), (p3.y - p0.y).toDouble()).toFloat().coerceAtLeast(1f)
+                val screenScalePx = viewRef.getCurrentZoom().coerceAtLeast(0.05f)
+                val cornerPx = (s.shapeCornerRadius * screenScalePx).coerceIn(0f, min(screenW, screenH) * 0.5f)
+                val totalRotDeg = s.shapeRotDeg + Math.toDegrees(viewRef.getRotationRad().toDouble()).toFloat()
+                withTransform({
+                    translate(left = scx, top = scy)
+                    rotate(degrees = totalRotDeg, pivot = Offset.Zero)
+                }) {
+                    drawRoundRect(
+                        color = Color(0x88E8A85A),
+                        topLeft = Offset(-screenW * 0.5f, -screenH * 0.5f),
+                        size = Size(screenW, screenH),
+                        cornerRadius = CornerRadius(cornerPx, cornerPx),
+                        style = Stroke(width = 1.5f)
+                    )
+                }
+            }
+
             val corners = listOf(p0, p1, p2, p3)
             for (i in 0..3) {
                 val a = corners[i]
