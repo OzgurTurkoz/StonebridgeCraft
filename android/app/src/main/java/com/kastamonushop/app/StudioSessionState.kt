@@ -694,71 +694,8 @@ internal class StudioSessionState {
     var textSnapY by mutableStateOf(false)
     var textSavedFingerprint by mutableIntStateOf(0)
 
-    data class TextEditSnapshot(
-        val text: String,
-        val xNorm: Float,
-        val yNorm: Float,
-        val sizePx: Float,
-        val rotDeg: Float,
-        val colorHex: String,
-        val fontName: String,
-        val bold: Boolean,
-        val italic: Boolean,
-        val letterSpacing: Float,
-        val warpStyle: String,
-        val warpAmount: Float,
-        val runs: List<TextRunOverride>
-    )
-
     var textUndoStack by mutableStateOf<List<TextEditSnapshot>>(emptyList())
     var textRedoStack by mutableStateOf<List<TextEditSnapshot>>(emptyList())
-
-    fun snapshotTextEdit(): TextEditSnapshot = TextEditSnapshot(
-        text = textDraft,
-        xNorm = textNormX,
-        yNorm = textNormY,
-        sizePx = textSizePx,
-        rotDeg = textRotationDeg,
-        colorHex = textColorHex,
-        fontName = textFontFamily,
-        bold = textBold,
-        italic = textItalic,
-        letterSpacing = textTracking,
-        warpStyle = textWarpStyle,
-        warpAmount = textWarpBend,
-        runs = textStyleRuns.toList()
-    )
-
-    fun pushTextUndoSnapshot() {
-        val snap = snapshotTextEdit()
-        if (textUndoStack.lastOrNull() == snap) return
-        textUndoStack = (textUndoStack + snap).takeLast(30)
-        textRedoStack = emptyList()
-    }
-
-    fun restoreTextEdit(snap: TextEditSnapshot) {
-        textDraft = snap.text
-        textNormX = snap.xNorm
-        textNormY = snap.yNorm
-        textSizePx = snap.sizePx
-        textRotationDeg = snap.rotDeg
-        textColorHex = snap.colorHex
-        textFontFamily = snap.fontName
-        textBold = snap.bold
-        textItalic = snap.italic
-        textFauxBold = snap.bold
-        textFauxItalic = snap.italic
-        textTracking = snap.letterSpacing
-        textWarpStyle = snap.warpStyle
-        textWarpBend = snap.warpAmount
-        textStyleRuns = snap.runs
-        textProxyRefreshTick++
-    }
-
-    fun clearTextUndoHistory() {
-        textUndoStack = emptyList()
-        textRedoStack = emptyList()
-    }
 
     fun computeTextStateFingerprint(): Int {
         val extras = toTextProExtras()
@@ -769,43 +706,6 @@ internal class StudioSessionState {
             textWarpStyle, textWarpBend, textWarpHDist, textWarpVDist,
             textNormX, textNormY, textStyleRuns, extras
         ).hashCode()
-    }
-
-    private fun parseTextStyleRunsJson(raw: String): List<TextRunOverride> {
-        val trimmed = raw.trim()
-        if (!trimmed.startsWith("[") || trimmed.length < 3) return emptyList()
-        return runCatching {
-            val arr = org.json.JSONArray(trimmed)
-            val out = ArrayList<TextRunOverride>(arr.length())
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val start = obj.optInt("start", -1)
-                val end = obj.optInt("end", -1)
-                if (start < 0 || end <= start) continue
-                out.add(
-                    TextRunOverride(
-                        start = start,
-                        end = end,
-                        colorHex = obj.optString("color").takeIf { it.isNotBlank() },
-                        sizeScale = if (obj.has("sizeScale")) obj.optDouble("sizeScale", 1.0).toFloat().coerceIn(0.4f, 3.0f) else null,
-                        bold = if (obj.has("bold")) obj.optBoolean("bold") else null,
-                        italic = if (obj.has("italic")) obj.optBoolean("italic") else null,
-                        underline = if (obj.has("underline")) obj.optBoolean("underline") else null,
-                        strikethrough = if (obj.has("strikethrough")) obj.optBoolean("strikethrough") else null,
-                        fontFamily = obj.optString("font").takeIf { it.isNotBlank() },
-                        weight = if (obj.has("weight")) obj.optInt("weight").coerceIn(100, 900) else null,
-                        tracking = if (obj.has("tracking")) obj.optDouble("tracking", 0.0).toFloat().coerceIn(-200f, 500f) else null,
-                        kerning = if (obj.has("kerning")) obj.optDouble("kerning", 0.0).toFloat().coerceIn(-500f, 500f) else null,
-                        baselineShift = if (obj.has("baselineShift")) obj.optDouble("baselineShift", 0.0).toFloat().coerceIn(-100f, 100f) else null,
-                        horizontalScale = if (obj.has("horizontalScale")) obj.optDouble("horizontalScale", 100.0).toFloat().coerceIn(25f, 300f) else null,
-                        verticalScale = if (obj.has("verticalScale")) obj.optDouble("verticalScale", 100.0).toFloat().coerceIn(25f, 300f) else null,
-                        caps = obj.optString("caps").takeIf { it.isNotBlank() },
-                        baseline = obj.optString("baseline").takeIf { it.isNotBlank() }
-                    )
-                )
-            }
-            out
-        }.getOrDefault(emptyList())
     }
 
     fun markTextStateCommitted() {
@@ -883,15 +783,10 @@ internal class StudioSessionState {
         textAntiAlias = ex.antiAlias.ifBlank { "smooth" }
 
         textStyleRuns = parseTextStyleRunsJson(ex.runsJson)
-        val rawVars = ex.variationsJson.trim()
-        if (rawVars.startsWith("{") && rawVars.length > 2) {
-            runCatching {
-                val obj = org.json.JSONObject(rawVars)
-                if (obj.has("wght")) textVarWght = obj.optDouble("wght", 0.0).toFloat().coerceIn(0f, 900f)
-                if (obj.has("wdth")) textVarWdth = obj.optDouble("wdth", 0.0).toFloat().coerceIn(0f, 200f)
-                if (obj.has("slnt")) textVarSlnt = obj.optDouble("slnt", 0.0).toFloat().coerceIn(-20f, 20f)
-            }
-        }
+        val (wght, wdth, slnt) = parseTextVariationsJson(ex.variationsJson)
+        if (wght != null) textVarWght = wght
+        if (wdth != null) textVarWdth = wdth
+        if (slnt != null) textVarSlnt = slnt
 
         markTextStateCommitted()
     }

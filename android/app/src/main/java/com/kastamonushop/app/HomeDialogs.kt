@@ -136,87 +136,17 @@ internal fun QualitySettingsDialog(
                     fontSize = 12.sp
                 )
                 QualityProfile.entries.forEach { profile ->
-                    val selected = profile == currentProfile
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(StudioDesignTokens.RadiusMd))
-                            .clickable { onSelect(profile) },
-                        shape = RoundedCornerShape(StudioDesignTokens.RadiusMd),
-                        color = if (selected) StudioDesignTokens.AccentSoft else StudioDesignTokens.Surface2,
-                        border = BorderStroke(
-                            width = if (selected) 1.5.dp else 1.dp,
-                            color = if (selected) StudioDesignTokens.Accent else StudioDesignTokens.HairlineBorder
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            RadioButton(
-                                selected = selected,
-                                onClick = { onSelect(profile) },
-                                colors = RadioButtonDefaults.colors(
-                                    selectedColor = StudioDesignTokens.Accent,
-                                    unselectedColor = StudioDesignTokens.TextMuted
-                                )
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = profile.labelTr,
-                                    color = if (selected) StudioDesignTokens.Accent else StudioDesignTokens.TextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = profile.subtitleTr,
-                                    color = StudioDesignTokens.TextMuted,
-                                    fontSize = 11.sp
-                                )
-                            }
-                        }
-                    }
+                    QualityProfileOptionCard(
+                        profile = profile,
+                        selected = profile == currentProfile,
+                        onSelect = { onSelect(profile) }
+                    )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Geri Alma Limiti (Bağımsız)",
-                    color = StudioDesignTokens.TextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
+                QualityUndoLimitSection(
+                    currentHistoryLimit = currentHistoryLimit,
+                    onSelectHistoryLimit = onSelectHistoryLimit
                 )
-                Text(
-                    text = "Önizleme kalitesinden bağımsız olarak kaç geri alma adımı saklanacağını seç.",
-                    color = StudioDesignTokens.TextMuted,
-                    fontSize = 11.sp
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    QualitySettingsStore.HISTORY_LIMIT_OPTIONS.forEach { steps ->
-                        val active = steps == currentHistoryLimit
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(StudioDesignTokens.RadiusSm))
-                                .clickable { onSelectHistoryLimit(steps) },
-                            shape = RoundedCornerShape(StudioDesignTokens.RadiusSm),
-                            color = if (active) StudioDesignTokens.Accent else StudioDesignTokens.Surface2,
-                            border = BorderStroke(1.dp, if (active) StudioDesignTokens.Accent else StudioDesignTokens.HairlineBorder)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "$steps",
-                                    color = if (active) Color(0xFF0B0B0E) else StudioDesignTokens.TextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-                }
             }
         },
         confirmButton = {
@@ -225,6 +155,99 @@ internal fun QualitySettingsDialog(
             }
         }
     )
+}
+
+@Composable
+private fun QualityProfileOptionCard(
+    profile: QualityProfile,
+    selected: Boolean,
+    onSelect: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(StudioDesignTokens.RadiusMd))
+            .clickable(onClick = onSelect),
+        shape = RoundedCornerShape(StudioDesignTokens.RadiusMd),
+        color = if (selected) StudioDesignTokens.AccentSoft else StudioDesignTokens.Surface2,
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) StudioDesignTokens.Accent else StudioDesignTokens.HairlineBorder
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            RadioButton(
+                selected = selected,
+                onClick = onSelect,
+                colors = RadioButtonDefaults.colors(
+                    selectedColor = StudioDesignTokens.Accent,
+                    unselectedColor = StudioDesignTokens.TextMuted
+                )
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = profile.labelTr,
+                    color = if (selected) StudioDesignTokens.Accent else StudioDesignTokens.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = profile.subtitleTr,
+                    color = StudioDesignTokens.TextMuted,
+                    fontSize = 11.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QualityUndoLimitSection(
+    currentHistoryLimit: Int,
+    onSelectHistoryLimit: (Int) -> Unit
+) {
+    Text(
+        text = "Geri Alma Limiti (Bağımsız)",
+        color = StudioDesignTokens.TextPrimary,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+    Text(
+        text = "Önizleme kalitesinden bağımsız olarak kaç geri alma adımı saklanacağını seç.",
+        color = StudioDesignTokens.TextMuted,
+        fontSize = 11.sp
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        QualitySettingsStore.HISTORY_LIMIT_OPTIONS.forEach { steps ->
+            val active = steps == currentHistoryLimit
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(StudioDesignTokens.RadiusSm))
+                    .clickable { onSelectHistoryLimit(steps) },
+                shape = RoundedCornerShape(StudioDesignTokens.RadiusSm),
+                color = if (active) StudioDesignTokens.Accent else StudioDesignTokens.Surface2,
+                border = BorderStroke(1.dp, if (active) StudioDesignTokens.Accent else StudioDesignTokens.HairlineBorder)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "$steps",
+                        color = if (active) Color(0xFF0B0B0E) else StudioDesignTokens.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

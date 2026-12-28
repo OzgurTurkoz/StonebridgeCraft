@@ -220,16 +220,10 @@ internal object TextPaletteStore {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun ProTextColorPaletteRow(
-    selectedHex: String,
-    onSelect: (String) -> Unit
-) {
+internal fun ProTextColorPaletteRow(selectedHex: String, onSelect: (String) -> Unit) {
     val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        TextPaletteStore.ensureLoaded(context)
-    }
+    LaunchedEffect(Unit) { TextPaletteStore.ensureLoaded(context) }
 
     var activePaletteId by remember { mutableStateOf(PALETTE_ID_CLASSIC) }
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -238,265 +232,248 @@ internal fun ProTextColorPaletteRow(
 
     val customList = TextPaletteStore.customPalettes
     val savedList = TextPaletteStore.savedColors
-
-    if (activePaletteId != PALETTE_ID_SAVED &&
-        activePaletteId != PALETTE_ID_CLASSIC &&
-        activePaletteId != PALETTE_ID_CINEMA &&
+    if (activePaletteId !in setOf(PALETTE_ID_SAVED, PALETTE_ID_CLASSIC, PALETTE_ID_CINEMA) &&
         customList.none { it.id == activePaletteId }
-    ) {
-        activePaletteId = PALETTE_ID_CLASSIC
-    }
+    ) activePaletteId = PALETTE_ID_CLASSIC
 
     val activeCustom = customList.firstOrNull { it.id == activePaletteId }
-    val isEditablePalette = activePaletteId == PALETTE_ID_SAVED || activeCustom != null
-    val displayColors: List<String> = when (activePaletteId) {
+    val displayColors = when (activePaletteId) {
         PALETTE_ID_SAVED -> savedList.toList()
         PALETTE_ID_CLASSIC -> CLASSIC_CONTRAST_PALETTE_COLORS
         PALETTE_ID_CINEMA -> CINEMATIC_WARM_PALETTE_COLORS
         else -> activeCustom?.colors ?: CLASSIC_CONTRAST_PALETTE_COLORS
     }
-
     val normSelected = normalizeHex6(selectedHex)
-    val isSelectedInTarget = if (activeCustom != null) {
-        normSelected != null && activeCustom.colors.any { it.equals(normSelected, ignoreCase = true) }
-    } else {
-        normSelected != null && savedList.any { it.equals(normSelected, ignoreCase = true) }
-    }
+    val targetList = activeCustom?.colors ?: savedList
+    val isSelectedInTarget = normSelected != null && targetList.any { it.equals(normSelected, ignoreCase = true) }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        FadedHorizontalRow(spacedBy = 6.dp) {
-            PaletteChip(
-                label = "Kayıtlılarım",
-                selected = activePaletteId == PALETTE_ID_SAVED,
-                onClick = { activePaletteId = PALETTE_ID_SAVED }
-            )
-            PaletteChip(
-                label = "Klasik",
-                selected = activePaletteId == PALETTE_ID_CLASSIC,
-                onClick = { activePaletteId = PALETTE_ID_CLASSIC }
-            )
-            PaletteChip(
-                label = "Sinematik",
-                selected = activePaletteId == PALETTE_ID_CINEMA,
-                onClick = { activePaletteId = PALETTE_ID_CINEMA }
-            )
-            customList.forEach { pal ->
-                PaletteChip(
-                    label = pal.name,
-                    selected = activePaletteId == pal.id,
-                    onClick = { activePaletteId = pal.id },
-                    onLongClick = { deletePaletteTarget = pal }
-                )
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ProTextPaletteHeaderRow(
+            activePaletteId = activePaletteId, customList = customList,
+            onSelectPalette = { activePaletteId = it },
+            onRequestDeletePalette = { deletePaletteTarget = it },
+            onRequestCreatePalette = { newPaletteName = ""; showCreateDialog = true }
+        )
+        ProTextPaletteSwatchStrip(
+            selectedHex = selectedHex, normSelected = normSelected, displayColors = displayColors,
+            isEditablePalette = activePaletteId == PALETTE_ID_SAVED || activeCustom != null,
+            activeCustom = activeCustom, isSelectedInTarget = isSelectedInTarget, onSelect = onSelect
+        )
+    }
+    ProTextPaletteDialogs(
+        showCreateDialog = showCreateDialog, newPaletteName = newPaletteName,
+        onNewPaletteNameChange = { if (it.length <= 24) newPaletteName = it },
+        onDismissCreate = { showCreateDialog = false },
+        onConfirmCreate = {
+            TextPaletteStore.createPalette(context, newPaletteName, selectedHex)?.let {
+                activePaletteId = it.id; showCreateDialog = false
             }
+        },
+        deletePaletteTarget = deletePaletteTarget, onDismissDelete = { deletePaletteTarget = null },
+        onConfirmDelete = { toDelete ->
+            TextPaletteStore.deletePalette(context, toDelete.id)
+            if (activePaletteId == toDelete.id) activePaletteId = PALETTE_ID_CLASSIC
+            deletePaletteTarget = null
+        }
+    )
+}
+
+@Composable
+private fun ProTextPaletteHeaderRow(
+    activePaletteId: String,
+    customList: List<CustomTextPalette>,
+    onSelectPalette: (String) -> Unit,
+    onRequestDeletePalette: (CustomTextPalette) -> Unit,
+    onRequestCreatePalette: () -> Unit
+) {
+    FadedHorizontalRow(spacedBy = 6.dp) {
+        PaletteChip(label = "Kayıtlılarım", selected = activePaletteId == PALETTE_ID_SAVED, onClick = { onSelectPalette(PALETTE_ID_SAVED) })
+        PaletteChip(label = "Klasik", selected = activePaletteId == PALETTE_ID_CLASSIC, onClick = { onSelectPalette(PALETTE_ID_CLASSIC) })
+        PaletteChip(label = "Sinematik", selected = activePaletteId == PALETTE_ID_CINEMA, onClick = { onSelectPalette(PALETTE_ID_CINEMA) })
+        customList.forEach { pal ->
             PaletteChip(
-                label = "+ Yeni Palet",
-                selected = false,
-                accent = true,
-                onClick = {
-                    newPaletteName = ""
-                    showCreateDialog = true
-                }
+                label = pal.name,
+                selected = activePaletteId == pal.id,
+                onClick = { onSelectPalette(pal.id) },
+                onLongClick = { onRequestDeletePalette(pal) }
             )
         }
+        PaletteChip(label = "+ Yeni Palet", selected = false, accent = true, onClick = onRequestCreatePalette)
+    }
+}
 
-        FadedHorizontalRow(spacedBy = 4.dp) {
-            RainbowColorWheelTrigger(
-                currentHex = selectedHex,
-                sizeDp = 28.dp,
-                onPickHex = { picked ->
-                    TextPaletteStore.addOrPromoteSavedColor(context, picked)
-                    onSelect(picked)
-                }
-            )
-
-            // '+' button: saves/toggles active color into selected custom palette or Kayıtlılarım
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ProTextPaletteSwatchStrip(
+    selectedHex: String,
+    normSelected: String?,
+    displayColors: List<String>,
+    isEditablePalette: Boolean,
+    activeCustom: CustomTextPalette?,
+    isSelectedInTarget: Boolean,
+    onSelect: (String) -> Unit
+) {
+    val context = LocalContext.current
+    FadedHorizontalRow(spacedBy = 4.dp) {
+        RainbowColorWheelTrigger(
+            currentHex = selectedHex,
+            sizeDp = 28.dp,
+            onPickHex = { picked ->
+                TextPaletteStore.addOrPromoteSavedColor(context, picked)
+                onSelect(picked)
+            }
+        )
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    onClick = {
+                        val targetHex = normSelected ?: return@combinedClickable
+                        if (activeCustom != null) {
+                            val added = TextPaletteStore.toggleColorInPalette(context, activeCustom.id, targetHex)
+                            val msg = if (added) "${activeCustom.name} paletine eklendi" else "${activeCustom.name} paletinden çıkarıldı"
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        } else {
+                            val added = TextPaletteStore.toggleSavedColor(context, targetHex)
+                            val msg = if (added) "Kayıtlılarım'a eklendi" else "Kayıtlılarım'dan çıkarıldı"
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(26.dp)
                     .clip(CircleShape)
-                    .combinedClickable(
-                        onClick = {
-                            val targetHex = normSelected ?: return@combinedClickable
-                            if (activeCustom != null) {
-                                val added = TextPaletteStore.toggleColorInPalette(context, activeCustom.id, targetHex)
-                                val msg = if (added) "${activeCustom.name} paletine eklendi" else "${activeCustom.name} paletinden çıkarıldı"
-                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                            } else {
-                                val added = TextPaletteStore.toggleSavedColor(context, targetHex)
-                                val msg = if (added) "Kayıtlılarım'a eklendi" else "Kayıtlılarım'dan çıkarıldı"
-                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    ),
+                    .background(if (isSelectedInTarget) StudioV2Colors.Amber.copy(alpha = 0.22f) else Color(0xFF2A2E38))
+                    .border(1.2.dp, if (isSelectedInTarget) StudioV2Colors.Amber else Color(0x77FFFFFF), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(if (isSelectedInTarget) StudioV2Colors.Amber.copy(alpha = 0.22f) else Color(0xFF2A2E38))
-                        .border(
-                            width = 1.2.dp,
-                            color = if (isSelectedInTarget) StudioV2Colors.Amber else Color(0x77FFFFFF),
-                            shape = CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isSelectedInTarget) Icons.Default.Check else Icons.Default.Add,
-                        contentDescription = if (isSelectedInTarget) "Kayıtlı Renk" else "Rengi Kaydet",
-                        tint = if (isSelectedInTarget) StudioV2Colors.Amber else Color.White,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
+                Icon(
+                    imageVector = if (isSelectedInTarget) Icons.Default.Check else Icons.Default.Add,
+                    contentDescription = if (isSelectedInTarget) "Kayıtlı Renk" else "Rengi Kaydet",
+                    tint = if (isSelectedInTarget) StudioV2Colors.Amber else Color.White,
+                    modifier = Modifier.size(15.dp)
+                )
             }
-
-            if (normSelected != null && displayColors.none { it.equals(normSelected, ignoreCase = true) }) {
-                val activeCol = remember(normSelected) {
-                    runCatching { Color(AndroidColor.parseColor(normSelected)) }.getOrDefault(Color.White)
-                }
-                val activeLuma = 0.299f * activeCol.red + 0.587f * activeCol.green + 0.114f * activeCol.blue
-                val activeIsDark = activeLuma < 0.18f
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .combinedClickable(onClick = { onSelect(normSelected) }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(activeCol)
-                            .border(2.dp, StudioDesignTokens.Accent, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = "Seçili Renk",
-                            tint = if (activeIsDark) Color.White else Color(0xFF111215),
-                            modifier = Modifier.size(13.dp)
-                        )
+        }
+        if (normSelected != null && displayColors.none { it.equals(normSelected, ignoreCase = true) }) {
+            PaletteSwatchCircle(hex = normSelected, selected = true, onClick = { onSelect(normSelected) })
+        }
+        displayColors.forEach { hex ->
+            PaletteSwatchCircle(
+                hex = hex,
+                selected = selectedHex.equals(hex, ignoreCase = true),
+                onClick = { onSelect(hex) },
+                onLongClick = if (isEditablePalette) {
+                    {
+                        if (activeCustom != null) TextPaletteStore.removeColorFromPalette(context, activeCustom.id, hex)
+                        else TextPaletteStore.removeSavedColor(context, hex)
+                        Toast.makeText(context, "Renk kaldırıldı", Toast.LENGTH_SHORT).show()
                     }
-                }
-            }
+                } else null
+            )
+        }
+    }
+}
 
-            displayColors.forEach { hex ->
-                val col = remember(hex) {
-                    runCatching { Color(AndroidColor.parseColor(hex)) }.getOrDefault(Color.White)
-                }
-                val sel = selectedHex.equals(hex, ignoreCase = true)
-                val luma = 0.299f * col.red + 0.587f * col.green + 0.114f * col.blue
-                val isDarkSwatch = luma < 0.18f
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .combinedClickable(
-                            onClick = { onSelect(hex) },
-                            onLongClick = if (isEditablePalette) {
-                                {
-                                    if (activeCustom != null) {
-                                        TextPaletteStore.removeColorFromPalette(context, activeCustom.id, hex)
-                                    } else {
-                                        TextPaletteStore.removeSavedColor(context, hex)
-                                    }
-                                    Toast.makeText(context, "Renk kaldırıldı", Toast.LENGTH_SHORT).show()
-                                }
-                            } else {
-                                null
-                            }
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(col)
-                            .border(
-                                width = if (sel) 2.dp else if (isDarkSwatch) 1.2.dp else 1.dp,
-                                color = when {
-                                    sel -> StudioDesignTokens.Accent
-                                    isDarkSwatch -> Color(0x66FFFFFF)
-                                    else -> Color(0x55FFFFFF)
-                                },
-                                shape = CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (sel) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Seçili Renk",
-                                tint = if (isDarkSwatch) Color.White else Color(0xFF111215),
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                    }
-                }
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PaletteSwatchCircle(
+    hex: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
+) {
+    val col = remember(hex) { runCatching { Color(AndroidColor.parseColor(hex)) }.getOrDefault(Color.White) }
+    val luma = 0.299f * col.red + 0.587f * col.green + 0.114f * col.blue
+    val isDarkSwatch = luma < 0.18f
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(col)
+                .border(
+                    width = if (selected) 2.dp else if (isDarkSwatch) 1.2.dp else 1.dp,
+                    color = when {
+                        selected -> StudioDesignTokens.Accent
+                        isDarkSwatch -> Color(0x66FFFFFF)
+                        else -> Color(0x55FFFFFF)
+                    },
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "Seçili Renk",
+                    tint = if (isDarkSwatch) Color.White else Color(0xFF111215),
+                    modifier = Modifier.size(13.dp)
+                )
             }
         }
     }
+}
 
+@Composable
+private fun ProTextPaletteDialogs(
+    showCreateDialog: Boolean,
+    newPaletteName: String,
+    onNewPaletteNameChange: (String) -> Unit,
+    onDismissCreate: () -> Unit,
+    onConfirmCreate: () -> Unit,
+    deletePaletteTarget: CustomTextPalette?,
+    onDismissDelete: () -> Unit,
+    onConfirmDelete: (CustomTextPalette) -> Unit
+) {
     if (showCreateDialog) {
         AlertDialog(
-            onDismissRequest = { showCreateDialog = false },
+            onDismissRequest = onDismissCreate,
             containerColor = Color(0xFF1F222A),
             title = { Text("Yeni Renk Paleti", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp) },
             text = {
                 OutlinedTextField(
                     value = newPaletteName,
-                    onValueChange = { if (it.length <= 24) newPaletteName = it },
+                    onValueChange = onNewPaletteNameChange,
                     singleLine = true,
                     placeholder = { Text("Örn: Kapak Renklerim", color = StudioV2Colors.TextMuted) }
                 )
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        val created = TextPaletteStore.createPalette(context, newPaletteName, selectedHex)
-                        if (created != null) {
-                            activePaletteId = created.id
-                            showCreateDialog = false
-                        }
-                    }
-                ) {
+                TextButton(onClick = onConfirmCreate) {
                     Text("Oluştur", color = StudioV2Colors.Amber, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) {
+                TextButton(onClick = onDismissCreate) {
                     Text("İptal", color = StudioV2Colors.TextMuted)
                 }
             }
         )
     }
-
-    val toDelete = deletePaletteTarget
-    if (toDelete != null) {
+    if (deletePaletteTarget != null) {
         AlertDialog(
-            onDismissRequest = { deletePaletteTarget = null },
+            onDismissRequest = onDismissDelete,
             containerColor = Color(0xFF1F222A),
             title = { Text("Paleti Sil", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp) },
-            text = { Text("\"${toDelete.name}\" paleti silinsin mi?", color = StudioV2Colors.TextPrimary, fontSize = 13.sp) },
+            text = { Text("\"${deletePaletteTarget.name}\" paleti silinsin mi?", color = StudioV2Colors.TextPrimary, fontSize = 13.sp) },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        TextPaletteStore.deletePalette(context, toDelete.id)
-                        if (activePaletteId == toDelete.id) activePaletteId = PALETTE_ID_CLASSIC
-                        deletePaletteTarget = null
-                    }
-                ) {
+                TextButton(onClick = { onConfirmDelete(deletePaletteTarget) }) {
                     Text("Sil", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deletePaletteTarget = null }) {
+                TextButton(onClick = onDismissDelete) {
                     Text("İptal", color = StudioV2Colors.TextMuted)
                 }
             }
