@@ -1501,7 +1501,8 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                 loupeHalfExtDocPx = s.loupeHalfExtDocPx,
                 trailPointsScreen = s.retouchTrailPoints,
                 activeTool = state.activeTool,
-                brushSizeDocPx = state.brushSize
+                brushSizeDocPx = state.brushSize,
+                topHudOffset = topHudOffset
             )
         }
 }

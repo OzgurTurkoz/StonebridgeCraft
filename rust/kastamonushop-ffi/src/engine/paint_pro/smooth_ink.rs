@@ -202,6 +202,45 @@ pub fn smooth_stroke_samples(samples: &[StrokeSample], zoom: f32, strength: f32)
     out
 }
 
+/// Lightweight 1-pass corner-preserving online stabilizer for live streaming strokes.
+pub struct OnlineInkSmoother {
+    prev_raw: Option<Sample64>,
+    prev_dir: Option<(f64, f64)>,
+    filtered: Option<Sample64>,
+    strength: f64,
+}
+
+impl OnlineInkSmoother {
+    pub fn new(strength: f32) -> Self {
+        Self { prev_raw: None, prev_dir: None, filtered: None, strength: finite_or(strength as f64, 0.0).clamp(0.0, 1.0) }
+    }
+
+    pub fn push(&mut self, sample: &StrokeSample) -> StrokeSample {
+        let mut cur = sanitize(sample);
+        if let Some(pf) = self.filtered { if cur.time_ms < pf.time_ms { cur.time_ms = pf.time_ms; } }
+        let Some(pr) = self.prev_raw else {
+            self.prev_raw = Some(cur);
+            self.filtered = Some(cur);
+            return to_ffi(cur);
+        };
+        let seg = (cur.x - pr.x, cur.y - pr.y);
+        let is_corner = if seg.0.hypot(seg.1) > 1e-4 {
+            let sharp = self.prev_dir.is_some_and(|pd| angle_between(pd, seg) >= CORNER_TURN_DEG.to_radians());
+            self.prev_dir = Some(seg);
+            sharp
+        } else { false };
+        self.prev_raw = Some(cur);
+        let out = if is_corner || self.strength <= 1e-4 {
+            cur
+        } else if let Some(pf) = self.filtered {
+            let a = (1.0 - self.strength * 0.55).clamp(0.35, 1.0);
+            Sample64 { x: pf.x + (cur.x - pf.x) * a, y: pf.y + (cur.y - pf.y) * a, ..cur }
+        } else { cur };
+        self.filtered = Some(out);
+        to_ffi(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,5 +284,25 @@ mod tests {
             assert!(s.twist.is_finite() && (0.0..360.0).contains(&s.twist));
             assert!(s.time_ms.is_finite() && s.time_ms >= 0.0);
         }
+    }
+
+    #[test]
+    fn test_online_smoother_preserves_right_angle_corner() {
+        let mut sm = OnlineInkSmoother::new(0.45);
+        for i in 0..=10 { sm.push(&mk(i as f32 * 5.0, 0.0, 1.0, 0.0, i as f64 * 4.0)); }
+        let corner = sm.push(&mk(50.0, 5.0, 1.0, 0.0, 44.0));
+        assert!((corner.x - 50.0).abs() < 0.01 && (corner.y - 5.0).abs() < 0.01, "corner clipped: {corner:?}");
+    }
+
+    #[test]
+    fn test_online_smoother_dampens_jitter_and_keeps_monotonic_time() {
+        let (mut sm, mut prev_t, mut max_dev) = (OnlineInkSmoother::new(0.5), -1.0, 0.0f32);
+        for i in 0..=20 {
+            let j = if i == 0 { 0.0 } else if i % 2 == 0 { 2.0 } else { -2.0 };
+            let s = sm.push(&mk(i as f32 * 4.0, 40.0 + j, 0.9, 30.0, i as f64 * 3.0));
+            assert!(s.time_ms >= prev_t); prev_t = s.time_ms;
+            if i > 1 { max_dev = max_dev.max((s.y - 40.0).abs()); }
+        }
+        assert!(max_dev < 1.65, "expected micro-jitter damping, got {max_dev}");
     }
 }

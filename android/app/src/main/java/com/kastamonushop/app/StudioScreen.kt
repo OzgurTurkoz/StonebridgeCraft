@@ -1041,7 +1041,7 @@ fun StonebridgeStudioScreen(
                             tool == ActiveTool.SELECT_BRUSH_SUB
                         val curZoom = (s.canvasViewRef?.getCurrentZoom() ?: 1f).coerceAtLeast(0.05f)
                         val hideForHighZoom = tool != ActiveTool.EYEDROPPER && curZoom >= 8.0f
-                        val needsLoupe = (isPointOrLassoTool || (isFineBrushOrSelectTool && ui.brushSize <= 28f)) && !hideForHighZoom
+                        val needsLoupe = (isPointOrLassoTool || (isFineBrushOrSelectTool && ui.brushSize <= 12f)) && !hideForHighZoom
                         if (active && needsLoupe) {
                             val loupePx = with(density) { 112.dp.toPx() }
                             val visHalfExt = if (tool == ActiveTool.EYEDROPPER) {

@@ -1277,8 +1277,8 @@ internal fun EditorViewModel.drainPendingSamples() {
         val isHeavy = isMixer || isDab || isClone || isPaintEraser
         val minStep = when {
             isHeavy -> (st.brushSize * 0.22f).coerceIn(4f, 52f)
-            st.brushSize >= 16f -> (st.brushSize * 0.14f).coerceIn(2.0f, 26f)
-            else -> 1.5f
+            st.brushSize >= 16f -> (st.brushSize * 0.06f).coerceIn(1.0f, 10f)
+            else -> 1.0f
         }
         val minStepSq = minStep * minStep
         val filtered = ArrayList<StrokeSample>(batch.size)

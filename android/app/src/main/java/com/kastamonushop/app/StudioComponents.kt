@@ -760,14 +760,15 @@ internal fun FloatingLoupeOverlay(
     loupeHalfExtDocPx: Float = 20f,
     trailPointsScreen: List<Offset> = emptyList(),
     activeTool: com.kastamonushop.app.viewmodel.ActiveTool = com.kastamonushop.app.viewmodel.ActiveTool.NONE,
-    brushSizeDocPx: Float = 0f
+    brushSizeDocPx: Float = 0f,
+    topHudOffset: Dp = 70.dp
 ) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val config = androidx.compose.ui.platform.LocalConfiguration.current
     val screenW = with(density) { config.screenWidthDp.dp.toPx() }
     val loupeSizeDp = 112.dp
     val loupePx = with(density) { loupeSizeDp.toPx() }
-    val topY = with(density) { 86.dp.toPx() }
+    val topY = with(density) { (topHudOffset + 12.dp).toPx() }
     val marginPx = with(density) { 12.dp.toPx() }
     val dangerPad = with(density) { 36.dp.toPx() }
     val leftX = marginPx
@@ -795,7 +796,9 @@ internal fun FloatingLoupeOverlay(
     val rotDeg = canvasView?.getCurrentRotationDeg()?.toFloat() ?: 0f
 
     Column(
-        modifier = Modifier.offset { IntOffset(animatedX.roundToInt(), topY.roundToInt()) },
+        modifier = Modifier
+            .statusBarsPadding()
+            .offset { IntOffset(animatedX.roundToInt(), topY.roundToInt()) },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(

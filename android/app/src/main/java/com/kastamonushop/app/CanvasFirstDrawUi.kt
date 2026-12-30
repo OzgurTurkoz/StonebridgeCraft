@@ -92,11 +92,11 @@ internal fun LeftBrushSidebar(
     ) {
         Surface(
             shape = RoundedCornerShape(18.dp),
-            color = Color(0xCC17181E),
+            color = StudioDesignTokens.Surface1.copy(alpha = 0.88f),
             tonalElevation = 6.dp,
             modifier = Modifier
                 .width(34.dp)
-                .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(18.dp))
+                .border(1.dp, StudioDesignTokens.HairlineBorder, RoundedCornerShape(18.dp))
         ) {
             Column(
                 modifier = Modifier.padding(vertical = 10.dp, horizontal = 5.dp),
@@ -106,7 +106,7 @@ internal fun LeftBrushSidebar(
                 if (showSize) {
                     Text(
                         text = "${state.brushSize.roundToInt()}",
-                        color = Color(0xFFDCE4F5),
+                        color = StudioDesignTokens.TextPrimary,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
@@ -129,7 +129,7 @@ internal fun LeftBrushSidebar(
 
                 if (showSize && showSecondary) {
                     HorizontalDivider(
-                        color = Color(0x33FFFFFF),
+                        color = StudioDesignTokens.HairlineBorder,
                         modifier = Modifier.width(18.dp)
                     )
                 }
@@ -137,7 +137,7 @@ internal fun LeftBrushSidebar(
                 if (showSecondary) {
                     VerticalEdgeSlider(
                         fraction = secondaryNorm,
-                        accentColor = Color(0xFF8B7BFF),
+                        accentColor = StudioDesignTokens.TextSecondary,
                         modifier = Modifier
                             .width(24.dp)
                             .height(92.dp),
@@ -184,7 +184,7 @@ internal fun LeftBrushSidebar(
                     )
                     Text(
                         text = secondaryReadout,
-                        color = Color(0xFFC5CBE0),
+                        color = StudioDesignTokens.TextSecondary,
                         fontSize = 8.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1

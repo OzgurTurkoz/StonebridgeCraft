@@ -2898,3 +2898,28 @@ fn test_v4315_puppet_warp_works_when_adjustment_layer_is_active() {
         );
     }
 }
+
+#[test]
+fn test_live_stroke_json_stroke_point_parity_and_commit() {
+    use crate::engine::brush_paint::{sample_to_json, sample_to_stroke_point};
+    let s = StrokeSample { x: 42.5, y: 18.25, pressure: 0.72, tilt_x: 0.15, tilt_y: -0.25, twist: 385.0, time_ms: 12.5 };
+    let j = sample_to_json(&s);
+    let p = sample_to_stroke_point(&s);
+    assert!((j["x"].as_f64().unwrap() - p.x).abs() < 1e-5);
+    assert!((j["y"].as_f64().unwrap() - p.y).abs() < 1e-5);
+    assert!((j["pressure"].as_f64().unwrap() as f32 - p.pressure).abs() < 1e-5);
+    assert!((j["tiltX"].as_f64().unwrap() as f32 - p.tilt_x).abs() < 1e-5);
+    assert!((j["tiltY"].as_f64().unwrap() as f32 - p.tilt_y).abs() < 1e-5);
+    assert!((j["rotation"].as_f64().unwrap() as f32 - p.rotation).abs() < 1e-4);
+    assert!((j["time"].as_f64().unwrap() - p.time).abs() < 1e-6);
+
+    let eng = KastamonuEngine::new();
+    eng.new_document("LiveParity".into(), 128, 128).unwrap();
+    eng.begin_live_stroke(StrokeSample { x: 12.0, y: 64.0, pressure: 0.9, tilt_x: 0.0, tilt_y: 0.0, twist: 15.0, time_ms: 0.0 }, "#FF8800".into(), false).unwrap();
+    eng.push_live_stroke(vec![
+        StrokeSample { x: 40.0, y: 64.0, pressure: 0.85, tilt_x: 0.05, tilt_y: 0.0, twist: 20.0, time_ms: 4.0 },
+        StrokeSample { x: 80.0, y: 64.0, pressure: 0.8, tilt_x: 0.05, tilt_y: 0.0, twist: 25.0, time_ms: 8.5 },
+    ]).unwrap();
+    let info = eng.finish_live_stroke().unwrap();
+    assert!(info.can_undo);
+}

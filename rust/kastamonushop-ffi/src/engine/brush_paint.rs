@@ -49,12 +49,16 @@ pub(super) fn transform_stroke_points_json(
 }
 
 pub(super) fn sample_to_json(pt: &StrokeSample) -> Value {
+    let rotation = safe_f32(pt.twist, 0.0).rem_euclid(360.0);
+    let time = if pt.time_ms.is_finite() && pt.time_ms >= 0.0 { pt.time_ms } else { 0.0 };
     json!({
         "x": safe_f32(pt.x, 0.0),
         "y": safe_f32(pt.y, 0.0),
         "pressure": safe_clamp_f32(pt.pressure, 0.01, 1.0, 1.0),
         "tiltX": safe_f32(pt.tilt_x, 0.0),
-        "tiltY": safe_f32(pt.tilt_y, 0.0)
+        "tiltY": safe_f32(pt.tilt_y, 0.0),
+        "rotation": rotation,
+        "time": time
     })
 }
 
@@ -398,7 +402,9 @@ impl KastamonuEngine {
                     .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
             }
         }
-        let pt_json = sample_to_json(&sample);
+        let mut smoother = crate::engine::paint_pro::smooth_ink::OnlineInkSmoother::new(0.20);
+        let first_sample = smoother.push(&sample);
+        let pt_json = sample_to_json(&first_sample);
         let effective_color = if target_mask && is_eraser {
             "#000000".to_string()
         } else {
@@ -424,6 +430,7 @@ impl KastamonuEngine {
             is_pencil: false,
             target_mask,
             size: guard.session.tools.brush.size.clamp(1.0, 400.0),
+            smoother,
         });
         guard.mark_region_dirty(dmg);
         Ok(())
@@ -437,28 +444,30 @@ impl KastamonuEngine {
         let Some(active) = guard.live_stroke.as_mut() else {
             return Ok(());
         };
-        // v2.4.2 Performance: thin dense sub-pixel touch points for large brushes (250px+)
-        let min_step = (active.size * 0.10).clamp(2.0, 20.0);
+        let min_step = (active.size * 0.05).clamp(1.0, 8.0);
         let min_step2 = min_step * min_step;
-        let mut thinned: Vec<&StrokeSample> = Vec::with_capacity(samples.len());
+        let mut smoothed_batch: Vec<StrokeSample> = Vec::with_capacity(samples.len());
         let mut last_xy: Option<(f32, f32)> = active.points_json.last().and_then(|v| {
-            Some((v.get(0)?.as_f64()? as f32, v.get(1)?.as_f64()? as f32))
+            let x = v.get("x").or_else(|| v.get(0))?.as_f64()? as f32;
+            let y = v.get("y").or_else(|| v.get(1))?.as_f64()? as f32;
+            Some((x, y))
         });
         for (idx, s) in samples.iter().enumerate() {
             let is_last = idx + 1 == samples.len();
             if is_last || last_xy.map_or(true, |(lx, ly)| {
                 let dx = s.x - lx; let dy = s.y - ly; dx * dx + dy * dy >= min_step2
             }) {
-                thinned.push(s);
-                last_xy = Some((s.x, s.y));
+                let sm = active.smoother.push(s);
+                last_xy = Some((sm.x, sm.y));
+                smoothed_batch.push(sm);
             }
         }
-        let pts: Vec<StrokePoint> = thinned.iter().map(|s| sample_to_stroke_point(s)).collect();
+        let pts: Vec<StrokePoint> = smoothed_batch.iter().map(sample_to_stroke_point).collect();
         let dmg = active
             .live
             .push(&pts)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
-        for s in thinned {
+        for s in &smoothed_batch {
             active.points_json.push(sample_to_json(s));
         }
         guard.mark_region_dirty(dmg);
@@ -1491,7 +1500,9 @@ impl KastamonuEngine {
                 .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         guard.dismiss_compare();
-        let pt_json = sample_to_json(&sample);
+        let mut smoother = crate::engine::paint_pro::smooth_ink::OnlineInkSmoother::new(0.20);
+        let first_sample = smoother.push(&sample);
+        let pt_json = sample_to_json(&first_sample);
         let eff_color = if color_hex.trim().is_empty() { "#000000".to_string() } else { color_hex.trim().to_string() };
         let params = json!({
             "points": [pt_json.clone()],
@@ -1509,6 +1520,7 @@ impl KastamonuEngine {
             is_pencil: true,
             target_mask: false,
             size: guard.session.tools.brush.size.clamp(1.0, 400.0),
+            smoother,
         });
         guard.mark_region_dirty(dmg);
         Ok(())

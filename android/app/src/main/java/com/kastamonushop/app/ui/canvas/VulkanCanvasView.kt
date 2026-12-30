@@ -101,6 +101,8 @@ class VulkanCanvasView(
     private var cameraMovedInGesture = false
     private val touchSlopPx: Float = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat().coerceAtLeast(24f)
     private var strokeActive = false
+    private var strokeDownEventTimeMs: Double = 0.0
+    private var lastStrokeTimeMs: Double = -1.0
     private var pendingStrokeSample: StrokeSample? = null
     private var pendingStrokeDownMs = 0L
     private var pendingStrokeDownX = 0f
@@ -415,8 +417,19 @@ class VulkanCanvasView(
         )
     }
 
+    private fun nextRelativeStrokeTimeMs(eventTimeMs: Long): Double {
+        val rel = (eventTimeMs.toDouble() - strokeDownEventTimeMs).coerceAtLeast(0.0)
+        val mono = if (lastStrokeTimeMs >= 0.0 && rel <= lastStrokeTimeMs) {
+            lastStrokeTimeMs + 0.25
+        } else {
+            rel
+        }
+        lastStrokeTimeMs = mono
+        return mono
+    }
+
     private fun acceptSampleIfMoved(sample: StrokeSample): Boolean {
-        val minStep = (getBrushSize() * 0.12f).coerceIn(2.0f, 28.0f)
+        val minStep = (getBrushSize() * 0.05f).coerceIn(1.0f, 8.0f)
         val dist = hypot((sample.x - lastSampleDocX).toDouble(), (sample.y - lastSampleDocY).toDouble()).toFloat()
         if (dist >= minStep) {
             lastSampleDocX = sample.x
@@ -744,13 +757,15 @@ class VulkanCanvasView(
                     lastSampleDocX = sample.x
                     lastSampleDocY = sample.y
                 } else if (isDrawingActive()) {
+                    strokeDownEventTimeMs = event.eventTime.toDouble()
+                    lastStrokeTimeMs = 0.0
                     val sample = makeSample(
                         event.x,
                         event.y,
                         event.pressure,
                         event.getAxisValue(MotionEvent.AXIS_TILT),
                         event.orientation,
-                        event.eventTime.toDouble()
+                        0.0
                     )
                     pendingStrokeSample = sample
                     pendingStrokeDownMs = System.currentTimeMillis()
@@ -898,7 +913,7 @@ class VulkanCanvasView(
                         event.getHistoricalPressure(h),
                         event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, h),
                         event.getHistoricalOrientation(h),
-                        event.getHistoricalEventTime(h).toDouble()
+                        nextRelativeStrokeTimeMs(event.getHistoricalEventTime(h))
                     )
                     if (acceptSampleIfMoved(s)) batch.add(s)
                 }
@@ -908,7 +923,7 @@ class VulkanCanvasView(
                     event.pressure,
                     event.getAxisValue(MotionEvent.AXIS_TILT),
                     event.orientation,
-                    event.eventTime.toDouble()
+                    nextRelativeStrokeTimeMs(event.eventTime)
                 )
                 if (acceptSampleIfMoved(cur)) batch.add(cur)
                 if (batch.isNotEmpty()) {
@@ -1010,6 +1025,7 @@ class VulkanCanvasView(
                         }
                     }
                 }
+                lastStrokeTimeMs = -1.0
                 if (strokeActive) {
                     strokeActive = false
                     onStrokeEnd()
@@ -1049,6 +1065,7 @@ class VulkanCanvasView(
                     directDraggingLayer = false
                     onDirectDragEnd()
                 }
+                lastStrokeTimeMs = -1.0
                 if (strokeActive) {
                     strokeActive = false
                     onStrokeCancel()
