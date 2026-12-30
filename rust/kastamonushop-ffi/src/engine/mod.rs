@@ -7,7 +7,7 @@ mod adjustments;
 mod filters;
 mod filters_pro;
 mod brush_paint;
-mod paint_pro;
+pub mod paint_pro;
 mod quick_select_roi;
 mod warp_liquify;
 mod layers;
