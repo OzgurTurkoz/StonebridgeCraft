@@ -441,7 +441,6 @@ impl VulkanRenderer {
         &mut self,
         camera: ViewportCamera,
         preview: GpuPreviewState,
-        gpu_overlay: Option<&crate::engine::paint_pro::gpu_brush::ActiveGpuStrokeOverlay>,
     ) -> Result<(), String> {
         let Some(bind_group) = &self.cached_blit_bg else {
             return Ok(());
@@ -537,6 +536,7 @@ impl VulkanRenderer {
         dirty_rect: Option<Rect>,
         camera: ViewportCamera,
         preview: GpuPreviewState,
+        gpu_overlay: Option<&crate::engine::paint_pro::gpu_brush::ActiveGpuStrokeOverlay>,
     ) -> Result<(), String> {
         let doc_w = doc.size.width.max(1);
         let doc_h = doc.size.height.max(1);
