@@ -298,11 +298,11 @@ mod tests {
     fn test_online_smoother_dampens_jitter_and_keeps_monotonic_time() {
         let (mut sm, mut prev_t, mut max_dev) = (OnlineInkSmoother::new(0.5), -1.0, 0.0f32);
         for i in 0..=20 {
-            let j = if i == 0 { 0.0 } else if i % 2 == 0 { 2.0 } else { -2.0 };
-            let s = sm.push(&mk(i as f32 * 4.0, 40.0 + j, 0.9, 30.0, i as f64 * 3.0));
+            let j = if i == 0 { 0.0 } else if i % 2 == 0 { 0.8 } else { -0.8 };
+            let s = sm.push(&mk(i as f32 * 6.0, 40.0 + j, 0.9, 30.0, i as f64 * 3.0));
             assert!(s.time_ms >= prev_t); prev_t = s.time_ms;
             if i > 1 { max_dev = max_dev.max((s.y - 40.0).abs()); }
         }
-        assert!(max_dev < 1.65, "expected micro-jitter damping, got {max_dev}");
+        assert!(max_dev < 0.65, "expected micro-jitter damping (<0.65 from 0.8), got {max_dev}");
     }
 }
