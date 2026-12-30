@@ -2913,7 +2913,7 @@ fn test_live_stroke_json_stroke_point_parity_and_commit() {
     assert!((j["rotation"].as_f64().unwrap() as f32 - p.rotation).abs() < 1e-4);
     assert!((j["time"].as_f64().unwrap() - p.time).abs() < 1e-6);
 
-    let eng = KastamonuEngine::new();
+    let eng = test_engine();
     eng.new_document("LiveParity".into(), 128, 128).unwrap();
     eng.begin_live_stroke(StrokeSample { x: 12.0, y: 64.0, pressure: 0.9, tilt_x: 0.0, tilt_y: 0.0, twist: 15.0, time_ms: 0.0 }, "#FF8800".into(), false).unwrap();
     eng.push_live_stroke(vec![
