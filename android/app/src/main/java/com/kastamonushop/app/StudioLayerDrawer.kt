@@ -115,7 +115,8 @@ internal fun BoxScope.StudioLayerDrawer(
                         .fillMaxHeight(0.72f)
                 },
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                color = StudioV2Colors.GlassSheet,
+                border = androidx.compose.foundation.BorderStroke(1.dp, StudioV2Colors.GlassBorder),
                 tonalElevation = 8.dp
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
@@ -127,10 +128,10 @@ internal fun BoxScope.StudioLayerDrawer(
                         Text("Katmanlar (${state.layers.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, color = Color.White)
                         Row {
                             IconButton(onClick = { vm.addLayer() }, modifier = Modifier.size(44.dp)) {
-                                Icon(Icons.Default.Add, contentDescription = "Yeni Katman", tint = Color.White, modifier = Modifier.size(19.dp))
+                                Icon(StudioToolIcons.AddThin, contentDescription = "Yeni Katman", tint = Color.White, modifier = Modifier.size(19.dp))
                             }
                             IconButton(onClick = { vm.deleteActiveLayer() }, modifier = Modifier.size(44.dp)) {
-                                Icon(Icons.Default.Delete, contentDescription = "Katmanı Sil", tint = Color(0xFFFF6B6B), modifier = Modifier.size(19.dp))
+                                Icon(StudioToolIcons.TrashThin, contentDescription = "Katmanı Sil", tint = StudioDesignTokens.Danger, modifier = Modifier.size(19.dp))
                             }
                         }
                     }

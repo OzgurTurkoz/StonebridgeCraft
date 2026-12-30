@@ -146,8 +146,8 @@ internal fun BoxScope.StudioTopBarAndHud(
                             if (effectiveProgress != null) {
                                 Text(
                                     text = "${(effectiveProgress * 100f).toInt()}%",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 12.sp,
+                                    color = StudioDesignTokens.Accent,
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -249,10 +249,10 @@ internal fun BoxScope.StudioTopBarAndHud(
                         val active = tab.isActive
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (active) Color(0x334F9CFF) else Color(0xFF1A1E29),
+                            color = if (active) StudioDesignTokens.AccentSoft else StudioDesignTokens.Surface2,
                             border = androidx.compose.foundation.BorderStroke(
                                 1.dp,
-                                if (active) Color(0xFF4F9CFF) else Color(0x22FFFFFF)
+                                if (active) StudioDesignTokens.AccentBorder else StudioDesignTokens.HairlineBorder
                             )
                         ) {
                             Row(
@@ -261,7 +261,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                             ) {
                                 Text(
                                     text = if (tab.dirty) "${tab.name} •" else tab.name,
-                                    color = if (active) Color(0xFF93C5FD) else Color.White,
+                                    color = if (active) StudioDesignTokens.Accent else StudioDesignTokens.TextPrimary,
                                     fontSize = 11.sp,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1,
@@ -290,7 +290,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                                     },
                                     modifier = Modifier.size(44.dp)
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Sekmeyi Kapat", tint = Color(0xFFB4BCD0), modifier = Modifier.size(14.dp))
+                                    Icon(StudioIcons.CloseThin, contentDescription = "Sekmeyi Kapat", tint = StudioDesignTokens.TextSecondary, modifier = Modifier.size(14.dp))
                                 }
                             }
                         }
@@ -304,7 +304,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                         },
                         modifier = Modifier.size(44.dp)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Yeni Sekme", tint = Color(0xFF93C5FD), modifier = Modifier.size(18.dp))
+                        Icon(StudioToolIcons.AddThin, contentDescription = "Yeni Sekme", tint = StudioDesignTokens.Accent, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -335,7 +335,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                 horizontalArrangement = if (layout.isLandscape) Arrangement.spacedBy(2.dp) else Arrangement.SpaceEvenly
             ) {
                 TopBarButton(
-                    icon = Icons.AutoMirrored.Filled.Undo,
+                    icon = StudioToolIcons.UndoThin,
                     label = "Geri",
                     compact = layout.isLandscape,
                     enabled = when (s.activePanel) {
@@ -389,7 +389,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                 )
 
                 TopBarButton(
-                    icon = Icons.AutoMirrored.Filled.Redo,
+                    icon = StudioToolIcons.RedoThin,
                     label = "İleri",
                     compact = layout.isLandscape,
                     enabled = when (s.activePanel) {
@@ -445,7 +445,7 @@ internal fun BoxScope.StudioTopBarAndHud(
 
 
                 TopBarButton(
-                    icon = Icons.Default.Layers,
+                    icon = StudioIcons.LayersStack,
                     label = "Katman",
                     selected = s.showLayers,
                     compact = layout.isLandscape,
@@ -454,7 +454,7 @@ internal fun BoxScope.StudioTopBarAndHud(
 
                 Box {
                     TopBarButton(
-                        icon = Icons.Default.Save,
+                        icon = StudioToolIcons.ExportShare,
                         label = "Kaydet",
                         compact = layout.isLandscape,
                         onClick = { s.showExportMenu = true }
@@ -464,7 +464,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                         onDismissRequest = { s.showExportMenu = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Dışa Aktar Pro (Kalite & Boyut)...", fontWeight = FontWeight.Bold, color = Color(0xFF4F9CFF)) },
+                            text = { Text("Dışa Aktar Pro (Kalite & Boyut)...", fontWeight = FontWeight.Bold, color = StudioDesignTokens.Accent) },
                             onClick = {
                                 s.showExportMenu = false
                                 s.showExportProDialog = true
@@ -499,7 +499,7 @@ internal fun BoxScope.StudioTopBarAndHud(
 
                 Box {
                     TopBarButton(
-                        icon = Icons.Default.MoreVert,
+                        icon = StudioToolIcons.MoreDots,
                         label = "Diğer",
                         selected = s.showOpenMenu || s.singleFingerPanMode,
                         compact = layout.isLandscape,
@@ -529,7 +529,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                                 shape = RoundedCornerShape(12.dp),
                                 color = when {
                                     active -> StudioDesignTokens.Accent.copy(alpha = 0.22f)
-                                    accent -> Color(0xFF1F273B)
+                                    accent -> StudioDesignTokens.Surface2
                                     else -> Color(0xFF1A1E2B)
                                 },
                                 border = androidx.compose.foundation.BorderStroke(
@@ -547,7 +547,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                                         contentDescription = label,
                                         tint = when {
                                             active -> StudioDesignTokens.Accent
-                                            accent -> Color(0xFF93C5FD)
+                                            accent -> StudioDesignTokens.Accent
                                             else -> Color.White
                                         },
                                         modifier = Modifier.size(21.dp)

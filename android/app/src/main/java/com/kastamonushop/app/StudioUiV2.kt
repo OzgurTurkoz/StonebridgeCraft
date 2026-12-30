@@ -99,7 +99,8 @@ internal fun StudioFixedDockV2(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(if (selected) Color(0x1EFFFFFF) else Color.Transparent)
+                    .background(if (selected) StudioV2Colors.AmberSoft else Color.Transparent)
+                    .then(if (selected) Modifier.border(0.75.dp, StudioV2Colors.AmberBorder, RoundedCornerShape(14.dp)) else Modifier)
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelectWorkspace(ws)
@@ -142,7 +143,7 @@ internal fun StudioFixedDockV2(
             verticalArrangement = Arrangement.Center
         ) {
             Icon(
-                imageVector = Icons.Default.Search,
+                imageVector = StudioToolIcons.SearchThin,
                 contentDescription = "Araç Ara",
                 tint = StudioV2Colors.Amber,
                 modifier = Modifier.size(20.dp)
@@ -185,7 +186,6 @@ internal fun StudioWorkspaceSheetV2(
         }
     }
     var selectedGroup by remember(workspace, defaultGroup) { mutableStateOf(defaultGroup) }
-
     val tools = remember(workspace, selectedGroup, pinnedIds) {
         val base = ToolRegistryV2.toolsFor(workspace)
         when (selectedGroup) {
@@ -203,93 +203,17 @@ internal fun StudioWorkspaceSheetV2(
         tonalElevation = 12.dp
     ) {
         Column(modifier = if (isLandscape) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
-            if (!isLandscape) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .align(Alignment.CenterHorizontally)
-                        .width(36.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x33FFFFFF))
-                )
-            }
-
-            // Sheet Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = workspace.fullTitle,
-                        color = StudioV2Colors.TextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = workspace.subtitle,
-                        color = StudioV2Colors.TextMuted,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x18FFFFFF))
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Kapat",
-                        tint = StudioV2Colors.TextPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-
-            // Sub-group Filter Chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                groups.forEach { grp ->
-                    val isSel = selectedGroup == grp
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (isSel) StudioV2Colors.Amber else Color(0x16FFFFFF))
-                            .clickable { selectedGroup = grp }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = grp,
-                            color = if (isSel) Color(0xFF0A0B0E) else StudioV2Colors.TextPrimary,
-                            fontSize = 11.5.sp,
-                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
-                        )
-                    }
-                }
-            }
-
+            WorkspaceSheetHeader(
+                workspace = workspace,
+                groups = groups,
+                selectedGroup = selectedGroup,
+                isLandscape = isLandscape,
+                onSelectGroup = { selectedGroup = it },
+                onDismiss = onDismiss
+            )
             Spacer(modifier = Modifier.height(6.dp))
-
             if (tools.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(140.dp),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(modifier = Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
                     Text(
                         text = "Bu bölümde sabitlenmiş araç yok. Ara (🔍) içinden yıldızlayabilirsin.",
                         color = StudioV2Colors.TextMuted,
@@ -301,11 +225,8 @@ internal fun StudioWorkspaceSheetV2(
             } else {
                 val groupedForAll = remember(tools, selectedGroup) {
                     if (selectedGroup == "Tümü") {
-                        val order = tools.map { it.group }.distinct()
-                        order.map { g -> g to tools.filter { it.group == g } }
-                    } else {
-                        listOf("" to tools)
-                    }
+                        tools.map { it.group }.distinct().map { g -> g to tools.filter { it.group == g } }
+                    } else listOf("" to tools)
                 }
                 LazyVerticalGrid(
                     state = gridState,
@@ -317,99 +238,160 @@ internal fun StudioWorkspaceSheetV2(
                 ) {
                     groupedForAll.forEach { (sectionTitle, sectionTools) ->
                         if (sectionTitle.isNotEmpty()) {
-                            item(
-                                key = "sec_hdr_$sectionTitle",
-                                span = { GridItemSpan(maxLineSpan) }
-                            ) {
+                            item(key = "sec_hdr_$sectionTitle", span = { GridItemSpan(maxLineSpan) }) {
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 6.dp, bottom = 2.dp, start = 2.dp, end = 2.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp, start = 2.dp, end = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(StudioV2Colors.Amber)
-                                    )
-                                    Text(
-                                        text = sectionTitle,
-                                        color = StudioV2Colors.TextPrimary,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = "${sectionTools.size}",
-                                        color = StudioV2Colors.TextMuted,
-                                        fontSize = 10.sp
-                                    )
+                                    Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(StudioV2Colors.Amber))
+                                    Text(sectionTitle, color = StudioV2Colors.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("${sectionTools.size}", color = StudioV2Colors.TextMuted, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
                         items(sectionTools, key = { it.id }) { tool ->
-                        val isPinned = tool.id in pinnedIds
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(78.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(StudioV2Colors.TileBg)
-                                .border(1.dp, StudioV2Colors.TileBorder, RoundedCornerShape(16.dp))
-                                .clickable {
+                            WorkspaceToolGridTile(
+                                tool = tool,
+                                isPinned = tool.id in pinnedIds,
+                                onTogglePin = { onTogglePin(tool.id) },
+                                onSelect = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSelectTool(tool)
                                 }
-                        ) {
-                            // Subtle Pin indicator top-right
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(4.dp)
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onTogglePin(tool.id) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (isPinned) Icons.Default.Star else Icons.Default.StarBorder,
-                                    contentDescription = "Sabitle",
-                                    tint = if (isPinned) StudioV2Colors.Amber else Color(0x44FFFFFF),
-                                    modifier = Modifier.size(13.dp)
-                                )
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 6.dp, vertical = 8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = tool.icon,
-                                    contentDescription = tool.title,
-                                    tint = StudioV2Colors.Amber,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = tool.title,
-                                    color = StudioV2Colors.TextPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    lineHeight = 13.sp,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            )
                         }
-                    }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceSheetHeader(
+    workspace: StudioWorkspace,
+    groups: List<String>,
+    selectedGroup: String,
+    isLandscape: Boolean,
+    onSelectGroup: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (!isLandscape) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x33FFFFFF))
+            )
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(workspace.fullTitle, color = StudioV2Colors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(workspace.subtitle, color = StudioV2Colors.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(
+            onClick = onDismiss,
+            modifier = Modifier.size(44.dp).clip(CircleShape).background(Color(0x18FFFFFF))
+        ) {
+            Icon(StudioIcons.CloseThin, contentDescription = "Kapat", tint = StudioV2Colors.TextPrimary, modifier = Modifier.size(16.dp))
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        groups.forEach { grp ->
+            val isSel = selectedGroup == grp
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isSel) StudioV2Colors.Amber else Color(0x16FFFFFF))
+                    .clickable { onSelectGroup(grp) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = grp,
+                    color = if (isSel) Color(0xFF0A0B0E) else StudioV2Colors.TextPrimary,
+                    fontSize = 11.5.sp,
+                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceToolGridTile(
+    tool: StudioToolSpec,
+    isPinned: Boolean,
+    onTogglePin: () -> Unit,
+    onSelect: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(78.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(StudioV2Colors.TileBg)
+            .border(1.dp, StudioV2Colors.TileBorder, RoundedCornerShape(16.dp))
+            .clickable(onClick = onSelect)
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(4.dp)
+                .size(22.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onTogglePin),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isPinned) Icons.Default.Star else StudioToolIcons.StarThin,
+                contentDescription = "Sabitle",
+                tint = if (isPinned) StudioV2Colors.Amber else Color(0x44FFFFFF),
+                modifier = Modifier.size(13.dp)
+            )
+        }
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = tool.icon,
+                contentDescription = tool.title,
+                tint = if (isPinned) StudioV2Colors.Amber else StudioDesignTokens.TextPrimary,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = tool.title,
+                color = StudioV2Colors.TextPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                lineHeight = 13.sp,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -428,8 +410,8 @@ internal fun StudioCommandPaletteV2(
     var query by remember { mutableStateOf("") }
     val results = remember(query) { ToolRegistryV2.search(query) }
     val haptic = LocalHapticFeedback.current
-
     val layout = rememberStudioLayoutInfo()
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -438,181 +420,155 @@ internal fun StudioCommandPaletteV2(
             .navigationBarsPadding()
             .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
             .imePadding()
-            .clickable(enabled = true, onClick = {}), // absorb background taps
+            .clickable(enabled = true, onClick = {}),
         contentAlignment = if (layout.isLandscape) Alignment.Center else Alignment.TopStart
     ) {
         Column(
             modifier = (if (layout.isLandscape) Modifier.widthIn(max = 560.dp).fillMaxHeight(0.92f) else Modifier.fillMaxSize())
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            // Search Bar Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF151821))
-                        .border(1.dp, StudioV2Colors.AmberBorder, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = null,
-                        tint = StudioV2Colors.Amber,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (query.isEmpty()) {
-                            Text(
-                                text = "Araç ara (Gökyüzü, Eğri, Fırça, LUT...)",
-                                color = StudioV2Colors.TextMuted,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                color = StudioV2Colors.TextPrimary,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            cursorBrush = SolidColor(StudioV2Colors.Amber),
-                            modifier = Modifier.fillMaxWidth().imePadding()
-                        )
-                    }
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }, modifier = Modifier.size(44.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Temizle", tint = StudioV2Colors.TextMuted, modifier = Modifier.size(15.dp))
-                        }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .height(46.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0x1EFFFFFF))
-                        .clickable { onDismiss() }
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Kapat", color = StudioV2Colors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-
+            CommandPaletteSearchBar(query = query, onQueryChange = { query = it }, onDismiss = onDismiss)
             Spacer(modifier = Modifier.height(10.dp))
-
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "${results.size} / ${ToolRegistryV2.allTools.size} araç hazır",
-                    color = StudioV2Colors.TextMuted,
-                    fontSize = 11.sp
-                )
-                Text(
-                    text = "Yıldızla → Sabitlenenlere ekle",
-                    color = StudioV2Colors.TextMuted,
-                    fontSize = 11.sp
-                )
+                Text("${results.size} / ${ToolRegistryV2.allTools.size} araç hazır", color = StudioV2Colors.TextMuted, fontSize = 11.sp)
+                Text("Yıldızla → Sabitlenenlere ekle", color = StudioV2Colors.TextMuted, fontSize = 11.sp)
             }
-
             Spacer(modifier = Modifier.height(8.dp))
-
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 items(results, key = { it.id }) { tool ->
-                    val isPinned = tool.id in pinnedIds
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0x14FFFFFF))
-                            .border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(14.dp))
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelectTool(tool)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(StudioV2Colors.AmberSoft),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = tool.icon,
-                                contentDescription = null,
-                                tint = StudioV2Colors.Amber,
-                                modifier = Modifier.size(18.dp)
-                            )
+                    CommandPaletteResultRow(
+                        tool = tool,
+                        isPinned = tool.id in pinnedIds,
+                        onTogglePin = { onTogglePin(tool.id) },
+                        onSelect = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectTool(tool)
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = tool.title,
-                                color = StudioV2Colors.TextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "${tool.workspace.fullTitle} · ${tool.group}",
-                                color = StudioV2Colors.TextMuted,
-                                fontSize = 11.sp
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    if (tool.pipeline == EnginePipeline.LIVE_60FPS) StudioV2Colors.Badge60FpsBg
-                                    else StudioV2Colors.BadgeProxyBg
-                                )
-                                .padding(horizontal = 6.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = tool.pipeline.badge,
-                                color = if (tool.pipeline == EnginePipeline.LIVE_60FPS) StudioV2Colors.Badge60FpsText
-                                else StudioV2Colors.BadgeProxyText,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        IconButton(
-                            onClick = { onTogglePin(tool.id) },
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isPinned) Icons.Default.Star else Icons.Default.StarBorder,
-                                contentDescription = "Sabitle",
-                                tint = if (isPinned) StudioV2Colors.Amber else StudioV2Colors.TextMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CommandPaletteSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(46.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF151821))
+                .border(1.dp, StudioV2Colors.AmberBorder, RoundedCornerShape(16.dp))
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(StudioToolIcons.SearchThin, contentDescription = null, tint = StudioV2Colors.Amber, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "Araç ara (Gökyüzü, Eğri, Fırça, LUT...)",
+                        color = StudioV2Colors.TextMuted,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = StudioV2Colors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
+                    cursorBrush = SolidColor(StudioV2Colors.Amber),
+                    modifier = Modifier.fillMaxWidth().imePadding()
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(44.dp)) {
+                    Icon(StudioIcons.CloseThin, contentDescription = "Temizle", tint = StudioV2Colors.TextMuted, modifier = Modifier.size(15.dp))
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .height(46.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0x1EFFFFFF))
+                .clickable(onClick = onDismiss)
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Kapat", color = StudioV2Colors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun CommandPaletteResultRow(
+    tool: StudioToolSpec,
+    isPinned: Boolean,
+    onTogglePin: () -> Unit,
+    onSelect: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0x14FFFFFF))
+            .border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(14.dp))
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(StudioV2Colors.AmberSoft),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(tool.icon, contentDescription = null, tint = StudioV2Colors.Amber, modifier = Modifier.size(18.dp))
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(tool.title, color = StudioV2Colors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("${tool.workspace.fullTitle} · ${tool.group}", color = StudioV2Colors.TextMuted, fontSize = 11.sp)
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (tool.pipeline == EnginePipeline.LIVE_60FPS) StudioV2Colors.Badge60FpsBg else StudioV2Colors.BadgeProxyBg)
+                .padding(horizontal = 6.dp, vertical = 3.dp)
+        ) {
+            Text(
+                text = tool.pipeline.badge,
+                color = if (tool.pipeline == EnginePipeline.LIVE_60FPS) StudioV2Colors.Badge60FpsText else StudioV2Colors.BadgeProxyText,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(modifier = Modifier.width(6.dp))
+        IconButton(onClick = onTogglePin, modifier = Modifier.size(44.dp)) {
+            Icon(
+                imageVector = if (isPinned) Icons.Default.Star else StudioToolIcons.StarThin,
+                contentDescription = "Sabitle",
+                tint = if (isPinned) StudioV2Colors.Amber else StudioV2Colors.TextMuted,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

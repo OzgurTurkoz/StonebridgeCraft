@@ -324,9 +324,9 @@ internal fun CircularDockButton(
     accentDot: Color? = null,
     onClick: () -> Unit
 ) {
-    val circleBg = if (selected) MaterialTheme.colorScheme.primary else Color(0xFF2D2F3A)
+    val circleBg = if (selected) MaterialTheme.colorScheme.primary else StudioDesignTokens.Surface2
     val iconTint = if (selected) Color(0xFF0E1117) else Color.White
-    val textTint = if (selected) MaterialTheme.colorScheme.primary else Color(0xFFDCE0EC)
+    val textTint = if (selected) MaterialTheme.colorScheme.primary else StudioDesignTokens.TextSecondary
 
     Column(
         modifier = Modifier
@@ -342,7 +342,7 @@ internal fun CircularDockButton(
                 .background(circleBg)
                 .border(
                     width = if (selected) 2.dp else 1.dp,
-                    color = if (selected) Color.White else Color(0xFF3E4150),
+                    color = if (selected) Color.White else StudioDesignTokens.HairlineBorder,
                     shape = CircleShape
                 ),
             contentAlignment = Alignment.Center
@@ -471,7 +471,7 @@ internal fun ProSleekTrackSlider(
             val halfH = if (isMajor) 6.5.dp.toPx() else 3.5.dp.toPx()
             drawLine(
                 color = when {
-                    inActive -> Color(0xFFF59E0B)
+                    inActive -> StudioDesignTokens.Accent
                     isMajor -> Color(0x66FFFFFF)
                     else -> Color(0x2EFFFFFF)
                 },
@@ -485,7 +485,7 @@ internal fun ProSleekTrackSlider(
         if (range.start < 0f && range.endInclusive > 0f) {
             val zx = pad + anchorFrac * usable
             drawLine(
-                color = Color(0xFFF59E0B),
+                color = StudioDesignTokens.Accent,
                 start = Offset(zx, cy - 8.5.dp.toPx()),
                 end = Offset(zx, cy + 8.5.dp.toPx()),
                 strokeWidth = 2.dp.toPx()
@@ -497,7 +497,7 @@ internal fun ProSleekTrackSlider(
         val r = CornerRadius(trackH * 0.5f, trackH * 0.5f)
         if (x1 - x0 > 0.5f) {
             drawRoundRect(
-                color = Color(0xFFF59E0B),
+                color = StudioDesignTokens.Accent,
                 topLeft = Offset(x0, cy - trackH * 0.5f),
                 size = Size(x1 - x0, trackH),
                 cornerRadius = r
@@ -507,7 +507,7 @@ internal fun ProSleekTrackSlider(
         // Tactile DSLR needle thumb
         val thumbX = pad + fraction * usable
         drawCircle(
-            color = Color(0x44F59E0B),
+            color = StudioDesignTokens.Accent.copy(alpha = 0.27f),
             radius = 9.5.dp.toPx(),
             center = Offset(thumbX, cy)
         )
@@ -517,7 +517,7 @@ internal fun ProSleekTrackSlider(
             center = Offset(thumbX, cy)
         )
         drawCircle(
-            color = Color(0xFFF59E0B),
+            color = StudioDesignTokens.Accent,
             radius = 2.6.dp.toPx(),
             center = Offset(thumbX, cy)
         )
@@ -578,7 +578,7 @@ internal fun CompactSliderRow(
             Text(
                 text = valueText,
                 color = if (isModified) StudioDesignTokens.Accent else StudioDesignTokens.TextPrimary,
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.End,
                 maxLines = 1
@@ -593,7 +593,7 @@ internal fun CompactSliderRow(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Default.RestartAlt,
+                imageVector = StudioToolIcons.ResetThin,
                 contentDescription = "Sıfırla",
                 tint = if (isModified) StudioDesignTokens.Accent else StudioDesignTokens.TextMuted.copy(alpha = 0.45f),
                 modifier = Modifier.size(16.dp)
@@ -690,6 +690,7 @@ internal fun BottomEditorHeader(
     secondaryActionIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onSecondaryAction: (() -> Unit)? = null
 ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -697,7 +698,7 @@ internal fun BottomEditorHeader(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White, modifier = Modifier.size(18.dp))
+                Icon(StudioToolIcons.ArrowBackThin, contentDescription = "Geri", tint = Color.White, modifier = Modifier.size(18.dp))
             }
             Column(modifier = Modifier.padding(start = 4.dp)) {
                 Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -743,6 +744,8 @@ internal fun BottomEditorHeader(
             }
         }
     }
+    HorizontalDivider(thickness = 0.5.dp, color = StudioDesignTokens.HairlineBorder)
+    }
 }
 
 
@@ -787,7 +790,7 @@ internal fun FloatingLoupeOverlay(
     val ringColor = remember(isEyedropper, eyedropperColorHex) {
         if (isEyedropper) {
             runCatching { Color(AndroidColor.parseColor(eyedropperColorHex)) }.getOrDefault(Color.White)
-        } else Color(0xFF4F9CFF)
+        } else StudioV2Colors.Amber
     }
     val rotDeg = canvasView?.getCurrentRotationDeg()?.toFloat() ?: 0f
 
@@ -813,7 +816,7 @@ internal fun FloatingLoupeOverlay(
                 Text(
                     text = eyedropperColorHex.uppercase(),
                     color = Color.White,
-                    fontSize = 10.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                 )

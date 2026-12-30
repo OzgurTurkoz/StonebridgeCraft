@@ -70,25 +70,25 @@ internal enum class StudioWorkspace(
         shortTitle = "Işık",
         fullTitle = "Işık & Renk",
         subtitle = "Pozlama, eğriler, HSL, 3D LUT ve sinematik görünümler",
-        icon = Icons.Default.WbSunny
+        icon = StudioToolIcons.LightSun
     ),
     DRAW(
         shortTitle = "Çiz",
         fullTitle = "Çiz & Rötuş",
         subtitle = "60 FPS fırçalar, onarım, akıllı dolgu ve sıvılaştır",
-        icon = Icons.Default.Brush
+        icon = StudioToolIcons.DrawBrush
     ),
     SELECT(
         shortTitle = "Seç",
         fullTitle = "Seç & Maske",
         subtitle = "Kement, gökyüzü, renk aralığı, odak alanı ve hızlı maske",
-        icon = Icons.Default.SelectAll
+        icon = StudioToolIcons.SelectMarquee
     ),
     STUDIO(
         shortTitle = "Stüdyo",
         fullTitle = "Stüdyo & Efekt",
         subtitle = "Kırp, metin, şekil, katman stilleri, bulanıklık ve filtreler",
-        icon = Icons.Default.AutoAwesome
+        icon = StudioToolIcons.StudioSpark
     )
 }
 
