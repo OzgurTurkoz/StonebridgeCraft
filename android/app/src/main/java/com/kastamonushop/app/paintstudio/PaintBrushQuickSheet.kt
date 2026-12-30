@@ -101,17 +101,17 @@ internal fun PaintBrushQuickSheet(
                 }
             }
             PaintBrushManagementRow(
-                activeName = state.activeBrushPresetName,
+                activeName = state.activeBrushPresetName.orEmpty(),
                 onSave = { inputText = ""; dialogMode = "save" },
-                onUpdate = { vm.updateBrushPresetPro(state.activeBrushPresetName) { reload() } },
-                onRename = { inputText = state.activeBrushPresetName; dialogMode = "rename" },
+                onUpdate = { vm.updateBrushPresetPro(state.activeBrushPresetName.orEmpty()) { reload() } },
+                onRename = { inputText = state.activeBrushPresetName.orEmpty(); dialogMode = "rename" },
                 onDelete = { dialogMode = "delete" },
                 onDefineFromSel = { inputText = "Özel Fırça"; dialogMode = "define" },
                 onReset = { vm.resetBrushSettingsPro { reload() } }
             )
             PaintBrushPresetGrid(
                 presets = presets,
-                activeName = state.activeBrushPresetName,
+                activeName = state.activeBrushPresetName.orEmpty(),
                 onPick = { name ->
                     vm.setTool(ActiveTool.BRUSH)
                     vm.selectBrushPresetPro(name) { reload() }
@@ -123,7 +123,7 @@ internal fun PaintBrushQuickSheet(
 
     PaintBrushManageDialog(
         mode = dialogMode,
-        activeName = state.activeBrushPresetName,
+        activeName = state.activeBrushPresetName.orEmpty(),
         inputText = inputText,
         onInputChange = { inputText = it },
         onDismiss = { dialogMode = null },
@@ -131,8 +131,8 @@ internal fun PaintBrushQuickSheet(
             val trimmed = inputText.trim()
             when (mode) {
                 "save" -> if (trimmed.isNotEmpty()) vm.saveBrushPresetPro(trimmed) { reload() }
-                "rename" -> if (trimmed.isNotEmpty()) vm.renameBrushPresetPro(state.activeBrushPresetName, trimmed) { reload() }
-                "delete" -> vm.deleteBrushPresetPro(state.activeBrushPresetName) { reload() }
+                "rename" -> if (trimmed.isNotEmpty()) vm.renameBrushPresetPro(state.activeBrushPresetName.orEmpty(), trimmed) { reload() }
+                "delete" -> vm.deleteBrushPresetPro(state.activeBrushPresetName.orEmpty()) { reload() }
                 "define" -> vm.defineBrushFromSelectionPro(trimmed.ifEmpty { "Özel Fırça" }) { reload() }
             }
             dialogMode = null

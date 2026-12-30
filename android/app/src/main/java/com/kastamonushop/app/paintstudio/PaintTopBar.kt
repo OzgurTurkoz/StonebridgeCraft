@@ -103,15 +103,17 @@ internal fun PaintTopBar(
                 val idx = symOrder.indexOf(s.symMode).coerceAtLeast(0)
                 val next = symOrder[(idx + 1) % symOrder.size]
                 s.symMode = next
-                vm.applySymmetryPro(next, s.symSegments, s.symCenterX, s.symCenterY)
+                val docW = state.docInfo?.width?.toFloat() ?: 1080f
+                val docH = state.docInfo?.height?.toFloat() ?: 1080f
+                vm.applySymmetryPro(next, s.symCenterXNorm * docW, s.symCenterYNorm * docH, s.symRotationDeg, s.symSegments)
             }
             PaintTopIconBtn(Icons.Default.Straighten, "Cetvel", state.rulerEnabled) {
                 vm.toggleRuler()
             }
-            PaintTopIconBtn(Icons.AutoMirrored.Filled.Undo, "Geri Al", false, enabled = state.canUndo) {
+            PaintTopIconBtn(Icons.AutoMirrored.Filled.Undo, "Geri Al", false, enabled = state.docInfo?.canUndo == true) {
                 vm.undo()
             }
-            PaintTopIconBtn(Icons.AutoMirrored.Filled.Redo, "İleri Al", false, enabled = state.canRedo) {
+            PaintTopIconBtn(Icons.AutoMirrored.Filled.Redo, "İleri Al", false, enabled = state.docInfo?.canRedo == true) {
                 vm.redo()
             }
             PaintTopIconBtn(Icons.Default.Layers, "Katmanlar", s.showLayers) {
