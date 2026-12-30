@@ -394,14 +394,15 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
             }
         }
 
-        // Live Brush Size Preview Circle in center of screen when dragging Boyut slider
+        // v4.6.0 Live BrushSizePreviewRing with amber accent & pixel readout
         if (s.showBrushSizeCircle) {
             val z = s.canvasViewRef?.getCurrentZoom() ?: 1f
             val rPx = (state.brushSize * z * 0.5f).coerceIn(4f, 260f)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val c = Offset(size.width * 0.5f, size.height * 0.42f)
-                drawCircle(color = Color(0x334F9CFF), radius = rPx, center = c)
-                drawCircle(color = Color.White, radius = rPx, center = c, style = Stroke(width = 2.5f))
+                drawCircle(color = StudioDesignTokens.Accent.copy(alpha = 0.14f), radius = rPx, center = c)
+                drawCircle(color = Color(0xAA000000), radius = rPx + 1.5f, center = c, style = Stroke(width = 3.5f))
+                drawCircle(color = StudioDesignTokens.Accent, radius = rPx, center = c, style = Stroke(width = 2.2f))
             }
         }
 

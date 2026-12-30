@@ -58,6 +58,7 @@ import com.kastamonushop.app.viewmodel.setLayerOpacity
 import com.kastamonushop.app.viewmodel.toggleClippingMask
 import com.kastamonushop.app.viewmodel.toggleIsolateActiveLayerPro
 import com.kastamonushop.app.viewmodel.toggleLayerLocked
+import com.kastamonushop.app.viewmodel.setLayerLock
 import com.kastamonushop.app.viewmodel.toggleLayerVisibility
 import com.kastamonushop.app.viewmodel.ungroupActiveLayer
 import com.kastamonushop.app.viewmodel.updateProxyWarpPro
@@ -581,6 +582,22 @@ internal fun BoxScope.StudioLayerDrawer(
                                             )
                                         }
                                     }
+                                }
+                                // v4.6.0: 1-tap Alpha Lock toggle button per layer row
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (layer.lockTransparency) StudioDesignTokens.AccentSoft else Color.Transparent)
+                                        .clickable { vm.setLayerLock(layer.id, "transparency", !layer.lockTransparency) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "α",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (layer.lockTransparency) StudioDesignTokens.Accent else StudioDesignTokens.TextMuted
+                                    )
                                 }
                                 // Parça A3: Tactile vertical drag-to-reorder handle
                                 var dragAccumPx by remember(layer.id) { mutableFloatStateOf(0f) }

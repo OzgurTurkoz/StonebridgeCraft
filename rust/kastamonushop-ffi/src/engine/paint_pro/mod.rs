@@ -1,6 +1,9 @@
 //! Isolated pro drawing engine extensions (Graphite-inspired).
-//! Future Faz 3-5 modules (`gpu_brush`, `quick_shape`, `reference_fill`, `stroke_layer`) plug in here.
+//! Faz 2 (`smooth_ink`) and Faz 3 (`gpu_kernel`, `gpu_brush`) live here without
+//! modifying or deleting any code in `third_party/photocraft/crates/paint`.
 
+pub mod gpu_brush;
+pub mod gpu_kernel;
 pub mod smooth_ink;
 
 use super::types::StrokeSample;
@@ -17,5 +20,23 @@ impl KastamonuEngine {
         strength: f32,
     ) -> Vec<StrokeSample> {
         smooth_ink::smooth_stroke_samples(&samples, zoom, strength)
+    }
+
+    /// Returns whether the currently configured brush is eligible for the wgpu 30
+    /// analytical GPU brush path (pure round brush without custom tip/texture/wet/dual overrides).
+    pub fn is_gpu_analytical_brush_eligible_pro(&self) -> bool {
+        let guard = self.core.lock();
+        let b = &guard.session.tools.brush;
+        let is_round = matches!(*b.tip, photocraft_paint::TipShape::Round);
+        let eligibility = gpu_brush::GpuBrushEligibility {
+            is_round_analytical: is_round && !b.noise && !b.color_dynamics.enabled,
+            has_custom_tip: !is_round,
+            has_texture: b.texture.enabled,
+            has_scatter: b.scattering.enabled,
+            has_dual_brush: b.dual_brush.enabled,
+            is_mixer_or_wet: b.wet_edges,
+            is_eraser_or_mask: guard.mask_paint_mode,
+        };
+        gpu_brush::is_gpu_analytical_eligible(&eligibility)
     }
 }

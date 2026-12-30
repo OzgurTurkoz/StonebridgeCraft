@@ -2,7 +2,8 @@
 
 **StonebridgeCraft** is a professional Android photo, vector, and compositing editor built on the open-source [PhotoCraft](https://github.com/storytold/photocraft) image processing core, featuring **Rust + Vulkan (`wgpu` 30)** hardware acceleration and **100% on-device (offline) AI**.
 
-- **Version:** `v4.5.1` (`arm64-v8a` · Android 10 / API 29+) — Hotfix: 100% `LiveCommit` stroke cache parity (`rotation`/`time` JSON sync), stroke-relative monotonic `timeMs`, 3x thinning cleanup, live `OnlineInkSmoother` wiring, safe-inset `FloatingLoupeOverlay` (`<= 12px` brush threshold), unified obsidian/silver-grey `LeftBrushSidebar`, and dark-theme `SystemBarStyle` status bar
+- **Version:** `v4.6.0` (`arm64-v8a` · Android 10 / API 29+) — Hotfix: 100% `LiveCommit` stroke cache parity (`rotation`/`time` JSON sync), stroke-relative monotonic `timeMs`, 3x thinning cleanup, live `OnlineInkSmoother` wiring, safe-inset `FloatingLoupeOverlay` (`<= 12px` brush threshold), unified obsidian/silver-grey `LeftBrushSidebar`, and dark-theme `SystemBarStyle` status bar
+- **v4.6.0 (Hibrit Faz 3):** Tam ekran %92+ açık tuval Pro Paint Stüdyosu (`paintstudio/`), Fine-Scrub dikey boyut/opaklık rayı, tek tık Alfa Kilidi, 320ms Hızlı Damlalık ve Graphite `wgpu` 30 analitik süper-Gaussian GPU fırça motoru (`paint_pro/gpu_kernel.rs`, `gpu_brush.rs`).
 - **Tool Ecosystem:** **155+** professional tools, filters, studios, and non-destructive workflows
 - **Privacy:** Zero cloud dependency — all image processing and AI inference run entirely on-device
 

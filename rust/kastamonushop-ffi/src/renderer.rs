@@ -80,6 +80,9 @@ pub struct VulkanRenderer {
     camera_raw_supported: bool,
     camera_raw_dev: Option<photocraft_gpu::CameraRawDevelop>,
     camera_raw_failed: bool,
+    gpu_brush_supported: bool,
+    gpu_brush: Option<crate::engine::paint_pro::gpu_brush::GpuBrushPipeline>,
+    gpu_brush_failed: bool,
 }
 
 impl VulkanRenderer {
@@ -115,6 +118,7 @@ impl VulkanRenderer {
         );
 
         let camera_raw_supported = photocraft_gpu::CameraRawDevelop::supported(&adapter);
+        let gpu_brush_supported = crate::engine::paint_pro::gpu_brush::GpuBrushPipeline::supported(&adapter);
         let acc_format = choose_mobile_acc_format(&adapter);
         let sampling = resolve_doc_sampling_config(acc_format, adapter.features());
 
@@ -363,6 +367,9 @@ impl VulkanRenderer {
             camera_raw_supported,
             camera_raw_dev: None,
             camera_raw_failed: false,
+            gpu_brush_supported,
+            gpu_brush: None,
+            gpu_brush_failed: false,
         })
     }
 
@@ -393,6 +400,29 @@ impl VulkanRenderer {
                 None
             }
         }
+    }
+
+    /// Lazily initializes the Graphite-inspired wgpu 30 analytical GPU brush pipeline.
+    /// Returns `None` on adapters without `R16Float`/`Rgba16Float` support so callers fall back to CPU.
+    pub fn ensure_gpu_brush_pipeline(
+        &mut self,
+    ) -> Option<&mut crate::engine::paint_pro::gpu_brush::GpuBrushPipeline> {
+        if !self.gpu_brush_supported || self.gpu_brush_failed {
+            return None;
+        }
+        if self.gpu_brush.is_none() {
+            match crate::engine::paint_pro::gpu_brush::GpuBrushPipeline::try_new(
+                &self.device,
+                wgpu::TextureFormat::Rgba8Unorm,
+            ) {
+                Ok(pipe) => self.gpu_brush = Some(pipe),
+                Err(_) => {
+                    self.gpu_brush_failed = true;
+                    return None;
+                }
+            }
+        }
+        self.gpu_brush.as_mut()
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {

@@ -42,6 +42,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kastamonushop.app.bridge.NativeSurfaceBridge
 import com.kastamonushop.app.ui.canvas.VulkanCanvasView
+import com.kastamonushop.app.paintstudio.PaintStudioHost
 import com.kastamonushop.app.viewmodel.ActiveTool
 import com.kastamonushop.app.viewmodel.EditorViewModel
 import com.kastamonushop.app.viewmodel.requestCanvasRefresh
@@ -222,10 +223,13 @@ fun StonebridgeStudioScreen(
     }
 
     fun bottomInsetPxForPanel(panel: BottomPanel): Float {
+        if (panel == BottomPanel.DRAW_MENU || panel == BottomPanel.RETOUCH_MENU) {
+            return with(density) { 24.dp.toPx() }
+        }
         val fallbackDp = when (panel) {
             BottomPanel.DOCK -> 112f
             BottomPanel.CURVES_LIVE -> 150f
-            BottomPanel.DRAW_MENU, BottomPanel.FILTER_GALLERY_PRO_EDIT -> 280f
+            BottomPanel.FILTER_GALLERY_PRO_EDIT -> 280f
             BottomPanel.CAMERA_LIGHT_LIVE, BottomPanel.LENS_CORRECTION_EDIT, BottomPanel.CUSTOM_KERNEL_EDIT, BottomPanel.VECTOR_SHAPE_PATH_PRO_EDIT, BottomPanel.AI_BG_REMOVE_EDIT -> 300f
             BottomPanel.LIGHT_LIVE, BottomPanel.COLOR_LIVE, BottomPanel.LEVELS_LIVE, BottomPanel.COLOR_BAL_LIVE -> 250f
             BottomPanel.BLUR_EDIT, BottomPanel.SHARPEN_EDIT, BottomPanel.MIRROR_EDIT, BottomPanel.LAYER_TRANSFORM, BottomPanel.LAYER_FX_EDIT -> 250f
@@ -911,11 +915,12 @@ fun StonebridgeStudioScreen(
                     isHandPanActive = { currentHandPanState },
                     onStrokeBegin = { sample ->
                         if (s.showToolPopover) s.showToolPopover = false
+                        s.isActivelyStroking = true
                         vm.beginLiveStroke(sample)
                     },
                     onStrokeMove = { samples -> vm.pushLiveStroke(samples) },
-                    onStrokeEnd = { vm.finishLiveStroke() },
-                    onStrokeCancel = { vm.cancelLiveStroke() },
+                    onStrokeEnd = { s.isActivelyStroking = false; vm.finishLiveStroke() },
+                    onStrokeCancel = { s.isActivelyStroking = false; vm.cancelLiveStroke() },
                     onRetouchPreview = { pos ->
                         s.retouchCursor = pos
                         if (pos == null) {
@@ -1526,8 +1531,15 @@ fun StonebridgeStudioScreen(
                     onExportLutCube = { s.showExportLutDialog = true }
                 )
             }
-        // Studio v2.0 Fixed 4+1 Bottom Dock (Portrait) / Pro Studio Side Rail & Inspector (Landscape)
-        if (!layout.isLandscape) {
+        // v4.6.0 Full-Screen Pro Paint Studio (>= 92% open canvas) vs Photo Editor Dock
+        val isPaintStudioMode = s.activePanel == BottomPanel.DRAW_MENU || s.activePanel == BottomPanel.RETOUCH_MENU
+        if (isPaintStudioMode && !focusMode) {
+            PaintStudioHost(
+                vm = vm, state = state, s = s,
+                initialTab = if (s.activePanel == BottomPanel.RETOUCH_MENU) 1 else 0,
+                callbacks = buildPaintStudioCallbacks(vm, state, s)
+            )
+        } else if (!layout.isLandscape) {
             AnimatedVisibility(
                 visible = !focusMode,
                 enter = slideInVertically(tween(200)) { it / 3 } + fadeIn(tween(180)),

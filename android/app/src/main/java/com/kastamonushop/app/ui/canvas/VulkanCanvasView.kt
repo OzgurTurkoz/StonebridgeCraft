@@ -104,6 +104,11 @@ class VulkanCanvasView(
     private var strokeDownEventTimeMs: Double = 0.0
     private var lastStrokeTimeMs: Double = -1.0
     private var pendingStrokeSample: StrokeSample? = null
+    private var quickEyedropperRunnable: Runnable? = null
+    private fun cancelQuickEyedropper() {
+        quickEyedropperRunnable?.let { removeCallbacks(it) }
+        quickEyedropperRunnable = null
+    }
     private var pendingStrokeDownMs = 0L
     private var pendingStrokeDownX = 0f
     private var pendingStrokeDownY = 0f
@@ -530,6 +535,7 @@ class VulkanCanvasView(
                         rulerWasSnapped = false
                         onRulerPreview(null)
                     }
+                    cancelQuickEyedropper()
                     pendingStrokeSample = null
                     directTouchPending = false
                     if (directDraggingLayer) {
@@ -773,6 +779,21 @@ class VulkanCanvasView(
                     pendingStrokeDownY = event.y
                     lastSampleDocX = sample.x
                     lastSampleDocY = sample.y
+                    cancelQuickEyedropper()
+                    val sx = event.x
+                    val sy = event.y
+                    val r = Runnable {
+                        if (pendingStrokeSample != null && !strokeActive && !isMultiTouch) {
+                            pendingStrokeSample = null
+                            eyedropperActive = true
+                            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            val (dx, dy) = screenToDoc(sx, sy)
+                            onEyedropperSample(dx, dy)
+                            onLoupePointer(sx, sy, dx, dy, true)
+                        }
+                    }
+                    quickEyedropperRunnable = r
+                    postDelayed(r, 320L)
                 } else if (isDirectSelectActive()) {
                     directTouchPending = true
                     directDraggingLayer = false
@@ -893,9 +914,9 @@ class VulkanCanvasView(
                 }
                 val pending = pendingStrokeSample
                 if (pending != null) {
-                    val dt = System.currentTimeMillis() - pendingStrokeDownMs
                     val dist = hypot((event.x - pendingStrokeDownX).toDouble(), (event.y - pendingStrokeDownY).toDouble()).toFloat()
-                    if (dt >= 35L || dist >= 6f) {
+                    if (dist >= 6f) {
+                        cancelQuickEyedropper()
                         pendingStrokeSample = null
                         strokeActive = true
                         onStrokeBegin(pending)
@@ -996,6 +1017,7 @@ class VulkanCanvasView(
                         onRulerStrokeCommit(samples)
                     }
                 }
+                cancelQuickEyedropper()
                 val pendingUp = pendingStrokeSample
                 if (pendingUp != null) {
                     pendingStrokeSample = null

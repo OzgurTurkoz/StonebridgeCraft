@@ -310,6 +310,8 @@ internal fun BoxScope.StudioTopBarAndHud(
             }
         }
         // Studio v2.0 Minimal Floating OLED Top Bar (with Tek El + Ortala built-in)
+        val isPaintStudioMode = s.activePanel == BottomPanel.DRAW_MENU || s.activePanel == BottomPanel.RETOUCH_MENU
+        if (!isPaintStudioMode) {
         Surface(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -741,6 +743,7 @@ internal fun BoxScope.StudioTopBarAndHud(
                 }
             }
         }
+        }
         // Floating Quick Mask Mode control bar (v1.8.2)
         if (state.quickMaskMode) {
             Surface(
@@ -898,7 +901,7 @@ internal fun BoxScope.StudioTopBarAndHud(
         }
 
         // v1.7.2 PROCREATE-STYLE LEFT EDGE VERTICAL SIZE & OPACITY SIDEBAR
-        if (s.activePanel == BottomPanel.DRAW_MENU || s.activePanel == BottomPanel.RETOUCH_MENU || s.activePanel == BottomPanel.SELECT_MENU) {
+        if (s.activePanel == BottomPanel.SELECT_MENU) {
             LeftBrushSidebar(
                 vm = vm,
                 state = state,
@@ -928,7 +931,7 @@ internal fun BoxScope.StudioTopBarAndHud(
         } else {
             196.dp
         }
-        val showBottomHud = !focusMode && !s.showLayers && !s.showHistoryDrawer && !s.showOpenMenu && !s.showExportProDialog && s.activeWorkspaceV2 == null
+        val showBottomHud = !isPaintStudioMode && !focusMode && !s.showLayers && !s.showHistoryDrawer && !s.showOpenMenu && !s.showExportProDialog && s.activeWorkspaceV2 == null
         if (showBottomHud) {
             val zPct = remember(s.cameraTick, state.docInfo) {
                 ((s.canvasViewRef?.getCurrentZoom() ?: 1f) * 100f).roundToInt().coerceIn(5, 2400)
