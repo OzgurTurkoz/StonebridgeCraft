@@ -288,7 +288,7 @@ internal class StudioSessionState {
     var isActivelyStroking by mutableStateOf(false)
     var paintFullScreenUiHidden by mutableStateOf(false)
     var paintRailOnRight by mutableStateOf(false)
-    var paintRecentColors by mutableStateOf(listOf("#FFFFFF", "#111217", "#E8A85A", "#EF4444", "#3B82F6", "#10B981", "#A855F7", "#F59E0B"))
+    var paintRecentColors by mutableStateOf(listOf("#111217", "#FFFFFF", "#E53935", "#E8A85A", "#10B981", "#2563EB", "#8B5CF6", "#D4A373"))
     var fxKind by mutableStateOf("dropShadow")
     var fxColorHex by mutableStateOf("#000000")
     var fxSizeVal by mutableFloatStateOf(16f)

@@ -60,8 +60,9 @@ internal fun BoxScope.PaintStudioHost(
 
     LaunchedEffect(state.colorHex) {
         val hex = state.colorHex.uppercase()
-        if (hex.startsWith("#") && s.paintRecentColors.firstOrNull()?.equals(hex, ignoreCase = true) != true) {
-            s.paintRecentColors = (listOf(hex) + s.paintRecentColors.filterNot { it.equals(hex, ignoreCase = true) }).take(8)
+        val alreadyExists = s.paintRecentColors.any { it.equals(hex, ignoreCase = true) }
+        if (hex.startsWith("#") && !alreadyExists) {
+            s.paintRecentColors = (s.paintRecentColors.take(7) + hex).take(8)
         }
     }
 
@@ -73,25 +74,10 @@ internal fun BoxScope.PaintStudioHost(
     }
 
     if (s.paintFullScreenUiHidden) {
-        Surface(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(top = 10.dp, end = 10.dp)
-                .clickable { s.paintFullScreenUiHidden = false },
-            shape = RoundedCornerShape(14.dp),
-            color = StudioV2Colors.GlassBar,
-            border = BorderStroke(1.dp, StudioDesignTokens.AccentBorder),
-            tonalElevation = 8.dp
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Default.FullscreenExit, contentDescription = "Arayüzü Göster", tint = StudioDesignTokens.Accent, modifier = Modifier.size(16.dp))
-                Text(" Stüdyo", color = StudioDesignTokens.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
+        PaintRestoreStudioPill(
+            onRestore = { s.paintFullScreenUiHidden = false },
+            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 10.dp, end = 10.dp)
+        )
         return
     }
 
@@ -102,22 +88,11 @@ internal fun BoxScope.PaintStudioHost(
     )
 
     PaintTopBar(
-        vm = vm,
-        state = state,
-        s = s,
-        lastPaintTool = lastPaintTool,
-        showToolGrid = s.showToolPopover,
-        showBrushSheet = showBrushSheet,
-        onToggleToolGrid = {
-            showBrushSheet = false
-            s.showToolPopover = !s.showToolPopover
-        },
-        onToggleBrushSheet = {
-            s.showToolPopover = false
-            showBrushSheet = !showBrushSheet
-        },
-        onOpenColorWheel = callbacks.onOpenColorWheel,
-        onClose = callbacks.onClose,
+        vm = vm, state = state, s = s, lastPaintTool = lastPaintTool,
+        showToolGrid = s.showToolPopover, showBrushSheet = showBrushSheet,
+        onToggleToolGrid = { showBrushSheet = false; s.showToolPopover = !s.showToolPopover },
+        onToggleBrushSheet = { s.showToolPopover = false; showBrushSheet = !showBrushSheet },
+        onOpenColorWheel = callbacks.onOpenColorWheel, onClose = callbacks.onClose,
         modifier = Modifier
             .align(Alignment.TopCenter)
             .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
@@ -126,10 +101,18 @@ internal fun BoxScope.PaintStudioHost(
             .alpha(hudAlpha)
     )
 
+    PaintQuickAssistsBar(
+        vm = vm, state = state, s = s,
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
+            .statusBarsPadding()
+            .padding(top = 58.dp, end = 8.dp)
+            .alpha(hudAlpha)
+    )
+
     PaintSideRail(
-        vm = vm,
-        state = state,
-        s = s,
+        vm = vm, state = state, s = s,
         modifier = Modifier
             .align(if (s.paintRailOnRight) Alignment.CenterEnd else Alignment.CenterStart)
             .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
@@ -138,9 +121,7 @@ internal fun BoxScope.PaintStudioHost(
     )
 
     PaintContextPill(
-        vm = vm,
-        state = state,
-        s = s,
+        vm = vm, state = state, s = s, onOpenColorWheel = callbacks.onOpenColorWheel,
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .navigationBarsPadding()
@@ -150,28 +131,36 @@ internal fun BoxScope.PaintStudioHost(
 
     if (s.showToolPopover) {
         PaintToolGridSheet(
-            vm = vm,
-            state = state,
-            initialTab = initialTab,
-            callbacks = callbacks,
+            vm = vm, state = state, initialTab = initialTab, callbacks = callbacks,
             onDismiss = { s.showToolPopover = false },
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 60.dp, start = 10.dp, end = 10.dp)
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 96.dp, start = 10.dp, end = 10.dp)
         )
     }
 
     if (showBrushSheet) {
         PaintBrushQuickSheet(
-            vm = vm,
-            state = state,
-            onOpenBrushPro = callbacks.onOpenBrushPro,
+            vm = vm, state = state, onOpenBrushPro = callbacks.onOpenBrushPro,
             onDismiss = { showBrushSheet = false },
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 60.dp, start = 10.dp, end = 10.dp)
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 96.dp, start = 10.dp, end = 10.dp)
         )
+    }
+}
+
+@Composable
+private fun PaintRestoreStudioPill(onRestore: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.clickable(onClick = onRestore),
+        shape = RoundedCornerShape(14.dp),
+        color = StudioV2Colors.GlassBar,
+        border = BorderStroke(1.dp, StudioDesignTokens.AccentBorder),
+        tonalElevation = 8.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.FullscreenExit, contentDescription = "Arayüzü Göster", tint = StudioDesignTokens.Accent, modifier = Modifier.size(16.dp))
+            Text(" Stüdyo", color = StudioDesignTokens.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }

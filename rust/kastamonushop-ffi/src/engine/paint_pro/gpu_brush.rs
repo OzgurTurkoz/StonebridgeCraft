@@ -108,6 +108,92 @@ pub fn stroke_samples_to_segments(
     segs
 }
 
+
+/// Active live analytical GPU stroke overlay state shared between `EngineCore` and `VulkanRenderer`.
+#[derive(Clone, Debug)]
+pub struct ActiveGpuStrokeOverlay {
+    pub segments: Vec<GpuBrushSegment>,
+    pub color_rgba: [f32; 4],
+    pub diameter_px: f32,
+    pub hardness: f32,
+    pub opacity: f32,
+    pub last_point: Option<([f32; 2], f32)>,
+}
+
+/// Parses `#RRGGBB` or `#AARRGGBB` hex string into normalized linear-ready RGBA `[0.0, 1.0]`.
+pub fn parse_hex_rgba(hex: &str, opacity: f32) -> [f32; 4] {
+    let clean = hex.trim().trim_start_matches('#');
+    let (r, g, b) = if clean.len() == 6 {
+        let r = u8::from_str_radix(&clean[0..2], 16).unwrap_or(255);
+        let g = u8::from_str_radix(&clean[2..4], 16).unwrap_or(255);
+        let b = u8::from_str_radix(&clean[4..6], 16).unwrap_or(255);
+        (r, g, b)
+    } else if clean.len() == 8 {
+        let r = u8::from_str_radix(&clean[2..4], 16).unwrap_or(255);
+        let g = u8::from_str_radix(&clean[4..6], 16).unwrap_or(255);
+        let b = u8::from_str_radix(&clean[6..8], 16).unwrap_or(255);
+        (r, g, b)
+    } else {
+        (255, 255, 255)
+    };
+    [
+        r as f32 / 255.0,
+        g as f32 / 255.0,
+        b as f32 / 255.0,
+        opacity.clamp(0.01, 1.0),
+    ]
+}
+
+impl ActiveGpuStrokeOverlay {
+    pub fn begin(
+        first_xy: [f32; 2],
+        first_pressure: f32,
+        color_hex: &str,
+        diameter_px: f32,
+        hardness: f32,
+        opacity: f32,
+        flow: f32,
+    ) -> Self {
+        let first_pt = (first_xy, first_pressure.clamp(0.05, 1.0));
+        let segments = stroke_samples_to_segments(&[first_pt], diameter_px, flow);
+        Self {
+            segments,
+            color_rgba: parse_hex_rgba(color_hex, opacity),
+            diameter_px: diameter_px.clamp(1.0, 600.0),
+            hardness: hardness.clamp(0.0, 1.0),
+            opacity: opacity.clamp(0.01, 1.0),
+            last_point: Some(first_pt),
+        }
+    }
+
+    pub fn push_samples(&mut self, samples: &[([f32; 2], f32)], flow: f32) {
+        if samples.is_empty() {
+            return;
+        }
+        let mut chain = Vec::with_capacity(samples.len() + 1);
+        if let Some(prev) = self.last_point {
+            chain.push(prev);
+        }
+        chain.extend_from_slice(samples);
+        let new_segs = stroke_samples_to_segments(&chain, self.diameter_px, flow);
+        self.segments.extend(new_segs);
+        self.last_point = samples.last().copied();
+    }
+
+    pub fn shifted_segments(&self, ox: f32, oy: f32) -> Vec<GpuBrushSegment> {
+        self.segments
+            .iter()
+            .map(|s| GpuBrushSegment {
+                a: [s.a[0] - ox, s.a[1] - oy],
+                b: [s.b[0] - ox, s.b[1] - oy],
+                sigma: s.sigma,
+                weight: s.weight,
+                _pad: [0.0, 0.0],
+            })
+            .collect()
+    }
+}
+
 /// Lazy-initialized `wgpu` 30 analytical GPU brush pipeline (Scatter -> Resolve).
 pub struct GpuBrushPipeline {
     scatter_pipeline: wgpu::RenderPipeline,

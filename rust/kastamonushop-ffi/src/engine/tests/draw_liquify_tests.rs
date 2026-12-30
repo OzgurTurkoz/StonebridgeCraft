@@ -2923,3 +2923,51 @@ fn test_live_stroke_json_stroke_point_parity_and_commit() {
     let info = eng.finish_live_stroke().unwrap();
     assert!(info.can_undo);
 }
+
+#[test]
+fn gpu_stroke_overlay_lifecycle_and_hybrid_routing() {
+    let eng = test_engine();
+    eng.set_brush(24.0, 0.7, 0.9, 1.0, "#FF4422".into()).unwrap();
+    let s0 = StrokeSample { x: 40.0, y: 40.0, pressure: 0.8, tilt: 0.0, twist: 0.0, time_ms: 0.0 };
+    eng.begin_live_stroke(s0, "#FF4422".into(), false).unwrap();
+    {
+        let g = eng.core.lock();
+        assert!(g.gpu_stroke_overlay.is_some(), "standard round brush should activate GPU overlay");
+    }
+    let batch = vec![
+        StrokeSample { x: 70.0, y: 55.0, pressure: 0.9, tilt: 0.0, twist: 0.0, time_ms: 16.0 },
+        StrokeSample { x: 110.0, y: 75.0, pressure: 1.0, tilt: 0.0, twist: 0.0, time_ms: 32.0 },
+    ];
+    eng.push_live_stroke(batch).unwrap();
+    {
+        let g = eng.core.lock();
+        let ov = g.gpu_stroke_overlay.as_ref().expect("overlay must remain active during push");
+        assert!(ov.segments.len() >= 2, "overlay must accumulate segments: {}", ov.segments.len());
+    }
+    let info = eng.finish_live_stroke().unwrap();
+    assert!(info.can_undo, "finish_live_stroke must commit to Undo history");
+    assert!(eng.core.lock().gpu_stroke_overlay.is_none(), "finish must clear GPU overlay");
+
+    // Cancel clears overlay
+    let s1 = StrokeSample { x: 50.0, y: 50.0, pressure: 0.7, tilt: 0.0, twist: 0.0, time_ms: 0.0 };
+    eng.begin_live_stroke(s1, "#00AAFF".into(), false).unwrap();
+    assert!(eng.core.lock().gpu_stroke_overlay.is_some());
+    eng.cancel_live_stroke();
+    assert!(eng.core.lock().gpu_stroke_overlay.is_none(), "cancel must clear GPU overlay");
+
+    // Eraser stays on CPU hybrid path
+    let s2 = StrokeSample { x: 60.0, y: 60.0, pressure: 0.8, tilt: 0.0, twist: 0.0, time_ms: 0.0 };
+    eng.begin_live_stroke(s2, "#FFFFFF".into(), true).unwrap();
+    assert!(eng.core.lock().gpu_stroke_overlay.is_none(), "eraser must not activate analytical GPU overlay");
+    eng.cancel_live_stroke();
+
+    // Textured brush stays on CPU hybrid path
+    {
+        let mut g = eng.core.lock();
+        g.session.tools.brush.texture.enabled = true;
+    }
+    let s3 = StrokeSample { x: 80.0, y: 80.0, pressure: 0.8, tilt: 0.0, twist: 0.0, time_ms: 0.0 };
+    eng.begin_live_stroke(s3, "#FFAA00".into(), false).unwrap();
+    assert!(eng.core.lock().gpu_stroke_overlay.is_none(), "textured brush must stay on CPU path");
+    eng.cancel_live_stroke();
+}

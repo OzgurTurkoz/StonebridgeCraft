@@ -413,10 +413,11 @@ impl VulkanRenderer {
         if self.gpu_brush.is_none() {
             match crate::engine::paint_pro::gpu_brush::GpuBrushPipeline::try_new(
                 &self.device,
-                wgpu::TextureFormat::Rgba8Unorm,
+                self.compositor.acc_format(),
             ) {
                 Ok(pipe) => self.gpu_brush = Some(pipe),
-                Err(_) => {
+                Err(e) => {
+                    log::warn!("Graphite GPU brush pipeline init failed, falling back to CPU: {e}");
                     self.gpu_brush_failed = true;
                     return None;
                 }
@@ -440,6 +441,7 @@ impl VulkanRenderer {
         &mut self,
         camera: ViewportCamera,
         preview: GpuPreviewState,
+        gpu_overlay: Option<&crate::engine::paint_pro::gpu_brush::ActiveGpuStrokeOverlay>,
     ) -> Result<(), String> {
         let Some(bind_group) = &self.cached_blit_bg else {
             return Ok(());
@@ -540,6 +542,7 @@ impl VulkanRenderer {
         let doc_h = doc.size.height.max(1);
         self.display_doc_size = (display_size.0.max(1), display_size.1.max(1));
         let mut need_full = force_full || self.doc_texture.is_none();
+        let mut doc_updated = false;
 
         let max_dim = self.device.limits().max_texture_dimension_2d;
         let (tex_w, tex_h) = compute_vram_safe_doc_tex_size(
@@ -603,7 +606,7 @@ impl VulkanRenderer {
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: self.compositor.acc_format(),
-                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
             });
             self.doc_texture = Some(tex);
@@ -673,6 +676,7 @@ impl VulkanRenderer {
                         },
                     ) {
                         Ok(_) => {
+                            doc_updated = true;
                             self.last_rendered_gen = generation;
                             self.doc_tex_window_rect = viewport_rect;
                             self.doc_tex_window_uv = [
@@ -718,6 +722,29 @@ impl VulkanRenderer {
             self.rebuild_blit_bind_group();
         }
 
+        if doc_updated {
+            if let Some(overlay) = gpu_overlay {
+                if !overlay.segments.is_empty() && self.ensure_gpu_brush_pipeline().is_some() {
+                    let shifted = overlay.shifted_segments(
+                        self.doc_tex_window_rect.x0 as f32,
+                        self.doc_tex_window_rect.y0 as f32,
+                    );
+                    if let (Some(pipe), Some(tex)) = (self.gpu_brush.as_mut(), self.doc_texture.as_ref()) {
+                        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+                        pipe.render_stroke(
+                            &self.device,
+                            &self.queue,
+                            &view,
+                            self.doc_tex_size,
+                            overlay.hardness,
+                            overlay.color_rgba,
+                            false,
+                            &shifted,
+                        );
+                    }
+                }
+            }
+        }
         self.present_cached_only(camera, preview)
     }
 

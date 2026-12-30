@@ -422,6 +422,20 @@ impl KastamonuEngine {
         let live = LiveStroke::begin(&guard.session, &params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let dmg = live.bounds();
+        let b = &guard.session.tools.brush;
+        let is_round = matches!(*b.tip, photocraft_paint::TipShape::Round);
+        let gpu_ok = crate::engine::paint_pro::gpu_brush::is_gpu_analytical_eligible(
+            &crate::engine::paint_pro::gpu_brush::GpuBrushEligibility {
+                is_round_analytical: is_round && !b.noise && !b.color_dynamics.enabled,
+                has_custom_tip: !is_round, has_texture: b.texture.enabled, has_scatter: b.scattering.enabled,
+                has_dual_brush: b.dual_brush.enabled, is_mixer_or_wet: b.wet_edges, is_eraser_or_mask: is_eraser || target_mask,
+            },
+        );
+        guard.gpu_stroke_overlay = if gpu_ok {
+            Some(crate::engine::paint_pro::gpu_brush::ActiveGpuStrokeOverlay::begin(
+                [first_sample.x, first_sample.y], first_sample.pressure, &effective_color, b.size, b.hardness, b.opacity, b.flow,
+            ))
+        } else { None };
         guard.live_stroke = Some(ActiveLiveStroke {
             live,
             points_json: vec![pt_json],
@@ -470,12 +484,18 @@ impl KastamonuEngine {
         for s in &smoothed_batch {
             active.points_json.push(sample_to_json(s));
         }
+        let flow = guard.session.tools.brush.flow;
+        if let Some(ov) = guard.gpu_stroke_overlay.as_mut() {
+            let pts_xy: Vec<([f32; 2], f32)> = smoothed_batch.iter().map(|s| ([s.x, s.y], s.pressure)).collect();
+            ov.push_samples(&pts_xy, flow);
+        }
         guard.mark_region_dirty(dmg);
         Ok(())
     }
 
     pub fn finish_live_stroke(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
+        guard.gpu_stroke_overlay = None;
         let Some(active) = guard.live_stroke.take() else {
             return self.info_from_locked(&guard);
         };
@@ -548,6 +568,7 @@ impl KastamonuEngine {
 
     pub fn cancel_live_stroke(&self) {
         let mut guard = self.core.lock();
+        guard.gpu_stroke_overlay = None;
         if let Some(active) = guard.live_stroke.take() {
             let bounds = active.live.bounds();
             guard.mark_region_dirty(bounds);

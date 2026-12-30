@@ -78,6 +78,7 @@ pub(crate) struct EngineCore {
     pub live_text_bg_proxy_layer_id: Option<u64>,
     pub live_text_hidden_in_proxy: bool,
     pub(super) ai_matte_before_past: Option<(usize, String)>,
+    pub(crate) gpu_stroke_overlay: Option<paint_pro::gpu_brush::ActiveGpuStrokeOverlay>,
 }
 
 impl EngineCore {
@@ -153,6 +154,7 @@ impl EngineCore {
             live_text_bg_proxy_layer_id: None,
             live_text_hidden_in_proxy: false,
             ai_matte_before_past: None,
+            gpu_stroke_overlay: None,
         }
     }
 

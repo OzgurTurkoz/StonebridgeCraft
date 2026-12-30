@@ -162,11 +162,12 @@ pub extern "system" fn Java_com_kastamonushop_app_bridge_NativeSurfaceBridge_nat
             let (doc, disp_size) = guard.active_document_and_display_size()?;
             let sel_doc = guard.active_selection_document().unwrap_or_else(|| std::sync::Arc::clone(&doc));
             let (full, rect) = guard.take_dirty_state();
-            Some((doc, sel_doc, disp_size, guard.render_generation, guard.selection_generation, full, rect))
+            let gpu_overlay = guard.gpu_stroke_overlay.clone();
+            Some((doc, sel_doc, disp_size, guard.render_generation, guard.selection_generation, full, rect, gpu_overlay))
         });
 
-        let result = if let Some((doc, sel_doc, disp_size, render_gen, sel_gen, force_full, dirty_rect)) = doc_state {
-            renderer.render_frame(&doc, &sel_doc, disp_size, render_gen, sel_gen, force_full, dirty_rect, camera, preview)
+        let result = if let Some((doc, sel_doc, disp_size, render_gen, sel_gen, force_full, dirty_rect, gpu_overlay)) = doc_state {
+            renderer.render_frame(&doc, &sel_doc, disp_size, render_gen, sel_gen, force_full, dirty_rect, camera, preview, gpu_overlay.as_ref())
         } else {
             renderer.present_cached_only(camera, preview)
         };

@@ -2,6 +2,7 @@ package com.kastamonushop.app.paintstudio
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +93,7 @@ internal fun PaintSideRail(
                     .size(32.dp)
                     .clip(CircleShape)
                     .background(if (isEyedropper) StudioDesignTokens.AccentSoft else StudioDesignTokens.Surface2)
+                    .border(1.dp, if (isEyedropper) StudioDesignTokens.Accent else StudioDesignTokens.HairlineBorder, CircleShape)
                     .clickable {
                         vm.setTool(if (isEyedropper) ActiveTool.BRUSH else ActiveTool.EYEDROPPER)
                     },
