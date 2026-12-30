@@ -65,6 +65,8 @@ pub(super) fn sample_to_stroke_point(pt: &StrokeSample) -> StrokePoint {
         pressure: safe_clamp_f32(pt.pressure, 0.01, 1.0, 1.0),
         tilt_x: safe_f32(pt.tilt_x, 0.0),
         tilt_y: safe_f32(pt.tilt_y, 0.0),
+        rotation: safe_f32(pt.twist, 0.0).rem_euclid(360.0),
+        time: if pt.time_ms.is_finite() && pt.time_ms >= 0.0 { pt.time_ms } else { 0.0 },
         ..Default::default()
     }
 }

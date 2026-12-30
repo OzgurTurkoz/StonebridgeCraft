@@ -42,8 +42,8 @@ fn test_v07_manual_selection_paint_and_erase() {
     let eng = test_engine();
     eng.new_document("sel".into(), 128, 128).expect("new_document");
     let pts = vec![
-        StrokeSample { x: 40.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 80.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 40.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 80.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let added = eng.paint_selection_stroke(pts.clone(), 24.0, false).expect("paint add");
     assert!(added.is_some());
@@ -89,8 +89,8 @@ fn test_v092_proxy_preserves_alpha_and_selection_masked_blur_and_1px_brush() {
     // 1px brush & 1px manual selection stroke must both succeed cleanly
     eng.set_brush(1.0, 1.0, 1.0, 1.0, "#FFFFFF".into()).expect("1px brush");
     let pts = vec![
-        StrokeSample { x: 10.0, y: 10.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 20.0, y: 10.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 10.0, y: 10.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 20.0, y: 10.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let sel1px = eng.paint_selection_stroke(pts, 1.0, false).expect("1px selection stroke");
     assert!(sel1px.is_some(), "1px selection stroke should select pixels");
@@ -281,7 +281,7 @@ fn test_v150_layer_mask_reveal_hide_paint_invert_toggle_and_delete() {
     // Paint black onto mask via live stroke in mask_paint_mode
     eng.set_mask_paint_mode(true);
     eng.set_brush(16.0, 1.0, 1.0, 1.0, "#000000".into()).unwrap();
-    eng.begin_live_stroke(StrokeSample { x: 24.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 }, "#000000".into(), false).unwrap();
+    eng.begin_live_stroke(StrokeSample { x: 24.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 }, "#000000".into(), false).unwrap();
     let _ = eng.finish_live_stroke().unwrap();
     eng.set_mask_paint_mode(false);
 
@@ -302,8 +302,8 @@ fn test_v170_brush_dynamics_and_preset_reset() {
     eng.new_document("dyn.png".into(), 64, 64).unwrap();
     eng.set_brush(16.0, 0.8, 0.9, 1.0, "#FF4422".into()).unwrap();
     eng.set_brush_dynamics(0.35, 1.2, 0.5, 0.4, 0.3).unwrap();
-    eng.begin_live_stroke(StrokeSample { x: 10.0, y: 10.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 }, "#FF4422".into(), false).unwrap();
-    eng.push_live_stroke(vec![StrokeSample { x: 50.0, y: 50.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 }]).unwrap();
+    eng.begin_live_stroke(StrokeSample { x: 10.0, y: 10.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 }, "#FF4422".into(), false).unwrap();
+    eng.push_live_stroke(vec![StrokeSample { x: 50.0, y: 50.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 }]).unwrap();
     let info = eng.finish_live_stroke().unwrap();
     assert!(info.can_undo);
     eng.reset_brush_to_round().unwrap();
@@ -327,12 +327,12 @@ fn test_v170_mixer_brush_live_stroke() {
     }
     eng.open_rgba_bytes("mix.png".into(), 64, 64, rgba).unwrap();
     eng.begin_live_mixer(
-        StrokeSample { x: 16.0, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 16.0, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
         20.0, 0.5, 60.0, 50.0, 50.0, 100.0, "#22CC66".into(), false,
     ).unwrap();
     eng.push_live_mixer(vec![
-        StrokeSample { x: 32.0, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 48.0, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 32.0, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 48.0, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ]).unwrap();
     let info = eng.finish_live_mixer().unwrap();
     assert!(info.can_undo);
@@ -344,10 +344,10 @@ fn test_v170_color_replacement_brush_live() {
     let rgba = vec![220u8, 50, 50, 255].repeat(48 * 48);
     eng.open_rgba_bytes("crepl.png".into(), 48, 48, rgba).unwrap();
     eng.begin_live_color_replacement(
-        StrokeSample { x: 12.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 12.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
         18.0, 0.8, "#22AA44".into(), "color".into(), 40.0,
     ).unwrap();
-    eng.push_live_dab(vec![StrokeSample { x: 36.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 }]).unwrap();
+    eng.push_live_dab(vec![StrokeSample { x: 36.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 }]).unwrap();
     let info = eng.finish_live_dab().unwrap();
     assert!(info.can_undo);
 }
@@ -360,10 +360,10 @@ fn test_v170_sponge_blur_sharpen_dabs() {
     for tool in ["sponge_saturate", "sponge_desaturate", "blur_brush", "sharpen_brush"] {
         eng.begin_live_dab(
             tool.into(),
-            StrokeSample { x: 16.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+            StrokeSample { x: 16.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
             16.0, 0.5, 50.0,
         ).unwrap();
-        eng.push_live_dab(vec![StrokeSample { x: 32.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 }]).unwrap();
+        eng.push_live_dab(vec![StrokeSample { x: 32.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 }]).unwrap();
         let info = eng.finish_live_dab().unwrap();
         assert!(info.can_undo, "tool {tool} should commit undoable edit");
     }
@@ -435,11 +435,11 @@ fn test_v180_remove_tool_stroke_and_close_loops() {
     let rgba = vec![120u8, 160, 110, 255].repeat(64 * 64);
     eng.open_rgba_bytes("remove.png".into(), 64, 64, rgba).unwrap();
     let pts = vec![
-        StrokeSample { x: 24.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 36.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 36.0, y: 36.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 24.0, y: 36.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 24.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 24.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 36.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 36.0, y: 36.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 24.0, y: 36.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 24.0, y: 24.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let info = eng.apply_remove_tool(pts, 8.0, true, false, false).unwrap();
     assert!(info.can_undo);
@@ -487,8 +487,8 @@ fn test_v183_pencil_stroke() {
     let eng = test_engine();
     eng.new_document("pencil.png".into(), 64, 64).unwrap();
     let pts = vec![
-        StrokeSample { x: 10.0, y: 10.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 40.0, y: 30.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 10.0, y: 10.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 40.0, y: 30.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let info = eng.apply_pencil_stroke(pts, 4.0, 1.0, "#FF3366".into()).unwrap();
     assert!(info.can_undo);
@@ -502,8 +502,8 @@ fn test_v183_magic_and_background_eraser_on_photo() {
     let info1 = eng.apply_magic_eraser(10.0, 10.0, 32.0, true, false, 1.0).unwrap();
     assert!(info1.can_undo);
     let pts = vec![
-        StrokeSample { x: 20.0, y: 20.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 44.0, y: 20.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 20.0, y: 20.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 44.0, y: 20.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let info2 = eng.apply_background_eraser(pts, 12.0, 0.8, 50.0, "contiguous".into(), false).unwrap();
     assert!(info2.can_undo);
@@ -515,8 +515,8 @@ fn test_v183_adjustment_brush_add_and_subtract() {
     let rgba = vec![100u8, 120, 140, 255].repeat(64 * 64);
     eng.open_rgba_bytes("adjb.png".into(), 64, 64, rgba).unwrap();
     let pts = vec![
-        StrokeSample { x: 16.0, y: 16.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 48.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 16.0, y: 16.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 48.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let info1 = eng.apply_adjustment_brush(pts.clone(), "exposure".into(), false, 16.0, 0.5, 1.0).unwrap();
     assert!(info1.layer_count >= 2);
@@ -530,8 +530,8 @@ fn test_v183_history_and_art_history_brush() {
     let rgba = vec![120u8, 150, 180, 255].repeat(64 * 64);
     eng.open_rgba_bytes("hist.png".into(), 64, 64, rgba).unwrap();
     let pts = vec![
-        StrokeSample { x: 12.0, y: 20.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 50.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 12.0, y: 20.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 50.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     eng.apply_pencil_stroke(pts.clone(), 10.0, 1.0, "#FF0000".into()).unwrap();
     let info1 = eng.apply_history_brush(pts.clone(), 12.0, 0.8, 1.0).unwrap();
@@ -570,8 +570,8 @@ fn test_v183_healing_brush_with_source() {
     let rgba = vec![140u8, 130, 110, 255].repeat(64 * 64);
     eng.open_rgba_bytes("heal.png".into(), 64, 64, rgba).unwrap();
     let pts = vec![
-        StrokeSample { x: 40.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 46.0, y: 42.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 40.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 46.0, y: 42.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let info = eng.apply_healing_brush(pts, 10.0, 0.7, 16.0, 16.0, false).unwrap();
     assert!(info.can_undo);
@@ -618,10 +618,10 @@ fn test_v240_liquify_freeze_pin_reconstruct_lasso() {
     }
 
     let poly = vec![
-        StrokeSample { x: 20.0, y: 20.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 70.0, y: 20.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 70.0, y: 70.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 20.0, y: 70.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 20.0, y: 20.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 70.0, y: 20.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 70.0, y: 70.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 20.0, y: 70.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     eng.liquify_lasso_mask(poly, true).unwrap();
     {
@@ -647,8 +647,8 @@ fn test_v240_clone_source_and_retouch_pro_real_pixel_diff() {
 
     eng.configure_clone_source(1, 100.0, 100.0, 15.0, true, false, true, 50.0).unwrap();
     let pts = vec![
-        StrokeSample { x: 48.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 52.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 48.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 52.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let before_clone = {
         let g = eng.core.lock();
@@ -697,8 +697,8 @@ fn test_v240_caf_sampling_strokes_and_cas_protect_mask() {
         add: true,
         size: 16.0,
         points: vec![
-            StrokeSample { x: 8.0, y: 8.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-            StrokeSample { x: 20.0, y: 8.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+            StrokeSample { x: 8.0, y: 8.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+            StrokeSample { x: 20.0, y: 8.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
         ],
     }];
     let info_caf = eng.apply_content_aware_fill_pro("custom".into(), "default".into(), "none".into(), false, false, false, "current".into(), strokes.clone()).unwrap();
@@ -757,15 +757,15 @@ fn test_v298_symmetry_pro_radial_mandala_and_off() {
     assert_eq!(eng.set_symmetry_pro("vertical".into(), 64.0, 64.0, 15.0, 6).unwrap(), "vertical");
     assert_eq!(eng.set_symmetry_pro("radial".into(), 64.0, 64.0, 0.0, 6).unwrap(), "radial");
     eng.begin_live_stroke(
-        StrokeSample { x: 84.0, y: 64.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 84.0, y: 64.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
         "#FF0000".into(), false,
     ).unwrap();
-    eng.push_live_stroke(vec![StrokeSample { x: 94.0, y: 64.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 }]).unwrap();
+    eng.push_live_stroke(vec![StrokeSample { x: 94.0, y: 64.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 }]).unwrap();
     eng.finish_live_stroke().unwrap();
 
     assert_eq!(eng.set_symmetry_pro("mandala".into(), 64.0, 64.0, 30.0, 4).unwrap(), "mandala");
     eng.begin_live_stroke(
-        StrokeSample { x: 80.0, y: 50.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 80.0, y: 50.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
         "#00FF00".into(), false,
     ).unwrap();
     eng.finish_live_stroke().unwrap();
@@ -803,8 +803,8 @@ fn test_v2928_parca4_brush_pattern_stamp_dual_color_fill_stamp_bw_lut_last_filte
     let _ = eng.define_pattern_pro("P4Desen".into()).unwrap();
     let _ = eng.set_brush_texture_pattern_pro("P4Desen".into(), 120.0, true).unwrap();
     let stroke_pts = vec![
-        StrokeSample { x: 20.0, y: 20.0, pressure: 0.9, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 80.0, y: 80.0, pressure: 0.9, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 20.0, y: 20.0, pressure: 0.9, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 80.0, y: 80.0, pressure: 0.9, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let _ = eng.apply_pattern_stamp_stroke(
         stroke_pts,
@@ -889,8 +889,8 @@ fn test_v2939_paint_eraser_restores_original_without_holes() {
     let _ = eng.select_deselect().expect("desel");
     // Erase painted area with Paint Eraser (eraseToHistory: true)
     let stroke = vec![
-        StrokeSample { x: 45.0, y: 60.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 75.0, y: 60.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 45.0, y: 60.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 75.0, y: 60.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let _ = eng.apply_paint_eraser_stroke(stroke, 36.0, 1.0, 1.0).expect("paint eraser");
     // Center pixel (60, 60) must be restored to opaque white (alpha >= 0.99, no transparent hole!)
@@ -983,7 +983,7 @@ fn test_v2954_live_paint_eraser_and_flat_jpg_guard() {
     eng.new_document("live_pe_test".into(), 96, 96).expect("new_doc");
 
     // 1. Fresh document with 0 history steps must return clear Turkish flat-JPG warning
-    let sample = |x: f32, y: f32| StrokeSample { x, y, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 };
+    let sample = |x: f32, y: f32| StrokeSample { x, y, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 };
     let err = eng
         .begin_live_paint_eraser(sample(48.0, 48.0), 24.0, 1.0, 1.0)
         .expect_err("must reject paint eraser when history_past_len == 0");
@@ -1043,7 +1043,7 @@ fn test_v2981_draw_retouch_part1_mixer_and_brush_presets() {
     eng.mixer_brush_load_from_canvas_pro(32.0, 32.0, true).expect("mixer load from canvas");
     eng.mixer_brush_sample_stroke_pro(Vec::new(), 24.0, true).expect("empty samples must early Ok(())");
     eng.mixer_brush_sample_stroke_pro(
-        vec![StrokeSample { x: 48.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 }],
+        vec![StrokeSample { x: 48.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 }],
         24.0,
         true,
     )
@@ -1200,14 +1200,14 @@ fn test_v2984_brush_preset_selection_changes_engine_and_rendered_pixels() {
         e.add_layer("L".into()).expect("add layer");
         e.select_brush_preset_pro(preset_name.into()).expect("select");
         e.begin_live_stroke(
-            StrokeSample { x: 24.0, y: 64.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+            StrokeSample { x: 24.0, y: 64.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
             "#FF3300".into(),
             false,
         )
         .expect("begin");
         e.push_live_stroke(vec![
-            StrokeSample { x: 64.0, y: 64.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-            StrokeSample { x: 104.0, y: 64.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+            StrokeSample { x: 64.0, y: 64.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+            StrokeSample { x: 104.0, y: 64.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
         ])
         .expect("push");
         e.finish_live_stroke().expect("finish");
@@ -2387,7 +2387,7 @@ fn test_v429_live_paint_eraser_active_document_visibility_and_undo() {
     eng.apply_bezier_path_pro(pts_json, false, "stroke".into(), 24.0, "#EF4444".into())
         .expect("seed stroke");
 
-    let sample = |x: f32, y: f32| StrokeSample { x, y, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 };
+    let sample = |x: f32, y: f32| StrokeSample { x, y, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 };
     let before_doc = eng.core.lock().active_document().expect("before doc");
     let before_px = photocraft_compose::flatten(before_doc.as_ref()).into_px();
     let past_before = history_past_len(&eng.core.lock().session);
@@ -2430,7 +2430,7 @@ fn test_v4210_live_paint_eraser_cleared_on_undo_and_new_document() {
         photocraft_compose::flatten(d.as_ref()).into_px()
     };
 
-    let sample = |x: f32, y: f32| StrokeSample { x, y, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 };
+    let sample = |x: f32, y: f32| StrokeSample { x, y, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 };
 
     // 1) Start live paint eraser without finish/cancel, then call undo()
     eng.begin_live_paint_eraser(sample(36.0, 48.0), 32.0, 1.0, 1.0).expect("begin 1");
@@ -2485,7 +2485,7 @@ fn test_v430_live_retouch_healing_brush_and_spot_heal_guard() {
     let eng = test_engine();
     eng.new_document("v430_retouch".into(), 64, 64).expect("new_doc");
     eng.core.lock().session.execute("edit.fill", json!({"contents": "color", "color": "#8899AA"})).expect("fill");
-    let sample = StrokeSample { x: 32.0, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 };
+    let sample = StrokeSample { x: 32.0, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 };
 
     // 1) spotHealing must be rejected by LiveRetouch guard (DUVAR-14A)
     let spot_res = eng.begin_live_retouch_cmd("paint.spotHealing", json!({ "size": 16.0 }), sample.clone());
@@ -2561,11 +2561,11 @@ fn test_v430_live_retouch_healing_brush_and_spot_heal_guard() {
     eng.begin_live_retouch_cmd(
         "paint.healingBrush",
         json!({ "source": [16.0, 16.0], "size": 16.0, "hardness": 80.0, "aligned": true, "sampleLayer": "current" }),
-        StrokeSample { x: 40.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 40.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ).expect("live healingBrush commit start");
     eng.push_live_clone(vec![
-        StrokeSample { x: 42.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 46.0, y: 42.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 42.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 46.0, y: 42.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ]).expect("push_live_clone");
     let info_after = eng.finish_live_clone().expect("finish_live_clone healingBrush must succeed");
     assert!(info_after.can_undo, "committed healingBrush must be undoable");

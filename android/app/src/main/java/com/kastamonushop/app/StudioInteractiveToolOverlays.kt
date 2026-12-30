@@ -1153,7 +1153,7 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                                     if (pts.size >= 3) {
                                         val docPts = pts.map { p ->
                                             val (dx, dy) = viewRef.screenToDoc(p.x, p.y)
-                                            uniffi.kastamonushop_ffi.StrokeSample(dx, dy, 1f, 0f, 0f)
+                                            uniffi.kastamonushop_ffi.StrokeSample(dx, dy, 1f, 0f, 0f, 0f, 0.0)
                                         }
                                         vm.liquifyLassoMask(docPts, freeze = true)
                                     }
@@ -1193,7 +1193,7 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                                     if (pts.isNotEmpty()) {
                                         val docPts = pts.map { p ->
                                             val (dx, dy) = viewRef.screenToDoc(p.x, p.y)
-                                            uniffi.kastamonushop_ffi.StrokeSample(dx, dy, 1f, 0f, 0f)
+                                            uniffi.kastamonushop_ffi.StrokeSample(dx, dy, 1f, 0f, 0f, 0f, 0.0)
                                         }
                                         val entry = uniffi.kastamonushop_ffi.CafSamplingStrokeInput(s.cafBrushAdd, s.cafBrushSize, docPts)
                                         s.cafStrokes = (s.cafStrokes + entry).takeLast(state.historyLimit.coerceAtLeast(32))
@@ -1235,7 +1235,7 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
                                     if (pts.isNotEmpty()) {
                                         val docPts = pts.map { p ->
                                             val (dx, dy) = viewRef.screenToDoc(p.x, p.y)
-                                            uniffi.kastamonushop_ffi.StrokeSample(dx, dy, 1f, 0f, 0f)
+                                            uniffi.kastamonushop_ffi.StrokeSample(dx, dy, 1f, 0f, 0f, 0f, 0.0)
                                         }
                                         val entry = uniffi.kastamonushop_ffi.CafSamplingStrokeInput(s.casBrushAdd, s.casBrushSize, docPts)
                                         s.casProtectStrokes = (s.casProtectStrokes + entry).takeLast(state.historyLimit.coerceAtLeast(32))

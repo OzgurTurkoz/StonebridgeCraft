@@ -218,9 +218,9 @@ fn test_brush_and_stroke_nan_safe_and_single_undo() {
     .expect("set_brush nan");
 
     let stroke_pts = vec![
-        StrokeSample { x: 20.0, y: 60.0, pressure: f32::NAN, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 60.0, y: 60.0, pressure: f32::INFINITY, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 100.0, y: 60.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 20.0, y: 60.0, pressure: f32::NAN, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 60.0, y: 60.0, pressure: f32::INFINITY, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 100.0, y: 60.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     eng.apply_pencil_stroke(stroke_pts, f32::NAN, f32::INFINITY, "#FF2222".into())
         .expect("apply_pencil_stroke nan");

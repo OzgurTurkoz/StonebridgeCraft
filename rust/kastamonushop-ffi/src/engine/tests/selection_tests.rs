@@ -70,8 +70,8 @@ fn test_v100_manual_selection_increments_selection_generation_and_undo() {
     eng.new_document("v100_sel".into(), 128, 128).expect("new_document");
     let gen_before = eng.core.lock().selection_generation;
     let pts = vec![
-        StrokeSample { x: 30.0, y: 30.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 70.0, y: 70.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 30.0, y: 30.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 70.0, y: 70.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let added = eng.paint_selection_stroke(pts, 20.0, false).expect("paint add");
     assert!(added.is_some(), "manual add selection must produce bounds");
@@ -107,10 +107,10 @@ fn test_v182_lasso_and_magnetic_lasso() {
     }
     eng.open_rgba_bytes("lasso.png".into(), 64, 64, rgba).unwrap();
     let pts = vec![
-        StrokeSample { x: 16.0, y: 16.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 48.0, y: 16.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 48.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 16.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 16.0, y: 16.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 48.0, y: 16.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 48.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 16.0, y: 48.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     eng.select_lasso(pts.clone(), "replace".into(), 0.0).unwrap();
     assert!(eng.get_selection_bounds().is_some());
@@ -445,8 +445,8 @@ fn test_v406_quick_select_highres_downscale_and_progress_reset() {
     eng.select_deselect().unwrap();
 
     let samples = vec![
-        StrokeSample { x: 450.0, y: 450.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 520.0, y: 520.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 450.0, y: 450.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 520.0, y: 520.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let bounds = eng.select_quick_stroke_pro(samples, 40.0, false, true).unwrap();
     assert!(bounds.is_some(), "high-res quick select must produce selection bounds");
@@ -460,7 +460,7 @@ fn test_v406_quick_select_highres_downscale_and_progress_reset() {
 
     // v4.0.7: NaN/Inf coordinates must return InvalidParams without panicking and reset progress to 0
     let invalid_samples = vec![
-        StrokeSample { x: f32::NAN, y: f32::INFINITY, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: f32::NAN, y: f32::INFINITY, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let err = eng.select_quick_stroke_pro(invalid_samples, 40.0, false, true);
     assert!(
@@ -1224,7 +1224,7 @@ fn test_v418_ai_smart_erase_selection_stroke_removes_spillover_preserves_subject
     // NaN/Inf guards must reject invalid inputs
     assert!(eng
         .ai_smart_erase_selection_stroke_pro(
-            vec![StrokeSample { x: f32::NAN, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 }],
+            vec![StrokeSample { x: f32::NAN, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 }],
             16.0,
             ai_mask.clone(),
             64,
@@ -1233,7 +1233,7 @@ fn test_v418_ai_smart_erase_selection_stroke_removes_spillover_preserves_subject
         .is_err());
     assert!(eng
         .ai_smart_erase_selection_stroke_pro(
-            vec![StrokeSample { x: 16.0, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 }],
+            vec![StrokeSample { x: 16.0, y: 32.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 }],
             f32::INFINITY,
             ai_mask.clone(),
             64,
@@ -1248,8 +1248,8 @@ fn test_v418_ai_smart_erase_selection_stroke_removes_spillover_preserves_subject
 
     // Brush stroke on left spillover half
     let stroke = vec![
-        StrokeSample { x: 14.0, y: 20.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 14.0, y: 44.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 14.0, y: 20.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 14.0, y: 44.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let bounds = eng
         .ai_smart_erase_selection_stroke_pro(stroke, 18.0, ai_mask, 64, 64)
@@ -1325,8 +1325,8 @@ fn test_v427_quick_select_fine_brush_highres_uses_1to1_local_roi_no_bleed() {
     }
 
     let samples = vec![
-        StrokeSample { x: 1024.0, y: 1000.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 1024.0, y: 1040.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 1024.0, y: 1000.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 1024.0, y: 1040.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let bounds = eng
         .select_quick_stroke_pro(samples, 2.0, false, true)
@@ -1353,7 +1353,7 @@ fn test_v427_quick_select_fine_brush_highres_uses_1to1_local_roi_no_bleed() {
 
     // Second additive stroke far away (210, 210) must preserve first strip selection outside its ROI
     let samples2 = vec![
-        StrokeSample { x: 210.0, y: 210.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 210.0, y: 210.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let bounds2 = eng
         .select_quick_stroke_pro(samples2, 4.0, false, true)
@@ -1502,8 +1502,8 @@ fn test_v4315_ai_smart_erase_fine_3px_does_not_wipe_distant_selection() {
 
     // 3px fine brush stroke at (20, 64) on uniform color with no AI mask
     let stroke = vec![
-        StrokeSample { x: 20.0, y: 62.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 20.0, y: 66.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 20.0, y: 62.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 20.0, y: 66.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let bounds = eng
         .ai_smart_erase_selection_stroke_pro(stroke, 3.0, Vec::new(), 0, 0)
@@ -1547,8 +1547,8 @@ fn test_v4315_quick_select_fine_3px_stops_at_crisp_vertical_edge() {
         .expect("open");
 
     let stroke = vec![
-        StrokeSample { x: 118.0, y: 120.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 118.0, y: 136.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 118.0, y: 120.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 118.0, y: 136.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     let bounds = eng
         .select_quick_stroke_pro(stroke, 3.0, false, false)

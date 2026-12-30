@@ -399,16 +399,19 @@ class VulkanCanvasView(
         onTextPositionDrag(nx, ny)
     }
 
-    private fun makeSample(sx: Float, sy: Float, pressure: Float, tilt: Float, orientation: Float): StrokeSample {
+    private fun makeSample(sx: Float, sy: Float, pressure: Float, tilt: Float, orientation: Float, eventTimeMs: Double = 0.0): StrokeSample {
         val (dx, dy) = screenToDoc(sx, sy)
         val tiltX = (sin(tilt.toDouble()) * cos(orientation.toDouble())).toFloat()
         val tiltY = (sin(tilt.toDouble()) * sin(orientation.toDouble())).toFloat()
+        val twistDeg = Math.toDegrees(orientation.toDouble()).toFloat().let { ((it % 360f) + 360f) % 360f }
         return StrokeSample(
             x = dx,
             y = dy,
             pressure = pressure.coerceIn(0.05f, 1.0f),
             tiltX = tiltX,
-            tiltY = tiltY
+            tiltY = tiltY,
+            twist = twistDeg,
+            timeMs = eventTimeMs
         )
     }
 
@@ -467,7 +470,9 @@ class VulkanCanvasView(
                     y = y0 + (y1 - y0) * t,
                     pressure = 1.0f,
                     tiltX = 0f,
-                    tiltY = 0f
+                    tiltY = 0f,
+                    twist = 0f,
+                    timeMs = i.toDouble() * 4.0
                 )
             )
         }
@@ -731,7 +736,7 @@ class VulkanCanvasView(
                     val (dx, dy) = screenToDoc(event.x, event.y)
                     onLoupePointer(event.x, event.y, dx, dy, true)
                 } else if (isRetouchActive()) {
-                    val sample = makeSample(event.x, event.y, event.pressure, 0f, 0f)
+                    val sample = makeSample(event.x, event.y, event.pressure, 0f, 0f, event.eventTime.toDouble())
                     pendingRetouchSample = sample
                     pendingRetouchDownMs = System.currentTimeMillis()
                     pendingRetouchDownX = event.x
@@ -744,7 +749,8 @@ class VulkanCanvasView(
                         event.y,
                         event.pressure,
                         event.getAxisValue(MotionEvent.AXIS_TILT),
-                        event.orientation
+                        event.orientation,
+                        event.eventTime.toDouble()
                     )
                     pendingStrokeSample = sample
                     pendingStrokeDownMs = System.currentTimeMillis()
@@ -812,7 +818,7 @@ class VulkanCanvasView(
                         retouchActive = true
                         retouchBuffer.clear()
                         retouchBuffer.add(pendingRetouch)
-                        val sample = makeSample(event.x, event.y, event.pressure, 0f, 0f)
+                        val sample = makeSample(event.x, event.y, event.pressure, 0f, 0f, event.eventTime.toDouble())
                         if (acceptSampleIfMoved(sample)) {
                             retouchBuffer.add(sample)
                         }
@@ -822,7 +828,7 @@ class VulkanCanvasView(
                     return true
                 }
                 if (retouchActive) {
-                    val sample = makeSample(event.x, event.y, event.pressure, 0f, 0f)
+                    val sample = makeSample(event.x, event.y, event.pressure, 0f, 0f, event.eventTime.toDouble())
                     if (acceptSampleIfMoved(sample)) {
                         retouchBuffer.add(sample)
                     }
@@ -891,7 +897,8 @@ class VulkanCanvasView(
                         event.getHistoricalY(h),
                         event.getHistoricalPressure(h),
                         event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, h),
-                        event.getHistoricalOrientation(h)
+                        event.getHistoricalOrientation(h),
+                        event.getHistoricalEventTime(h).toDouble()
                     )
                     if (acceptSampleIfMoved(s)) batch.add(s)
                 }
@@ -900,7 +907,8 @@ class VulkanCanvasView(
                     event.y,
                     event.pressure,
                     event.getAxisValue(MotionEvent.AXIS_TILT),
-                    event.orientation
+                    event.orientation,
+                    event.eventTime.toDouble()
                 )
                 if (acceptSampleIfMoved(cur)) batch.add(cur)
                 if (batch.isNotEmpty()) {

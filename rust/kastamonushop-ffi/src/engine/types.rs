@@ -353,6 +353,10 @@ pub struct StrokeSample {
     pub pressure: f32,
     pub tilt_x: f32,
     pub tilt_y: f32,
+    #[uniffi(default = 0.0)]
+    pub twist: f32,
+    #[uniffi(default = 0.0)]
+    pub time_ms: f64,
 }
 
 pub(super) struct ActiveLiveStroke {

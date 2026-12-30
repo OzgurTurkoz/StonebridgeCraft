@@ -955,8 +955,8 @@ fn test_v2948_cilalama_v1_commands_locks_and_proxy() {
     let _ = eng.set_layer_locked(lid, true).expect("lock layer");
 
     let stroke = vec![
-        StrokeSample { x: 25.0, y: 25.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
-        StrokeSample { x: 40.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 },
+        StrokeSample { x: 25.0, y: 25.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
+        StrokeSample { x: 40.0, y: 40.0, pressure: 1.0, tilt_x: 0.0, tilt_y: 0.0 , twist: 0.0, time_ms: 0.0 },
     ];
     assert!(
         eng.apply_pencil_stroke(stroke.clone(), 8.0, 1.0, "#00FF00".into()).is_err(),
