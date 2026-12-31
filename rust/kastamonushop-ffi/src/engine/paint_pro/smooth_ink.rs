@@ -224,18 +224,27 @@ impl OnlineInkSmoother {
             return to_ffi(cur);
         };
         let seg = (cur.x - pr.x, cur.y - pr.y);
-        let is_corner = if seg.0.hypot(seg.1) > 1e-4 {
-            let sharp = self.prev_dir.is_some_and(|pd| angle_between(pd, seg) >= CORNER_TURN_DEG.to_radians());
+        let corner_blend = if seg.0.hypot(seg.1) > 1e-4 {
+            let blend = self.prev_dir.map_or(0.0, |pd| {
+                let theta_deg = angle_between(pd, seg).to_degrees();
+                let t = ((theta_deg - 30.0) / (75.0 - 30.0)).clamp(0.0, 1.0);
+                t * t * (3.0 - 2.0 * t)
+            });
             self.prev_dir = Some(seg);
-            sharp
-        } else { false };
+            blend
+        } else {
+            0.0
+        };
         self.prev_raw = Some(cur);
-        let out = if is_corner || self.strength <= 1e-4 {
+        let out = if self.strength <= 1e-4 {
             cur
         } else if let Some(pf) = self.filtered {
-            let a = (1.0 - self.strength * 0.55).clamp(0.35, 1.0);
+            let base_a = (1.0 - self.strength * 0.55).clamp(0.35, 1.0);
+            let a = base_a + (1.0 - base_a) * corner_blend;
             Sample64 { x: pf.x + (cur.x - pf.x) * a, y: pf.y + (cur.y - pf.y) * a, ..cur }
-        } else { cur };
+        } else {
+            cur
+        };
         self.filtered = Some(out);
         to_ffi(out)
     }
@@ -304,5 +313,22 @@ mod tests {
             if i > 1 { max_dev = max_dev.max((s.y - 40.0).abs()); }
         }
         assert!(max_dev < 0.65, "expected micro-jitter damping (<0.65 from 0.8), got {max_dev}");
+    }
+
+    #[test]
+    fn smoothstep_corner_has_no_discontinuity_at_50_deg() {
+        let mut sm49 = OnlineInkSmoother::new(0.6);
+        let mut sm51 = OnlineInkSmoother::new(0.6);
+        for i in 0..=10 {
+            let s = mk(i as f32 * 5.0, 0.0, 1.0, 0.0, i as f64 * 4.0);
+            sm49.push(&s);
+            sm51.push(&s);
+        }
+        let r49 = 49.0_f32.to_radians();
+        let r51 = 51.0_f32.to_radians();
+        let o49 = sm49.push(&mk(50.0 + 5.0 * r49.cos(), 5.0 * r49.sin(), 1.0, 0.0, 44.0));
+        let o51 = sm51.push(&mk(50.0 + 5.0 * r51.cos(), 5.0 * r51.sin(), 1.0, 0.0, 44.0));
+        let diff = (o49.x - o51.x).hypot(o49.y - o51.y);
+        assert!(diff < 0.5, "discontinuity across 50 deg: diff={diff} (o49={o49:?}, o51={o51:?})");
     }
 }

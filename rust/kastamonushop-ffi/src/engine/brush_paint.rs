@@ -431,9 +431,17 @@ impl KastamonuEngine {
                 has_dual_brush: b.dual_brush.enabled, is_mixer_or_wet: b.wet_edges, is_eraser_or_mask: is_eraser || target_mask,
             },
         );
+        let use_pressure_size = b.pressure_size
+            || (b.shape_dynamics.enabled
+                && b.shape_dynamics.size.control == photocraft_paint::Control::PenPressure);
+        let min_size_ratio = if use_pressure_size {
+            b.shape_dynamics.size.minimum.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
         guard.gpu_stroke_overlay = if gpu_ok {
             Some(crate::engine::paint_pro::gpu_brush::ActiveGpuStrokeOverlay::begin(
-                [first_sample.x, first_sample.y], first_sample.pressure, &effective_color, b.size, b.hardness, b.opacity, b.flow,
+                [first_sample.x, first_sample.y], first_sample.pressure, &effective_color, b.size, b.hardness, b.opacity, b.flow, use_pressure_size, min_size_ratio,
             ))
         } else { None };
         guard.live_stroke = Some(ActiveLiveStroke {
@@ -445,6 +453,7 @@ impl KastamonuEngine {
             target_mask,
             size: guard.session.tools.brush.size.clamp(1.0, 400.0),
             smoother,
+            raw_last_xy: (sample.x, sample.y),
         });
         guard.mark_region_dirty(dmg);
         Ok(())
@@ -458,24 +467,21 @@ impl KastamonuEngine {
         let Some(active) = guard.live_stroke.as_mut() else {
             return Ok(());
         };
-        let min_step = (active.size * 0.05).clamp(1.0, 8.0);
+        let min_step = (active.size * 0.15).clamp(0.25, 4.0);
         let min_step2 = min_step * min_step;
         let mut smoothed_batch: Vec<StrokeSample> = Vec::with_capacity(samples.len());
-        let mut last_xy: Option<(f32, f32)> = active.points_json.last().and_then(|v| {
-            let x = v.get("x").or_else(|| v.get(0))?.as_f64()? as f32;
-            let y = v.get("y").or_else(|| v.get(1))?.as_f64()? as f32;
-            Some((x, y))
-        });
+        let mut raw_last_xy = active.raw_last_xy;
         for (idx, s) in samples.iter().enumerate() {
             let is_last = idx + 1 == samples.len();
-            if is_last || last_xy.map_or(true, |(lx, ly)| {
-                let dx = s.x - lx; let dy = s.y - ly; dx * dx + dy * dy >= min_step2
-            }) {
+            let dx = s.x - raw_last_xy.0;
+            let dy = s.y - raw_last_xy.1;
+            if is_last || dx * dx + dy * dy >= min_step2 {
+                raw_last_xy = (s.x, s.y);
                 let sm = active.smoother.push(s);
-                last_xy = Some((sm.x, sm.y));
                 smoothed_batch.push(sm);
             }
         }
+        active.raw_last_xy = raw_last_xy;
         let pts: Vec<StrokePoint> = smoothed_batch.iter().map(sample_to_stroke_point).collect();
         let dmg = active
             .live
@@ -1542,6 +1548,7 @@ impl KastamonuEngine {
             target_mask: false,
             size: guard.session.tools.brush.size.clamp(1.0, 400.0),
             smoother,
+            raw_last_xy: (sample.x, sample.y),
         });
         guard.mark_region_dirty(dmg);
         Ok(())

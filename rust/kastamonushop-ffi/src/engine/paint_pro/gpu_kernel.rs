@@ -55,12 +55,12 @@ pub fn eval_kernel(v: f64, s: f64, exponent: f64) -> f64 {
     (-r2_half.powf(exponent)).exp()
 }
 
-/// Integrates `eval_kernel(v, s, p)` over `s in [0, t]` using 24-point composite midpoint quadrature.
+/// Integrates `eval_kernel(v, s, p)` over `s in [0, t]` using 48-point composite midpoint quadrature.
 fn integrate_kernel_line(v: f64, t: f64, exponent: f64) -> f64 {
     if t <= 0.0 {
         return 0.0;
     }
-    const STEPS: usize = 24;
+    const STEPS: usize = 48;
     let dt = t / STEPS as f64;
     let mut sum = 0.0;
     for i in 0..STEPS {
@@ -144,6 +144,8 @@ pub fn generate_kernel_lut(hardness: f32) -> KernelLutData {
     let exponent = hardness_to_exponent(hardness);
     let r_scale = radius_scale(exponent);
     let support = support_radius(exponent);
+    let ridge_integral = (2.0 * integrate_kernel_line(0.0, LUT_T_MAX, exponent)).max(1e-6);
+    let inv_ridge = 1.0 / ridge_integral;
     let mut texels = Vec::with_capacity(LUT_SIZE * LUT_SIZE);
     let inv_max = 1.0 / (LUT_SIZE - 1) as f64;
 
@@ -151,7 +153,7 @@ pub fn generate_kernel_lut(hardness: f32) -> KernelLutData {
         let t = (row as f64 * inv_max) * LUT_T_MAX;
         for col in 0..LUT_SIZE {
             let v = (col as f64 * inv_max) * LUT_V_MAX;
-            let integral = integrate_kernel_line(v, t, exponent);
+            let integral = integrate_kernel_line(v, t, exponent) * inv_ridge;
             texels.push(f32_to_f16(integral as f32));
         }
     }
@@ -285,5 +287,18 @@ mod tests {
             cache.get_or_generate(i as f32 / 10.0);
         }
         assert_eq!(cache.len(), LRU_CAPACITY);
+    }
+
+    #[test]
+    fn normalized_lut_long_line_center_equals_one() {
+        for &h in &[0.0_f32, 0.5, 0.85, 1.0] {
+            let lut = generate_kernel_lut(h);
+            let half_line = f16_to_f32(lut.texels_f16[(LUT_SIZE - 1) * LUT_SIZE]);
+            let full_line = 2.0 * half_line;
+            assert!(
+                (full_line - 1.0).abs() <= 0.01,
+                "hardness={h}: expected 2*lut(v=0, t=4.0) ~= 1.0, got {full_line}"
+            );
+        }
     }
 }

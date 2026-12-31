@@ -35,7 +35,7 @@ fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let accum = textureSampleLevel(accum_tex, accum_sampler, in.uv, 0.0);
-    let field = max(accum.r, accum.g);
+    let field = max(accum.r, accum.a);
     let raw_alpha = (1.0 - exp(-field * u.ridge_gain)) * u.ridge_norm;
     let alpha = clamp(raw_alpha, 0.0, 1.0) * u.color.a;
     return vec4<f32>(u.color.rgb * alpha, alpha);

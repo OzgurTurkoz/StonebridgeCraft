@@ -406,6 +406,19 @@ class VulkanCanvasView(
         onTextPositionDrag(nx, ny)
     }
 
+    private fun effectivePressure(event: MotionEvent, pointerIndex: Int, rawPressure: Float): Float {
+        val toolType = if (pointerIndex in 0 until event.pointerCount) {
+            event.getToolType(pointerIndex)
+        } else {
+            MotionEvent.TOOL_TYPE_FINGER
+        }
+        return when (toolType) {
+            MotionEvent.TOOL_TYPE_STYLUS,
+            MotionEvent.TOOL_TYPE_ERASER -> rawPressure.coerceIn(0.05f, 1.0f)
+            else -> 1.0f
+        }
+    }
+
     private fun makeSample(sx: Float, sy: Float, pressure: Float, tilt: Float, orientation: Float, eventTimeMs: Double = 0.0): StrokeSample {
         val (dx, dy) = screenToDoc(sx, sy)
         val tiltX = (sin(tilt.toDouble()) * cos(orientation.toDouble())).toFloat()
@@ -434,7 +447,7 @@ class VulkanCanvasView(
     }
 
     private fun acceptSampleIfMoved(sample: StrokeSample): Boolean {
-        val minStep = (getBrushSize() * 0.05f).coerceIn(1.0f, 8.0f)
+        val minStep = (getBrushSize() * 0.15f).coerceIn(0.25f, 4.0f)
         val dist = hypot((sample.x - lastSampleDocX).toDouble(), (sample.y - lastSampleDocY).toDouble()).toFloat()
         if (dist >= minStep) {
             lastSampleDocX = sample.x
@@ -755,7 +768,7 @@ class VulkanCanvasView(
                     val (dx, dy) = screenToDoc(event.x, event.y)
                     onLoupePointer(event.x, event.y, dx, dy, true)
                 } else if (isRetouchActive()) {
-                    val sample = makeSample(event.x, event.y, event.pressure, 0f, 0f, event.eventTime.toDouble())
+                    val sample = makeSample(event.x, event.y, effectivePressure(event, 0, event.pressure), 0f, 0f, event.eventTime.toDouble())
                     pendingRetouchSample = sample
                     pendingRetouchDownMs = System.currentTimeMillis()
                     pendingRetouchDownX = event.x
@@ -768,7 +781,7 @@ class VulkanCanvasView(
                     val sample = makeSample(
                         event.x,
                         event.y,
-                        event.pressure,
+                        effectivePressure(event, 0, event.pressure),
                         event.getAxisValue(MotionEvent.AXIS_TILT),
                         event.orientation,
                         0.0
@@ -854,7 +867,7 @@ class VulkanCanvasView(
                         retouchActive = true
                         retouchBuffer.clear()
                         retouchBuffer.add(pendingRetouch)
-                        val sample = makeSample(event.x, event.y, event.pressure, 0f, 0f, event.eventTime.toDouble())
+                        val sample = makeSample(event.x, event.y, effectivePressure(event, 0, event.pressure), 0f, 0f, event.eventTime.toDouble())
                         if (acceptSampleIfMoved(sample)) {
                             retouchBuffer.add(sample)
                         }
@@ -864,7 +877,7 @@ class VulkanCanvasView(
                     return true
                 }
                 if (retouchActive) {
-                    val sample = makeSample(event.x, event.y, event.pressure, 0f, 0f, event.eventTime.toDouble())
+                    val sample = makeSample(event.x, event.y, effectivePressure(event, 0, event.pressure), 0f, 0f, event.eventTime.toDouble())
                     if (acceptSampleIfMoved(sample)) {
                         retouchBuffer.add(sample)
                     }
@@ -931,7 +944,7 @@ class VulkanCanvasView(
                     val s = makeSample(
                         event.getHistoricalX(h),
                         event.getHistoricalY(h),
-                        event.getHistoricalPressure(h),
+                        effectivePressure(event, 0, event.getHistoricalPressure(h)),
                         event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, h),
                         event.getHistoricalOrientation(h),
                         nextRelativeStrokeTimeMs(event.getHistoricalEventTime(h))
@@ -941,7 +954,7 @@ class VulkanCanvasView(
                 val cur = makeSample(
                     event.x,
                     event.y,
-                    event.pressure,
+                    effectivePressure(event, 0, event.pressure),
                     event.getAxisValue(MotionEvent.AXIS_TILT),
                     event.orientation,
                     nextRelativeStrokeTimeMs(event.eventTime)

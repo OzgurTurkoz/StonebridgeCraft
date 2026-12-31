@@ -30,6 +30,7 @@ struct VsOut {
     @location(0) local_uv: vec2<f32>,
     @location(1) seg_len_norm: f32,
     @location(2) weight: f32,
+    @location(3) p_eff: f32,
 };
 
 @vertex
@@ -43,7 +44,18 @@ fn vs_main(
     let dir = select(vec2<f32>(1.0, 0.0), delta / max(seg_len, 1e-5), seg_len > 1e-4);
     let perp = vec2<f32>(-dir.y, dir.x);
 
-    let inv_scale = max(seg.sigma / max(u.radius_scale, 1e-4), 0.25);
+    let r_nom = seg.sigma * 2.0;
+    let r_floor = 0.65;
+    let r_eff = max(r_nom, r_floor);
+    let sigma_eff = r_eff * 0.5;
+    let nyquist_weight = select(1.0, clamp(r_nom / r_floor, 0.15, 1.0), r_nom < r_floor);
+    let p_eff = select(
+        u.exponent,
+        min(u.exponent, 2.0 + 10.0 * max(r_nom * 2.0 - 1.0, 0.0)),
+        r_nom < r_floor,
+    );
+
+    let inv_scale = max(sigma_eff / max(u.radius_scale, 1e-4), 0.25);
     let pad = inv_scale * u.support_radius + 2.0;
 
     // 2 triangles (6 vertices) covering oriented bounding box
@@ -65,7 +77,8 @@ fn vs_main(
     out.pos = vec4<f32>(ndc_x, ndc_y, 0.0, 1.0);
     out.local_uv = vec2<f32>(corner.x / inv_scale, corner.y / inv_scale);
     out.seg_len_norm = seg_len / inv_scale;
-    out.weight = seg.weight;
+    out.weight = seg.weight * nyquist_weight;
+    out.p_eff = p_eff;
     return out;
 }
 
@@ -97,7 +110,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // Endcap circular stamp for zero-length dabs and smooth joints
     let dist_end = vec2<f32>(u_coord - clamp(u_coord, 0.0, len), v_abs);
     let r2_half = 0.5 * dot(dist_end, dist_end);
-    let stamp = exp(-pow(max(r2_half, 0.0), u.exponent));
+    let stamp = exp(-pow(max(r2_half, 0.0), in.p_eff));
 
-    return vec4<f32>(density * in.weight, stamp * in.weight, 0.0, 0.0);
+    return vec4<f32>(density * in.weight, 0.0, 0.0, stamp * in.weight);
 }

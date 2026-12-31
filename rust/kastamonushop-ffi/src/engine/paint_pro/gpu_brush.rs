@@ -74,15 +74,27 @@ pub fn stroke_samples_to_segments(
     points: &[([f32; 2], f32)],
     base_diameter: f32,
     flow: f32,
+    use_pressure_size: bool,
+    min_size_ratio: f32,
 ) -> Vec<GpuBrushSegment> {
     if points.is_empty() {
         return Vec::new();
     }
     let diam = base_diameter.clamp(1.0, 600.0);
     let weight = flow.clamp(0.01, 1.0);
+    let min_ratio = min_size_ratio.clamp(0.0, 1.0);
+    let eff_sigma = |p_avg: f32| -> f32 {
+        let p_eff = if use_pressure_size {
+            min_ratio + (1.0 - min_ratio) * p_avg.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let eff_diam = (diam * p_eff).max(0.5);
+        (eff_diam * SIGMA_PER_DIAMETER).max(0.25)
+    };
     if points.len() == 1 {
         let (p, pressure) = points[0];
-        let sigma = (diam * pressure.clamp(0.05, 1.0) * SIGMA_PER_DIAMETER).max(0.25);
+        let sigma = eff_sigma(pressure);
         return vec![GpuBrushSegment {
             a: p,
             b: p,
@@ -95,8 +107,8 @@ pub fn stroke_samples_to_segments(
     for pair in points.windows(2) {
         let (a, pa) = pair[0];
         let (b, pb) = pair[1];
-        let p_avg = 0.5 * (pa.clamp(0.05, 1.0) + pb.clamp(0.05, 1.0));
-        let sigma = (diam * p_avg * SIGMA_PER_DIAMETER).max(0.25);
+        let p_avg = 0.5 * (pa.clamp(0.0, 1.0) + pb.clamp(0.0, 1.0));
+        let sigma = eff_sigma(p_avg);
         segs.push(GpuBrushSegment {
             a,
             b,
@@ -117,10 +129,23 @@ pub struct ActiveGpuStrokeOverlay {
     pub diameter_px: f32,
     pub hardness: f32,
     pub opacity: f32,
+    pub use_pressure_size: bool,
+    pub min_size_ratio: f32,
     pub last_point: Option<([f32; 2], f32)>,
 }
 
-/// Parses `#RRGGBB` or `#AARRGGBB` hex string into normalized linear-ready RGBA `[0.0, 1.0]`.
+/// IEC 61966-2-1 sRGB to linear light transfer function.
+#[inline]
+pub fn srgb_to_linear(c: f32) -> f32 {
+    let x = c.clamp(0.0, 1.0);
+    if x <= 0.04045 {
+        x / 12.92
+    } else {
+        ((x + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Parses `#RRGGBB` or `#AARRGGBB` hex string into normalized linear RGBA `[0.0, 1.0]`.
 pub fn parse_hex_rgba(hex: &str, opacity: f32) -> [f32; 4] {
     let clean = hex.trim().trim_start_matches('#');
     let (r, g, b) = if clean.len() == 6 {
@@ -137,9 +162,9 @@ pub fn parse_hex_rgba(hex: &str, opacity: f32) -> [f32; 4] {
         (255, 255, 255)
     };
     [
-        r as f32 / 255.0,
-        g as f32 / 255.0,
-        b as f32 / 255.0,
+        srgb_to_linear(r as f32 / 255.0),
+        srgb_to_linear(g as f32 / 255.0),
+        srgb_to_linear(b as f32 / 255.0),
         opacity.clamp(0.01, 1.0),
     ]
 }
@@ -153,15 +178,26 @@ impl ActiveGpuStrokeOverlay {
         hardness: f32,
         opacity: f32,
         flow: f32,
+        use_pressure_size: bool,
+        min_size_ratio: f32,
     ) -> Self {
         let first_pt = (first_xy, first_pressure.clamp(0.05, 1.0));
-        let segments = stroke_samples_to_segments(&[first_pt], diameter_px, flow);
+        let min_ratio = min_size_ratio.clamp(0.0, 1.0);
+        let segments = stroke_samples_to_segments(
+            &[first_pt],
+            diameter_px,
+            flow,
+            use_pressure_size,
+            min_ratio,
+        );
         Self {
             segments,
             color_rgba: parse_hex_rgba(color_hex, opacity),
             diameter_px: diameter_px.clamp(1.0, 600.0),
             hardness: hardness.clamp(0.0, 1.0),
             opacity: opacity.clamp(0.01, 1.0),
+            use_pressure_size,
+            min_size_ratio: min_ratio,
             last_point: Some(first_pt),
         }
     }
@@ -175,7 +211,13 @@ impl ActiveGpuStrokeOverlay {
             chain.push(prev);
         }
         chain.extend_from_slice(samples);
-        let new_segs = stroke_samples_to_segments(&chain, self.diameter_px, flow);
+        let new_segs = stroke_samples_to_segments(
+            &chain,
+            self.diameter_px,
+            flow,
+            self.use_pressure_size,
+            self.min_size_ratio,
+        );
         self.segments.extend(new_segs);
         self.last_point = samples.last().copied();
     }
@@ -303,7 +345,11 @@ impl GpuBrushPipeline {
                             dst_factor: wgpu::BlendFactor::One,
                             operation: wgpu::BlendOperation::Add,
                         },
-                        alpha: wgpu::BlendComponent::OVER,
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Max,
+                        },
                     }),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
@@ -672,11 +718,28 @@ mod tests {
     #[test]
     fn stroke_samples_to_segments_builds_valid_segments() {
         let pts = [([10.0, 20.0], 0.5), ([25.0, 40.0], 1.0), ([50.0, 45.0], 0.8)];
-        let segs = stroke_samples_to_segments(&pts, 40.0, 0.85);
+        let segs = stroke_samples_to_segments(&pts, 40.0, 0.85, false, 1.0);
         assert_eq!(segs.len(), 2);
         assert_eq!(segs[0].a, [10.0, 20.0]);
         assert_eq!(segs[0].b, [25.0, 40.0]);
         assert!(segs[0].sigma > 0.0);
         assert!((segs[0].weight - 0.85).abs() < 1e-6);
+    }
+
+    #[test]
+    fn fixed_diameter_ignores_capacitive_pressure_when_dynamics_off() {
+        let pts = [([0.0, 0.0], 0.05), ([20.0, 0.0], 0.05)];
+        let segs = stroke_samples_to_segments(&pts, 72.0, 1.0, false, 0.0);
+        assert_eq!(segs.len(), 1);
+        assert!((segs[0].sigma - 18.0).abs() < 1e-5, "expected sigma=18.0, got {}", segs[0].sigma);
+    }
+
+    #[test]
+    fn srgb_to_linear_converts_midtone_correctly() {
+        let rgba = parse_hex_rgba("#808080", 1.0);
+        assert!((rgba[0] - 0.21586).abs() < 0.002, "expected ~0.2158, got {}", rgba[0]);
+        assert!((rgba[1] - 0.21586).abs() < 0.002, "expected ~0.2158, got {}", rgba[1]);
+        assert!((rgba[2] - 0.21586).abs() < 0.002, "expected ~0.2158, got {}", rgba[2]);
+        assert!((rgba[3] - 1.0).abs() < 1e-6);
     }
 }

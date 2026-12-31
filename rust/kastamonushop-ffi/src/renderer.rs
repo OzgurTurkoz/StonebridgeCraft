@@ -722,29 +722,9 @@ impl VulkanRenderer {
             self.rebuild_blit_bind_group();
         }
 
-        if doc_updated {
-            if let Some(overlay) = gpu_overlay {
-                if !overlay.segments.is_empty() && self.ensure_gpu_brush_pipeline().is_some() {
-                    let shifted = overlay.shifted_segments(
-                        self.doc_tex_window_rect.x0 as f32,
-                        self.doc_tex_window_rect.y0 as f32,
-                    );
-                    if let (Some(pipe), Some(tex)) = (self.gpu_brush.as_mut(), self.doc_texture.as_ref()) {
-                        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
-                        pipe.render_stroke(
-                            &self.device,
-                            &self.queue,
-                            &view,
-                            self.doc_tex_size,
-                            overlay.hardness,
-                            overlay.color_rgba,
-                            false,
-                            &shifted,
-                        );
-                    }
-                }
-            }
-        }
+        // v4.6.2: Single-owner doc_texture (PhotoCraft CPU LiveStroke owns live & commit).
+        // GpuBrushPipeline infrastructure remains intact for Phase 5 overlay compositing.
+        let _ = (doc_updated, gpu_overlay);
         self.present_cached_only(camera, preview)
     }
 

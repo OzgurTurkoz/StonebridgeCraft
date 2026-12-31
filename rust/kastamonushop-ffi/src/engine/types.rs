@@ -368,6 +368,7 @@ pub(super) struct ActiveLiveStroke {
     pub(super) target_mask: bool,
     pub(super) size: f32,
     pub(super) smoother: crate::engine::paint_pro::smooth_ink::OnlineInkSmoother,
+    pub(super) raw_last_xy: (f32, f32),
 }
 
 pub(super) struct LiveAdjustmentSession {
