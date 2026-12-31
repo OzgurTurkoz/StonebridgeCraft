@@ -259,6 +259,21 @@ pub fn rasterize_polygon_mask(pts: &[[f32; 2]], w: usize, h: usize) -> Vec<u8> {
 }
 
 /// Ensures active layer is a raster layer (creating one if needed) and fills a polygon mask in 1 undo step.
+pub(crate) fn read_surface_rgba8(surf: &Surface, rect: Rect) -> Vec<u8> {
+    let n = (rect.width().max(0) as usize) * (rect.height().max(0) as usize);
+    let mut px = vec![[0.0f32; 4]; n];
+    surf.read_rgba_into(rect, &mut px);
+    let mut out = vec![0u8; n * 4];
+    for (i, c) in px.iter().enumerate() {
+        let base = i * 4;
+        out[base] = (c[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+        out[base + 1] = (c[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+        out[base + 2] = (c[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+        out[base + 3] = (c[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    out
+}
+
 pub fn commit_polygon_fill(
     session: &mut Session,
     pts: &[[f32; 2]],
@@ -289,12 +304,11 @@ pub fn commit_polygon_fill(
 
     session
         .edit(label, |doc, _active| {
-            let mut rgba = vec![0u8; w * h * 4];
-            if let Some(layer) = doc.layer(active_id) {
-                if let Some(surf) = layer.surface() {
-                    surf.read_rgba_into(rect, &mut rgba);
-                }
-            }
+            let mut rgba = doc
+                .layer(active_id)
+                .and_then(|layer| layer.surface())
+                .map(|surf| read_surface_rgba8(surf, rect))
+                .unwrap_or_else(|| vec![0u8; w * h * 4]);
             composite_masked_color_rgba8(&mut rgba, &mask, rgb, opacity);
             let new_surf = Surface::from_interleaved(PixelFormat::RGBA8, rect, &rgba);
             if let Some(layer) = doc.layer_mut(active_id) {
@@ -325,13 +339,14 @@ pub fn commit_polyline_stroke(
     ensure_active_raster_layer(session)?;
 
     let saved_brush = if !use_active_brush {
-        let orig = session.tools.brush.clone();
-        session.tools.brush.tip = std::sync::Arc::new(photocraft_paint::TipShape::Round);
+        let orig = (*session.tools.brush).clone();
+        *session.tools.brush.tip = photocraft_paint::TipShape::Round;
         session.tools.brush.hardness = 0.95;
         session.tools.brush.scattering.enabled = false;
         session.tools.brush.texture.enabled = false;
         session.tools.brush.dual_brush.enabled = false;
         session.tools.brush.wet_edges = false;
+        session.tools.brush_changed();
         Some(orig)
     } else {
         None
@@ -353,7 +368,8 @@ pub fn commit_polyline_stroke(
     );
 
     if let Some(orig) = saved_brush {
-        session.tools.brush = orig;
+        *session.tools.brush = orig;
+        session.tools.brush_changed();
     }
 
     res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
@@ -438,8 +454,7 @@ mod tests {
                 return;
             }
         };
-        let mut rgba = vec![0u8; 128 * 128 * 4];
-        surf.read_rgba_into(Rect::new(0, 0, 128, 128), &mut rgba);
+        let rgba = read_surface_rgba8(surf, Rect::new(0, 0, 128, 128));
         // Star center (40, 40) -> red
         let p_star = (40 * 128 + 40) * 4;
         assert!(rgba[p_star + 3] > 200 && rgba[p_star] > 180, "star center not painted");

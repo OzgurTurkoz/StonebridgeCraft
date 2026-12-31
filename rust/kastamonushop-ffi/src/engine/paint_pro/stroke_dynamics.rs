@@ -79,7 +79,7 @@ impl LiveStrokeDynamics {
     /// Processes a raw incoming sample. Returns `None` if pull-string is active and cursor
     /// has not yet moved outside the string radius.
     pub fn process_live(&mut self, sample: &StrokeSample) -> Option<StrokeSample> {
-        let mut out = *sample;
+        let mut out = sample.clone();
         let (ax, ay) = match self.anchor {
             None => {
                 self.anchor = Some((sample.x, sample.y));

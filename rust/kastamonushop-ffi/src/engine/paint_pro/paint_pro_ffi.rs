@@ -101,18 +101,19 @@ impl KastamonuEngine {
         } else if prev.is_pencil {
             params["hardness"] = json!(1.0);
         }
-        let mut live = photocraft_engine::LiveStroke::begin(&guard.session, &params)
+        let mut live = photocraft_engine::brush_cmds::LiveStroke::begin(&guard.session, &params)
             .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         let rest: Vec<StrokePoint> = samples[1..]
             .iter()
             .map(|s| StrokePoint {
-                x: s.x,
-                y: s.y,
+                x: s.x as f64,
+                y: s.y as f64,
                 pressure: s.pressure.clamp(0.05, 1.0),
                 tilt_x: s.tilt_x,
                 tilt_y: s.tilt_y,
-                rotation: s.twist,
-                time: s.time_ms,
+                rotation: s.twist.rem_euclid(360.0),
+                time: if s.time_ms.is_finite() && s.time_ms >= 0.0 { s.time_ms } else { 0.0 },
+                ..Default::default()
             })
             .collect();
         let new_bounds = live
@@ -277,8 +278,6 @@ impl KastamonuEngine {
             let w = doc.size.width as usize;
             let h = doc.size.height as usize;
             let rect = Rect::new(0, 0, w as i32, h as i32);
-            let mut rgba = vec![0u8; w.saturating_mul(h).saturating_mul(4)];
-
             let ref_id = reference_layer_id
                 .as_deref()
                 .map(str::trim)
@@ -286,17 +285,17 @@ impl KastamonuEngine {
                 .and_then(|s| s.parse::<u64>().ok())
                 .map(LayerId);
 
-            if let Some(rid) = ref_id {
+            let rgba = if let Some(rid) = ref_id {
                 if let Some(surf) = doc.layer(rid).and_then(|l| l.surface()) {
-                    surf.read_rgba_into(rect, &mut rgba);
+                    super::shape_spline_draw::read_surface_rgba8(surf, rect)
                 } else {
                     let flat = photocraft_compose::flatten(doc);
-                    buffer_to_rgba8_surface(&flat).read_rgba_into(rect, &mut rgba);
+                    super::shape_spline_draw::read_surface_rgba8(&buffer_to_rgba8_surface(&flat), rect)
                 }
             } else {
                 let flat = photocraft_compose::flatten(doc);
-                buffer_to_rgba8_surface(&flat).read_rgba_into(rect, &mut rgba);
-            }
+                super::shape_spline_draw::read_surface_rgba8(&buffer_to_rgba8_surface(&flat), rect)
+            };
             (w, h, aid, rgba)
         };
 
@@ -322,7 +321,7 @@ impl KastamonuEngine {
             .map(str::to_string);
 
         if let Some(pat_id) = pat_clean {
-            let mask_surf = Surface::from_interleaved(PixelFormat::L8, rect, &mask);
+            let mask_surf = Surface::from_interleaved(PixelFormat::GRAY8, rect, &mask);
             let prev_sel = guard.session.active().and_then(|ds| ds.doc().selection.clone());
             guard
                 .session
@@ -349,10 +348,11 @@ impl KastamonuEngine {
             guard
                 .session
                 .edit("Referans Boya Kovası", |doc, _active| {
-                    let mut dst = vec![0u8; w * h * 4];
-                    if let Some(surf) = doc.layer(active_id).and_then(|l| l.surface()) {
-                        surf.read_rgba_into(rect, &mut dst);
-                    }
+                    let mut dst = doc
+                        .layer(active_id)
+                        .and_then(|l| l.surface())
+                        .map(|surf| super::shape_spline_draw::read_surface_rgba8(surf, rect))
+                        .unwrap_or_else(|| vec![0u8; w * h * 4]);
                     composite_masked_color_rgba8(&mut dst, &mask, rgb, opacity);
                     let new_surf = Surface::from_interleaved(PixelFormat::RGBA8, rect, &dst);
                     if let Some(layer) = doc.layer_mut(active_id) {

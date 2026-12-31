@@ -78,7 +78,7 @@ pub fn render_brush_preset_preview(
         .iter()
         .find(|p| p.name.eq_ignore_ascii_case(clean_name))
         .map(|p| p.brush.clone())
-        .unwrap_or_else(|| session.tools.brush.clone());
+        .unwrap_or_else(|| (*session.tools.brush).clone());
 
     // Normalize preview diameter so giant presets (e.g. 150px) stay crisp inside a 56px banner
     let max_preview_diam = (h as f32 * 0.42).clamp(8.0, 34.0);
@@ -101,7 +101,8 @@ pub fn render_brush_preset_preview(
     )
     .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
 
-    tmp.tools.brush = brush;
+    *tmp.tools.brush = brush;
+    tmp.tools.brush_changed();
     let _ = tmp.execute("tools.setColors", json!({ "foreground": "#FFFFFF" }));
 
     // 32-sample horizontal S-curve with gentle pressure ramp 0.15 -> 1.0 -> 0.15

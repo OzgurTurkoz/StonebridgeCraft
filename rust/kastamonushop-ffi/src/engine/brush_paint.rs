@@ -404,7 +404,7 @@ impl KastamonuEngine {
         }
         let feel = guard.stroke_feel;
         let mut dynamics = crate::engine::paint_pro::stroke_dynamics::LiveStrokeDynamics::new(feel);
-        let dyn_first = dynamics.process_live(&sample).unwrap_or(sample);
+        let dyn_first = dynamics.process_live(&sample).unwrap_or_else(|| sample.clone());
         let mut smoother = crate::engine::paint_pro::smooth_ink::OnlineInkSmoother::new(feel.stabilizer);
         let first_sample = smoother.push(&dyn_first);
         let pt_json = sample_to_json(&first_sample);
@@ -1534,7 +1534,7 @@ impl KastamonuEngine {
         guard.dismiss_compare();
         let feel = guard.stroke_feel;
         let mut dynamics = crate::engine::paint_pro::stroke_dynamics::LiveStrokeDynamics::new(feel);
-        let dyn_first = dynamics.process_live(&sample).unwrap_or(sample);
+        let dyn_first = dynamics.process_live(&sample).unwrap_or_else(|| sample.clone());
         let mut smoother = crate::engine::paint_pro::smooth_ink::OnlineInkSmoother::new(feel.stabilizer);
         let first_sample = smoother.push(&dyn_first);
         let pt_json = sample_to_json(&first_sample);
