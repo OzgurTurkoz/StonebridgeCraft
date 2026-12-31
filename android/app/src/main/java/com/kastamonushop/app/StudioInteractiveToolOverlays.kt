@@ -38,6 +38,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kastamonushop.app.ui.canvas.VulkanCanvasView
+import com.kastamonushop.app.paintstudio.PaintPhase4CanvasOverlay
+import com.kastamonushop.app.paintstudio.isPaintPhase4DragTool
 import com.kastamonushop.app.viewmodel.ActiveTool
 import com.kastamonushop.app.viewmodel.EditorUiState
 import com.kastamonushop.app.viewmodel.EditorViewModel
@@ -451,12 +453,15 @@ internal fun BoxScope.StudioInteractiveToolOverlays(
             }
         }
         // Isolated 60 FPS Live Stroke Ribbon Trail (does NOT trigger StudioScreen recomposition!)
-        RetouchTrailOverlay(
-            trailPoints = s.retouchTrailPoints,
-            activeTool = state.activeTool,
-            brushSize = state.brushSize,
-            zoomProvider = { s.canvasViewRef?.getCurrentZoom() ?: 1f }
-        )
+        if (!isPaintPhase4DragTool(state.activeTool)) {
+            RetouchTrailOverlay(
+                trailPoints = s.retouchTrailPoints,
+                activeTool = state.activeTool,
+                brushSize = state.brushSize,
+                zoomProvider = { s.canvasViewRef?.getCurrentZoom() ?: 1f }
+            )
+        }
+        PaintPhase4CanvasOverlay(state = state, s = s)
         // Fix #5 (v2.8.1): Show symmetry axis guides ONLY while actively in Draw/Brush/Pencil/Eraser mode!
         if (state.symmetryMode != "off" && (s.activePanel == BottomPanel.DRAW_MENU || state.activeTool in setOf(ActiveTool.BRUSH, ActiveTool.PENCIL, ActiveTool.ERASER, ActiveTool.MIXER_BRUSH, ActiveTool.COLOR_REPLACE))) {
             SymmetryAxisOverlay(

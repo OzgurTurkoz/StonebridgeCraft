@@ -188,7 +188,7 @@ private fun PaintToolChipsRow(
             PaintShapeSplineBar(vm = vm, activeTool = state.activeTool, p4 = s.paintPhase4)
         }
         ActiveTool.GRADIENT_DRAW, ActiveTool.BUCKET -> {
-            PaintGradientBucketBar(activeTool = state.activeTool, state = state, s = s, p4 = s.paintPhase4)
+            PaintGradientBucketBar(vm = vm, activeTool = state.activeTool, state = state, s = s, p4 = s.paintPhase4)
         }
         ActiveTool.LASSO_FILL -> {
             PaintCtxChip("Kement Dolgu: Serbest alanı çizip bırakın", true) {}

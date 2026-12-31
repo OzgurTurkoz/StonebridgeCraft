@@ -151,6 +151,7 @@ impl KastamonuEngine {
         fill_enabled: bool,
         stroke_enabled: bool,
         use_active_brush_stroke: bool,
+        stroke_width_px: f32,
         color_hex: String,
         opacity: f32,
     ) -> Result<DocumentInfo, EngineError> {
@@ -159,7 +160,11 @@ impl KastamonuEngine {
         guard.clear_proxy_preview();
         guard.dismiss_compare();
 
-        let (pts, is_closed) = sample_shape_outline(&kind, x0, y0, x1, y1, sides, inner_ratio);
+        let clamped_w = stroke_width_px.clamp(1.0, 120.0);
+        let (pts, is_closed) = sample_shape_outline(&kind, x0, y0, x1, y1, sides, inner_ratio, clamped_w);
+        if pts.len() < 2 {
+            return self.info_from_locked(&guard);
+        }
         let before_past = history_past_len(&guard.session);
         let eff_hex = if color_hex.trim().is_empty() {
             "#FFFFFF"
@@ -176,6 +181,7 @@ impl KastamonuEngine {
                 &pts,
                 eff_hex,
                 use_active_brush_stroke,
+                Some(clamped_w),
                 "Şekil Çiz",
             )?;
         }
@@ -191,6 +197,7 @@ impl KastamonuEngine {
         closed: bool,
         fill_enabled: bool,
         stroke_enabled: bool,
+        stroke_width_px: Option<f32>,
         color_hex: String,
         opacity: f32,
     ) -> Result<DocumentInfo, EngineError> {
@@ -217,7 +224,7 @@ impl KastamonuEngine {
             commit_polygon_fill(&mut guard.session, &sampled, eff_hex, opacity, "Eğri Dolgu")?;
         }
         if stroke_enabled || !fill_enabled {
-            commit_polyline_stroke(&mut guard.session, &sampled, eff_hex, true, "Eğri Çiz")?;
+            commit_polyline_stroke(&mut guard.session, &sampled, eff_hex, true, stroke_width_px, "Eğri Çiz")?;
         }
         collapse_history_since(&mut guard.session, before_past, Some("Eğri / Spline"));
         guard.mark_full_dirty();

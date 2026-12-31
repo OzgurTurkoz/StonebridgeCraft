@@ -998,7 +998,7 @@ fun StonebridgeStudioScreen(
                         }
                     },
                     onColorSamplerUp = { if (s.movingColorSamplerIdx >= 0) s.movingColorSamplerIdx = -1 },
-                    onQuickShapeHold = { pts -> vm.trySnapQuickShapeLive(pts) },
+                    onQuickShapeHold = { pts, onDone -> vm.trySnapQuickShapeLive(pts) { ok, _ -> onDone(ok) } },
                     onMirrorAxisDrag = { ratio ->
                         s.mirrorAxisRatio = ratio
                         s.panelHasUnsavedEdits = true

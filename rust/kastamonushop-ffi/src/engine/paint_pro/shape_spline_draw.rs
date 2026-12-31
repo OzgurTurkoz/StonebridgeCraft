@@ -21,7 +21,11 @@ pub fn sample_shape_outline(
     y1: f32,
     sides: u32,
     inner_ratio: f32,
+    stroke_w: f32,
 ) -> (Vec<[f32; 2]>, bool) {
+    if (x1 - x0).hypot(y1 - y0) < 2.0 {
+        return (Vec::new(), false);
+    }
     let min_x = x0.min(x1);
     let max_x = x0.max(x1);
     let min_y = y0.min(y1);
@@ -39,8 +43,8 @@ pub fn sample_shape_outline(
             let len = dx.hypot(dy).max(1.0);
             let ux = dx / len;
             let uy = dy / len;
-            let head = (len * 0.22).clamp(10.0, 48.0);
-            let wing = head * 0.55;
+            let head = (len * 0.24).clamp((stroke_w * 2.8).max(14.0), 72.0);
+            let wing = head * 0.58;
             let bx = x1 - ux * head;
             let by = y1 - uy * head;
             let px = -uy * wing;
@@ -328,6 +332,7 @@ pub fn commit_polyline_stroke(
     pts: &[[f32; 2]],
     color_hex: &str,
     use_active_brush: bool,
+    stroke_width_px: Option<f32>,
     label: &str,
 ) -> Result<(), EngineError> {
     if pts.len() < 2 {
@@ -338,19 +343,21 @@ pub fn commit_polyline_stroke(
     let before_past = history_past_len(session);
     ensure_active_raster_layer(session)?;
 
-    let saved_brush = if !use_active_brush {
-        let orig = (*session.tools.brush).clone();
+    let orig_brush = (*session.tools.brush).clone();
+    if let Some(w) = stroke_width_px {
+        session.tools.brush.size = w.clamp(1.0, 120.0);
+    }
+    if !use_active_brush {
         *session.tools.brush.tip = photocraft_paint::TipShape::Round;
-        session.tools.brush.hardness = 0.95;
+        session.tools.brush.hardness = 0.96;
+        session.tools.brush.spacing = 0.08;
+        session.tools.brush.spacing_enabled = true;
         session.tools.brush.scattering.enabled = false;
         session.tools.brush.texture.enabled = false;
         session.tools.brush.dual_brush.enabled = false;
         session.tools.brush.wet_edges = false;
-        session.tools.brush_changed();
-        Some(orig)
-    } else {
-        None
-    };
+    }
+    session.tools.brush_changed();
 
     let pts_json: Vec<serde_json::Value> = pts
         .iter()
@@ -367,10 +374,8 @@ pub fn commit_polyline_stroke(
         }),
     );
 
-    if let Some(orig) = saved_brush {
-        *session.tools.brush = orig;
-        session.tools.brush_changed();
-    }
+    *session.tools.brush = orig_brush;
+    session.tools.brush_changed();
 
     res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
     collapse_history_since(session, before_past, Some(label));
@@ -417,16 +422,16 @@ mod tests {
         session.tools.brush.flow = 1.0;
 
         // 1. Star shape stroke + fill
-        let (star_pts, closed) = sample_shape_outline("star", 16.0, 16.0, 64.0, 64.0, 5, 0.45);
+        let (star_pts, closed) = sample_shape_outline("star", 16.0, 16.0, 64.0, 64.0, 5, 0.45, 4.0);
         assert!(closed && star_pts.len() >= 10);
         assert!(commit_polygon_fill(&mut session, &star_pts, "#E53935", 1.0, "Şekil Dolgu").is_ok());
-        assert!(commit_polyline_stroke(&mut session, &star_pts, "#FFFFFF", true, "Şekil Kontur").is_ok());
+        assert!(commit_polyline_stroke(&mut session, &star_pts, "#FFFFFF", true, Some(4.0), "Şekil Kontur").is_ok());
 
         // 2. Centripetal Catmull-Rom spline stroke
         let ctrl = [[10.0, 90.0], [40.0, 75.0], [80.0, 110.0], [115.0, 88.0]];
         let spline = sample_centripetal_catmull_rom(&ctrl, false, 12);
         assert!(spline.len() >= 30);
-        assert!(commit_polyline_stroke(&mut session, &spline, "#10B981", true, "Eğri Çiz").is_ok());
+        assert!(commit_polyline_stroke(&mut session, &spline, "#10B981", true, None, "Eğri Çiz").is_ok());
 
         // 3. Lasso fill
         let lasso = [[75.0, 15.0], [115.0, 20.0], [110.0, 55.0], [72.0, 50.0]];
@@ -461,5 +466,55 @@ mod tests {
         // Lasso center (92, 35) -> blue
         let p_lasso = (35 * 128 + 92) * 4;
         assert!(rgba[p_lasso + 3] > 180 && rgba[p_lasso + 2] > 180, "lasso interior not painted");
+    }
+
+    #[test]
+    fn shape_uses_independent_stroke_width_not_giant_brush() {
+        let mut session = Session::new();
+        let _ = session.execute(
+            "file.new",
+            json!({ "name": "IndependentStrokeWidth", "width": 128, "height": 128, "resolution": 72.0, "background": "transparent" }),
+        );
+        session.tools.brush.size = 108.0;
+        session.tools.brush.opacity = 1.0;
+        session.tools.brush.flow = 1.0;
+        session.tools.brush_changed();
+
+        let (rect_pts, closed) = sample_shape_outline("rect", 20.0, 20.0, 108.0, 108.0, 4, 0.45, 4.0);
+        assert!(closed && rect_pts.len() >= 4);
+        assert!(
+            commit_polyline_stroke(&mut session, &rect_pts, "#E53935", false, Some(4.0), "Şekil Çiz").is_ok()
+        );
+        assert!(
+            (session.tools.brush.size - 108.0).abs() < 1e-3,
+            "brush size must be restored to 108.0 after shape stroke"
+        );
+
+        let ds = match session.active() {
+            Some(d) => d,
+            None => {
+                assert!(false, "active document missing");
+                return;
+            }
+        };
+        let aid = match ds.active_layer() {
+            Some(id) => id,
+            None => {
+                assert!(false, "active layer missing");
+                return;
+            }
+        };
+        let surf = match ds.doc().layer(aid).and_then(|l| l.surface()) {
+            Some(s) => s,
+            None => {
+                assert!(false, "raster surface missing");
+                return;
+            }
+        };
+        let rgba = super::read_surface_rgba8(surf, Rect::new(0, 0, 128, 128));
+        let center_idx = (64 * 128 + 64) * 4;
+        assert_eq!(rgba[center_idx + 3], 0, "rectangle interior must remain transparent");
+        let edge_idx = (20 * 128 + 64) * 4;
+        assert!(rgba[edge_idx + 3] > 150, "rectangle top edge must be painted");
     }
 }

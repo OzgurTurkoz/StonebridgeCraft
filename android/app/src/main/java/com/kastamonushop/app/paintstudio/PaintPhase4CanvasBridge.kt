@@ -19,7 +19,8 @@ internal class PaintPhase4State {
     var shapeKind by mutableStateOf("rect")
     var shapeFillEnabled by mutableStateOf(false)
     var shapeStrokeEnabled by mutableStateOf(true)
-    var shapeUseActiveBrush by mutableStateOf(true)
+    var shapeUseActiveBrush by mutableStateOf(false)
+    var shapeStrokeWidthPx by mutableFloatStateOf(4f)
     var shapeSides by mutableIntStateOf(5)
     var shapeInnerRatio by mutableFloatStateOf(0.45f)
 
@@ -64,7 +65,8 @@ internal fun handlePaintPhase4RetouchCommit(
                     innerRatio = p4.shapeInnerRatio,
                     fillEnabled = p4.shapeFillEnabled,
                     strokeEnabled = p4.shapeStrokeEnabled,
-                    useActiveBrushStroke = p4.shapeUseActiveBrush
+                    useActiveBrushStroke = p4.shapeUseActiveBrush,
+                    strokeWidthPx = p4.shapeStrokeWidthPx
                 )
             }
             true

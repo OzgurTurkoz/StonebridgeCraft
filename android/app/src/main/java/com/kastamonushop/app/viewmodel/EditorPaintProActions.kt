@@ -71,22 +71,30 @@ fun EditorViewModel.getPaintStrokeFeelAsync(onResult: (PaintStrokeFeelConfig) ->
 
 fun EditorViewModel.trySnapQuickShapeLive(
     samples: List<StrokeSample>,
-    onSnapped: (String) -> Unit = {}
+    onResult: (Boolean, String) -> Unit = { _, _ -> }
 ) {
-    if (samples.size < 5) return
+    if (samples.size < 5) {
+        onResult(false, "none")
+        return
+    }
     viewModelScope.launch(Dispatchers.Default) {
+        var snapped = false
+        var kind = "none"
         try {
             val feel = engine.getPaintStrokeFeel()
-            if (!feel.quickShapeEnabled) return@launch
-            val res = engine.detectAndSnapQuickShape(samples)
-            if (res.kind != "none" && res.snappedPoints.size >= 2) {
-                engine.replaceLiveStrokeWithSamples(res.snappedPoints)
-                NativeSurfaceBridge.nativeRenderFrame()
-                withContext(Dispatchers.Main) { onSnapped(res.kind) }
+            if (feel.quickShapeEnabled) {
+                val res = engine.detectAndSnapQuickShape(samples)
+                if (res.kind != "none" && res.snappedPoints.size >= 2) {
+                    engine.replaceLiveStrokeWithSamples(res.snappedPoints)
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    snapped = true
+                    kind = res.kind
+                }
             }
         } catch (e: Exception) {
             Log.w(TAG_PAINT_PRO, "trySnapQuickShapeLive failed", e)
         }
+        withContext(Dispatchers.Main) { onResult(snapped, kind) }
     }
 }
 
@@ -100,7 +108,8 @@ fun EditorViewModel.applyPaintShapePro(
     innerRatio: Float,
     fillEnabled: Boolean,
     strokeEnabled: Boolean,
-    useActiveBrushStroke: Boolean
+    useActiveBrushStroke: Boolean,
+    strokeWidthPx: Float = 4f
 ) {
     val st = uiState.value
     viewModelScope.launch(Dispatchers.Default) {
@@ -116,6 +125,7 @@ fun EditorViewModel.applyPaintShapePro(
                 fillEnabled = fillEnabled,
                 strokeEnabled = strokeEnabled,
                 useActiveBrushStroke = useActiveBrushStroke,
+                strokeWidthPx = strokeWidthPx.coerceIn(1f, 120f),
                 colorHex = st.colorHex,
                 opacity = st.brushOpacity.coerceIn(0.05f, 1f)
             )
@@ -133,7 +143,8 @@ fun EditorViewModel.applyPaintSplinePro(
     points: List<Pair<Float, Float>>,
     closed: Boolean,
     fillEnabled: Boolean,
-    strokeEnabled: Boolean
+    strokeEnabled: Boolean,
+    strokeWidthPx: Float? = null
 ) {
     if (points.size < 2) return
     val st = uiState.value
@@ -147,6 +158,7 @@ fun EditorViewModel.applyPaintSplinePro(
                 closed = closed,
                 fillEnabled = fillEnabled,
                 strokeEnabled = strokeEnabled,
+                strokeWidthPx = strokeWidthPx?.coerceIn(1f, 120f),
                 colorHex = st.colorHex,
                 opacity = st.brushOpacity.coerceIn(0.05f, 1f)
             )
