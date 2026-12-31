@@ -327,6 +327,26 @@ pub fn commit_polygon_fill(
 }
 
 /// Strokes a sampled polyline with the active brush (or a clean hard round brush) in 1 undo step.
+fn subdivide_polyline(pts: &[[f32; 2]], max_seg_len: f32) -> Vec<[f32; 2]> {
+    if pts.len() < 2 {
+        return pts.to_vec();
+    }
+    let step_max = max_seg_len.max(1.0);
+    let mut out = Vec::with_capacity(pts.len() * 4);
+    out.push(pts[0]);
+    for w in pts.windows(2) {
+        let a = w[0];
+        let b = w[1];
+        let dist = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let steps = (dist / step_max).ceil().clamp(1.0, 256.0) as usize;
+        for i in 1..=steps {
+            let t = i as f32 / steps as f32;
+            out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        }
+    }
+    out
+}
+
 pub fn commit_polyline_stroke(
     session: &mut Session,
     pts: &[[f32; 2]],
@@ -359,20 +379,26 @@ pub fn commit_polyline_stroke(
     }
     session.tools.brush_changed();
 
-    let pts_json: Vec<serde_json::Value> = pts
+    let dense_pts = subdivide_polyline(pts, 4.0);
+    let pts_json: Vec<serde_json::Value> = dense_pts
         .iter()
         .enumerate()
         .map(|(i, p)| json!({ "x": p[0], "y": p[1], "pressure": 1.0, "time": i as f64 * 4.0 }))
         .collect();
 
-    let res = session.execute(
-        "paint.stroke",
-        json!({
-            "points": pts_json,
-            "color": color_hex,
-            "seed": 17u64
-        }),
-    );
+    let mut stroke_params = json!({
+        "points": pts_json,
+        "color": color_hex,
+        "seed": 17u64
+    });
+    if let Some(w) = stroke_width_px {
+        stroke_params["size"] = json!(w.clamp(1.0, 120.0));
+    }
+    if !use_active_brush {
+        stroke_params["hardness"] = json!(0.96);
+    }
+
+    let res = session.execute("paint.stroke", stroke_params);
 
     *session.tools.brush = orig_brush;
     session.tools.brush_changed();
