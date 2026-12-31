@@ -157,12 +157,12 @@ private fun ShapeDragOverlay(
 private fun SplineControlOverlay(
     docPoints: List<Pair<Float, Float>>,
     closed: Boolean,
-    cameraTick: Long,
+    cameraTick: Int,
     s: StudioSessionState
 ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
         val tickRead = cameraTick
-        if (tickRead < 0L) return@Canvas
+        if (tickRead < 0) return@Canvas
         val cv = s.canvasViewRef ?: return@Canvas
         val screenPts = docPoints.map { (dx, dy) ->
             val (sx, sy) = cv.docToScreen(dx, dy)
