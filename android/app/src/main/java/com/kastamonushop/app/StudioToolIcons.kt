@@ -358,4 +358,77 @@ internal object StudioToolIcons {
             }
         }.build()
     }
+
+    val ShapeGeoThin: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "ShapeGeoThin",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            val stroke = SolidColor(Color.White)
+            path(stroke = stroke, strokeLineWidth = 1.6f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(4f, 4f); lineTo(14f, 4f); lineTo(14f, 14f); lineTo(4f, 14f); close()
+                moveTo(15f, 10f); lineTo(20f, 19f); lineTo(10f, 19f); close()
+            }
+        }.build()
+    }
+
+    val SplineCurveThin: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "SplineCurveThin",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            val stroke = SolidColor(Color.White)
+            path(stroke = stroke, strokeLineWidth = 1.6f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(4f, 18f)
+                curveTo(6f, 6f, 18f, 18f, 20f, 6f)
+            }
+            path(stroke = stroke, strokeLineWidth = 1.6f) {
+                moveTo(3f, 18f); lineTo(5f, 18f)
+                moveTo(19f, 6f); lineTo(21f, 6f)
+            }
+        }.build()
+    }
+
+    val GradientBarThin: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "GradientBarThin",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            val stroke = SolidColor(Color.White)
+            path(stroke = stroke, strokeLineWidth = 1.6f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(4f, 5f); lineTo(20f, 5f); lineTo(20f, 19f); lineTo(4f, 19f); close()
+                moveTo(9f, 5f); lineTo(9f, 19f)
+                moveTo(14f, 5f); lineTo(14f, 19f)
+                moveTo(17.5f, 5f); lineTo(17.5f, 19f)
+            }
+        }.build()
+    }
+
+    val LassoFillThin: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "LassoFillThin",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            val stroke = SolidColor(Color.White)
+            path(stroke = stroke, strokeLineWidth = 1.6f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(6f, 9f)
+                curveTo(5f, 5f, 13f, 4f, 17f, 6f)
+                curveTo(21f, 8f, 20f, 15f, 14f, 16f)
+                curveTo(9f, 17f, 7f, 13f, 6f, 9f)
+                moveTo(11f, 16f); lineTo(9f, 20f)
+            }
+        }.build()
+    }
 }

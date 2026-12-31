@@ -20,6 +20,7 @@ mod ai_pro;
 #[cfg(test)]
 mod tests;
 
+pub use paint_pro::{PaintStrokeFeelConfig, QuickShapeResult};
 pub use types::{
     AbrBrushSummary, AiLayerRasterInput, AutoLevelsResult, CafSamplingStrokeInput, CameraRawPresetValues,
     DocumentInfo, EngineError, GalleryFilterMeta, GalleryParamMeta, GalleryThumbEntry, HistogramData, HistoryPanelData, HistorySnapshotItem,
@@ -79,6 +80,8 @@ pub(crate) struct EngineCore {
     pub live_text_hidden_in_proxy: bool,
     pub(super) ai_matte_before_past: Option<(usize, String)>,
     pub(crate) gpu_stroke_overlay: Option<paint_pro::gpu_brush::ActiveGpuStrokeOverlay>,
+    pub(crate) stroke_feel: paint_pro::stroke_dynamics::PaintStrokeFeelConfig,
+    pub(crate) brush_preview_cache: paint_pro::stroke_preview::BrushPreviewCache,
 }
 
 impl EngineCore {
@@ -155,6 +158,8 @@ impl EngineCore {
             live_text_hidden_in_proxy: false,
             ai_matte_before_past: None,
             gpu_stroke_overlay: None,
+            stroke_feel: paint_pro::stroke_dynamics::PaintStrokeFeelConfig::default(),
+            brush_preview_cache: paint_pro::stroke_preview::BrushPreviewCache::new(),
         }
     }
 

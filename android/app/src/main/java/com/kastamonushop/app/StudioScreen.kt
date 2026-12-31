@@ -43,6 +43,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kastamonushop.app.bridge.NativeSurfaceBridge
 import com.kastamonushop.app.ui.canvas.VulkanCanvasView
 import com.kastamonushop.app.paintstudio.PaintStudioHost
+import com.kastamonushop.app.paintstudio.handlePaintPhase4RetouchCommit
+import com.kastamonushop.app.paintstudio.handlePaintPhase4Tap
+import com.kastamonushop.app.paintstudio.isPaintPhase4DragTool
+import com.kastamonushop.app.viewmodel.trySnapQuickShapeLive
 import com.kastamonushop.app.viewmodel.ActiveTool
 import com.kastamonushop.app.viewmodel.EditorViewModel
 import com.kastamonushop.app.viewmodel.requestCanvasRefresh
@@ -898,7 +902,7 @@ fun StonebridgeStudioScreen(
                             t == ActiveTool.HISTORY_BRUSH ||
                             t == ActiveTool.ART_HISTORY_BRUSH ||
                             t == ActiveTool.PATTERN_STAMP ||
-                            (t == ActiveTool.HEALING_BRUSH && !vm.uiState.value.pickingCloneSource)
+                            (t == ActiveTool.HEALING_BRUSH && !vm.uiState.value.pickingCloneSource) || isPaintPhase4DragTool(t)
                     },
                     isEyedropperActive = { vm.uiState.value.activeTool == ActiveTool.EYEDROPPER },
                     isRulerEnabled = { vm.uiState.value.rulerEnabled },
@@ -907,7 +911,7 @@ fun StonebridgeStudioScreen(
                     isTextDragActive = { currentPanelState == BottomPanel.TEXT_EDIT },
                     isSelectRectActive = { val t = vm.uiState.value.activeTool; t == ActiveTool.SELECT_RECT || t == ActiveTool.SELECT_OBJECT },
                     isSelectWandActive = { vm.uiState.value.activeTool == ActiveTool.SELECT_WAND },
-                    isBucketActive = { val t = vm.uiState.value.activeTool; t == ActiveTool.BUCKET || t == ActiveTool.RED_EYE || t == ActiveTool.MAGIC_ERASER },
+                    isBucketActive = { val t = vm.uiState.value.activeTool; t == ActiveTool.BUCKET || t == ActiveTool.RED_EYE || t == ActiveTool.MAGIC_ERASER || t == ActiveTool.SPLINE_CURVE },
                     isCloneSourcePickActive = {
                         val st = vm.uiState.value
                         (st.activeTool == ActiveTool.CLONE_STAMP || st.activeTool == ActiveTool.HEALING_BRUSH) && st.pickingCloneSource
@@ -931,7 +935,8 @@ fun StonebridgeStudioScreen(
                     },
                     onRetouchCommit = { samples ->
                         val t = vm.uiState.value.activeTool
-                        if (t == ActiveTool.SELECT_LASSO || t == ActiveTool.SELECT_MAGNETIC_LASSO) {
+                        if (handlePaintPhase4RetouchCommit(t, samples, vm, s)) {
+                        } else if (t == ActiveTool.SELECT_LASSO || t == ActiveTool.SELECT_MAGNETIC_LASSO) {
                             vm.applyLassoSelection(samples, magnetic = (t == ActiveTool.SELECT_MAGNETIC_LASSO))
                         } else if (t == ActiveTool.SELECT_AI_ERASER) {
                             vm.applyAiSmartEraseSelectionStroke(context, samples)
@@ -992,11 +997,8 @@ fun StonebridgeStudioScreen(
                             }
                         }
                     },
-                    onColorSamplerUp = {
-                        if (s.movingColorSamplerIdx >= 0) {
-                            s.movingColorSamplerIdx = -1
-                        }
-                    },
+                    onColorSamplerUp = { if (s.movingColorSamplerIdx >= 0) s.movingColorSamplerIdx = -1 },
+                    onQuickShapeHold = { pts -> vm.trySnapQuickShapeLive(pts) },
                     onMirrorAxisDrag = { ratio ->
                         s.mirrorAxisRatio = ratio
                         s.panelHasUnsavedEdits = true
@@ -1021,7 +1023,7 @@ fun StonebridgeStudioScreen(
                         when (vm.uiState.value.activeTool) {
                             ActiveTool.RED_EYE -> vm.applyRedEye(dx, dy)
                             ActiveTool.MAGIC_ERASER -> vm.applyMagicEraser(dx, dy)
-                            else -> vm.applyPaintBucket(dx, dy, s.bucketTolerance.roundToInt(), s.bucketContiguous)
+                            else -> handlePaintPhase4Tap(vm.uiState.value.activeTool, dx.roundToInt(), dy.roundToInt(), vm, s)
                         }
                     },
                     onTwoFingerUndo = { handleCanvasTwoFingerUndo(s, vm) },

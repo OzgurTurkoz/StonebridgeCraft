@@ -80,7 +80,8 @@ class VulkanCanvasView(
     private val isColorSamplerMode: () -> Boolean = { false },
     private val onColorSamplerTap: (Float, Float) -> Unit = { _, _ -> },
     private val onColorSamplerMove: (Float, Float) -> Unit = { _, _ -> },
-    private val onColorSamplerUp: () -> Unit = {}
+    private val onColorSamplerUp: () -> Unit = {},
+    private val onQuickShapeHold: (List<StrokeSample>) -> Unit = {}
 ) : SurfaceView(context), SurfaceHolder.Callback {
 
     private var panX = 0f
@@ -108,6 +109,30 @@ class VulkanCanvasView(
     private fun cancelQuickEyedropper() {
         quickEyedropperRunnable?.let { removeCallbacks(it) }
         quickEyedropperRunnable = null
+    }
+    private val quickShapeBuffer = ArrayList<StrokeSample>(64)
+    private var quickShapeHoldRunnable: Runnable? = null
+    private var quickShapeLastScreenX = 0f
+    private var quickShapeLastScreenY = 0f
+    private var quickShapeLockedInStroke = false
+    private fun cancelQuickShapeHold() {
+        quickShapeHoldRunnable?.let { removeCallbacks(it) }
+        quickShapeHoldRunnable = null
+    }
+    private fun scheduleQuickShapeHold(sx: Float, sy: Float) {
+        if (quickShapeLockedInStroke) return
+        quickShapeLastScreenX = sx
+        quickShapeLastScreenY = sy
+        cancelQuickShapeHold()
+        val r = Runnable {
+            if (strokeActive && !isMultiTouch && !quickShapeLockedInStroke && quickShapeBuffer.size >= 5) {
+                quickShapeLockedInStroke = true
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                onQuickShapeHold(ArrayList(quickShapeBuffer))
+            }
+        }
+        quickShapeHoldRunnable = r
+        postDelayed(r, 350L)
     }
     private var pendingStrokeDownMs = 0L
     private var pendingStrokeDownX = 0f
@@ -932,7 +957,11 @@ class VulkanCanvasView(
                         cancelQuickEyedropper()
                         pendingStrokeSample = null
                         strokeActive = true
+                        quickShapeLockedInStroke = false
+                        quickShapeBuffer.clear()
+                        quickShapeBuffer.add(pending)
                         onStrokeBegin(pending)
+                        scheduleQuickShapeHold(event.x, event.y)
                         onLoupePointer(event.x, event.y, pending.x, pending.y, true)
                     } else {
                         return true
@@ -961,11 +990,20 @@ class VulkanCanvasView(
                 )
                 if (acceptSampleIfMoved(cur)) batch.add(cur)
                 if (batch.isNotEmpty()) {
+                    if (!quickShapeLockedInStroke) {
+                        quickShapeBuffer.addAll(batch)
+                    }
                     onStrokeMove(batch)
+                }
+                val qsMove = hypot((event.x - quickShapeLastScreenX).toDouble(), (event.y - quickShapeLastScreenY).toDouble()).toFloat()
+                if (!quickShapeLockedInStroke && qsMove >= 4f) {
+                    scheduleQuickShapeHold(event.x, event.y)
                 }
                 onLoupePointer(event.x, event.y, cur.x, cur.y, true)
             }
             MotionEvent.ACTION_UP -> {
+                cancelQuickShapeHold()
+                quickShapeLockedInStroke = false
                 onLoupePointer(0f, 0f, 0f, 0f, false)
                 val wasSinglePan = singlePanActive
                 singlePanActive = false
@@ -1067,6 +1105,8 @@ class VulkanCanvasView(
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
+                cancelQuickShapeHold()
+                quickShapeLockedInStroke = false
                 onLoupePointer(0f, 0f, 0f, 0f, false)
                 if (cameraMovedInGesture) {
                     cameraMovedInGesture = false

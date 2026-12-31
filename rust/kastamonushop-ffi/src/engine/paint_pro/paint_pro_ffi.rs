@@ -1,0 +1,370 @@
+//! UniFFI export bridge for Faz 4 `paint_pro` features:
+//! - Real-engine S-curve brush preset PNG previews (`render_brush_preset_preview_png`)
+//! - Stroke Feel config (`set_paint_stroke_feel`, `get_paint_stroke_feel`)
+//! - QuickShape 350ms hold detection & live stroke replacement
+//! - Geometric Shapes, Centripetal Catmull-Rom Spline, Lasso Fill & Reference Gap-Closing Bucket Fill
+
+use photocraft_color::PixelFormat;
+use photocraft_doc::{LayerContent, LayerId};
+use photocraft_geom::Rect;
+use photocraft_paint::StrokePoint;
+use photocraft_raster::Surface;
+use serde_json::json;
+
+use super::quick_shape::{QuickShapeResult, detect_and_snap_quick_shape};
+use super::reference_fill::{
+    composite_masked_color_rgba8, compute_gap_closed_fill_mask, parse_hex_rgb_u8,
+};
+use super::shape_spline_draw::{
+    commit_polygon_fill, commit_polyline_stroke, ensure_active_raster_layer,
+    sample_centripetal_catmull_rom, sample_shape_outline, samples_to_xy,
+};
+use super::stroke_dynamics::PaintStrokeFeelConfig;
+use super::stroke_preview::render_brush_preset_preview;
+use crate::engine::helpers::{buffer_to_rgba8_surface, collapse_history_since, history_past_len};
+use crate::engine::types::{DocumentInfo, EngineError, StrokeSample};
+use crate::engine::KastamonuEngine;
+
+#[uniffi::export]
+impl KastamonuEngine {
+    /// Renders a genuine `photocraft-paint` S-curve stroke preview PNG for any built-in or custom/ABR preset.
+    pub fn render_brush_preset_preview_png(
+        &self,
+        preset_name: String,
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<u8>, EngineError> {
+        let mut guard = self.core.lock();
+        let crate::engine::EngineCore {
+            ref session,
+            ref mut brush_preview_cache,
+            ..
+        } = *guard;
+        let (bytes, _) =
+            render_brush_preset_preview(session, brush_preview_cache, &preset_name, width, height)?;
+        Ok(bytes)
+    }
+
+    /// Updates live brush feel parameters (Stabilizer %0-%100, Pull-String, Taper, Velocity, Tilt, QuickShape).
+    pub fn set_paint_stroke_feel(&self, cfg: PaintStrokeFeelConfig) {
+        let mut guard = self.core.lock();
+        guard.stroke_feel = cfg.sanitized();
+    }
+
+    /// Returns the currently active live brush feel configuration.
+    pub fn get_paint_stroke_feel(&self) -> PaintStrokeFeelConfig {
+        let guard = self.core.lock();
+        guard.stroke_feel
+    }
+
+    /// Classifies a completed or held stroke into line/circle/ellipse/arc and returns snapped points.
+    pub fn detect_and_snap_quick_shape(&self, samples: Vec<StrokeSample>) -> QuickShapeResult {
+        detect_and_snap_quick_shape(&samples)
+    }
+
+    /// Replaces the currently active live stroke with QuickShape snapped samples so the canvas
+    /// previews the locked geometric shape immediately before finger lift.
+    pub fn replace_live_stroke_with_samples(
+        &self,
+        samples: Vec<StrokeSample>,
+    ) -> Result<(), EngineError> {
+        if samples.len() < 2 {
+            return Ok(());
+        }
+        let mut guard = self.core.lock();
+        let Some(prev) = guard.live_stroke.take() else {
+            return Ok(());
+        };
+        let old_bounds = prev.live.bounds();
+        let pts_json: Vec<serde_json::Value> = samples
+            .iter()
+            .map(|s| {
+                json!({
+                    "x": s.x,
+                    "y": s.y,
+                    "pressure": s.pressure.clamp(0.05, 1.0),
+                    "tiltX": s.tilt_x,
+                    "tiltY": s.tilt_y,
+                    "rotation": s.twist,
+                    "time": s.time_ms
+                })
+            })
+            .collect();
+        let mut params = json!({
+            "points": [pts_json[0].clone()],
+            "color": prev.color_hex
+        });
+        if prev.target_mask {
+            params["target"] = json!("mask");
+        } else if prev.is_eraser {
+            params["mode"] = json!("clear");
+        } else if prev.is_pencil {
+            params["hardness"] = json!(1.0);
+        }
+        let mut live = photocraft_engine::LiveStroke::begin(&guard.session, &params)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let rest: Vec<StrokePoint> = samples[1..]
+            .iter()
+            .map(|s| StrokePoint {
+                x: s.x,
+                y: s.y,
+                pressure: s.pressure.clamp(0.05, 1.0),
+                tilt_x: s.tilt_x,
+                tilt_y: s.tilt_y,
+                rotation: s.twist,
+                time: s.time_ms,
+            })
+            .collect();
+        let new_bounds = live
+            .push(&rest)
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let last_xy = samples.last().map(|s| (s.x, s.y)).unwrap_or(prev.raw_last_xy);
+        guard.live_stroke = Some(crate::engine::types::ActiveLiveStroke {
+            live,
+            points_json: pts_json,
+            color_hex: prev.color_hex,
+            is_eraser: prev.is_eraser,
+            is_pencil: prev.is_pencil,
+            target_mask: prev.target_mask,
+            size: prev.size,
+            smoother: prev.smoother,
+            dynamics: prev.dynamics,
+            raw_last_xy: last_xy,
+        });
+        guard.mark_region_dirty(old_bounds);
+        guard.mark_region_dirty(new_bounds);
+        Ok(())
+    }
+
+    /// Commits a geometric shape (`line`, `arrow`, `rect`, `rounded_rect`, `ellipse`, `polygon`, `star`)
+    /// with optional fill and active-brush or crisp contour stroke in a single undo step.
+    pub fn apply_paint_shape_pro(
+        &self,
+        kind: String,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        sides: u32,
+        inner_ratio: f32,
+        fill_enabled: bool,
+        stroke_enabled: bool,
+        use_active_brush_stroke: bool,
+        color_hex: String,
+        opacity: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.clear_proxy_preview();
+        guard.dismiss_compare();
+
+        let (pts, is_closed) = sample_shape_outline(&kind, x0, y0, x1, y1, sides, inner_ratio);
+        let before_past = history_past_len(&guard.session);
+        let eff_hex = if color_hex.trim().is_empty() {
+            "#FFFFFF"
+        } else {
+            color_hex.trim()
+        };
+
+        if fill_enabled && is_closed {
+            commit_polygon_fill(&mut guard.session, &pts, eff_hex, opacity, "Şekil Çiz")?;
+        }
+        if stroke_enabled || !is_closed {
+            commit_polyline_stroke(
+                &mut guard.session,
+                &pts,
+                eff_hex,
+                use_active_brush_stroke,
+                "Şekil Çiz",
+            )?;
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("Şekil Çiz"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// Evaluates a centripetal Catmull-Rom spline from control points and strokes or fills it in 1 undo step.
+    pub fn apply_paint_spline_pro(
+        &self,
+        points: Vec<StrokeSample>,
+        closed: bool,
+        fill_enabled: bool,
+        stroke_enabled: bool,
+        color_hex: String,
+        opacity: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.clear_proxy_preview();
+        guard.dismiss_compare();
+
+        let ctrl = samples_to_xy(&points);
+        if ctrl.len() < 2 {
+            return Err(EngineError::InvalidParams {
+                detail: "Eğri için en az 2 kontrol noktası gerekli".into(),
+            });
+        }
+        let sampled = sample_centripetal_catmull_rom(&ctrl, closed, 16);
+        let before_past = history_past_len(&guard.session);
+        let eff_hex = if color_hex.trim().is_empty() {
+            "#FFFFFF"
+        } else {
+            color_hex.trim()
+        };
+
+        if fill_enabled && sampled.len() >= 3 {
+            commit_polygon_fill(&mut guard.session, &sampled, eff_hex, opacity, "Eğri Dolgu")?;
+        }
+        if stroke_enabled || !fill_enabled {
+            commit_polyline_stroke(&mut guard.session, &sampled, eff_hex, true, "Eğri Çiz")?;
+        }
+        collapse_history_since(&mut guard.session, before_past, Some("Eğri / Spline"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// Fills a freehand closed lasso polygon on the active raster layer in 1 undo step.
+    pub fn apply_lasso_fill_pro(
+        &self,
+        points: Vec<StrokeSample>,
+        color_hex: String,
+        opacity: f32,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.clear_proxy_preview();
+        guard.dismiss_compare();
+
+        let poly = samples_to_xy(&points);
+        let eff_hex = if color_hex.trim().is_empty() {
+            "#FFFFFF"
+        } else {
+            color_hex.trim()
+        };
+        commit_polygon_fill(&mut guard.session, &poly, eff_hex, opacity, "Kement Dolgu")?;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    /// Reference-layer, gap-closing (0..8 px), anti-gap expand (+0..4 px) flood fill
+    /// with optional PhotoCraft pattern fill.
+    pub fn apply_reference_flood_fill_pro(
+        &self,
+        x: i32,
+        y: i32,
+        color_hex: String,
+        opacity: f32,
+        tolerance: u32,
+        gap_closing_px: u32,
+        expand_px: u32,
+        reference_layer_id: Option<String>,
+        pattern_name: Option<String>,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.clear_proxy_preview();
+        guard.dismiss_compare();
+
+        let before_past = history_past_len(&guard.session);
+        ensure_active_raster_layer(&mut guard.session)?;
+
+        let (w, h, active_id, ref_rgba) = {
+            let ds = guard.session.active().ok_or(EngineError::NoActiveDocument)?;
+            let doc = ds.doc();
+            let aid = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
+                detail: "Aktif katman seçili değil".into(),
+            })?;
+            let w = doc.size.width as usize;
+            let h = doc.size.height as usize;
+            let rect = Rect::new(0, 0, w as i32, h as i32);
+            let mut rgba = vec![0u8; w.saturating_mul(h).saturating_mul(4)];
+
+            let ref_id = reference_layer_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .and_then(|s| s.parse::<u64>().ok())
+                .map(LayerId);
+
+            if let Some(rid) = ref_id {
+                if let Some(surf) = doc.layer(rid).and_then(|l| l.surface()) {
+                    surf.read_rgba_into(rect, &mut rgba);
+                } else {
+                    let flat = photocraft_compose::flatten(doc);
+                    buffer_to_rgba8_surface(&flat).read_rgba_into(rect, &mut rgba);
+                }
+            } else {
+                let flat = photocraft_compose::flatten(doc);
+                buffer_to_rgba8_surface(&flat).read_rgba_into(rect, &mut rgba);
+            }
+            (w, h, aid, rgba)
+        };
+
+        if x < 0 || y < 0 || (x as usize) >= w || (y as usize) >= h {
+            return self.info_from_locked(&guard);
+        }
+
+        let mask = compute_gap_closed_fill_mask(
+            &ref_rgba,
+            w,
+            h,
+            x as usize,
+            y as usize,
+            tolerance.min(255) as u8,
+            gap_closing_px.min(8),
+            expand_px.min(4),
+        );
+        let rect = Rect::new(0, 0, w as i32, h as i32);
+        let pat_clean = pattern_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
+        if let Some(pat_id) = pat_clean {
+            let mask_surf = Surface::from_interleaved(PixelFormat::L8, rect, &mask);
+            let prev_sel = guard.session.active().and_then(|ds| ds.doc().selection.clone());
+            guard
+                .session
+                .edit("Desenli Dolgu", |doc, _active| {
+                    doc.selection = Some(mask_surf.clone());
+                    Ok(())
+                })
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            let fill_res = guard.session.execute(
+                "edit.fill",
+                json!({
+                    "contents": "pattern",
+                    "pattern": pat_id,
+                    "opacity": (opacity.clamp(0.01, 1.0) * 100.0)
+                }),
+            );
+            let _ = guard.session.edit("Desenli Dolgu", |doc, _active| {
+                doc.selection = prev_sel.clone();
+                Ok(())
+            });
+            fill_res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        } else {
+            let rgb = parse_hex_rgb_u8(&color_hex);
+            guard
+                .session
+                .edit("Referans Boya Kovası", |doc, _active| {
+                    let mut dst = vec![0u8; w * h * 4];
+                    if let Some(surf) = doc.layer(active_id).and_then(|l| l.surface()) {
+                        surf.read_rgba_into(rect, &mut dst);
+                    }
+                    composite_masked_color_rgba8(&mut dst, &mask, rgb, opacity);
+                    let new_surf = Surface::from_interleaved(PixelFormat::RGBA8, rect, &dst);
+                    if let Some(layer) = doc.layer_mut(active_id) {
+                        layer.content = LayerContent::Raster(new_surf);
+                    }
+                    Ok(())
+                })
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
+
+        collapse_history_since(&mut guard.session, before_past, Some("Akıllı Boya Kovası"));
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+}

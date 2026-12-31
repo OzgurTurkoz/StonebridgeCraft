@@ -58,7 +58,7 @@ internal fun PaintToolGridSheet(
     modifier: Modifier = Modifier
 ) {
     var tab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
-    val tabs = remember { listOf("Çiz (15)", "Rötuş (13)", "Karıştır (5)") }
+    val tabs = remember { listOf("Çiz (${paintDrawTools.size})", "Rötuş (${paintRetouchTools.size})", "Karıştır (5)") }
 
     Surface(
         modifier = modifier.fillMaxWidth().heightIn(max = 360.dp),

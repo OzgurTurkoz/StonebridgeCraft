@@ -48,6 +48,7 @@ internal fun BoxScope.PaintStudioHost(
     val layout = rememberStudioLayoutInfo()
     var lastPaintTool by remember { mutableStateOf(ActiveTool.BRUSH) }
     var showBrushSheet by remember { mutableStateOf(false) }
+    var showStrokeFeelSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.activeTool) {
         if (state.activeTool != ActiveTool.ERASER &&
@@ -70,6 +71,7 @@ internal fun BoxScope.PaintStudioHost(
         if (s.isActivelyStroking) {
             s.showToolPopover = false
             showBrushSheet = false
+            showStrokeFeelSheet = false
         }
     }
 
@@ -122,6 +124,7 @@ internal fun BoxScope.PaintStudioHost(
 
     PaintContextPill(
         vm = vm, state = state, s = s, onOpenColorWheel = callbacks.onOpenColorWheel,
+        onOpenStrokeFeel = { s.showToolPopover = false; showBrushSheet = false; showStrokeFeelSheet = !showStrokeFeelSheet },
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .navigationBarsPadding()
@@ -138,10 +141,18 @@ internal fun BoxScope.PaintStudioHost(
     }
 
     if (showBrushSheet) {
-        PaintBrushQuickSheet(
+        PaintBrushLibrarySheet(
             vm = vm, state = state, onOpenBrushPro = callbacks.onOpenBrushPro,
             onDismiss = { showBrushSheet = false },
             modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 96.dp, start = 10.dp, end = 10.dp)
+        )
+    }
+
+    if (showStrokeFeelSheet) {
+        PaintStrokeFeelSheet(
+            vm = vm,
+            onDismiss = { showStrokeFeelSheet = false },
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 86.dp, start = 10.dp, end = 10.dp)
         )
     }
 }

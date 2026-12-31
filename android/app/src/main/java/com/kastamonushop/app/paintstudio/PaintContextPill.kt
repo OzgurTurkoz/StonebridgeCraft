@@ -57,6 +57,7 @@ internal fun PaintContextPill(
     state: EditorUiState,
     s: StudioSessionState,
     onOpenColorWheel: () -> Unit,
+    onOpenStrokeFeel: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedParam by remember(state.activeTool) { mutableIntStateOf(0) }
@@ -92,7 +93,8 @@ internal fun PaintContextPill(
                 s = s,
                 selectedParam = selectedParam,
                 expandedSlider = expandedSlider,
-                onToggleSlider = ::toggleParamSlider
+                onToggleSlider = ::toggleParamSlider,
+                onOpenStrokeFeel = onOpenStrokeFeel
             )
             if (expandedSlider) {
                 PaintActiveToolSlider(vm = vm, state = state, s = s, selectedParam = selectedParam)
@@ -166,15 +168,30 @@ private fun PaintToolChipsRow(
     s: StudioSessionState,
     selectedParam: Int,
     expandedSlider: Boolean,
-    onToggleSlider: (Int) -> Unit
+    onToggleSlider: (Int) -> Unit,
+    onOpenStrokeFeel: () -> Unit
 ) {
     val scroll = rememberScrollState()
     when (state.activeTool) {
-        ActiveTool.BRUSH, ActiveTool.ERASER, ActiveTool.PAINT_ERASER -> {
+        ActiveTool.BRUSH, ActiveTool.PENCIL, ActiveTool.ERASER, ActiveTool.PAINT_ERASER -> {
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PaintCtxChip("Sertlik ${(state.brushHardness * 100f).roundToInt()}%", expandedSlider && selectedParam == 0) { onToggleSlider(0) }
-                PaintCtxChip("Akış ${(state.brushFlow * 100f).roundToInt()}%", expandedSlider && selectedParam == 1) { onToggleSlider(1) }
+                if (state.activeTool != ActiveTool.PENCIL) {
+                    PaintCtxChip("Sertlik ${(state.brushHardness * 100f).roundToInt()}%", expandedSlider && selectedParam == 0) { onToggleSlider(0) }
+                    PaintCtxChip("Akış ${(state.brushFlow * 100f).roundToInt()}%", expandedSlider && selectedParam == 1) { onToggleSlider(1) }
+                }
+                if (state.activeTool == ActiveTool.BRUSH || state.activeTool == ActiveTool.PENCIL) {
+                    PaintCtxChip("His & Stabilizer", false, onOpenStrokeFeel)
+                }
             }
+        }
+        ActiveTool.SHAPE_DRAW, ActiveTool.SPLINE_CURVE -> {
+            PaintShapeSplineBar(vm = vm, activeTool = state.activeTool, p4 = s.paintPhase4)
+        }
+        ActiveTool.GRADIENT_DRAW, ActiveTool.BUCKET -> {
+            PaintGradientBucketBar(activeTool = state.activeTool, state = state, s = s, p4 = s.paintPhase4)
+        }
+        ActiveTool.LASSO_FILL -> {
+            PaintCtxChip("Kement Dolgu: Serbest alanı çizip bırakın", true) {}
         }
         ActiveTool.MIXER_BRUSH -> {
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -192,9 +209,7 @@ private fun PaintToolChipsRow(
                 if (state.activeTool == ActiveTool.CLONE_STAMP) vm.requestPickCloneSource() else vm.startPickHealingSource()
             }
         }
-        ActiveTool.BUCKET -> {
-            PaintCtxChip("Tolerans ${s.bucketTolerance.roundToInt()}", expandedSlider) { onToggleSlider(0) }
-        }
+
         ActiveTool.MAGIC_ERASER -> {
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 PaintCtxChip("Tolerans ${state.magicEraserTolerance.roundToInt()}", expandedSlider) { onToggleSlider(0) }

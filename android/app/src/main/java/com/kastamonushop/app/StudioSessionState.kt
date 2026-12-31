@@ -289,6 +289,7 @@ internal class StudioSessionState {
     var paintFullScreenUiHidden by mutableStateOf(false)
     var paintRailOnRight by mutableStateOf(false)
     var paintRecentColors by mutableStateOf(listOf("#111217", "#FFFFFF", "#E53935", "#E8A85A", "#10B981", "#2563EB", "#8B5CF6", "#D4A373"))
+    internal val paintPhase4 = com.kastamonushop.app.paintstudio.PaintPhase4State()
     var fxKind by mutableStateOf("dropShadow")
     var fxColorHex by mutableStateOf("#000000")
     var fxSizeVal by mutableFloatStateOf(16f)

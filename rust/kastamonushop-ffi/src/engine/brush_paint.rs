@@ -402,8 +402,11 @@ impl KastamonuEngine {
                     .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
             }
         }
-        let mut smoother = crate::engine::paint_pro::smooth_ink::OnlineInkSmoother::new(0.20);
-        let first_sample = smoother.push(&sample);
+        let feel = guard.stroke_feel;
+        let mut dynamics = crate::engine::paint_pro::stroke_dynamics::LiveStrokeDynamics::new(feel);
+        let dyn_first = dynamics.process_live(&sample).unwrap_or(sample);
+        let mut smoother = crate::engine::paint_pro::smooth_ink::OnlineInkSmoother::new(feel.stabilizer);
+        let first_sample = smoother.push(&dyn_first);
         let pt_json = sample_to_json(&first_sample);
         let effective_color = if target_mask && is_eraser {
             "#000000".to_string()
@@ -453,6 +456,7 @@ impl KastamonuEngine {
             target_mask,
             size: guard.session.tools.brush.size.clamp(1.0, 400.0),
             smoother,
+            dynamics,
             raw_last_xy: (sample.x, sample.y),
         });
         guard.mark_region_dirty(dmg);
@@ -477,11 +481,11 @@ impl KastamonuEngine {
             let dy = s.y - raw_last_xy.1;
             if is_last || dx * dx + dy * dy >= min_step2 {
                 raw_last_xy = (s.x, s.y);
-                let sm = active.smoother.push(s);
-                smoothed_batch.push(sm);
+                if let Some(ds) = active.dynamics.process_live(s) { smoothed_batch.push(active.smoother.push(&ds)); }
             }
         }
         active.raw_last_xy = raw_last_xy;
+        if smoothed_batch.is_empty() { return Ok(()); }
         let pts: Vec<StrokePoint> = smoothed_batch.iter().map(sample_to_stroke_point).collect();
         let dmg = active
             .live
@@ -502,9 +506,10 @@ impl KastamonuEngine {
     pub fn finish_live_stroke(&self) -> Result<DocumentInfo, EngineError> {
         let mut guard = self.core.lock();
         guard.gpu_stroke_overlay = None;
-        let Some(active) = guard.live_stroke.take() else {
+        let Some(mut active) = guard.live_stroke.take() else {
             return self.info_from_locked(&guard);
         };
+        crate::engine::paint_pro::stroke_dynamics::apply_end_taper_to_points_json(&mut active.points_json, active.dynamics.config().taper_end);
         let seed = active.live.seed;
         let bounds = active.live.bounds();
         let mut params = json!({
@@ -1527,8 +1532,11 @@ impl KastamonuEngine {
                 .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         }
         guard.dismiss_compare();
-        let mut smoother = crate::engine::paint_pro::smooth_ink::OnlineInkSmoother::new(0.20);
-        let first_sample = smoother.push(&sample);
+        let feel = guard.stroke_feel;
+        let mut dynamics = crate::engine::paint_pro::stroke_dynamics::LiveStrokeDynamics::new(feel);
+        let dyn_first = dynamics.process_live(&sample).unwrap_or(sample);
+        let mut smoother = crate::engine::paint_pro::smooth_ink::OnlineInkSmoother::new(feel.stabilizer);
+        let first_sample = smoother.push(&dyn_first);
         let pt_json = sample_to_json(&first_sample);
         let eff_color = if color_hex.trim().is_empty() { "#000000".to_string() } else { color_hex.trim().to_string() };
         let params = json!({
@@ -1548,6 +1556,7 @@ impl KastamonuEngine {
             target_mask: false,
             size: guard.session.tools.brush.size.clamp(1.0, 400.0),
             smoother,
+            dynamics,
             raw_last_xy: (sample.x, sample.y),
         });
         guard.mark_region_dirty(dmg);
@@ -2935,7 +2944,7 @@ impl KastamonuEngine {
         tool_settings: bool,
         capture_color: bool,
     ) -> Result<String, EngineError> {
-        let mut guard = self.core.lock();
+        let mut guard = self.core.lock(); guard.brush_preview_cache.clear();
         guard.live_stroke = None;
         guard
             .session
@@ -2958,7 +2967,7 @@ impl KastamonuEngine {
     }
 
     pub fn update_brush_preset_pro(&self, name: Option<String>) -> Result<(), EngineError> {
-        let mut guard = self.core.lock();
+        let mut guard = self.core.lock(); guard.brush_preview_cache.clear();
         guard.live_stroke = None;
         let params = match name {
             Some(n) if !n.trim().is_empty() => json!({"name": n}),
@@ -2972,7 +2981,7 @@ impl KastamonuEngine {
     }
 
     pub fn rename_brush_preset_pro(&self, name: String, new_name: String) -> Result<(), EngineError> {
-        let mut guard = self.core.lock();
+        let mut guard = self.core.lock(); guard.brush_preview_cache.clear();
         guard.live_stroke = None;
         guard
             .session
@@ -2982,7 +2991,7 @@ impl KastamonuEngine {
     }
 
     pub fn delete_brush_preset_pro(&self, name: String) -> Result<(), EngineError> {
-        let mut guard = self.core.lock();
+        let mut guard = self.core.lock(); guard.brush_preview_cache.clear();
         guard.live_stroke = None;
         guard
             .session
@@ -3150,7 +3159,7 @@ impl KastamonuEngine {
     /// Defines a reusable brush/signature/watermark stamp from the active selection (or canvas)
     /// via `brush.defineFromSelection` and selects it immediately.
     pub fn define_brush_from_selection_pro(&self, name: String) -> Result<String, EngineError> {
-        let mut guard = self.core.lock();
+        let mut guard = self.core.lock(); guard.brush_preview_cache.clear();
         guard.live_stroke = None;
         guard.clear_proxy_preview();
         guard.dismiss_compare();

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.kastamonushop.app.StudioToolIcons
 import com.kastamonushop.app.viewmodel.ActiveTool
 
 internal data class PaintStudioCallbacks(
@@ -66,7 +67,11 @@ internal val paintDrawTools: List<PaintToolItem> = listOf(
     PaintToolItem(ActiveTool.ADJUST_BRUSH, "Ayar Fırça", Icons.Default.Tune),
     PaintToolItem(ActiveTool.HISTORY_BRUSH, "Geçmiş", Icons.Default.History),
     PaintToolItem(ActiveTool.ART_HISTORY_BRUSH, "Sanat Geç.", Icons.Default.Palette),
-    PaintToolItem(ActiveTool.PATTERN_STAMP, "Desen Damga", Icons.Default.Pattern)
+    PaintToolItem(ActiveTool.PATTERN_STAMP, "Desen Damga", Icons.Default.Pattern),
+    PaintToolItem(ActiveTool.SHAPE_DRAW, "Şekiller", StudioToolIcons.ShapeGeoThin),
+    PaintToolItem(ActiveTool.SPLINE_CURVE, "Eğri/Spline", StudioToolIcons.SplineCurveThin),
+    PaintToolItem(ActiveTool.GRADIENT_DRAW, "Gradyan", StudioToolIcons.GradientBarThin),
+    PaintToolItem(ActiveTool.LASSO_FILL, "Kement Dolgu", StudioToolIcons.LassoFillThin)
 )
 
 internal val paintRetouchTools: List<PaintToolItem> = listOf(

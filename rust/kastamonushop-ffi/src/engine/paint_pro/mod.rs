@@ -1,10 +1,21 @@
 //! Isolated pro drawing engine extensions (Graphite-inspired).
-//! Faz 2 (`smooth_ink`) and Faz 3 (`gpu_kernel`, `gpu_brush`) live here without
-//! modifying or deleting any code in `third_party/photocraft/crates/paint`.
+//! Faz 2 (`smooth_ink`), Faz 3 (`gpu_kernel`, `gpu_brush`), and Faz 4
+//! (`stroke_preview`, `quick_shape`, `reference_fill`, `stroke_dynamics`,
+//! `shape_spline_draw`, `paint_pro_ffi`) live here without modifying or deleting
+//! any code in `third_party/photocraft/crates/paint`.
 
 pub mod gpu_brush;
 pub mod gpu_kernel;
+pub mod paint_pro_ffi;
+pub mod quick_shape;
+pub mod reference_fill;
+pub mod shape_spline_draw;
 pub mod smooth_ink;
+pub mod stroke_dynamics;
+pub mod stroke_preview;
+
+pub use quick_shape::QuickShapeResult;
+pub use stroke_dynamics::PaintStrokeFeelConfig;
 
 use super::types::StrokeSample;
 use super::KastamonuEngine;
