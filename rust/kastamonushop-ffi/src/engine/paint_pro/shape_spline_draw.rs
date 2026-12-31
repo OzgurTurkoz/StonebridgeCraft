@@ -454,7 +454,7 @@ mod tests {
                 return;
             }
         };
-        let rgba = read_surface_rgba8(surf, Rect::new(0, 0, 128, 128));
+        let rgba = super::read_surface_rgba8(surf, Rect::new(0, 0, 128, 128));
         // Star center (40, 40) -> red
         let p_star = (40 * 128 + 40) * 4;
         assert!(rgba[p_star + 3] > 200 && rgba[p_star] > 180, "star center not painted");
