@@ -122,7 +122,7 @@ internal fun PaintTelemetryHud(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(Color(0xCC0D1017))
-            .border(1.dp, StudioDesignTokens.BorderSubtle, RoundedCornerShape(8.dp))
+            .border(1.dp, StudioDesignTokens.HairlineBorder, RoundedCornerShape(8.dp))
             .padding(horizontal = 8.dp, vertical = 4.dp)
     )
 }

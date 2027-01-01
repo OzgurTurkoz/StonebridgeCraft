@@ -61,7 +61,7 @@ internal fun PaintPressureCurveEditor(
                 .height(140.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF10131A))
-                .border(1.dp, StudioDesignTokens.BorderSubtle, RoundedCornerShape(10.dp))
+                .border(1.dp, StudioDesignTokens.HairlineBorder, RoundedCornerShape(10.dp))
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = { pos ->
@@ -130,7 +130,7 @@ private fun PressurePresetChip(label: String, modifier: Modifier, onClick: () ->
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(Color(0xFF1A1E29))
-            .border(1.dp, StudioDesignTokens.BorderSubtle, RoundedCornerShape(8.dp))
+            .border(1.dp, StudioDesignTokens.HairlineBorder, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 5.dp)
     )

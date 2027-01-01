@@ -93,7 +93,7 @@ internal fun PaintStrokeFeelSheet(
         modifier = modifier.widthIn(max = 360.dp).fillMaxWidth().heightIn(max = 460.dp),
         shape = RoundedCornerShape(16.dp),
         color = StudioV2Colors.GlassBar,
-        border = BorderStroke(1.dp, StudioDesignTokens.BorderSubtle),
+        border = BorderStroke(1.dp, StudioDesignTokens.HairlineBorder),
         tonalElevation = 10.dp
     ) {
         Column(
