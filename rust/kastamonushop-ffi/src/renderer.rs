@@ -538,6 +538,8 @@ impl VulkanRenderer {
         preview: GpuPreviewState,
         gpu_overlay: Option<&crate::engine::paint_pro::gpu_brush::ActiveGpuStrokeOverlay>,
     ) -> Result<(), String> {
+        let frame_t0 = std::time::Instant::now();
+        let mut gpu_upload_ms = 0.0f32;
         let doc_w = doc.size.width.max(1);
         let doc_h = doc.size.height.max(1);
         self.display_doc_size = (display_size.0.max(1), display_size.1.max(1));
@@ -635,6 +637,7 @@ impl VulkanRenderer {
                     let (tex_w, tex_h) = self.doc_tex_size;
                     let win_x0 = viewport_rect.x0;
                     let win_y0 = viewport_rect.y0;
+                    let gpu_t0 = std::time::Instant::now();
                     match self.compositor.render(
                         &self.device,
                         &self.queue,
@@ -676,6 +679,7 @@ impl VulkanRenderer {
                         },
                     ) {
                         Ok(_) => {
+                            gpu_upload_ms = gpu_t0.elapsed().as_secs_f32() * 1000.0;
                             doc_updated = true;
                             self.last_rendered_gen = generation;
                             self.doc_tex_window_rect = viewport_rect;
@@ -725,7 +729,9 @@ impl VulkanRenderer {
         // v4.6.2: Single-owner doc_texture (PhotoCraft CPU LiveStroke owns live & commit).
         // GpuBrushPipeline infrastructure remains intact for Phase 5 overlay compositing.
         let _ = (doc_updated, gpu_overlay);
-        self.present_cached_only(camera, preview)
+        let res = self.present_cached_only(camera, preview);
+        crate::engine::paint_pro::telemetry::record_frame(frame_t0.elapsed().as_secs_f32() * 1000.0, gpu_upload_ms);
+        res
     }
 
     fn rebuild_blit_bind_group(&mut self) {

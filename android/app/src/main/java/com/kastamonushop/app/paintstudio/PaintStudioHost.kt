@@ -46,6 +46,7 @@ internal fun BoxScope.PaintStudioHost(
     callbacks: PaintStudioCallbacks
 ) {
     val layout = rememberStudioLayoutInfo()
+    val p4 = s.paintPhase4
     var lastPaintTool by remember { mutableStateOf(ActiveTool.BRUSH) }
     var showBrushSheet by remember { mutableStateOf(false) }
     var showStrokeFeelSheet by remember { mutableStateOf(false) }
@@ -88,6 +89,8 @@ internal fun BoxScope.PaintStudioHost(
         animationSpec = tween(durationMillis = 120),
         label = "paint_hud_alpha"
     )
+
+    PaintStudioV466HostEffects(vm = vm, state = state, s = s)
 
     PaintTopBar(
         vm = vm, state = state, s = s, lastPaintTool = lastPaintTool,
@@ -151,6 +154,8 @@ internal fun BoxScope.PaintStudioHost(
     if (showStrokeFeelSheet) {
         PaintStrokeFeelSheet(
             vm = vm,
+            showTelemetryHud = p4.showTelemetryHud,
+            onToggleTelemetryHud = { p4.showTelemetryHud = it },
             onDismiss = { showStrokeFeelSheet = false },
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 86.dp, start = 10.dp, end = 10.dp)
         )

@@ -20,7 +20,7 @@ mod ai_pro;
 #[cfg(test)]
 mod tests;
 
-pub use paint_pro::{PaintStrokeFeelConfig, QuickShapeResult};
+pub use paint_pro::{PaintStrokeFeelConfig, PaintTelemetrySnapshot, QuickShapeResult};
 pub use types::{
     AbrBrushSummary, AiLayerRasterInput, AutoLevelsResult, CafSamplingStrokeInput, CameraRawPresetValues,
     DocumentInfo, EngineError, GalleryFilterMeta, GalleryParamMeta, GalleryThumbEntry, HistogramData, HistoryPanelData, HistorySnapshotItem,

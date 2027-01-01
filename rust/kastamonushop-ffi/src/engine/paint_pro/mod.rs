@@ -1,53 +1,60 @@
-//! Isolated pro drawing engine extensions (Graphite-inspired).
-//! Faz 2 (`smooth_ink`), Faz 3 (`gpu_kernel`, `gpu_brush`), and Faz 4
-//! (`stroke_preview`, `quick_shape`, `reference_fill`, `stroke_dynamics`,
-//! `shape_spline_draw`, `paint_pro_ffi`) live here without modifying or deleting
-//! any code in `third_party/photocraft/crates/paint`.
+//! Modular Paint Studio Pro extensions (Faz 3 + Faz 4 + v4.6.6).
+//!
+//! Keeps `brush_paint.rs` well under its 3500-line Anayasa v2.0 ceiling while
+//! hosting:
+//! - Graphite-inspired analytical GPU brush pipeline (`gpu_brush`)
+//! - Real-engine S-curve brush preset preview generator (`stroke_preview`)
+//! - Stroke Feel dynamics: 0-100% stabilizer, pull-string, taper, velocity, tilt & pressure LUT (`stroke_dynamics`)
+//! - QuickShape 350ms hold geometric snap (`quick_shape`)
+//! - Geometric Shapes & Centripetal Catmull-Rom Spline (`shape_spline_draw`)
+//! - Reference-layer gap-closing bucket fill & polygon lasso fill (`reference_fill`)
+//! - Lock-free WAL crash recovery (`wal_recovery`)
+//! - 64-entry frame-time & stroke telemetry ring buffer (`telemetry`)
+//! - UniFFI bridge exports (`paint_pro_ffi`)
 
 pub mod gpu_brush;
-pub mod gpu_kernel;
 pub mod paint_pro_ffi;
 pub mod quick_shape;
 pub mod reference_fill;
 pub mod shape_spline_draw;
-pub mod smooth_ink;
 pub mod stroke_dynamics;
 pub mod stroke_preview;
+pub mod telemetry;
+pub mod wal_recovery;
 
 pub use quick_shape::QuickShapeResult;
 pub use stroke_dynamics::PaintStrokeFeelConfig;
+pub use telemetry::PaintTelemetrySnapshot;
 
-use super::types::StrokeSample;
-use super::KastamonuEngine;
+use crate::engine::KastamonuEngine;
 
 #[uniffi::export]
 impl KastamonuEngine {
-    /// Smooths raw stylus/finger stroke samples using Graphite's corner-preserving stabilizer
-    /// while keeping pressure, tilt, twist, and timestamp channels intact.
-    pub fn smooth_stroke_samples_pro(
+    /// Toggles alpha lock on a raster layer (`photocraft-doc` Layer::alpha_lock).
+    pub fn set_layer_alpha_lock(
         &self,
-        samples: Vec<StrokeSample>,
-        zoom: f32,
-        strength: f32,
-    ) -> Vec<StrokeSample> {
-        smooth_ink::smooth_stroke_samples(&samples, zoom, strength)
+        layer_id: String,
+        locked: bool,
+    ) -> Result<bool, crate::engine::types::EngineError> {
+        let mut guard = self.core.lock();
+        let target_id = crate::engine::helpers::resolve_layer_id(&guard.session.doc, &layer_id)?;
+        let Some(layer) = guard.session.doc.layer_mut(target_id) else {
+            return Err(crate::engine::types::EngineError::LayerNotFound { id: layer_id });
+        };
+        layer.alpha_lock = locked;
+        Ok(layer.alpha_lock)
     }
 
-    /// Returns whether the currently configured brush is eligible for the wgpu 30
-    /// analytical GPU brush path (pure round brush without custom tip/texture/wet/dual overrides).
-    pub fn is_gpu_analytical_brush_eligible_pro(&self) -> bool {
+    /// Reads the current alpha lock state of a raster layer.
+    pub fn get_layer_alpha_lock(
+        &self,
+        layer_id: String,
+    ) -> Result<bool, crate::engine::types::EngineError> {
         let guard = self.core.lock();
-        let b = &guard.session.tools.brush;
-        let is_round = matches!(*b.tip, photocraft_paint::TipShape::Round);
-        let eligibility = gpu_brush::GpuBrushEligibility {
-            is_round_analytical: is_round && !b.noise && !b.color_dynamics.enabled,
-            has_custom_tip: !is_round,
-            has_texture: b.texture.enabled,
-            has_scatter: b.scattering.enabled,
-            has_dual_brush: b.dual_brush.enabled,
-            is_mixer_or_wet: b.wet_edges,
-            is_eraser_or_mask: guard.mask_paint_mode,
+        let target_id = crate::engine::helpers::resolve_layer_id(&guard.session.doc, &layer_id)?;
+        let Some(layer) = guard.session.doc.layer(target_id) else {
+            return Err(crate::engine::types::EngineError::LayerNotFound { id: layer_id });
         };
-        gpu_brush::is_gpu_analytical_eligible(&eligibility)
+        Ok(layer.alpha_lock)
     }
 }

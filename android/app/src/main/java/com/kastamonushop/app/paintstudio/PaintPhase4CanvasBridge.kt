@@ -12,6 +12,8 @@ import com.kastamonushop.app.viewmodel.applyLassoFillPro
 import com.kastamonushop.app.viewmodel.applyPaintGradientQuick
 import com.kastamonushop.app.viewmodel.applyPaintShapePro
 import com.kastamonushop.app.viewmodel.applyReferenceFloodFillPro
+import com.kastamonushop.app.ui.canvas.PredictedCursorPoint
+import com.kastamonushop.app.ui.canvas.StylusHoverState
 import uniffi.kastamonushop_ffi.StrokeSample
 import kotlin.math.roundToInt
 
@@ -35,6 +37,13 @@ internal class PaintPhase4State {
     var bucketReferenceAllLayers by mutableStateOf(true)
     var bucketReferenceLayerId by mutableStateOf<String?>(null)
     var bucketUsePattern by mutableStateOf(false)
+
+    var showTelemetryHud by mutableStateOf(false)
+    var stylusHover by mutableStateOf<StylusHoverState?>(null)
+    var predictedCursor by mutableStateOf<PredictedCursorPoint?>(null)
+    var hasPendingWal by mutableStateOf(false)
+    var walInitialized by mutableStateOf(false)
+    var lastInputLatencyMs by mutableFloatStateOf(0f)
 }
 
 internal fun isPaintPhase4DragTool(tool: ActiveTool): Boolean {

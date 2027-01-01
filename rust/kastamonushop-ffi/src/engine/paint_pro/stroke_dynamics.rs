@@ -22,6 +22,14 @@ pub struct PaintStrokeFeelConfig {
     pub tilt_shading: bool,
     /// Enables 350ms hold QuickShape snapping on canvas.
     pub quick_shape_enabled: bool,
+    /// Cubic Bezier pressure curve control point P1 X (0.0..=1.0).
+    pub curve_x1: f32,
+    /// Cubic Bezier pressure curve control point P1 Y (0.0..=1.0).
+    pub curve_y1: f32,
+    /// Cubic Bezier pressure curve control point P2 X (0.0..=1.0).
+    pub curve_x2: f32,
+    /// Cubic Bezier pressure curve control point P2 Y (0.0..=1.0).
+    pub curve_y2: f32,
 }
 
 impl Default for PaintStrokeFeelConfig {
@@ -34,6 +42,10 @@ impl Default for PaintStrokeFeelConfig {
             velocity_size: 0.0,
             tilt_shading: false,
             quick_shape_enabled: true,
+            curve_x1: 0.33,
+            curve_y1: 0.33,
+            curve_x2: 0.67,
+            curve_y2: 0.67,
         }
     }
 }
@@ -49,14 +61,69 @@ impl PaintStrokeFeelConfig {
             velocity_size: finite(self.velocity_size, 0.0).clamp(-1.0, 1.0),
             tilt_shading: self.tilt_shading,
             quick_shape_enabled: self.quick_shape_enabled,
+            curve_x1: finite(self.curve_x1, 0.33).clamp(0.0, 1.0),
+            curve_y1: finite(self.curve_y1, 0.33).clamp(0.0, 1.0),
+            curve_x2: finite(self.curve_x2, 0.67).clamp(0.0, 1.0),
+            curve_y2: finite(self.curve_y2, 0.67).clamp(0.0, 1.0),
         }
     }
+}
+
+#[inline]
+fn cubic_bezier_01(t: f32, c1: f32, c2: f32) -> f32 {
+    let u = 1.0 - t;
+    let tt = t * t;
+    3.0 * u * u * t * c1 + 3.0 * u * tt * c2 + tt * t
+}
+
+/// Builds a strictly monotonic 256-entry pressure LUT for P0=(0,0), P1=(x1,y1), P2=(x2,y2), P3=(1,1).
+pub fn build_pressure_curve_lut(x1: f32, y1: f32, x2: f32, y2: f32) -> [f32; 256] {
+    let cx1 = if x1.is_finite() { x1.clamp(0.0, 1.0) } else { 0.33 };
+    let cy1 = if y1.is_finite() { y1.clamp(0.0, 1.0) } else { 0.33 };
+    let cx2 = if x2.is_finite() { x2.clamp(0.0, 1.0) } else { 0.67 };
+    let cy2 = if y2.is_finite() { y2.clamp(0.0, 1.0) } else { 0.67 };
+    let mut lut = [0.0f32; 256];
+    lut[0] = 0.0;
+    lut[255] = 1.0;
+    let mut prev = 0.0f32;
+    for i in 1..255 {
+        let target_x = i as f32 / 255.0;
+        let mut lo = 0.0f32;
+        let mut hi = 1.0f32;
+        for _ in 0..14 {
+            let mid = 0.5 * (lo + hi);
+            if cubic_bezier_01(mid, cx1, cx2) < target_x {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let t = 0.5 * (lo + hi);
+        let y = cubic_bezier_01(t, cy1, cy2).clamp(0.0, 1.0).max(prev);
+        lut[i] = y;
+        prev = y;
+    }
+    lut
+}
+
+/// Samples a precomputed 256-entry pressure LUT with linear interpolation.
+#[inline]
+pub fn sample_pressure_curve(lut: &[f32; 256], raw_p: f32) -> f32 {
+    if !raw_p.is_finite() {
+        return 1.0;
+    }
+    let p = raw_p.clamp(0.0, 1.0);
+    let scaled = p * 255.0;
+    let idx = (scaled.floor() as usize).min(254);
+    let frac = scaled - idx as f32;
+    (lut[idx] + (lut[idx + 1] - lut[idx]) * frac).clamp(0.0, 1.0)
 }
 
 /// Stateful per-stroke processor applying Pull-String, Velocity->Size, Tilt Shading, and Start Taper.
 #[derive(Clone, Debug)]
 pub struct LiveStrokeDynamics {
     cfg: PaintStrokeFeelConfig,
+    pressure_lut: [f32; 256],
     anchor: Option<(f32, f32)>,
     last_time_ms: Option<f64>,
     arc_len: f32,
@@ -64,8 +131,11 @@ pub struct LiveStrokeDynamics {
 
 impl LiveStrokeDynamics {
     pub fn new(cfg: PaintStrokeFeelConfig) -> Self {
+        let c = cfg.sanitized();
+        let pressure_lut = build_pressure_curve_lut(c.curve_x1, c.curve_y1, c.curve_x2, c.curve_y2);
         Self {
-            cfg: cfg.sanitized(),
+            cfg: c,
+            pressure_lut,
             anchor: None,
             last_time_ms: None,
             arc_len: 0.0,
@@ -80,6 +150,9 @@ impl LiveStrokeDynamics {
     /// has not yet moved outside the string radius.
     pub fn process_live(&mut self, sample: &StrokeSample) -> Option<StrokeSample> {
         let mut out = sample.clone();
+        if out.pressure.is_finite() && out.pressure < 0.999 {
+            out.pressure = sample_pressure_curve(&self.pressure_lut, out.pressure).clamp(0.05, 1.0);
+        }
         let (ax, ay) = match self.anchor {
             None => {
                 self.anchor = Some((sample.x, sample.y));
@@ -229,7 +302,7 @@ pub fn apply_end_taper_to_points_json(points_json: &mut [Value], taper_end: f32)
 
 #[cfg(test)]
 mod tests {
-    use super::{LiveStrokeDynamics, PaintStrokeFeelConfig, apply_taper_to_samples};
+    use super::{LiveStrokeDynamics, PaintStrokeFeelConfig, apply_taper_to_samples, build_pressure_curve_lut, sample_pressure_curve};
     use crate::engine::types::StrokeSample;
 
     fn mk(x: f32, y: f32, pressure: f32, t: f64) -> StrokeSample {
@@ -246,6 +319,7 @@ mod tests {
             velocity_size: -0.4,
             tilt_shading: false,
             quick_shape_enabled: true,
+            ..Default::default()
         };
         let mut dyn_state = LiveStrokeDynamics::new(cfg);
 
@@ -275,5 +349,28 @@ mod tests {
         assert!(line[0].pressure < 0.20, "start should taper: {}", line[0].pressure);
         assert!(line[20].pressure > 0.95, "middle should stay full: {}", line[20].pressure);
         assert!(line[40].pressure < 0.20, "end should taper: {}", line[40].pressure);
+    }
+
+    #[test]
+    fn pressure_curve_lut_monotonic_and_endpoints_exact() {
+        let presets = [
+            (0.33, 0.33, 0.67, 0.67),
+            (0.20, 0.65, 0.55, 0.92),
+            (0.55, 0.08, 0.85, 0.35),
+        ];
+        for (x1, y1, x2, y2) in presets {
+            let lut = build_pressure_curve_lut(x1, y1, x2, y2);
+            assert_eq!(lut[0], 0.0);
+            assert_eq!(lut[255], 1.0);
+            for i in 1..256 {
+                assert!(lut[i] >= lut[i - 1], "LUT must be monotonic at {}", i);
+            }
+            assert!((sample_pressure_curve(&lut, 0.0) - 0.0).abs() < 1e-6);
+            assert!((sample_pressure_curve(&lut, 1.0) - 1.0).abs() < 1e-6);
+        }
+        let soft = build_pressure_curve_lut(0.20, 0.65, 0.55, 0.92);
+        let hard = build_pressure_curve_lut(0.55, 0.08, 0.85, 0.35);
+        assert!(sample_pressure_curve(&soft, 0.5) > 0.5);
+        assert!(sample_pressure_curve(&hard, 0.5) < 0.5);
     }
 }

@@ -486,11 +486,10 @@ impl KastamonuEngine {
         }
         active.raw_last_xy = raw_last_xy;
         if smoothed_batch.is_empty() { return Ok(()); }
+        let t0 = std::time::Instant::now();
         let pts: Vec<StrokePoint> = smoothed_batch.iter().map(sample_to_stroke_point).collect();
-        let dmg = active
-            .live
-            .push(&pts)
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        let dmg = active.live.push(&pts).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        crate::engine::paint_pro::telemetry::record_cpu_dab(t0.elapsed().as_secs_f32() * 1000.0, 0.0);
         for s in &smoothed_batch {
             active.points_json.push(sample_to_json(s));
         }
@@ -529,10 +528,8 @@ impl KastamonuEngine {
             let _ = guard.session.offer_live_stroke(active.live);
             "paint.stroke"
         };
-        guard
-            .session
-            .execute(cmd_id, params.clone())
-            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        guard.session.execute(cmd_id, params.clone()).map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        crate::engine::paint_pro::wal_recovery::append_stroke_wal_nonblocking(crate::engine::paint_pro::wal_recovery::StrokeWalEntry { cmd_id: cmd_id.to_string(), color_hex: active.color_hex.clone(), is_eraser: active.is_eraser, is_pencil: active.is_pencil, target_mask: active.target_mask, seed, points: active.points_json.clone() });
 
         if let Some(cfg) = guard.radial_symmetry.clone() {
             let n = cfg.segments.clamp(2, 16);

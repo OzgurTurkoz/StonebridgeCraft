@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.kastamonushop_ffi.PaintStrokeFeelConfig
+import uniffi.kastamonushop_ffi.PaintTelemetrySnapshot
 import uniffi.kastamonushop_ffi.StrokeSample
 
 private const val TAG_PAINT_PRO = "EditorPaintProActions"
@@ -62,7 +63,7 @@ fun EditorViewModel.getPaintStrokeFeelAsync(onResult: (PaintStrokeFeelConfig) ->
                 engine.getPaintStrokeFeel()
             } catch (e: Exception) {
                 Log.w(TAG_PAINT_PRO, "getPaintStrokeFeel failed", e)
-                PaintStrokeFeelConfig(0.20f, 0f, 0f, 0f, 0f, false, true)
+                PaintStrokeFeelConfig(0.20f, 0f, 0f, 0f, 0f, false, true, 0.33f, 0.33f, 0.67f, 0.67f)
             }
         }
         onResult(cfg)
@@ -257,5 +258,66 @@ fun EditorViewModel.applyPaintGradientQuick(
             Log.w(TAG_PAINT_PRO, "applyPaintGradientQuick failed", e)
             _uiState.update { it.copy(statusMessage = "Gradyan hatası: ${e.message}") }
         }
+    }
+}
+
+
+fun EditorViewModel.initStrokeWalAsync(dirPath: String, onHasPending: (Boolean) -> Unit) {
+    viewModelScope.launch {
+        val pending = withContext(Dispatchers.IO) {
+            try {
+                engine.initStrokeWal(dirPath)
+                engine.hasPendingStrokeWal()
+            } catch (e: Exception) {
+                Log.w(TAG_PAINT_PRO, "initStrokeWal failed", e)
+                false
+            }
+        }
+        onHasPending(pending)
+    }
+}
+
+fun EditorViewModel.replayStrokeWalAsync(onDone: (Int) -> Unit = {}) {
+    viewModelScope.launch {
+        val count = withContext(Dispatchers.Default) {
+            try {
+                val replayed = engine.replayAndClearStrokeWal().toInt()
+                if (replayed > 0) {
+                    NativeSurfaceBridge.nativeRenderFrame()
+                    val info = engine.getDocumentInfo()
+                    _uiState.update { it.copy(docInfo = info, statusMessage = "$replayed çizim vuruşu kurtarıldı") }
+                    refreshLayerThumbnails()
+                }
+                replayed
+            } catch (e: Exception) {
+                Log.w(TAG_PAINT_PRO, "replayAndClearStrokeWal failed", e)
+                0
+            }
+        }
+        onDone(count)
+    }
+}
+
+fun EditorViewModel.discardStrokeWalAsync() {
+    viewModelScope.launch(Dispatchers.IO) {
+        try {
+            engine.discardStrokeWal()
+        } catch (e: Exception) {
+            Log.w(TAG_PAINT_PRO, "discardStrokeWal failed", e)
+        }
+    }
+}
+
+fun EditorViewModel.getPaintTelemetryAsync(onResult: (PaintTelemetrySnapshot) -> Unit) {
+    viewModelScope.launch {
+        val snap = withContext(Dispatchers.Default) {
+            try {
+                engine.getPaintTelemetry()
+            } catch (e: Exception) {
+                Log.w(TAG_PAINT_PRO, "getPaintTelemetry failed", e)
+                PaintTelemetrySnapshot(0f, 0f, 0f, 0f, 0f, 0u, 0u)
+            }
+        }
+        onResult(snap)
     }
 }

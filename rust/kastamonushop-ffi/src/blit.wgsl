@@ -53,6 +53,17 @@ fn vs_main(@builtin(vertex_index) idx: u32) -> VertexOut {
     return out;
 }
 
+fn ign_noise(px: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(px, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+fn linear_srgb_to_display_p3(rgb: vec3<f32>) -> vec3<f32> {
+    let r = 0.8224621 * rgb.r + 0.1775380 * rgb.g;
+    let g = 0.0331941 * rgb.r + 0.9668058 * rgb.g;
+    let b = 0.0170827 * rgb.r + 0.0723974 * rgb.g + 0.9105199 * rgb.b;
+    return vec3<f32>(r, g, b);
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let canvas_center = u.dims.xy * 0.5;
@@ -165,5 +176,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         }
     }
 
-    return vec4<f32>(rgb, 1.0);
+    let n1 = ign_noise(in.screen_px.xy);
+    let n2 = ign_noise(in.screen_px.xy + vec2<f32>(17.0, 31.0));
+    let dither = (n1 + n2 - 1.0) / 255.0;
+    let dithered_rgb = clamp(rgb + vec3<f32>(dither), vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec4<f32>(dithered_rgb, 1.0);
 }

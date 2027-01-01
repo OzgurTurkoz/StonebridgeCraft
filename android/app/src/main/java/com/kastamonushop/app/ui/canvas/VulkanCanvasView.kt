@@ -194,6 +194,14 @@ class VulkanCanvasView(
         holder.addCallback(this)
     }
 
+    var onHoverStateChanged: ((StylusHoverState?) -> Unit)? = null
+    var onPredictedCursorChanged: ((PredictedCursorPoint?) -> Unit)? = null
+    private val inputPipeline = CanvasInputPipeline { batch ->
+        onStrokeMove(batch)
+    }
+
+    fun getLastInputLatencyMs(): Float = inputPipeline.lastInputLatencyMs
+
     private var hasInitialFit = false
 
     override fun surfaceCreated(holder: SurfaceHolder) {
@@ -218,7 +226,43 @@ class VulkanCanvasView(
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        inputPipeline.clearPending()
         NativeSurfaceBridge.nativeDetachSurface()
+    }
+
+    override fun onDetachedFromWindow() {
+        inputPipeline.release()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        val toolType = if (event.pointerCount > 0) event.getToolType(0) else MotionEvent.TOOL_TYPE_UNKNOWN
+        val isStylus = toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
+        if (!isStylus) {
+            return super.onHoverEvent(event)
+        }
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                val state = StylusHoverState(
+                    screenX = event.x,
+                    screenY = event.y,
+                    distance = event.getAxisValue(MotionEvent.AXIS_DISTANCE),
+                    tiltRad = event.getAxisValue(MotionEvent.AXIS_TILT),
+                    orientationRad = event.orientation,
+                    wheelDelta = event.getAxisValue(MotionEvent.AXIS_WHEEL),
+                    deviceId = event.deviceId,
+                    isEraser = toolType == MotionEvent.TOOL_TYPE_ERASER,
+                    active = true
+                )
+                onHoverStateChanged?.invoke(state)
+                return true
+            }
+            MotionEvent.ACTION_HOVER_EXIT -> {
+                onHoverStateChanged?.invoke(null)
+                return true
+            }
+        }
+        return super.onHoverEvent(event)
     }
 
     fun getCurrentZoom(): Float = zoom
@@ -994,7 +1038,10 @@ class VulkanCanvasView(
                 if (acceptSampleIfMoved(cur)) batch.add(cur)
                 if (batch.isNotEmpty() && !quickShapeLockedInStroke) {
                     quickShapeBuffer.addAll(batch)
-                    onStrokeMove(batch)
+                    inputPipeline.enqueue(batch)
+                    onPredictedCursorChanged?.invoke(
+                        inputPipeline.predictNextScreenPoint(event.x, event.y, event.eventTime)
+                    )
                 }
                 val qsMove = hypot((event.x - quickShapeLastScreenX).toDouble(), (event.y - quickShapeLastScreenY).toDouble()).toFloat()
                 if (!quickShapeLockedInStroke && qsMove >= 4f) {
@@ -1100,8 +1147,11 @@ class VulkanCanvasView(
                     }
                 }
                 lastStrokeTimeMs = -1.0
+                onPredictedCursorChanged?.invoke(null)
+                inputPipeline.resetPrediction()
                 if (strokeActive) {
                     strokeActive = false
+                    inputPipeline.flushNow()
                     onStrokeEnd()
                 }
             }
@@ -1142,6 +1192,8 @@ class VulkanCanvasView(
                     onDirectDragEnd()
                 }
                 lastStrokeTimeMs = -1.0
+                onPredictedCursorChanged?.invoke(null)
+                inputPipeline.clearPending()
                 if (strokeActive) {
                     strokeActive = false
                     onStrokeCancel()

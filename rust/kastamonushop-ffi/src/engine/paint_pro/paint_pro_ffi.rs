@@ -23,6 +23,8 @@ use super::shape_spline_draw::{
 };
 use super::stroke_dynamics::PaintStrokeFeelConfig;
 use super::stroke_preview::render_brush_preset_preview;
+use super::telemetry::{self, PaintTelemetrySnapshot};
+use super::wal_recovery;
 use crate::engine::helpers::{buffer_to_rgba8_surface, collapse_history_since, history_past_len};
 use crate::engine::types::{DocumentInfo, EngineError, StrokeSample};
 use crate::engine::KastamonuEngine;
@@ -429,5 +431,65 @@ impl KastamonuEngine {
         collapse_history_since(&mut guard.session, before_past, Some("Akıllı Boya Kovası"));
         guard.mark_full_dirty();
         self.info_from_locked(&guard)
+    }
+
+    /// Initializes the lock-free background stroke WAL directory for crash recovery.
+    pub fn init_stroke_wal(&self, dir_path: String) {
+        wal_recovery::init_stroke_wal_dir(dir_path);
+    }
+
+    /// Returns true if unrecovered stroke WAL entries exist from a previous crashed session.
+    pub fn has_pending_stroke_wal(&self) -> bool {
+        wal_recovery::has_pending_stroke_wal()
+    }
+
+    /// Replays all pending WAL stroke entries onto the current document and clears the WAL.
+    pub fn replay_and_clear_stroke_wal(&self) -> Result<u32, EngineError> {
+        let entries = wal_recovery::read_and_clear_pending_wal();
+        if entries.is_empty() {
+            return Ok(0);
+        }
+        let mut guard = self.core.lock();
+        guard.live_stroke = None;
+        guard.gpu_stroke_overlay = None;
+        let mut replayed: u32 = 0;
+        for entry in entries {
+            let mut params = json!({
+                "points": entry.points,
+                "color": entry.color_hex,
+                "seed": entry.seed
+            });
+            if entry.target_mask {
+                params["target"] = json!("mask");
+            } else if entry.is_eraser {
+                params["mode"] = json!("clear");
+            }
+            if entry.is_pencil {
+                params["hardness"] = json!(1.0);
+            }
+            let cmd = if entry.cmd_id == "paint.pencil" { "paint.pencil" } else { "paint.stroke" };
+            if guard.session.execute(cmd, params).is_ok() {
+                replayed = replayed.saturating_add(1);
+            }
+        }
+        if replayed > 0 {
+            guard.mark_full_dirty();
+        }
+        Ok(replayed)
+    }
+
+    /// Discards any pending WAL crash-recovery journal cleanly.
+    pub fn discard_stroke_wal(&self) {
+        wal_recovery::clear_stroke_wal();
+    }
+
+    /// Returns a snapshot of recent paint input/CPU/GPU frame-time telemetry.
+    pub fn get_paint_telemetry(&self) -> PaintTelemetrySnapshot {
+        telemetry::snapshot()
+    }
+
+    /// Resets the paint telemetry ring buffer counters.
+    pub fn reset_paint_telemetry(&self) {
+        telemetry::reset();
     }
 }

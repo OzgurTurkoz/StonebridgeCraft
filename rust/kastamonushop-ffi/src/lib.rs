@@ -11,7 +11,7 @@ use std::sync::{Arc, OnceLock};
 use parking_lot::Mutex;
 
 pub use engine::{
-    AiLayerRasterInput, AutoLevelsResult, CafSamplingStrokeInput, DetectedFace, DocumentInfo, EngineError, GalleryFilterMeta, GalleryParamMeta, GalleryThumbEntry, HistogramData, HistoryPanelData, SmartFilterItem, HistorySnapshotItem, HistoryStateItem, KastamonuEngine, LayerSummary, LayerThumbnail, PaintStrokeFeelConfig, PuppetPinPoint, QuickShapeResult, SampledColorInfo, LayerBoundsEntry, SelectionBounds, StrokeSample, TextLayerStyle, VectorscopeData,
+    AiLayerRasterInput, AutoLevelsResult, CafSamplingStrokeInput, DetectedFace, DocumentInfo, EngineError, GalleryFilterMeta, GalleryParamMeta, GalleryThumbEntry, HistogramData, HistoryPanelData, SmartFilterItem, HistorySnapshotItem, HistoryStateItem, KastamonuEngine, LayerSummary, LayerThumbnail, PaintStrokeFeelConfig, PaintTelemetrySnapshot, PuppetPinPoint, QuickShapeResult, SampledColorInfo, LayerBoundsEntry, SelectionBounds, StrokeSample, TextLayerStyle, VectorscopeData,
 };
 pub use renderer::{GpuPreviewState, ViewportCamera, VulkanRenderer};
 
