@@ -17,11 +17,21 @@ pub struct PaintTelemetrySnapshot {
     pub sample_count: u32,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 struct RingBuf {
     data: [f32; RING_CAP],
     head: usize,
     len: usize,
+}
+
+impl Default for RingBuf {
+    fn default() -> Self {
+        Self {
+            data: [0.0; RING_CAP],
+            head: 0,
+            len: 0,
+        }
+    }
 }
 
 impl RingBuf {
