@@ -251,6 +251,8 @@ pub struct GpuBrushPipeline {
     uploaded_hardness_key: Option<u16>,
     accum_texture: Option<wgpu::Texture>,
     accum_size: (u32, u32),
+    seg_ring: [Option<(wgpu::Buffer, u64)>; 3],
+    seg_ring_idx: usize,
 }
 
 impl GpuBrushPipeline {
@@ -481,6 +483,8 @@ impl GpuBrushPipeline {
             uploaded_hardness_key: None,
             accum_texture: None,
             accum_size: (0, 0),
+            seg_ring: [None, None, None],
+            seg_ring_idx: 0,
         })
     }
 
@@ -584,13 +588,27 @@ impl GpuBrushPipeline {
         queue.write_buffer(&self.resolve_uniform_buf, 0, bytemuck::bytes_of(&resolve_u));
 
         let seg_bytes = bytemuck::cast_slice(segments);
-        let seg_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("paint_pro_segments_ssbo"),
-            size: seg_bytes.len().max(32) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        queue.write_buffer(&seg_buf, 0, seg_bytes);
+        let required_bytes = (seg_bytes.len() as u64).max(32);
+        let slot = self.seg_ring_idx % 3;
+        self.seg_ring_idx = (slot + 1) % 3;
+        let needs_alloc = match &self.seg_ring[slot] {
+            Some((_, cap)) => *cap < required_bytes,
+            None => true,
+        };
+        if needs_alloc {
+            let cap = required_bytes.next_power_of_two().max(4096);
+            let buf = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("paint_pro_segments_ring_ssbo"),
+                size: cap,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.seg_ring[slot] = Some((buf, cap));
+        }
+        let Some((seg_buf, _)) = self.seg_ring[slot].as_ref() else {
+            return;
+        };
+        queue.write_buffer(seg_buf, 0, seg_bytes);
 
         let lut_view = self.lut_texture.create_view(&Default::default());
         let accum_view = accum_tex.create_view(&Default::default());

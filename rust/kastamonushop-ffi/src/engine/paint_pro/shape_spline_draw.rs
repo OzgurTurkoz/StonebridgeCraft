@@ -1,16 +1,37 @@
-//! Geometric Shapes (7 types), Centripetal Catmull-Rom Spline (Graphite `spline_tool` reference),
-//! and Lasso Fill engine bridges with single-step undo history.
+//! Analytical SDF Geometric Shape Strokes (7 types, zero gaps, razor-sharp 90° corners),
+//! Centripetal Catmull-Rom Splines, and Dirty-Rect Linear-Premultiplied Polygon/Lasso Fills.
 
-use photocraft_color::PixelFormat;
 use photocraft_doc::LayerContent;
 use photocraft_engine::Session;
 use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::json;
 
-use super::reference_fill::{composite_masked_color_rgba8, parse_hex_rgb_u8};
+use super::reference_fill::{
+    composite_linear_premul_region, write_rgba_f32_region, parse_hex_rgb_f32,
+};
 use crate::engine::helpers::{collapse_history_since, history_past_len};
 use crate::engine::types::{EngineError, StrokeSample};
+
+/// Computes the 3 arrow segments: shaft `[x0,y0]->[x1,y1]`, left wing, and right wing.
+pub fn arrow_segments(x0: f32, y0: f32, x1: f32, y1: f32, stroke_w: f32) -> [([f32; 2], [f32; 2]); 3] {
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    let len = dx.hypot(dy).max(1.0);
+    let ux = dx / len;
+    let uy = dy / len;
+    let head = (len * 0.24).clamp((stroke_w * 2.8).max(14.0), 72.0);
+    let wing = head * 0.58;
+    let bx = x1 - ux * head;
+    let by = y1 - uy * head;
+    let px = -uy * wing;
+    let py = ux * wing;
+    [
+        ([x0, y0], [x1, y1]),
+        ([x1, y1], [bx + px, by + py]),
+        ([x1, y1], [bx - px, by - py]),
+    ]
+}
 
 /// Samples outline vertices `(pts, is_closed)` for 7 geometric paint shapes.
 pub fn sample_shape_outline(
@@ -38,31 +59,15 @@ pub fn sample_shape_outline(
     match kind.trim().to_ascii_lowercase().as_str() {
         "line" => (vec![[x0, y0], [x1, y1]], false),
         "arrow" => {
-            let dx = x1 - x0;
-            let dy = y1 - y0;
-            let len = dx.hypot(dy).max(1.0);
-            let ux = dx / len;
-            let uy = dy / len;
-            let head = (len * 0.24).clamp((stroke_w * 2.8).max(14.0), 72.0);
-            let wing = head * 0.58;
-            let bx = x1 - ux * head;
-            let by = y1 - uy * head;
-            let px = -uy * wing;
-            let py = ux * wing;
+            let segs = arrow_segments(x0, y0, x1, y1, stroke_w);
             (
-                vec![
-                    [x0, y0],
-                    [x1, y1],
-                    [bx + px, by + py],
-                    [x1, y1],
-                    [bx - px, by - py],
-                ],
+                vec![segs[0].0, segs[0].1, segs[1].1, segs[0].1, segs[2].1],
                 false,
             )
         }
         "rounded_rect" => {
             let r = rx.min(ry) * 0.28;
-            let mut pts = Vec::with_capacity(36);
+            let mut pts = Vec::with_capacity(37);
             let corners = [
                 (max_x - r, min_y + r, -std::f32::consts::FRAC_PI_2, 0.0_f32),
                 (max_x - r, max_y - r, 0.0_f32, std::f32::consts::FRAC_PI_2),
@@ -82,7 +87,7 @@ pub fn sample_shape_outline(
             (pts, true)
         }
         "ellipse" => {
-            let n = 64usize;
+            let n = 128usize;
             let mut pts = Vec::with_capacity(n + 1);
             for i in 0..=n {
                 let a = (i as f32 / n as f32) * std::f32::consts::TAU;
@@ -122,6 +127,237 @@ pub fn sample_shape_outline(
             true,
         ),
     }
+}
+
+/// Exact Euclidean distance from point `(px, py)` to segment `(ax, ay) -> (bx, by)`.
+#[inline]
+pub fn point_segment_dist(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let abx = bx - ax;
+    let aby = by - ay;
+    let apx = px - ax;
+    let apy = py - ay;
+    let denom = abx * abx + aby * aby;
+    let t = if denom > 1e-8 {
+        ((apx * abx + apy * aby) / denom).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let cx = ax + abx * t;
+    let cy = ay + aby * t;
+    (px - cx).hypot(py - cy)
+}
+
+/// Signed distance to an axis-aligned box `(cx, cy)` with half-extents `(hx, hy)` and corner radius `r`.
+/// `r = 0.0` yields razor-sharp 90° corners.
+#[inline]
+pub fn sd_rounded_box(px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32, r: f32) -> f32 {
+    let qx = (px - cx).abs() - hx + r;
+    let qy = (py - cy).abs() - hy + r;
+    qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
+}
+
+#[inline]
+fn smoothstep_aa(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Analytical SDF stroke rasterizer restricted strictly to `region`, returning sub-pixel AA alpha `[0..1]`.
+pub fn rasterize_shape_stroke_region(
+    kind: &str,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    sides: u32,
+    inner_ratio: f32,
+    stroke_width_px: f32,
+    region: Rect,
+) -> Vec<f32> {
+    let rw = region.width().max(0) as usize;
+    let rh = region.height().max(0) as usize;
+    if rw == 0 || rh == 0 {
+        return Vec::new();
+    }
+    let half_w = (stroke_width_px.clamp(1.0, 120.0) * 0.5).max(0.5);
+    let min_x = x0.min(x1);
+    let max_x = x0.max(x1);
+    let min_y = y0.min(y1);
+    let max_y = y0.max(y1);
+    let cx = 0.5 * (min_x + max_x);
+    let cy = 0.5 * (min_y + max_y);
+    let hx = (0.5 * (max_x - min_x)).max(1.0);
+    let hy = (0.5 * (max_y - min_y)).max(1.0);
+    let k = kind.trim().to_ascii_lowercase();
+
+    let mut mask = vec![0.0f32; rw * rh];
+    match k.as_str() {
+        "rect" | "rounded_rect" => {
+            let r = if k == "rounded_rect" { hx.min(hy) * 0.28 } else { 0.0 };
+            for ly in 0..rh {
+                let py = (region.y0 + ly as i32) as f32 + 0.5;
+                let row = ly * rw;
+                for lx in 0..rw {
+                    let px = (region.x0 + lx as i32) as f32 + 0.5;
+                    let d = sd_rounded_box(px, py, cx, cy, hx, hy, r).abs() - half_w;
+                    mask[row + lx] = smoothstep_aa(0.65, -0.65, d);
+                }
+            }
+        }
+        "line" => {
+            for ly in 0..rh {
+                let py = (region.y0 + ly as i32) as f32 + 0.5;
+                let row = ly * rw;
+                for lx in 0..rw {
+                    let px = (region.x0 + lx as i32) as f32 + 0.5;
+                    let d = point_segment_dist(px, py, x0, y0, x1, y1) - half_w;
+                    mask[row + lx] = smoothstep_aa(0.65, -0.65, d);
+                }
+            }
+        }
+        "arrow" => {
+            let segs = arrow_segments(x0, y0, x1, y1, stroke_width_px);
+            for ly in 0..rh {
+                let py = (region.y0 + ly as i32) as f32 + 0.5;
+                let row = ly * rw;
+                for lx in 0..rw {
+                    let px = (region.x0 + lx as i32) as f32 + 0.5;
+                    let d0 = point_segment_dist(px, py, segs[0].0[0], segs[0].0[1], segs[0].1[0], segs[0].1[1]);
+                    let d1 = point_segment_dist(px, py, segs[1].0[0], segs[1].0[1], segs[1].1[0], segs[1].1[1]);
+                    let d2 = point_segment_dist(px, py, segs[2].0[0], segs[2].0[1], segs[2].1[0], segs[2].1[1]);
+                    let d = d0.min(d1).min(d2) - half_w;
+                    mask[row + lx] = smoothstep_aa(0.65, -0.65, d);
+                }
+            }
+        }
+        _ => {
+            // Closed polygon ("ellipse" 128-seg, "polygon", "star"): every edge i -> (i+1)%n guaranteed closed
+            let (raw_pts, _) = sample_shape_outline(&k, x0, y0, x1, y1, sides, inner_ratio, stroke_width_px);
+            let verts: &[[f32; 2]] = if raw_pts.len() >= 2
+                && (raw_pts[0][0] - raw_pts[raw_pts.len() - 1][0]).abs() < 1e-4
+                && (raw_pts[0][1] - raw_pts[raw_pts.len() - 1][1]).abs() < 1e-4
+            {
+                &raw_pts[..raw_pts.len() - 1]
+            } else {
+                &raw_pts
+            };
+            let n = verts.len();
+            if n < 2 {
+                return mask;
+            }
+            for ly in 0..rh {
+                let py = (region.y0 + ly as i32) as f32 + 0.5;
+                let row = ly * rw;
+                for lx in 0..rw {
+                    let px = (region.x0 + lx as i32) as f32 + 0.5;
+                    let mut min_d = f32::MAX;
+                    for i in 0..n {
+                        let a = verts[i];
+                        let b = verts[(i + 1) % n];
+                        let d = point_segment_dist(px, py, a[0], a[1], b[0], b[1]);
+                        if d < min_d {
+                            min_d = d;
+                        }
+                    }
+                    mask[row + lx] = smoothstep_aa(0.65, -0.65, min_d - half_w);
+                }
+            }
+        }
+    }
+    mask
+}
+
+/// Computes the tight pixel bounding box for a shape stroke, clamped to `canvas`.
+fn shape_stroke_region(
+    kind: &str,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    stroke_width_px: f32,
+    canvas: Rect,
+) -> Rect {
+    let half_w = (stroke_width_px.clamp(1.0, 120.0) * 0.5).max(0.5);
+    let pad = half_w.ceil() as i32 + 3;
+    let mut min_x = x0.min(x1);
+    let mut max_x = x0.max(x1);
+    let mut min_y = y0.min(y1);
+    let mut max_y = y0.max(y1);
+    if kind.trim().eq_ignore_ascii_case("arrow") {
+        for (a, b) in arrow_segments(x0, y0, x1, y1, stroke_width_px) {
+            min_x = min_x.min(a[0]).min(b[0]);
+            max_x = max_x.max(a[0]).max(b[0]);
+            min_y = min_y.min(a[1]).min(b[1]);
+            max_y = max_y.max(a[1]).max(b[1]);
+        }
+    }
+    Rect::new(
+        min_x.floor() as i32 - pad,
+        min_y.floor() as i32 - pad,
+        max_x.ceil() as i32 + pad,
+        max_y.ceil() as i32 + pad,
+    )
+    .intersect(&canvas)
+}
+
+/// Commits an analytical SDF vector shape stroke directly to the active raster layer's dirty tiles
+/// using linear premultiplied Porter-Duff Over (zero full-canvas copy, zero gaps, razor-sharp corners).
+pub fn commit_analytical_shape_stroke(
+    session: &mut Session,
+    kind: &str,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    sides: u32,
+    inner_ratio: f32,
+    stroke_width_px: f32,
+    color_hex: &str,
+    opacity: f32,
+    label: &str,
+) -> Result<Rect, EngineError> {
+    if (x1 - x0).hypot(y1 - y0) < 2.0 {
+        return Ok(Rect::new(0, 0, 0, 0));
+    }
+    let before_past = history_past_len(session);
+    ensure_active_raster_layer(session)?;
+
+    let (w, h, active_id) = {
+        let ds = session.active().ok_or(EngineError::NoActiveDocument)?;
+        let doc = ds.doc();
+        let aid = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
+            detail: "Aktif katman seçili değil".into(),
+        })?;
+        (doc.size.width as i32, doc.size.height as i32, aid)
+    };
+
+    let canvas = Rect::new(0, 0, w, h);
+    let region = shape_stroke_region(kind, x0, y0, x1, y1, stroke_width_px, canvas);
+    let rw = region.width().max(0) as usize;
+    let rh = region.height().max(0) as usize;
+    if rw == 0 || rh == 0 {
+        return Ok(Rect::new(0, 0, 0, 0));
+    }
+
+    let mask = rasterize_shape_stroke_region(kind, x0, y0, x1, y1, sides, inner_ratio, stroke_width_px, region);
+    let src_rgb = parse_hex_rgb_f32(color_hex);
+
+    session
+        .edit(label, |doc, _active| {
+            if let Some(layer) = doc.layer_mut(active_id) {
+                if let LayerContent::Raster(surf) = &mut layer.content {
+                    let mut dst_px = vec![[0.0f32; 4]; rw * rh];
+                    surf.read_rgba_into(region, &mut dst_px);
+                    composite_linear_premul_region(&mut dst_px, &mask, src_rgb, opacity);
+                    write_rgba_f32_region(surf, region, &dst_px);
+                }
+            }
+            Ok(())
+        })
+        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+
+    collapse_history_since(session, before_past, Some(label));
+    Ok(region)
 }
 
 /// Evaluates a centripetal Catmull-Rom spline (`alpha = 0.5`, cusp-free) through `control_pts`.
@@ -203,27 +439,24 @@ pub fn sample_centripetal_catmull_rom(
     out
 }
 
-/// 2x2 supersampled anti-aliased scanline polygon rasterizer returning an alpha mask (`0..=255`).
-pub fn rasterize_polygon_mask(pts: &[[f32; 2]], w: usize, h: usize) -> Vec<u8> {
-    let mut mask = vec![0u8; w.saturating_mul(h)];
-    if pts.len() < 3 || w == 0 || h == 0 {
+/// 2x2 supersampled anti-aliased scanline polygon rasterizer returning an alpha mask (`0.0..=1.0`)
+/// scoped strictly to `region`.
+pub fn rasterize_polygon_mask_region(pts: &[[f32; 2]], region: Rect) -> Vec<f32> {
+    let rw = region.width().max(0) as usize;
+    let rh = region.height().max(0) as usize;
+    let mut mask = vec![0.0f32; rw.saturating_mul(rh)];
+    if pts.len() < 3 || rw == 0 || rh == 0 {
         return mask;
     }
-    let mut min_y = f32::MAX;
-    let mut max_y = f32::MIN;
-    for p in pts {
-        min_y = min_y.min(p[1]);
-        max_y = max_y.max(p[1]);
-    }
-    let y_start = (min_y.floor() as isize).clamp(0, h as isize - 1) as usize;
-    let y_end = (max_y.ceil() as isize).clamp(0, h as isize - 1) as usize;
 
+    let ox = region.x0 as f32;
+    let oy = region.y0 as f32;
     let mut xs = Vec::with_capacity(32);
     let sub_offsets = [0.25_f32, 0.75_f32];
 
-    for y in y_start..=y_end {
+    for ly in 0..rh {
         for &sy_off in &sub_offsets {
-            let py = y as f32 + sy_off;
+            let py = oy + ly as f32 + sy_off;
             xs.clear();
             let n = pts.len();
             for i in 0..n {
@@ -231,38 +464,33 @@ pub fn rasterize_polygon_mask(pts: &[[f32; 2]], w: usize, h: usize) -> Vec<u8> {
                 let b = pts[(i + 1) % n];
                 if (a[1] <= py && b[1] > py) || (b[1] <= py && a[1] > py) {
                     let t = (py - a[1]) / (b[1] - a[1]);
-                    xs.push(a[0] + t * (b[0] - a[0]));
+                    xs.push(a[0] + t * (b[0] - a[0]) - ox);
                 }
             }
             xs.sort_by(|a, b| a.total_cmp(b));
             for pair in xs.chunks_exact(2) {
-                let x0 = (pair[0].floor() as isize).clamp(0, w as isize) as usize;
-                let x1 = (pair[1].ceil() as isize).clamp(0, w as isize) as usize;
-                for x in x0..x1 {
+                let x0 = (pair[0].floor() as isize).clamp(0, rw as isize) as usize;
+                let x1 = (pair[1].ceil() as isize).clamp(0, rw as isize) as usize;
+                for lx in x0..x1 {
                     let mut hits = 0u8;
                     for &sx_off in &sub_offsets {
-                        let px = x as f32 + sx_off;
+                        let px = lx as f32 + sx_off;
                         if px >= pair[0] && px <= pair[1] {
                             hits += 1;
                         }
                     }
                     if hits > 0 {
-                        let idx = y * w + x;
-                        mask[idx] = mask[idx].saturating_add(hits * 64);
+                        let idx = ly * rw + lx;
+                        mask[idx] = (mask[idx] + hits as f32 * 0.25).min(1.0);
                     }
                 }
             }
         }
     }
-    for v in &mut mask {
-        if *v >= 252 {
-            *v = 255;
-        }
-    }
     mask
 }
 
-/// Ensures active layer is a raster layer (creating one if needed) and fills a polygon mask in 1 undo step.
+/// Reads an RGBA8 byte buffer from a `Surface` over `rect`.
 pub(crate) fn read_surface_rgba8(surf: &Surface, rect: Rect) -> Vec<u8> {
     let n = (rect.width().max(0) as usize) * (rect.height().max(0) as usize);
     let mut px = vec![[0.0f32; 4]; n];
@@ -278,13 +506,14 @@ pub(crate) fn read_surface_rgba8(surf: &Surface, rect: Rect) -> Vec<u8> {
     out
 }
 
+/// Fills a polygon using tight dirty-rect tile writes + linear premultiplied compositing in 1 undo step.
 pub fn commit_polygon_fill(
     session: &mut Session,
     pts: &[[f32; 2]],
     color_hex: &str,
     opacity: f32,
     label: &str,
-) -> Result<(), EngineError> {
+) -> Result<Rect, EngineError> {
     if pts.len() < 3 {
         return Err(EngineError::InvalidParams {
             detail: "Dolgu için en az 3 nokta gerekli".into(),
@@ -299,34 +528,55 @@ pub fn commit_polygon_fill(
         let aid = ds.active_layer().ok_or_else(|| EngineError::CommandFailed {
             detail: "Aktif katman seçili değil".into(),
         })?;
-        (doc.size.width as usize, doc.size.height as usize, aid)
+        (doc.size.width as i32, doc.size.height as i32, aid)
     };
 
-    let mask = rasterize_polygon_mask(pts, w, h);
-    let rgb = parse_hex_rgb_u8(color_hex);
-    let rect = Rect::new(0, 0, w as i32, h as i32);
+    let mut min_x = f32::MAX;
+    let mut max_x = f32::MIN;
+    let mut min_y = f32::MAX;
+    let mut max_y = f32::MIN;
+    for p in pts {
+        min_x = min_x.min(p[0]);
+        max_x = max_x.max(p[0]);
+        min_y = min_y.min(p[1]);
+        max_y = max_y.max(p[1]);
+    }
+    let canvas = Rect::new(0, 0, w, h);
+    let region = Rect::new(
+        min_x.floor() as i32 - 2,
+        min_y.floor() as i32 - 2,
+        max_x.ceil() as i32 + 2,
+        max_y.ceil() as i32 + 2,
+    )
+    .intersect(&canvas);
+
+    let rw = region.width().max(0) as usize;
+    let rh = region.height().max(0) as usize;
+    if rw == 0 || rh == 0 {
+        return Ok(Rect::new(0, 0, 0, 0));
+    }
+
+    let mask = rasterize_polygon_mask_region(pts, region);
+    let src_rgb = parse_hex_rgb_f32(color_hex);
 
     session
         .edit(label, |doc, _active| {
-            let mut rgba = doc
-                .layer(active_id)
-                .and_then(|layer| layer.surface())
-                .map(|surf| read_surface_rgba8(surf, rect))
-                .unwrap_or_else(|| vec![0u8; w * h * 4]);
-            composite_masked_color_rgba8(&mut rgba, &mask, rgb, opacity);
-            let new_surf = Surface::from_interleaved(PixelFormat::RGBA8, rect, &rgba);
             if let Some(layer) = doc.layer_mut(active_id) {
-                layer.content = LayerContent::Raster(new_surf);
+                if let LayerContent::Raster(surf) = &mut layer.content {
+                    let mut dst_px = vec![[0.0f32; 4]; rw * rh];
+                    surf.read_rgba_into(region, &mut dst_px);
+                    composite_linear_premul_region(&mut dst_px, &mask, src_rgb, opacity);
+                    write_rgba_f32_region(surf, region, &dst_px);
+                }
             }
             Ok(())
         })
         .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
 
     collapse_history_since(session, before_past, Some(label));
-    Ok(())
+    Ok(region)
 }
 
-/// Strokes a sampled polyline with the active brush (or a clean hard round brush) in 1 undo step.
 fn subdivide_polyline(pts: &[[f32; 2]], max_seg_len: f32) -> Vec<[f32; 2]> {
     if pts.len() < 2 {
         return pts.to_vec();
@@ -347,12 +597,16 @@ fn subdivide_polyline(pts: &[[f32; 2]], max_seg_len: f32) -> Vec<[f32; 2]> {
     out
 }
 
+/// Strokes a sampled polyline with the active brush (or crisp round brush), explicitly disabling
+/// brush smoothing/jitter so shapes close with zero gap, and restoring the brush afterward.
 pub fn commit_polyline_stroke(
     session: &mut Session,
     pts: &[[f32; 2]],
     color_hex: &str,
     use_active_brush: bool,
     stroke_width_px: Option<f32>,
+    opacity: f32,
+    closed_overlap: bool,
     label: &str,
 ) -> Result<(), EngineError> {
     if pts.len() < 2 {
@@ -367,11 +621,23 @@ pub fn commit_polyline_stroke(
     if let Some(w) = stroke_width_px {
         session.tools.brush.size = w.clamp(1.0, 120.0);
     }
+    session.tools.brush.smoothing.enabled = false;
+    session.tools.brush.smoothing.amount = 0.0;
+    session.tools.brush.smoothing.pulled_string = false;
+    session.tools.brush.smoothing.catch_up = false;
+    session.tools.brush.smoothing.catch_up_on_end = true;
+    session.tools.brush.shape_dynamics.enabled = false;
+    session.tools.brush.transfer.enabled = false;
+    session.tools.brush.noise = false;
+    session.tools.brush.color_dynamics.enabled = false;
+    session.tools.brush.spacing = 0.06;
+    session.tools.brush.spacing_enabled = true;
+    session.tools.brush.opacity = opacity.clamp(0.05, 1.0);
+    session.tools.brush.flow = 1.0;
+
     if !use_active_brush {
         *session.tools.brush.tip = photocraft_paint::TipShape::Round;
         session.tools.brush.hardness = 0.96;
-        session.tools.brush.spacing = 0.08;
-        session.tools.brush.spacing_enabled = true;
         session.tools.brush.scattering.enabled = false;
         session.tools.brush.texture.enabled = false;
         session.tools.brush.dual_brush.enabled = false;
@@ -379,7 +645,12 @@ pub fn commit_polyline_stroke(
     }
     session.tools.brush_changed();
 
-    let dense_pts = subdivide_polyline(pts, 4.0);
+    let mut dense_pts = subdivide_polyline(pts, 4.0);
+    if closed_overlap && dense_pts.len() >= 3 {
+        let p0 = dense_pts[0];
+        let p1 = dense_pts[1];
+        dense_pts.push([p0[0] + (p1[0] - p0[0]) * 0.5, p0[1] + (p1[1] - p0[1]) * 0.5]);
+    }
     let pts_json: Vec<serde_json::Value> = dense_pts
         .iter()
         .enumerate()
@@ -389,6 +660,7 @@ pub fn commit_polyline_stroke(
     let mut stroke_params = json!({
         "points": pts_json,
         "color": color_hex,
+        "smoothing": 0.0,
         "seed": 17u64
     });
     if let Some(w) = stroke_width_px {
@@ -404,6 +676,36 @@ pub fn commit_polyline_stroke(
     session.tools.brush_changed();
 
     res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+    collapse_history_since(session, before_past, Some(label));
+    Ok(())
+}
+
+/// Strokes an arrow using the active brush as 3 separate clean segments (shaft + 2 wings) in 1 undo step.
+pub fn commit_arrow_active_brush_stroke(
+    session: &mut Session,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    stroke_width_px: f32,
+    color_hex: &str,
+    opacity: f32,
+    label: &str,
+) -> Result<(), EngineError> {
+    let before_past = history_past_len(session);
+    let segs = arrow_segments(x0, y0, x1, y1, stroke_width_px);
+    for (a, b) in segs {
+        commit_polyline_stroke(
+            session,
+            &[a, b],
+            color_hex,
+            true,
+            Some(stroke_width_px),
+            opacity,
+            false,
+            label,
+        )?;
+    }
     collapse_history_since(session, before_past, Some(label));
     Ok(())
 }
@@ -429,12 +731,30 @@ pub fn samples_to_xy(samples: &[StrokeSample]) -> Vec<[f32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::{
-        commit_polygon_fill, commit_polyline_stroke, sample_centripetal_catmull_rom,
-        sample_shape_outline,
+        arrow_segments, commit_analytical_shape_stroke, commit_polygon_fill,
+        commit_polyline_stroke, sample_centripetal_catmull_rom, sample_shape_outline,
     };
     use photocraft_engine::Session;
     use photocraft_geom::Rect;
     use serde_json::json;
+
+    fn read_px_alpha(session: &Session, x: i32, y: i32) -> f32 {
+        let ds = match session.active() {
+            Some(d) => d,
+            None => return 0.0,
+        };
+        let aid = match ds.active_layer() {
+            Some(id) => id,
+            None => return 0.0,
+        };
+        let surf = match ds.doc().layer(aid).and_then(|l| l.surface()) {
+            Some(s) => s,
+            None => return 0.0,
+        };
+        let mut px = vec![[0.0f32; 4]; 1];
+        surf.read_rgba_into(Rect::new(x, y, x + 1, y + 1), &mut px);
+        px[0][3]
+    }
 
     #[test]
     fn shape_and_spline_and_lasso_fill_commit_pixels() {
@@ -447,23 +767,19 @@ mod tests {
         session.tools.brush.opacity = 1.0;
         session.tools.brush.flow = 1.0;
 
-        // 1. Star shape stroke + fill
         let (star_pts, closed) = sample_shape_outline("star", 16.0, 16.0, 64.0, 64.0, 5, 0.45, 4.0);
         assert!(closed && star_pts.len() >= 10);
         assert!(commit_polygon_fill(&mut session, &star_pts, "#E53935", 1.0, "Şekil Dolgu").is_ok());
-        assert!(commit_polyline_stroke(&mut session, &star_pts, "#FFFFFF", true, Some(4.0), "Şekil Kontur").is_ok());
+        assert!(commit_polyline_stroke(&mut session, &star_pts, "#FFFFFF", true, Some(4.0), 1.0, true, "Şekil Kontur").is_ok());
 
-        // 2. Centripetal Catmull-Rom spline stroke
         let ctrl = [[10.0, 90.0], [40.0, 75.0], [80.0, 110.0], [115.0, 88.0]];
         let spline = sample_centripetal_catmull_rom(&ctrl, false, 12);
         assert!(spline.len() >= 30);
-        assert!(commit_polyline_stroke(&mut session, &spline, "#10B981", true, None, "Eğri Çiz").is_ok());
+        assert!(commit_polyline_stroke(&mut session, &spline, "#10B981", true, None, 1.0, false, "Eğri Çiz").is_ok());
 
-        // 3. Lasso fill
         let lasso = [[75.0, 15.0], [115.0, 20.0], [110.0, 55.0], [72.0, 50.0]];
         assert!(commit_polygon_fill(&mut session, &lasso, "#2563EB", 0.9, "Kement Dolgu").is_ok());
 
-        // Verify pixels were committed in all 3 regions
         let ds = match session.active() {
             Some(d) => d,
             None => {
@@ -486,10 +802,8 @@ mod tests {
             }
         };
         let rgba = super::read_surface_rgba8(surf, Rect::new(0, 0, 128, 128));
-        // Star center (40, 40) -> red
         let p_star = (40 * 128 + 40) * 4;
         assert!(rgba[p_star + 3] > 200 && rgba[p_star] > 180, "star center not painted");
-        // Lasso center (92, 35) -> blue
         let p_lasso = (35 * 128 + 92) * 4;
         assert!(rgba[p_lasso + 3] > 180 && rgba[p_lasso + 2] > 180, "lasso interior not painted");
     }
@@ -506,41 +820,164 @@ mod tests {
         session.tools.brush.flow = 1.0;
         session.tools.brush_changed();
 
-        let (rect_pts, closed) = sample_shape_outline("rect", 20.0, 20.0, 108.0, 108.0, 4, 0.45, 4.0);
-        assert!(closed && rect_pts.len() >= 4);
         assert!(
-            commit_polyline_stroke(&mut session, &rect_pts, "#E53935", false, Some(4.0), "Şekil Çiz").is_ok()
+            commit_analytical_shape_stroke(
+                &mut session,
+                "rect",
+                20.0,
+                20.0,
+                108.0,
+                108.0,
+                4,
+                0.45,
+                4.0,
+                "#E53935",
+                1.0,
+                "Şekil Çiz"
+            )
+            .is_ok()
         );
         assert!(
             (session.tools.brush.size - 108.0).abs() < 1e-3,
-            "brush size must be restored to 108.0 after shape stroke"
+            "brush size must stay 108.0 after analytical shape stroke"
+        );
+        assert_eq!(read_px_alpha(&session, 64, 64), 0.0, "rectangle interior must remain transparent");
+        assert!(read_px_alpha(&session, 64, 20) > 0.8, "rectangle top edge must be painted");
+    }
+
+    #[test]
+    fn analytical_rect_has_zero_gaps_and_sharp_corners() {
+        let mut session = Session::new();
+        let _ = session.execute(
+            "file.new",
+            json!({ "name": "AnalyticalRect", "width": 220, "height": 160, "resolution": 72.0, "background": "transparent" }),
+        );
+        assert!(
+            commit_analytical_shape_stroke(
+                &mut session,
+                "rect",
+                20.0,
+                20.0,
+                180.0,
+                120.0,
+                4,
+                0.45,
+                4.0,
+                "#E8A85A",
+                1.0,
+                "Şekil Çiz"
+            )
+            .is_ok()
+        );
+        // 4 edge midpoints
+        for (x, y) in [(100, 20), (100, 120), (20, 70), (180, 70)] {
+            assert!(
+                read_px_alpha(&session, x, y) > 0.8,
+                "edge midpoint ({x},{y}) must be filled"
+            );
+        }
+        // 4 sharp 90-degree corners
+        for (x, y) in [(20, 20), (180, 20), (180, 120), (20, 120)] {
+            assert!(
+                read_px_alpha(&session, x, y) > 0.8,
+                "corner ({x},{y}) must be sharp and filled"
+            );
+        }
+        // Interior must remain transparent
+        assert_eq!(read_px_alpha(&session, 100, 70), 0.0, "interior (100,70) must be transparent");
+    }
+
+    #[test]
+    fn analytical_ellipse_and_arrow_have_zero_start_gap() {
+        let mut session = Session::new();
+        let _ = session.execute(
+            "file.new",
+            json!({ "name": "EllipseArrow", "width": 240, "height": 200, "resolution": 72.0, "background": "transparent" }),
+        );
+        // Ellipse in [20..120, 20..100] -> center (70, 60), rx=50, ry=40
+        assert!(
+            commit_analytical_shape_stroke(
+                &mut session,
+                "ellipse",
+                20.0,
+                20.0,
+                120.0,
+                100.0,
+                4,
+                0.45,
+                4.0,
+                "#38BDF8",
+                1.0,
+                "Elips"
+            )
+            .is_ok()
+        );
+        for (x, y) in [(70, 20), (70, 100), (20, 60), (120, 60)] {
+            assert!(
+                read_px_alpha(&session, x, y) > 0.7,
+                "ellipse quadrant ({x},{y}) must be painted with zero gap"
+            );
+        }
+
+        // Arrow from (30, 150) -> (200, 150)
+        assert!(
+            commit_analytical_shape_stroke(
+                &mut session,
+                "arrow",
+                30.0,
+                150.0,
+                200.0,
+                150.0,
+                4,
+                0.45,
+                4.0,
+                "#F59E0B",
+                1.0,
+                "Ok"
+            )
+            .is_ok()
+        );
+        let segs = arrow_segments(30.0, 150.0, 200.0, 150.0, 4.0);
+        let w1_mid = (
+            ((segs[1].0[0] + segs[1].1[0]) * 0.5).round() as i32,
+            ((segs[1].0[1] + segs[1].1[1]) * 0.5).round() as i32,
+        );
+        let w2_mid = (
+            ((segs[2].0[0] + segs[2].1[0]) * 0.5).round() as i32,
+            ((segs[2].0[1] + segs[2].1[1]) * 0.5).round() as i32,
+        );
+        assert!(read_px_alpha(&session, w1_mid.0, w1_mid.1) > 0.7, "arrow wing 1 must be painted");
+        assert!(read_px_alpha(&session, w2_mid.0, w2_mid.1) > 0.7, "arrow wing 2 must be painted");
+    }
+
+    #[test]
+    fn active_brush_shape_disables_smoothing_no_gap() {
+        let mut session = Session::new();
+        let _ = session.execute(
+            "file.new",
+            json!({ "name": "ActiveBrushNoGap", "width": 220, "height": 160, "resolution": 72.0, "background": "transparent" }),
+        );
+        session.tools.brush.smoothing.enabled = true;
+        session.tools.brush.smoothing.amount = 0.5;
+        session.tools.brush.smoothing.catch_up_on_end = false;
+        session.tools.brush_changed();
+
+        let (pts, closed) = sample_shape_outline("rect", 20.0, 20.0, 180.0, 120.0, 4, 0.45, 6.0);
+        assert!(closed);
+        assert!(
+            commit_polyline_stroke(&mut session, &pts, "#FFFFFF", true, Some(6.0), 1.0, true, "Şekil Çiz").is_ok()
         );
 
-        let ds = match session.active() {
-            Some(d) => d,
-            None => {
-                assert!(false, "active document missing");
-                return;
-            }
-        };
-        let aid = match ds.active_layer() {
-            Some(id) => id,
-            None => {
-                assert!(false, "active layer missing");
-                return;
-            }
-        };
-        let surf = match ds.doc().layer(aid).and_then(|l| l.surface()) {
-            Some(s) => s,
-            None => {
-                assert!(false, "raster surface missing");
-                return;
-            }
-        };
-        let rgba = super::read_surface_rgba8(surf, Rect::new(0, 0, 128, 128));
-        let center_idx = (64 * 128 + 64) * 4;
-        assert_eq!(rgba[center_idx + 3], 0, "rectangle interior must remain transparent");
-        let edge_idx = (20 * 128 + 64) * 4;
-        assert!(rgba[edge_idx + 3] > 150, "rectangle top edge must be painted");
+        // Verify last edge near closing corner (20, 35) has no smoothing gap
+        assert!(
+            read_px_alpha(&session, 20, 35) > 0.5,
+            "final edge near closing corner must have no smoothing gap"
+        );
+        // Verify original smoothing settings are restored
+        assert!(session.tools.brush.smoothing.enabled, "smoothing.enabled must be restored");
+        assert!(
+            (session.tools.brush.smoothing.amount - 0.5).abs() < 1e-4,
+            "smoothing.amount must be restored to 0.5"
+        );
     }
 }

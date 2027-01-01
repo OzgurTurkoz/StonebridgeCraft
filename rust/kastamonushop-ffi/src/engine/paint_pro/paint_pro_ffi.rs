@@ -13,11 +13,13 @@ use serde_json::json;
 
 use super::quick_shape::{QuickShapeResult, detect_and_snap_quick_shape};
 use super::reference_fill::{
-    composite_masked_color_rgba8, compute_gap_closed_fill_mask, parse_hex_rgb_u8,
+    composite_linear_premul_region, compute_gap_closed_fill_mask, compute_mask_bbox,
+    write_rgba_f32_region, parse_hex_rgb_f32, smooth_binary_mask_aa,
 };
 use super::shape_spline_draw::{
-    commit_polygon_fill, commit_polyline_stroke, ensure_active_raster_layer,
-    sample_centripetal_catmull_rom, sample_shape_outline, samples_to_xy,
+    commit_analytical_shape_stroke, commit_arrow_active_brush_stroke, commit_polygon_fill,
+    commit_polyline_stroke, ensure_active_raster_layer, sample_centripetal_catmull_rom,
+    sample_shape_outline, samples_to_xy,
 };
 use super::stroke_dynamics::PaintStrokeFeelConfig;
 use super::stroke_preview::render_brush_preset_preview;
@@ -172,21 +174,64 @@ impl KastamonuEngine {
             color_hex.trim()
         };
 
+        let mut dirty_region: Option<Rect> = None;
         if fill_enabled && is_closed {
-            commit_polygon_fill(&mut guard.session, &pts, eff_hex, opacity, "Şekil Çiz")?;
+            let r = commit_polygon_fill(&mut guard.session, &pts, eff_hex, opacity, "Şekil Çiz")?;
+            dirty_region = Some(r);
         }
         if stroke_enabled || !is_closed {
-            commit_polyline_stroke(
-                &mut guard.session,
-                &pts,
-                eff_hex,
-                use_active_brush_stroke,
-                Some(clamped_w),
-                "Şekil Çiz",
-            )?;
+            if !use_active_brush_stroke {
+                let r = commit_analytical_shape_stroke(
+                    &mut guard.session,
+                    &kind,
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                    sides,
+                    inner_ratio,
+                    clamped_w,
+                    eff_hex,
+                    opacity,
+                    "Şekil Çiz",
+                )?;
+                dirty_region = Some(match dirty_region {
+                    Some(prev) => prev.union(&r),
+                    None => r,
+                });
+            } else if kind.trim().eq_ignore_ascii_case("arrow") {
+                commit_arrow_active_brush_stroke(
+                    &mut guard.session,
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                    clamped_w,
+                    eff_hex,
+                    opacity,
+                    "Şekil Çiz",
+                )?;
+                dirty_region = None;
+            } else {
+                commit_polyline_stroke(
+                    &mut guard.session,
+                    &pts,
+                    eff_hex,
+                    true,
+                    Some(clamped_w),
+                    opacity,
+                    is_closed,
+                    "Şekil Çiz",
+                )?;
+                dirty_region = None;
+            }
         }
         collapse_history_since(&mut guard.session, before_past, Some("Şekil Çiz"));
-        guard.mark_full_dirty();
+        if let Some(r) = dirty_region {
+            guard.mark_region_dirty(r);
+        } else {
+            guard.mark_full_dirty();
+        }
         self.info_from_locked(&guard)
     }
 
@@ -224,7 +269,7 @@ impl KastamonuEngine {
             commit_polygon_fill(&mut guard.session, &sampled, eff_hex, opacity, "Eğri Dolgu")?;
         }
         if stroke_enabled || !fill_enabled {
-            commit_polyline_stroke(&mut guard.session, &sampled, eff_hex, true, stroke_width_px, "Eğri Çiz")?;
+            commit_polyline_stroke(&mut guard.session, &sampled, eff_hex, true, stroke_width_px, opacity, closed, "Eğri Çiz")?;
         }
         collapse_history_since(&mut guard.session, before_past, Some("Eğri / Spline"));
         guard.mark_full_dirty();
@@ -351,23 +396,34 @@ impl KastamonuEngine {
             });
             fill_res.map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
         } else {
-            let rgb = parse_hex_rgb_u8(&color_hex);
-            guard
-                .session
-                .edit("Referans Boya Kovası", |doc, _active| {
-                    let mut dst = doc
-                        .layer(active_id)
-                        .and_then(|l| l.surface())
-                        .map(|surf| super::shape_spline_draw::read_surface_rgba8(surf, rect))
-                        .unwrap_or_else(|| vec![0u8; w * h * 4]);
-                    composite_masked_color_rgba8(&mut dst, &mask, rgb, opacity);
-                    let new_surf = Surface::from_interleaved(PixelFormat::RGBA8, rect, &dst);
-                    if let Some(layer) = doc.layer_mut(active_id) {
-                        layer.content = LayerContent::Raster(new_surf);
-                    }
-                    Ok(())
-                })
-                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+            let aa_mask = smooth_binary_mask_aa(&mask, w, h);
+            if let Some((bx0, by0, bx1, by1)) = compute_mask_bbox(&aa_mask, w, h) {
+                let fill_rect = Rect::new(bx0 as i32, by0 as i32, bx1 as i32, by1 as i32);
+                let rw = bx1 - bx0;
+                let rh = by1 - by0;
+                let mut sub_mask = Vec::with_capacity(rw * rh);
+                for py in by0..by1 {
+                    sub_mask.extend_from_slice(&aa_mask[py * w + bx0..py * w + bx1]);
+                }
+                let src_rgb = parse_hex_rgb_f32(&color_hex);
+                guard
+                    .session
+                    .edit("Referans Boya Kovası", |doc, _active| {
+                        if let Some(layer) = doc.layer_mut(active_id) {
+                            if let LayerContent::Raster(surf) = &mut layer.content {
+                                let mut dst_px = vec![[0.0f32; 4]; rw * rh];
+                                surf.read_rgba_into(fill_rect, &mut dst_px);
+                                composite_linear_premul_region(&mut dst_px, &sub_mask, src_rgb, opacity);
+                                write_rgba_f32_region(surf, fill_rect, &dst_px);
+                            }
+                        }
+                        Ok(())
+                    })
+                    .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                collapse_history_since(&mut guard.session, before_past, Some("Akıllı Boya Kovası"));
+                guard.mark_region_dirty(fill_rect);
+                return self.info_from_locked(&guard);
+            }
         }
 
         collapse_history_since(&mut guard.session, before_past, Some("Akıllı Boya Kovası"));
