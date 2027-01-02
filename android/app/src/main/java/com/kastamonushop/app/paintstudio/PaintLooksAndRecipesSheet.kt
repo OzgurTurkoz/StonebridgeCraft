@@ -51,6 +51,7 @@ import com.kastamonushop.app.viewmodel.createSwatchGroupAsync
 import com.kastamonushop.app.viewmodel.listPaintRecipes
 import com.kastamonushop.app.viewmodel.listSwatchGroupsAsync
 import com.kastamonushop.app.viewmodel.savePaintRecipeJson
+import com.kastamonushop.app.viewmodel.updateBrush
 import uniffi.kastamonushop_ffi.SwatchGroupSummary
 
 @OptIn(ExperimentalLayoutApi::class)
