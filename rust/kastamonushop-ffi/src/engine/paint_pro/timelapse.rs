@@ -231,10 +231,10 @@ pub fn maybe_capture_doc_frame(doc: &photocraft_doc::Document) {
         return;
     }
     let flat = photocraft_compose::flatten(doc);
-    let w = flat.width;
-    let h = flat.height;
+    let w = flat.rect.width() as u32;
+    let h = flat.rect.height() as u32;
     let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
-    for (i, px) in flat.pixels.iter().enumerate() {
+    for (i, px) in flat.px.iter().enumerate() {
         let off = i * 4;
         rgba[off] = (px[0].clamp(0.0, 1.0) * 255.0).round() as u8;
         rgba[off + 1] = (px[1].clamp(0.0, 1.0) * 255.0).round() as u8;
