@@ -224,6 +224,26 @@ pub fn maybe_capture_frame_rgba(rgba: Vec<u8>, width: u32, height: u32) {
     let _ = worker_tx().try_send(CaptureJob { dir, rgba, width, height });
 }
 
+
+/// Non-blocking document snapshot capture for time-lapse recording.
+pub fn maybe_capture_doc_frame(doc: &photocraft_doc::Document) {
+    if !is_timelapse_enabled() {
+        return;
+    }
+    let flat = photocraft_compose::flatten(doc);
+    let w = flat.width;
+    let h = flat.height;
+    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
+    for (i, px) in flat.pixels.iter().enumerate() {
+        let off = i * 4;
+        rgba[off] = (px[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+        rgba[off + 1] = (px[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+        rgba[off + 2] = (px[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+        rgba[off + 3] = (px[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    maybe_capture_frame_rgba(rgba, w, h);
+}
+
 pub fn export_timelapse_gif_bytes(fps: u8) -> Result<Vec<u8>, EngineError> {
     let dir = state()
         .lock()

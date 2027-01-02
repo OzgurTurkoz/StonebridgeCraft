@@ -1525,3 +1525,107 @@ pub(crate) fn encode_gif89a_frames(
     out
 }
 
+
+
+pub(super) fn build_gif_global_palette() -> Vec<u8> {
+    // 6x6x6 RGB cube (216 colors) + 40 grayscale ramp = 256 colors
+    let mut pal = Vec::with_capacity(256 * 3);
+    for r in 0..6u8 {
+        for g in 0..6u8 {
+            for b in 0..6u8 {
+                pal.push((r as u16 * 255 / 5) as u8);
+                pal.push((g as u16 * 255 / 5) as u8);
+                pal.push((b as u16 * 255 / 5) as u8);
+            }
+        }
+    }
+    for i in 0..40u8 {
+        let v = (i as u16 * 255 / 39) as u8;
+        pal.push(v);
+        pal.push(v);
+        pal.push(v);
+    }
+    pal
+}
+
+
+pub(super) fn quantize_rgba_to_gif_indices(rgba: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let n = w * h;
+    let mut out = vec![0u8; n];
+    for i in 0..n {
+        let b = i * 4;
+        if b + 3 >= rgba.len() { break; }
+        let a = rgba[b + 3];
+        if a < 16 {
+            out[i] = 215; // white fallback for transparent background
+            continue;
+        }
+        let r = rgba[b] as u16;
+        let g = rgba[b + 1] as u16;
+        let bl = rgba[b + 2] as u16;
+        let ri = ((r * 5 + 127) / 255).min(5);
+        let gi = ((g * 5 + 127) / 255).min(5);
+        let bi = ((bl * 5 + 127) / 255).min(5);
+        out[i] = (ri * 36 + gi * 6 + bi) as u8;
+    }
+    out
+}
+
+
+pub(super) fn lzw_encode_gif(indices: &[u8], min_code_size: u8) -> Vec<u8> {
+    let clear_code: u16 = 1 << min_code_size;
+    let eoi_code: u16 = clear_code + 1;
+    let mut code_size: u8 = min_code_size + 1;
+    let mut next_code: u16 = eoi_code + 1;
+
+    let mut bytes = Vec::with_capacity(indices.len() / 2 + 64);
+    let mut bit_buf: u32 = 0;
+    let mut bit_cnt: u8 = 0;
+
+    let mut emit = |code: u16, width: u8, out: &mut Vec<u8>| {
+        bit_buf |= (code as u32) << bit_cnt;
+        bit_cnt += width;
+        while bit_cnt >= 8 {
+            out.push((bit_buf & 0xFF) as u8);
+            bit_buf >>= 8;
+            bit_cnt -= 8;
+        }
+    };
+
+    // Trie/hash table: (prefix_code, byte) -> code
+    let mut dict: std::collections::HashMap<u32, u16> = std::collections::HashMap::with_capacity(4096);
+    emit(clear_code, code_size, &mut bytes);
+
+    if let Some(&first) = indices.first() {
+        let mut prefix: u16 = first as u16;
+        for &k in &indices[1..] {
+            let key = ((prefix as u32) << 8) | (k as u32);
+            if let Some(&found) = dict.get(&key) {
+                prefix = found;
+            } else {
+                emit(prefix, code_size, &mut bytes);
+                if next_code < 4096 {
+                    dict.insert(key, next_code);
+                    next_code += 1;
+                    if next_code > (1u16 << code_size) && code_size < 12 {
+                        code_size += 1;
+                    }
+                } else {
+                    emit(clear_code, code_size, &mut bytes);
+                    dict.clear();
+                    code_size = min_code_size + 1;
+                    next_code = eoi_code + 1;
+                }
+                prefix = k as u16;
+            }
+        }
+        emit(prefix, code_size, &mut bytes);
+    }
+
+    emit(eoi_code, code_size, &mut bytes);
+    if bit_cnt > 0 {
+        bytes.push((bit_buf & 0xFF) as u8);
+    }
+    bytes
+}
+
