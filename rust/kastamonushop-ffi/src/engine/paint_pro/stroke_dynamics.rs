@@ -30,6 +30,8 @@ pub struct PaintStrokeFeelConfig {
     pub curve_x2: f32,
     /// Cubic Bezier pressure curve control point P2 Y (0.0..=1.0).
     pub curve_y2: f32,
+    /// Enables 6-band Kubelka-Munk spectral pigment mixing on wet/mixer strokes.
+    pub pigment_mix_enabled: bool,
 }
 
 impl Default for PaintStrokeFeelConfig {
@@ -46,6 +48,7 @@ impl Default for PaintStrokeFeelConfig {
             curve_y1: 0.33,
             curve_x2: 0.67,
             curve_y2: 0.67,
+            pigment_mix_enabled: false,
         }
     }
 }
@@ -65,6 +68,7 @@ impl PaintStrokeFeelConfig {
             curve_y1: finite(self.curve_y1, 0.33).clamp(0.0, 1.0),
             curve_x2: finite(self.curve_x2, 0.67).clamp(0.0, 1.0),
             curve_y2: finite(self.curve_y2, 0.67).clamp(0.0, 1.0),
+            pigment_mix_enabled: self.pigment_mix_enabled,
         }
     }
 }

@@ -41,7 +41,10 @@ import com.kastamonushop.app.viewmodel.EditorUiState
 import com.kastamonushop.app.viewmodel.EditorViewModel
 import com.kastamonushop.app.viewmodel.discardStrokeWalAsync
 import com.kastamonushop.app.viewmodel.initStrokeWalAsync
+import com.kastamonushop.app.viewmodel.initTimelapseDirAsync
+import com.kastamonushop.app.viewmodel.renderCurrentDocumentPreviewAsync
 import com.kastamonushop.app.viewmodel.replayStrokeWalAsync
+import com.kastamonushop.app.viewmodel.setPerspectiveGuidePro
 import java.io.File
 import com.kastamonushop.app.viewmodel.getPaintTelemetryAsync
 import kotlinx.coroutines.delay
@@ -197,6 +200,17 @@ internal fun BoxScope.PaintStudioV466HostEffects(
         }
     }
 
+    LaunchedEffect(p4.timelapseInitialized) {
+        if (!p4.timelapseInitialized) {
+            p4.timelapseInitialized = true
+            val tlDir = File(context.filesDir, "paint_timelapse").absolutePath
+            vm.initTimelapseDirAsync(tlDir)
+            if (p4.beforeArtworkBitmap == null) {
+                vm.renderCurrentDocumentPreviewAsync { p4.beforeArtworkBitmap = it }
+            }
+        }
+    }
+
     DisposableEffect(s.canvasViewRef) {
         val cv = s.canvasViewRef
         cv?.onHoverStateChanged = { p4.stylusHover = it }
@@ -211,6 +225,28 @@ internal fun BoxScope.PaintStudioV466HostEffects(
             p4.predictedCursor = null
         }
     }
+
+    PaintPerspectiveOverlay(
+        mode = p4.perspectiveMode,
+        assistEnabled = p4.perspectiveAssist,
+        vp1 = p4.vp1,
+        vp2 = p4.vp2,
+        vp3 = p4.vp3,
+        onMoveVp = { idx, nx, ny ->
+            when (idx) {
+                0 -> p4.vp1 = nx to ny
+                1 -> p4.vp2 = nx to ny
+                2 -> p4.vp3 = nx to ny
+            }
+            val dw = state.docInfo?.width?.toFloat() ?: 1080f
+            val dh = state.docInfo?.height?.toFloat() ?: 1080f
+            vm.setPerspectiveGuidePro(
+                p4.perspectiveMode,
+                p4.perspectiveAssist,
+                listOf(p4.vp1.first * dw to p4.vp1.second * dh, p4.vp2.first * dw to p4.vp2.second * dh, p4.vp3.first * dw to p4.vp3.second * dh)
+            )
+        }
+    )
 
     PaintHoverCursorOverlay(
         hover = p4.stylusHover,

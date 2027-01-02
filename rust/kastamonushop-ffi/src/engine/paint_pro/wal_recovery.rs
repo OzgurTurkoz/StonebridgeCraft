@@ -17,6 +17,10 @@ const WAL_FILE_NAME: &str = "stroke_wal.jsonl";
 const WAL_TMP_NAME: &str = "journal.tmp";
 const WAL_QUEUE_CAP: usize = 64;
 
+fn default_brush_size() -> f32 { 24.0 }
+fn default_brush_opacity() -> f32 { 1.0 }
+fn default_brush_hardness() -> f32 { 0.85 }
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct StrokeWalEntry {
     pub cmd_id: String,
@@ -26,6 +30,22 @@ pub struct StrokeWalEntry {
     pub target_mask: bool,
     pub seed: u64,
     pub points: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub doc_name: String,
+    #[serde(default)]
+    pub doc_w: u32,
+    #[serde(default)]
+    pub doc_h: u32,
+    #[serde(default)]
+    pub layer_id: Option<u64>,
+    #[serde(default = "default_brush_size")]
+    pub brush_size: f32,
+    #[serde(default = "default_brush_opacity")]
+    pub brush_opacity: f32,
+    #[serde(default = "default_brush_hardness")]
+    pub brush_hardness: f32,
+    #[serde(default)]
+    pub brush_preset_id: Option<String>,
 }
 
 enum WalMsg {
@@ -206,6 +226,14 @@ mod tests {
                 json!({"x": 10.0, "y": 20.0, "pressure": 0.8}),
                 json!({"x": 45.0, "y": 60.0, "pressure": 0.9}),
             ],
+            doc_name: "TestDoc".to_string(),
+            doc_w: 1024,
+            doc_h: 1024,
+            layer_id: Some(7),
+            brush_size: 36.0,
+            brush_opacity: 0.75,
+            brush_hardness: 0.6,
+            brush_preset_id: Some("OilBrush".to_string()),
         };
         let entry2 = StrokeWalEntry {
             cmd_id: "paint.pencil".to_string(),
@@ -215,6 +243,14 @@ mod tests {
             target_mask: false,
             seed: 99,
             points: vec![json!({"x": 5.0, "y": 5.0, "pressure": 1.0})],
+            doc_name: "TestDoc".to_string(),
+            doc_w: 1024,
+            doc_h: 1024,
+            layer_id: Some(7),
+            brush_size: 8.0,
+            brush_opacity: 1.0,
+            brush_hardness: 1.0,
+            brush_preset_id: None,
         };
 
         assert!(write_wal_atomic(&dir, &[entry1.clone(), entry2.clone()]).is_ok());
@@ -225,6 +261,9 @@ mod tests {
         assert_eq!(loaded.len(), 2);
         assert_eq!(loaded[0], entry1);
         assert_eq!(loaded[1], entry2);
+        assert_eq!(loaded[0].layer_id, Some(7));
+        assert!((loaded[0].brush_size - 36.0).abs() < 1e-4);
+        assert_eq!(loaded[0].doc_w, 1024);
 
         remove_wal_files(&dir);
         assert!(read_wal_entries_from_dir(&dir).is_empty());

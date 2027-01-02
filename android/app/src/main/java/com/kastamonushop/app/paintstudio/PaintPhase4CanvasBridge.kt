@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
 import com.kastamonushop.app.StudioSessionState
 import com.kastamonushop.app.viewmodel.ActiveTool
 import com.kastamonushop.app.viewmodel.EditorViewModel
@@ -44,6 +45,19 @@ internal class PaintPhase4State {
     var hasPendingWal by mutableStateOf(false)
     var walInitialized by mutableStateOf(false)
     var lastInputLatencyMs by mutableFloatStateOf(0f)
+
+    // Phase 5 (v4.6.7)
+    var perspectiveMode by mutableStateOf("off")
+    var perspectiveAssist by mutableStateOf(false)
+    var vp1 by mutableStateOf(0.50f to 0.42f)
+    var vp2 by mutableStateOf(0.15f to 0.42f)
+    var vp3 by mutableStateOf(0.50f to 0.90f)
+    var impastoEnabled by mutableStateOf(false)
+    var impastoDepth by mutableFloatStateOf(0.35f)
+    var liveStrokeLayerEnabled by mutableStateOf(false)
+    var timelapseEnabled by mutableStateOf(false)
+    var timelapseInitialized by mutableStateOf(false)
+    var beforeArtworkBitmap by mutableStateOf<ImageBitmap?>(null)
 }
 
 internal fun isPaintPhase4DragTool(tool: ActiveTool): Boolean {

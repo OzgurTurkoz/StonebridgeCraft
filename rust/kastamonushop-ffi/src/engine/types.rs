@@ -370,6 +370,7 @@ pub(super) struct ActiveLiveStroke {
     pub(super) smoother: crate::engine::paint_pro::smooth_ink::OnlineInkSmoother,
     pub(super) dynamics: crate::engine::paint_pro::stroke_dynamics::LiveStrokeDynamics,
     pub(super) raw_last_xy: (f32, f32),
+    pub(super) guide_lock: crate::engine::paint_pro::perspective_guide::ActiveGuideLock,
 }
 
 pub(super) struct LiveAdjustmentSession {

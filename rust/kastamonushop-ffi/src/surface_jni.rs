@@ -163,6 +163,7 @@ pub extern "system" fn Java_com_kastamonushop_app_bridge_NativeSurfaceBridge_nat
             let sel_doc = guard.active_selection_document().unwrap_or_else(|| std::sync::Arc::clone(&doc));
             let (full, rect) = guard.take_dirty_state();
             let gpu_overlay = guard.gpu_stroke_overlay.clone();
+            renderer.sync_impasto(&mut guard.impasto, doc.size.width, doc.size.height);
             Some((doc, sel_doc, disp_size, guard.render_generation, guard.selection_generation, full, rect, gpu_overlay))
         });
 

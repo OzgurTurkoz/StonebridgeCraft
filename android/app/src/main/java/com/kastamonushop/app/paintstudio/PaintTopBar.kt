@@ -17,7 +17,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Fullscreen
@@ -122,6 +124,10 @@ internal fun PaintQuickAssistsBar(
     vm: EditorViewModel,
     state: EditorUiState,
     s: StudioSessionState,
+    showLooksSheet: Boolean = false,
+    showArtworkReadySheet: Boolean = false,
+    onToggleLooksSheet: () -> Unit = {},
+    onToggleArtworkReady: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val activeLayer = remember(state.layers) { state.layers.firstOrNull { it.isActive } }
@@ -170,6 +176,8 @@ internal fun PaintQuickAssistsBar(
             PaintAssistIconBtn(Icons.Default.Straighten, "Cetvel", state.rulerEnabled) {
                 vm.toggleRuler()
             }
+            PaintAssistIconBtn(Icons.Default.AutoAwesome, "Görünümler & Reçete", showLooksSheet, onToggleLooksSheet)
+            PaintAssistIconBtn(Icons.Default.CheckCircle, "Eserin Hazır", showArtworkReadySheet, onToggleArtworkReady)
             PaintAssistIconBtn(Icons.Default.Fullscreen, "Tam Ekran", false) {
                 s.paintFullScreenUiHidden = true
             }

@@ -63,7 +63,7 @@ fun EditorViewModel.getPaintStrokeFeelAsync(onResult: (PaintStrokeFeelConfig) ->
                 engine.getPaintStrokeFeel()
             } catch (e: Exception) {
                 Log.w(TAG_PAINT_PRO, "getPaintStrokeFeel failed", e)
-                PaintStrokeFeelConfig(0.20f, 0f, 0f, 0f, 0f, false, true, 0.33f, 0.33f, 0.67f, 0.67f)
+                PaintStrokeFeelConfig(0.20f, 0f, 0f, 0f, 0f, false, true, 0.33f, 0.33f, 0.67f, 0.67f, false)
             }
         }
         onResult(cfg)

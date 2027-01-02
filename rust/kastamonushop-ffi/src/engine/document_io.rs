@@ -656,6 +656,7 @@ impl KastamonuEngine {
     }
 
     pub fn open_document_bytes(&self, file_name: String, bytes: Vec<u8>) -> Result<DocumentInfo, EngineError> {
+        crate::engine::paint_pro::wal_recovery::clear_stroke_wal();
         let imported = photocraft_io::import(&file_name, &bytes)
             .map_err(|e| EngineError::IoFailed { detail: e.to_string() })?;
         let mut doc = imported.document;
@@ -906,6 +907,7 @@ impl KastamonuEngine {
     }
 
     pub fn new_document(&self, name: String, width: u32, height: u32) -> Result<DocumentInfo, EngineError> {
+        crate::engine::paint_pro::wal_recovery::clear_stroke_wal();
         let mut guard = self.core.lock();
         guard.clear_all_live_sessions();
         while guard.session.close(0).is_some() {}
@@ -930,6 +932,7 @@ impl KastamonuEngine {
     }
 
     pub fn export_document_bytes(&self, format_ext: String) -> Result<Vec<u8>, EngineError> {
+        crate::engine::paint_pro::wal_recovery::clear_stroke_wal();
         let doc = {
             let guard = self.core.lock();
             guard.active_document().ok_or(EngineError::NoActiveDocument)?
@@ -1245,6 +1248,7 @@ impl KastamonuEngine {
     }
 
     pub fn export_document_pro(&self, format_ext: String, quality: u8, scale_pct: u32) -> Result<Vec<u8>, EngineError> {
+        crate::engine::paint_pro::wal_recovery::clear_stroke_wal();
         let doc = {
             let guard = self.core.lock();
             guard.active_document().ok_or(EngineError::NoActiveDocument)?
@@ -1663,6 +1667,7 @@ impl KastamonuEngine {
     }
 
     pub fn close_document_tab_pro(&self, index: u32) -> Result<DocumentInfo, EngineError> {
+        crate::engine::paint_pro::wal_recovery::clear_stroke_wal();
         let mut guard = self.core.lock();
         let count = guard.session.documents().len();
         if count <= 1 {
@@ -1693,6 +1698,7 @@ impl KastamonuEngine {
         height: u32,
         bg_mode: String,
     ) -> Result<DocumentInfo, EngineError> {
+        crate::engine::paint_pro::wal_recovery::clear_stroke_wal();
         let w = width.clamp(16, 8192);
         let h = height.clamp(16, 8192);
         let bg = match bg_mode.as_str() {

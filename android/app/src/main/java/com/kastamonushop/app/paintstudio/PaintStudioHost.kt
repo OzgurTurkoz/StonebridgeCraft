@@ -50,6 +50,16 @@ internal fun BoxScope.PaintStudioHost(
     var lastPaintTool by remember { mutableStateOf(ActiveTool.BRUSH) }
     var showBrushSheet by remember { mutableStateOf(false) }
     var showStrokeFeelSheet by remember { mutableStateOf(false) }
+    var showLooksSheet by remember { mutableStateOf(false) }
+    var showArtworkReadySheet by remember { mutableStateOf(false) }
+
+    fun closeAllSheets() {
+        s.showToolPopover = false
+        showBrushSheet = false
+        showStrokeFeelSheet = false
+        showLooksSheet = false
+        showArtworkReadySheet = false
+    }
 
     LaunchedEffect(state.activeTool) {
         if (state.activeTool != ActiveTool.ERASER &&
@@ -62,18 +72,13 @@ internal fun BoxScope.PaintStudioHost(
 
     LaunchedEffect(state.colorHex) {
         val hex = state.colorHex.uppercase()
-        val alreadyExists = s.paintRecentColors.any { it.equals(hex, ignoreCase = true) }
-        if (hex.startsWith("#") && !alreadyExists) {
+        if (hex.startsWith("#") && s.paintRecentColors.none { it.equals(hex, ignoreCase = true) }) {
             s.paintRecentColors = (s.paintRecentColors.take(7) + hex).take(8)
         }
     }
 
     LaunchedEffect(s.isActivelyStroking) {
-        if (s.isActivelyStroking) {
-            s.showToolPopover = false
-            showBrushSheet = false
-            showStrokeFeelSheet = false
-        }
+        if (s.isActivelyStroking) closeAllSheets()
     }
 
     if (s.paintFullScreenUiHidden) {
@@ -95,25 +100,25 @@ internal fun BoxScope.PaintStudioHost(
     PaintTopBar(
         vm = vm, state = state, s = s, lastPaintTool = lastPaintTool,
         showToolGrid = s.showToolPopover, showBrushSheet = showBrushSheet,
-        onToggleToolGrid = { showBrushSheet = false; s.showToolPopover = !s.showToolPopover },
-        onToggleBrushSheet = { s.showToolPopover = false; showBrushSheet = !showBrushSheet },
+        onToggleToolGrid = { val next = !s.showToolPopover; closeAllSheets(); s.showToolPopover = next },
+        onToggleBrushSheet = { val next = !showBrushSheet; closeAllSheets(); showBrushSheet = next },
         onOpenColorWheel = callbacks.onOpenColorWheel, onClose = callbacks.onClose,
         modifier = Modifier
             .align(Alignment.TopCenter)
             .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
-            .statusBarsPadding()
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-            .alpha(hudAlpha)
+            .statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp).alpha(hudAlpha)
     )
 
     PaintQuickAssistsBar(
         vm = vm, state = state, s = s,
+        showLooksSheet = showLooksSheet,
+        showArtworkReadySheet = showArtworkReadySheet,
+        onToggleLooksSheet = { val next = !showLooksSheet; closeAllSheets(); showLooksSheet = next },
+        onToggleArtworkReady = { val next = !showArtworkReadySheet; closeAllSheets(); showArtworkReadySheet = next },
         modifier = Modifier
             .align(Alignment.TopEnd)
             .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
-            .statusBarsPadding()
-            .padding(top = 58.dp, end = 8.dp)
-            .alpha(hudAlpha)
+            .statusBarsPadding().padding(top = 58.dp, end = 8.dp).alpha(hudAlpha)
     )
 
     PaintSideRail(
@@ -121,42 +126,62 @@ internal fun BoxScope.PaintStudioHost(
         modifier = Modifier
             .align(if (s.paintRailOnRight) Alignment.CenterEnd else Alignment.CenterStart)
             .then(if (layout.isLandscape) Modifier.displayCutoutPadding() else Modifier)
-            .padding(horizontal = 6.dp)
-            .alpha(hudAlpha)
+            .padding(horizontal = 6.dp).alpha(hudAlpha)
     )
 
     PaintContextPill(
         vm = vm, state = state, s = s, onOpenColorWheel = callbacks.onOpenColorWheel,
-        onOpenStrokeFeel = { s.showToolPopover = false; showBrushSheet = false; showStrokeFeelSheet = !showStrokeFeelSheet },
+        onOpenStrokeFeel = { val next = !showStrokeFeelSheet; closeAllSheets(); showStrokeFeelSheet = next },
         modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .navigationBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 8.dp)
-            .alpha(hudAlpha)
+            .align(Alignment.BottomCenter).navigationBarsPadding()
+            .padding(horizontal = 10.dp, vertical = 8.dp).alpha(hudAlpha)
     )
 
+    PaintStudioSheetsLayer(
+        vm = vm, state = state, s = s, initialTab = initialTab, callbacks = callbacks,
+        showBrushSheet = showBrushSheet, showStrokeFeelSheet = showStrokeFeelSheet,
+        showLooksSheet = showLooksSheet, showArtworkReadySheet = showArtworkReadySheet,
+        onDismissAll = { closeAllSheets() }
+    )
+}
+
+@Composable
+private fun BoxScope.PaintStudioSheetsLayer(
+    vm: EditorViewModel,
+    state: EditorUiState,
+    s: StudioSessionState,
+    initialTab: Int,
+    callbacks: PaintStudioCallbacks,
+    showBrushSheet: Boolean,
+    showStrokeFeelSheet: Boolean,
+    showLooksSheet: Boolean,
+    showArtworkReadySheet: Boolean,
+    onDismissAll: () -> Unit
+) {
+    val p4 = s.paintPhase4
+    val topMod = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 96.dp, start = 10.dp, end = 10.dp)
     if (s.showToolPopover) {
-        PaintToolGridSheet(
-            vm = vm, state = state, initialTab = initialTab, callbacks = callbacks,
-            onDismiss = { s.showToolPopover = false },
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 96.dp, start = 10.dp, end = 10.dp)
-        )
+        PaintToolGridSheet(vm = vm, state = state, initialTab = initialTab, callbacks = callbacks, onDismiss = onDismissAll, modifier = topMod)
     }
-
     if (showBrushSheet) {
-        PaintBrushLibrarySheet(
-            vm = vm, state = state, onOpenBrushPro = callbacks.onOpenBrushPro,
-            onDismiss = { showBrushSheet = false },
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 96.dp, start = 10.dp, end = 10.dp)
+        PaintBrushLibrarySheet(vm = vm, state = state, onOpenBrushPro = callbacks.onOpenBrushPro, onDismiss = onDismissAll, modifier = topMod)
+    }
+    if (showLooksSheet) {
+        PaintLooksAndRecipesSheet(vm = vm, state = state, onDismiss = onDismissAll, modifier = topMod)
+    }
+    if (showArtworkReadySheet) {
+        PaintArtworkReadySheet(
+            vm = vm,
+            beforeBitmap = p4.beforeArtworkBitmap,
+            timelapseEnabled = p4.timelapseEnabled,
+            onToggleTimelapse = { p4.timelapseEnabled = it },
+            onDismiss = onDismissAll,
+            modifier = topMod
         )
     }
-
     if (showStrokeFeelSheet) {
         PaintStrokeFeelSheet(
-            vm = vm,
-            showTelemetryHud = p4.showTelemetryHud,
-            onToggleTelemetryHud = { p4.showTelemetryHud = it },
-            onDismiss = { showStrokeFeelSheet = false },
+            vm = vm, state = state, p4 = p4, onDismiss = onDismissAll,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 86.dp, start = 10.dp, end = 10.dp)
         )
     }
@@ -171,10 +196,7 @@ private fun PaintRestoreStudioPill(onRestore: () -> Unit, modifier: Modifier = M
         border = BorderStroke(1.dp, StudioDesignTokens.AccentBorder),
         tonalElevation = 8.dp
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.FullscreenExit, contentDescription = "Arayüzü Göster", tint = StudioDesignTokens.Accent, modifier = Modifier.size(16.dp))
             Text(" Stüdyo", color = StudioDesignTokens.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }

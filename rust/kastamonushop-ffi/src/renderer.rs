@@ -43,6 +43,8 @@ struct ViewportUniforms {
     preview_flags: [f32; 4],
     sel_info: [f32; 4],
     doc_tex_window: [f32; 4],
+    color_space_flags: [u32; 4],
+    impasto_info: [f32; 4],
 }
 
 pub struct VulkanRenderer {
@@ -83,6 +85,15 @@ pub struct VulkanRenderer {
     gpu_brush_supported: bool,
     gpu_brush: Option<crate::engine::paint_pro::gpu_brush::GpuBrushPipeline>,
     gpu_brush_failed: bool,
+    color_space_mode: u32,
+    doc_mip_levels: u32,
+    mip_pipeline: wgpu::RenderPipeline,
+    mip_bind_group_layout: wgpu::BindGroupLayout,
+    impasto_texture: wgpu::Texture,
+    impasto_tex_size: (u32, u32),
+    impasto_info: [f32; 4],
+    impasto_upload_buf: Vec<u8>,
+    last_impasto_gen: u64,
 }
 
 impl VulkanRenderer {
@@ -218,6 +229,16 @@ impl VulkanRenderer {
                         },
                         count: None,
                     },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 5,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: sampling.can_filter_doc },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
                 ],
             });
 
@@ -257,6 +278,7 @@ impl VulkanRenderer {
             label: Some("doc_nearest_sampler"),
             mag_filter: wgpu::FilterMode::Nearest,
             min_filter: sampling.min_filter,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
 
@@ -268,6 +290,7 @@ impl VulkanRenderer {
                 wgpu::FilterMode::Nearest
             },
             min_filter: sampling.min_filter,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
 
@@ -279,6 +302,8 @@ impl VulkanRenderer {
             preview_flags: [0.0, 0.0, 0.0, 0.0],
             sel_info: [0.0, 1.0, 1.0, 0.0],
             doc_tex_window: [0.0, 0.0, 1.0, 1.0],
+            color_space_flags: [0, 0, 0, 0],
+            impasto_info: [0.0, 0.0, -0.707, -0.707],
         };
         let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("viewport_uniforms"),
@@ -332,6 +357,102 @@ impl VulkanRenderer {
             wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
         );
 
+
+        let color_space_mode: u32 = match config.format {
+            wgpu::TextureFormat::Rgb10a2Unorm | wgpu::TextureFormat::Rgba16Float => 1,
+            _ => 0,
+        };
+
+        let mip_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("doc_mipmap_downsample_wgsl"),
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(
+                "struct VOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+                 @vertex fn vs(@builtin(vertex_index) i: u32) -> VOut {
+                     var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -3.0), vec2<f32>(-1.0, 1.0), vec2<f32>(3.0, 1.0));
+                     let c = p[i];
+                     return VOut(vec4<f32>(c, 0.0, 1.0), vec2<f32>((c.x + 1.0) * 0.5, (1.0 - c.y) * 0.5));
+                 }
+                 @group(0) @binding(0) var src_tex: texture_2d<f32>;
+                 @group(0) @binding(1) var src_smp: sampler;
+                 @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {
+                     return textureSampleLevel(src_tex, src_smp, in.uv, 0.0);
+                 }",
+            )),
+        });
+        let mip_bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("doc_mip_bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: sampling.can_filter_doc },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(sampling.sampler_binding_type),
+                    count: None,
+                },
+            ],
+        });
+        let mip_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("doc_mip_pl"),
+            bind_group_layouts: &[Some(&mip_bind_group_layout)],
+            immediate_size: 0,
+        });
+        let mip_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("doc_mip_pipeline"),
+            layout: Some(&mip_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &mip_shader,
+                entry_point: Some("vs"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &mip_shader,
+                entry_point: Some("fs"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: compositor.acc_format(),
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let impasto_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("stonebridgecraft_impasto_height"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &impasto_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &[0u8],
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(1), rows_per_image: Some(1) },
+            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        );
+
         Ok(Self {
             _instance: instance,
             surface,
@@ -370,6 +491,15 @@ impl VulkanRenderer {
             gpu_brush_supported,
             gpu_brush: None,
             gpu_brush_failed: false,
+            color_space_mode,
+            doc_mip_levels: 1,
+            mip_pipeline,
+            mip_bind_group_layout,
+            impasto_texture,
+            impasto_tex_size: (1, 1),
+            impasto_info: [0.0, 0.0, -0.707, -0.707],
+            impasto_upload_buf: Vec::new(),
+            last_impasto_gen: 0,
         })
     }
 
@@ -473,7 +603,7 @@ impl VulkanRenderer {
                 if preview.flip_x { 1.0 } else { 0.0 },
                 if preview.flip_y { 1.0 } else { 0.0 },
             ],
-            preview_flags: [preview.color_blindness_mode as f32, if self.has_overview { 1.0 } else { 0.0 }, 0.0, 0.0],
+            preview_flags: [preview.color_blindness_mode as f32, if self.has_overview { 1.0 } else { 0.0 }, self.impasto_tex_size.0 as f32, self.impasto_tex_size.1 as f32],
             sel_info: [
                 if self.has_selection { 1.0 } else { 0.0 },
                 self.sel_tex_size.0 as f32,
@@ -481,6 +611,8 @@ impl VulkanRenderer {
                 if self.is_quick_mask { 1.0 } else { 0.0 },
             ],
             doc_tex_window: self.doc_tex_window_uv,
+            color_space_flags: [self.color_space_mode, self.doc_mip_levels.saturating_sub(1), 0, 0],
+            impasto_info: self.impasto_info,
         };
         self.queue
             .write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&uniforms));
@@ -597,6 +729,8 @@ impl VulkanRenderer {
         };
 
         if self.doc_tex_size != (tex_w, tex_h) || self.doc_texture.is_none() {
+            let min_side = tex_w.min(tex_h).max(1);
+            let max_mips = (32 - min_side.leading_zeros()).clamp(1, 4);
             let tex = self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("stonebridgecraft_doc_composite"),
                 size: wgpu::Extent3d {
@@ -604,7 +738,7 @@ impl VulkanRenderer {
                     height: tex_h,
                     depth_or_array_layers: 1,
                 },
-                mip_level_count: 1,
+                mip_level_count: max_mips,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: self.compositor.acc_format(),
@@ -613,6 +747,7 @@ impl VulkanRenderer {
             });
             self.doc_texture = Some(tex);
             self.doc_tex_size = (tex_w, tex_h);
+            self.doc_mip_levels = max_mips;
             self.doc_tex_window_rect = Rect::EMPTY;
             self.doc_tex_window_uv = [0.0, 0.0, 1.0, 1.0];
             self.rebuild_blit_bind_group();
@@ -728,23 +863,136 @@ impl VulkanRenderer {
 
         // v4.6.2: Single-owner doc_texture (PhotoCraft CPU LiveStroke owns live & commit).
         // GpuBrushPipeline infrastructure remains intact for Phase 5 overlay compositing.
-        let _ = (doc_updated, gpu_overlay);
+        if doc_updated && self.doc_mip_levels > 1 { self.generate_doc_mipmaps(); }
+        let _ = gpu_overlay;
         let res = self.present_cached_only(camera, preview);
         crate::engine::paint_pro::telemetry::record_frame(frame_t0.elapsed().as_secs_f32() * 1000.0, gpu_upload_ms);
         res
+    }
+
+
+    fn generate_doc_mipmaps(&self) {
+        let Some(doc_tex) = &self.doc_texture else {
+            return;
+        };
+        if self.doc_mip_levels <= 1 {
+            return;
+        }
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("doc_mipmap_gen"),
+        });
+        for level in 1..self.doc_mip_levels {
+            let src_view = doc_tex.create_view(&wgpu::TextureViewDescriptor {
+                base_mip_level: level - 1,
+                mip_level_count: Some(1),
+                ..Default::default()
+            });
+            let dst_view = doc_tex.create_view(&wgpu::TextureViewDescriptor {
+                base_mip_level: level,
+                mip_level_count: Some(1),
+                ..Default::default()
+            });
+            let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("doc_mip_bg"),
+                layout: &self.mip_bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&src_view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler_linear) },
+                ],
+            });
+            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("doc_mip_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &dst_view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                occlusion_query_set: None,
+                timestamp_writes: None,
+                multiview_mask: None,
+            });
+            rpass.set_pipeline(&self.mip_pipeline);
+            rpass.set_bind_group(0, &bg, &[]);
+            rpass.draw(0..3, 0..1);
+        }
+        self.queue.submit(std::iter::once(encoder.finish()));
+    }
+
+    pub fn sync_impasto(
+        &mut self,
+        impasto: &mut crate::engine::paint_pro::impasto::ImpastoSurface,
+        doc_w: u32,
+        doc_h: u32,
+    ) {
+        let cfg = impasto.config;
+        let rad = cfg.light_angle_deg.to_radians();
+        self.impasto_info = [
+            if impasto.has_height_data() { cfg.depth } else { 0.0 },
+            cfg.gloss,
+            rad.cos(),
+            -rad.sin(),
+        ];
+        if !impasto.has_height_data() || impasto.generation == self.last_impasto_gen {
+            return;
+        }
+        let max_dim = self.device.limits().max_texture_dimension_2d.min(2048);
+        let tw = doc_w.clamp(1, max_dim);
+        let th = doc_h.clamp(1, max_dim);
+        let need_alloc = self.impasto_tex_size != (tw, th);
+        if need_alloc {
+            self.impasto_texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("stonebridgecraft_impasto_height"),
+                size: wgpu::Extent3d { width: tw, height: th, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::R8Unorm,
+                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            self.impasto_tex_size = (tw, th);
+            self.rebuild_blit_bind_group();
+        }
+        let full_rect = Rect::new(0, 0, tw as i32, th as i32);
+        let upload_rect = if need_alloc {
+            impasto.dirty_rect = None;
+            full_rect
+        } else {
+            impasto.dirty_rect.take().unwrap_or(full_rect).intersect(&full_rect)
+        };
+        if !upload_rect.is_empty() {
+            impasto.pack_height_region_r8(upload_rect, &mut self.impasto_upload_buf);
+            let rw = upload_rect.width() as u32;
+            let rh = upload_rect.height() as u32;
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.impasto_texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: upload_rect.x0 as u32, y: upload_rect.y0 as u32, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &self.impasto_upload_buf,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(rw), rows_per_image: Some(rh) },
+                wgpu::Extent3d { width: rw, height: rh, depth_or_array_layers: 1 },
+            );
+        }
+        self.last_impasto_gen = impasto.generation;
     }
 
     fn rebuild_blit_bind_group(&mut self) {
         let Some(doc_tex) = &self.doc_texture else {
             return;
         };
-        let use_linear = self.doc_tex_size.0 < self.display_doc_size.0
+        let use_linear = self.doc_mip_levels > 1 || self.doc_tex_size.0 < self.display_doc_size.0
             || self.doc_tex_size.1 < self.display_doc_size.1;
         let active_sampler = if use_linear { &self.sampler_linear } else { &self.sampler };
         self.cached_blit_uses_linear = use_linear;
         let doc_view = doc_tex.create_view(&wgpu::TextureViewDescriptor::default());
         let sel_view = self.sel_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let overview_view = self.overview_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let impasto_view = self.impasto_texture.create_view(&wgpu::TextureViewDescriptor::default());
         self.cached_blit_bg = Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cached_blit_bg"),
             layout: &self.blit_bind_group_layout,
@@ -768,6 +1016,10 @@ impl VulkanRenderer {
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: wgpu::BindingResource::TextureView(&overview_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&impasto_view),
                 },
             ],
         }));

@@ -24,7 +24,17 @@ use super::shape_spline_draw::{
 use super::stroke_dynamics::PaintStrokeFeelConfig;
 use super::stroke_preview::render_brush_preset_preview;
 use super::telemetry::{self, PaintTelemetrySnapshot};
+use super::impasto::ImpastoConfig;
+use super::perspective_guide::{ActiveGuideLock, PerspectiveGuideConfig};
+use super::stroke_layer::LiveStrokeSummary;
+use super::timelapse;
 use super::wal_recovery;
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SwatchGroupSummary {
+    pub name: String,
+    pub colors_hex: Vec<String>,
+}
 use crate::engine::helpers::{buffer_to_rgba8_surface, collapse_history_since, history_past_len};
 use crate::engine::types::{DocumentInfo, EngineError, StrokeSample};
 use crate::engine::KastamonuEngine;
@@ -135,6 +145,7 @@ impl KastamonuEngine {
             smoother: prev.smoother,
             dynamics: prev.dynamics,
             raw_last_xy: last_xy,
+            guide_lock: ActiveGuideLock::begin(last_xy.0, last_xy.1),
         });
         guard.mark_region_dirty(old_bounds);
         guard.mark_region_dirty(new_bounds);
@@ -443,29 +454,48 @@ impl KastamonuEngine {
         wal_recovery::has_pending_stroke_wal()
     }
 
-    /// Replays all pending WAL stroke entries onto the current document and clears the WAL.
+    /// Replays all pending WAL stroke entries onto the current document (verifying doc dimensions
+    /// and restoring exact brush size/opacity/hardness + target layer) and clears the WAL.
     pub fn replay_and_clear_stroke_wal(&self) -> Result<u32, EngineError> {
         let entries = wal_recovery::read_and_clear_pending_wal();
         if entries.is_empty() {
             return Ok(0);
         }
         let mut guard = self.core.lock();
+        let Some(ds) = guard.session.active() else {
+            return Err(EngineError::NoActiveDocument);
+        };
+        let cur_w = ds.doc().size.width;
+        let cur_h = ds.doc().size.height;
+        if let Some(first) = entries.first() {
+            if first.doc_w > 0 && first.doc_h > 0 && (first.doc_w != cur_w || first.doc_h != cur_h) {
+                return Err(EngineError::CommandFailed {
+                    detail: format!(
+                        "Kurtarma kaydı farklı boyutlu bir belgeye ait ({}x{} != {}x{})",
+                        first.doc_w, first.doc_h, cur_w, cur_h
+                    ),
+                });
+            }
+        }
         guard.live_stroke = None;
         guard.gpu_stroke_overlay = None;
         let mut replayed: u32 = 0;
         for entry in entries {
+            if let Some(lid) = entry.layer_id {
+                let _ = guard.session.execute("layer.select", json!({ "id": lid }));
+            }
             let mut params = json!({
                 "points": entry.points,
                 "color": entry.color_hex,
-                "seed": entry.seed
+                "seed": entry.seed,
+                "size": entry.brush_size.clamp(1.0, 500.0),
+                "opacity": entry.brush_opacity.clamp(0.01, 1.0),
+                "hardness": if entry.is_pencil { 1.0 } else { entry.brush_hardness.clamp(0.0, 1.0) }
             });
             if entry.target_mask {
                 params["target"] = json!("mask");
             } else if entry.is_eraser {
                 params["mode"] = json!("clear");
-            }
-            if entry.is_pencil {
-                params["hardness"] = json!(1.0);
             }
             let cmd = if entry.cmd_id == "paint.pencil" { "paint.pencil" } else { "paint.stroke" };
             if guard.session.execute(cmd, params).is_ok() {
@@ -492,4 +522,242 @@ impl KastamonuEngine {
     pub fn reset_paint_telemetry(&self) {
         telemetry::reset();
     }
+
+    // === Phase 5: Non-Destructive Live Stroke Layer ===
+    pub fn toggle_live_stroke_layer(&self, enabled: bool) -> bool {
+        let mut guard = self.core.lock();
+        guard.stroke_layer.enabled = enabled;
+        if enabled && guard.stroke_layer.base_snapshot.is_none() {
+            if let Some(ds) = guard.session.active() {
+                if let Some(active_id) = ds.active_layer {
+                    if let Some(layer) = ds.doc().layer(active_id) {
+                        if let LayerContent::Raster(surf) = &layer.content {
+                            guard.stroke_layer.target_layer_id = Some(active_id);
+                            guard.stroke_layer.base_snapshot = Some(surf.clone());
+                        }
+                    }
+                }
+            }
+        }
+        guard.stroke_layer.enabled
+    }
+
+    pub fn list_live_strokes(&self) -> Vec<LiveStrokeSummary> {
+        self.core.lock().stroke_layer.list_summaries()
+    }
+
+    pub fn update_live_stroke_style(
+        &self,
+        stroke_index: u32,
+        size: f32,
+        opacity: f32,
+        color_hex: String,
+        preset_id: String,
+    ) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        let Some(dirty) = guard
+            .stroke_layer
+            .update_style(stroke_index as usize, size, opacity, color_hex, preset_id)
+        else {
+            return Err(EngineError::CommandFailed { detail: "Geçersiz vuruş indeksi".into() });
+        };
+        recomposite_live_stroke_layer_dirty(&mut guard, dirty)?;
+        self.info_from_locked(&guard)
+    }
+
+    pub fn delete_live_stroke(&self, stroke_index: u32) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        let Some(dirty) = guard.stroke_layer.delete_record(stroke_index as usize) else {
+            return Err(EngineError::CommandFailed { detail: "Geçersiz vuruş indeksi".into() });
+        };
+        recomposite_live_stroke_layer_dirty(&mut guard, dirty)?;
+        self.info_from_locked(&guard)
+    }
+
+    pub fn bake_live_stroke_layer(&self) -> Result<DocumentInfo, EngineError> {
+        let mut guard = self.core.lock();
+        guard.stroke_layer.clear();
+        guard.stroke_layer.enabled = false;
+        guard.mark_full_dirty();
+        self.info_from_locked(&guard)
+    }
+
+    // === Phase 5: Impasto ===
+    pub fn set_impasto_config(&self, enabled: bool, depth: f32, gloss: f32, light_angle_deg: f32) {
+        let mut guard = self.core.lock();
+        guard.impasto.set_config(ImpastoConfig { enabled, depth, gloss, light_angle_deg });
+        guard.mark_full_dirty();
+    }
+
+    pub fn get_impasto_config(&self) -> ImpastoConfig {
+        self.core.lock().impasto.config
+    }
+
+    pub fn dry_wet_canvas(&self) {
+        let mut guard = self.core.lock();
+        guard.impasto.dry_wet_canvas(0.0);
+        guard.mark_full_dirty();
+    }
+
+    // === Phase 5: Perspective & Isometric Drawing Assist ===
+    pub fn set_perspective_guide(&self, cfg: PerspectiveGuideConfig) {
+        self.core.lock().perspective_guide = cfg;
+    }
+
+    pub fn get_perspective_guide(&self) -> PerspectiveGuideConfig {
+        self.core.lock().perspective_guide.clone()
+    }
+
+    // === Phase 5: Custom Swatch Groups (PhotoCraft swatches.* bridge) ===
+    pub fn list_swatch_groups(&self) -> Vec<SwatchGroupSummary> {
+        let mut guard = self.core.lock();
+        let Ok(val) = guard.session.execute("swatches.list", json!({})) else {
+            return Vec::new();
+        };
+        let Some(groups) = val.get("groups").and_then(|v| v.as_array()) else {
+            return Vec::new();
+        };
+        groups
+            .iter()
+            .filter_map(|g| {
+                let name = g.get("name")?.as_str()?.to_string();
+                let colors_hex = g
+                    .get("swatches")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|s| s.get("hex").and_then(|h| h.as_str()).map(|h| h.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Some(SwatchGroupSummary { name, colors_hex })
+            })
+            .collect()
+    }
+
+    pub fn create_swatch_group(&self, name: String) -> Result<Vec<SwatchGroupSummary>, EngineError> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err(EngineError::CommandFailed { detail: "Palet adı boş olamaz".into() });
+        }
+        let mut guard = self.core.lock();
+        let _ = guard.session.execute("swatches.newGroup", json!({ "name": trimmed }));
+        drop(guard);
+        Ok(self.list_swatch_groups())
+    }
+
+    pub fn add_color_to_swatch_group(
+        &self,
+        group_name: String,
+        color_hex: String,
+        swatch_name: String,
+    ) -> Result<Vec<SwatchGroupSummary>, EngineError> {
+        let mut guard = self.core.lock();
+        guard
+            .session
+            .execute(
+                "swatches.add",
+                json!({
+                    "group": group_name.trim(),
+                    "color": color_hex.trim(),
+                    "name": if swatch_name.trim().is_empty() { color_hex.trim() } else { swatch_name.trim() }
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        drop(guard);
+        Ok(self.list_swatch_groups())
+    }
+
+    pub fn delete_swatch_group(&self, group_name: String) -> Result<Vec<SwatchGroupSummary>, EngineError> {
+        let mut guard = self.core.lock();
+        guard
+            .session
+            .execute("swatches.deleteGroup", json!({ "group": group_name.trim() }))
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        drop(guard);
+        Ok(self.list_swatch_groups())
+    }
+
+    // === Phase 5: Time-Lapse Recorder & GIF Export ===
+    pub fn init_timelapse_dir(&self, dir_path: String) {
+        timelapse::init_timelapse_dir(dir_path);
+    }
+
+    pub fn set_timelapse_enabled(&self, enabled: bool) {
+        timelapse::set_timelapse_enabled(enabled);
+    }
+
+    pub fn get_timelapse_frame_count(&self) -> u32 {
+        timelapse::get_timelapse_frame_count()
+    }
+
+    pub fn export_timelapse_gif_bytes(&self, fps: u8) -> Result<Vec<u8>, EngineError> {
+        timelapse::export_timelapse_gif_bytes(fps)
+    }
+
+    pub fn clear_timelapse(&self) {
+        timelapse::clear_timelapse();
+    }
+}
+
+/// Restores only the affected `dirty` rectangle from `base_snapshot` using `Surface::write_region`
+/// and replays all surviving `NonDestructiveStrokeLayer` records intersecting `dirty`.
+fn recomposite_live_stroke_layer_dirty(
+    guard: &mut crate::engine::EngineCore,
+    dirty: Rect,
+) -> Result<(), EngineError> {
+    let Some(base_surf) = guard.stroke_layer.base_snapshot.clone() else {
+        return Ok(());
+    };
+    let Some(target_id) = guard.stroke_layer.target_layer_id else {
+        return Ok(());
+    };
+    let doc_rect = guard
+        .session
+        .active()
+        .map(|ds| Rect::new(0, 0, ds.doc().size.width as i32, ds.doc().size.height as i32))
+        .unwrap_or(Rect::EMPTY);
+    let clip = dirty.intersect(&doc_rect);
+    if clip.is_empty() {
+        return Ok(());
+    }
+    let rw = clip.width() as usize;
+    let rh = clip.height() as usize;
+    let mut base_px = vec![[0.0f32; 4]; rw * rh];
+    base_surf.read_rgba_into(clip, &mut base_px);
+
+    guard
+        .session
+        .edit("Canlı Fırça Katmanı Güncelle", |doc, _active| {
+            if let Some(layer) = doc.layer_mut(target_id) {
+                if let LayerContent::Raster(surf) = &mut layer.content {
+                    write_rgba_f32_region(surf, clip, &base_px);
+                }
+            }
+            Ok(())
+        })
+        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+
+    let records = guard.stroke_layer.records.clone();
+    let _ = guard.session.execute("layer.select", json!({ "id": target_id.0 }));
+    for rec in records {
+        if rec.bounds().intersect(&clip).is_empty() {
+            continue;
+        }
+        let mut params = json!({
+            "points": rec.stroke.to_points_json(),
+            "color": rec.color_hex,
+            "seed": rec.stroke.seed,
+            "size": rec.size,
+            "opacity": rec.opacity,
+            "hardness": if rec.is_pencil { 1.0 } else { rec.hardness }
+        });
+        if rec.is_eraser {
+            params["mode"] = json!("clear");
+        }
+        let cmd = if rec.is_pencil { "paint.pencil" } else { "paint.stroke" };
+        let _ = guard.session.execute(cmd, params);
+    }
+    guard.mark_region_dirty(clip);
+    Ok(())
 }

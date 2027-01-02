@@ -14,10 +14,19 @@ pub mod smooth_ink;
 pub mod stroke_dynamics;
 pub mod stroke_preview;
 pub mod telemetry;
+pub mod impasto;
+pub mod perspective_guide;
+pub mod pigment_mix;
+pub mod stroke_layer;
+pub mod timelapse;
 pub mod wal_recovery;
 
 pub use quick_shape::QuickShapeResult;
 pub use stroke_dynamics::PaintStrokeFeelConfig;
+pub use impasto::ImpastoConfig;
+pub use paint_pro_ffi::SwatchGroupSummary;
+pub use perspective_guide::{PerspectiveGuideConfig, VanishingPoint};
+pub use stroke_layer::LiveStrokeSummary;
 pub use telemetry::PaintTelemetrySnapshot;
 
 use super::types::StrokeSample;

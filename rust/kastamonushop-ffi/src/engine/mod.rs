@@ -6,13 +6,17 @@ mod proxy;
 mod adjustments;
 mod filters;
 mod filters_pro;
+mod brush_live;
 mod brush_paint;
+mod brush_retouch;
 pub mod paint_pro;
 mod quick_select_roi;
 mod warp_liquify;
 mod layers;
 mod layers_pro;
+mod text_ops;
 mod text_vector;
+mod vector_shapes;
 mod vector_pro;
 mod selection;
 mod document_io;
@@ -20,7 +24,7 @@ mod ai_pro;
 #[cfg(test)]
 mod tests;
 
-pub use paint_pro::{PaintStrokeFeelConfig, PaintTelemetrySnapshot, QuickShapeResult};
+pub use paint_pro::{ImpastoConfig, LiveStrokeSummary, PaintStrokeFeelConfig, PaintTelemetrySnapshot, PerspectiveGuideConfig, QuickShapeResult, SwatchGroupSummary, VanishingPoint};
 pub use types::{
     AbrBrushSummary, AiLayerRasterInput, AutoLevelsResult, CafSamplingStrokeInput, CameraRawPresetValues,
     DocumentInfo, EngineError, GalleryFilterMeta, GalleryParamMeta, GalleryThumbEntry, HistogramData, HistoryPanelData, HistorySnapshotItem,
@@ -82,6 +86,9 @@ pub(crate) struct EngineCore {
     pub(crate) gpu_stroke_overlay: Option<paint_pro::gpu_brush::ActiveGpuStrokeOverlay>,
     pub(crate) stroke_feel: paint_pro::stroke_dynamics::PaintStrokeFeelConfig,
     pub(crate) brush_preview_cache: paint_pro::stroke_preview::BrushPreviewCache,
+    pub(crate) stroke_layer: paint_pro::stroke_layer::NonDestructiveStrokeLayer,
+    pub(crate) impasto: paint_pro::impasto::ImpastoSurface,
+    pub(crate) perspective_guide: paint_pro::perspective_guide::PerspectiveGuideConfig,
 }
 
 impl EngineCore {
@@ -160,6 +167,9 @@ impl EngineCore {
             gpu_stroke_overlay: None,
             stroke_feel: paint_pro::stroke_dynamics::PaintStrokeFeelConfig::default(),
             brush_preview_cache: paint_pro::stroke_preview::BrushPreviewCache::new(),
+            stroke_layer: paint_pro::stroke_layer::NonDestructiveStrokeLayer::default(),
+            impasto: paint_pro::impasto::ImpastoSurface::default(),
+            perspective_guide: paint_pro::perspective_guide::PerspectiveGuideConfig::default(),
         }
     }
 

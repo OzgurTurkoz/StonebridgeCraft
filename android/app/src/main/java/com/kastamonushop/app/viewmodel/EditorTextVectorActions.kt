@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import com.kastamonushop.app.bridge.NativeSurfaceBridge
+import com.kastamonushop.app.ui.canvas.PaintVsyncGate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.update
@@ -1308,7 +1309,7 @@ internal fun EditorViewModel.drainPendingSamples() {
             lastDispatchedSample = filtered.last()
         }
         if (filtered.isEmpty()) continue
-        runCatching {
+        try {
             when {
                 isPaintEraser -> engine.pushLivePaintEraser(filtered)
                 isClone -> engine.pushLiveClone(filtered)
@@ -1316,12 +1317,10 @@ internal fun EditorViewModel.drainPendingSamples() {
                 isDab -> engine.pushLiveDab(filtered)
                 else -> engine.pushLiveStroke(filtered)
             }
-            val now = android.os.SystemClock.uptimeMillis()
-            val queueEmpty = synchronized(pendingLock) { pendingSamples.isEmpty() }
-            if (queueEmpty || now - lastLiveRenderMs >= 16L) {
-                lastLiveRenderMs = now
-                NativeSurfaceBridge.nativeRenderFrame()
-            }
+            lastLiveRenderMs = android.os.SystemClock.uptimeMillis()
+            PaintVsyncGate.markFrameDirty()
+        } catch (e: Exception) {
+            android.util.Log.w("EditorTextVector", "drainPendingSamples failed", e)
         }
     }
 }
