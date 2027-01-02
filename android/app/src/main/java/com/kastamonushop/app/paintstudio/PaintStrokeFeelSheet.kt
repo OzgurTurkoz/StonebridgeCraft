@@ -121,9 +121,12 @@ internal fun PaintStrokeFeelSheet(
             FeelSliderRow("Başlangıç İncelme", "${(taperStart * 100f).roundToInt()}%", taperStart, 0f..1f) { taperStart = it; pushFeel() }
             FeelSliderRow("Bitiş İncelme", "${(taperEnd * 100f).roundToInt()}%", taperEnd, 0f..1f) { taperEnd = it; pushFeel() }
             FeelSliderRow("Hız -> Kalınlık", "${(velocitySize * 100f).roundToInt()}%", velocitySize, -1f..1f) { velocitySize = it; pushFeel() }
-            PaintPressureCurveEditor(curveX1, curveY1, curveX2, curveY2) { nx1, ny1, nx2, ny2 ->
-                curveX1 = nx1; curveY1 = ny1; curveX2 = nx2; curveY2 = ny2; pushFeel()
-            }
+            PaintPressureCurveEditor(
+                x1 = curveX1, y1 = curveY1, x2 = curveX2, y2 = curveY2,
+                onCurveChange = { nx1, ny1, nx2, ny2 ->
+                    curveX1 = nx1; curveY1 = ny1; curveX2 = nx2; curveY2 = ny2; pushFeel()
+                }
+            )
             FeelToggleRow("Doğal Pigment Karışımı (Kubelka-Munk)", pigmentMix) { pigmentMix = it; pushFeel() }
             FeelToggleRow("QuickShape (Beklet -> Düzgün Şekil)", quickShape) { quickShape = it; pushFeel() }
             FeelToggleRow("Kalem Eğim Gölgeleme", tiltShading) { tiltShading = it; pushFeel() }

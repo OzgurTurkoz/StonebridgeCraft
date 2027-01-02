@@ -128,7 +128,7 @@ internal fun PaintLooksAndRecipesSheet(
                 activeColorHex = state.colorHex,
                 onCreateGroup = { vm.createSwatchGroupAsync("Palet ${swatchGroups.size + 1}") { swatchGroups = it } },
                 onAddActiveColor = { grp -> vm.addColorToSwatchGroupAsync(grp, state.colorHex) { swatchGroups = it } },
-                onPickColor = { hex -> vm.setColor(hex) }
+                onPickColor = { hex -> vm.updateBrush(colorHex = hex) }
             )
         }
     }
