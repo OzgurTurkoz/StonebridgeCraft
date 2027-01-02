@@ -9,7 +9,7 @@ use super::helpers::{collapse_history_since, exact_layer_bounds_locked, history_
 use super::proxy::{ensure_proxy_preview_locked, execute_filter_cmd_with_target};
 
 
-use super::text_vector::{apply_text_paragraph_and_runs_locked, center_align_point_text_layer_if_needed, normalize_text_align};
+use super::helpers::{apply_text_paragraph_and_runs_locked, center_align_point_text_layer_if_needed, normalize_text_align};
 
 #[uniffi::export]
 impl KastamonuEngine {

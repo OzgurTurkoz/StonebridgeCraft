@@ -872,3 +872,594 @@ pub(super) fn serialize_text_char_runs_json(
         Value::Array(out).to_string()
     }
 }
+
+
+// Shared domain helpers (moved for Rust DAG compliance)
+use photocraft_paint::StrokePoint;
+use super::types::StrokeSample;
+
+pub(super) fn sample_to_json(pt: &StrokeSample) -> Value {
+    let rotation = safe_f32(pt.twist, 0.0).rem_euclid(360.0);
+    let time = if pt.time_ms.is_finite() && pt.time_ms >= 0.0 { pt.time_ms } else { 0.0 };
+    json!({
+        "x": safe_f32(pt.x, 0.0),
+        "y": safe_f32(pt.y, 0.0),
+        "pressure": safe_clamp_f32(pt.pressure, 0.01, 1.0, 1.0),
+        "tiltX": safe_f32(pt.tilt_x, 0.0),
+        "tiltY": safe_f32(pt.tilt_y, 0.0),
+        "rotation": rotation,
+        "time": time
+    })
+}
+
+
+pub(super) fn sample_to_stroke_point(pt: &StrokeSample) -> StrokePoint {
+    StrokePoint {
+        x: safe_f32(pt.x, 0.0) as f64,
+        y: safe_f32(pt.y, 0.0) as f64,
+        pressure: safe_clamp_f32(pt.pressure, 0.01, 1.0, 1.0),
+        tilt_x: safe_f32(pt.tilt_x, 0.0),
+        tilt_y: safe_f32(pt.tilt_y, 0.0),
+        rotation: safe_f32(pt.twist, 0.0).rem_euclid(360.0),
+        time: if pt.time_ms.is_finite() && pt.time_ms >= 0.0 { pt.time_ms } else { 0.0 },
+        ..Default::default()
+    }
+}
+
+
+pub(super) fn transform_stroke_points_json(
+    points_json: &[Value],
+    cx: f64,
+    cy: f64,
+    angle_rad: f64,
+    mirror_axis_rad: Option<f64>,
+) -> Vec<Value> {
+    let cos_a = angle_rad.cos();
+    let sin_a = angle_rad.sin();
+    let mirror_dir = mirror_axis_rad.map(|a| (a.cos(), a.sin()));
+    points_json
+        .iter()
+        .map(|v| {
+            let mut arr = match v.as_array() {
+                Some(a) if a.len() >= 2 => a.clone(),
+                _ => return v.clone(),
+            };
+            let x0 = arr[0].as_f64().unwrap_or(0.0);
+            let y0 = arr[1].as_f64().unwrap_or(0.0);
+            let mut dx = x0 - cx;
+            let mut dy = y0 - cy;
+            if let Some((ux, uy)) = mirror_dir {
+                let along = dx * ux + dy * uy;
+                dx = 2.0 * along * ux - dx;
+                dy = 2.0 * along * uy - dy;
+            }
+            let rx = cx + dx * cos_a - dy * sin_a;
+            let ry = cy + dx * sin_a + dy * cos_a;
+            arr[0] = json!(rx);
+            arr[1] = json!(ry);
+            Value::Array(arr)
+        })
+        .collect()
+}
+
+
+pub(super) fn apply_text_paragraph_and_runs_locked(
+    session: &mut Session,
+    layer_id: u64,
+    doc_w: f32,
+    doc_h: f32,
+    anchor_x: f32,
+    anchor_y: f32,
+    align: &str,
+    base_size_pt: f32,
+    scale: f32,
+    extras: &TextProExtras,
+) -> Result<(), EngineError> {
+    let sc = scale.max(0.05);
+    let safe_doc_w = if doc_w.is_finite() && doc_w > 0.0 {
+        doc_w
+    } else {
+        return Err(EngineError::InvalidParams { detail: "Geçersiz belge genişliği".into() });
+    };
+    let safe_doc_h = if doc_h.is_finite() && doc_h > 0.0 {
+        doc_h
+    } else {
+        return Err(EngineError::InvalidParams { detail: "Geçersiz belge yüksekliği".into() });
+    };
+    let safe_ax = if anchor_x.is_finite() { anchor_x } else { safe_doc_w * 0.5 };
+    let safe_ay = if anchor_y.is_finite() { anchor_y } else { safe_doc_h * 0.5 };
+    let safe_pt = if base_size_pt.is_finite() && base_size_pt > 0.0 { base_size_pt } else { 32.0 };
+    let safe_norm = if extras.box_width_norm.is_finite() { extras.box_width_norm } else { 0.0 };
+
+    // 1. Real upstream Paragraph Box when box_width_norm >= 0.05, or revert Box -> Point when < 0.05
+    if safe_norm >= 0.05 {
+        let dpi = session
+            .active()
+            .map(|ds| {
+                let d = ds.doc().resolution_dpi;
+                if d.is_finite() && d >= 1.0 { d } else { 72.0 }
+            })
+            .unwrap_or(72.0);
+        let glyph_px = (safe_pt * dpi / 72.0).max(safe_pt);
+        let box_w = (safe_doc_w * safe_norm.clamp(0.05, 0.98))
+            .max(glyph_px * 2.5)
+            .max(32.0)
+            .min(safe_doc_w);
+        let box_h = (safe_doc_h * 0.85).max(glyph_px * 2.0).min(safe_doc_h);
+        let bx = match align {
+            "left" | "justify" => safe_ax,
+            "right" | "justifyRight" => safe_ax - box_w,
+            _ => safe_ax - box_w * 0.5,
+        };
+        let by = (safe_ay - glyph_px * 1.1).clamp(0.0, (safe_doc_h - glyph_px * 1.5).max(0.0));
+        session
+            .execute(
+                "type.edit",
+                json!({
+                    "layer": layer_id,
+                    "box": [bx as f64, by as f64, box_w as f64, box_h as f64]
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+    } else {
+        let is_box = session
+            .active()
+            .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
+            .map(|l| matches!(&l.content, LayerContent::Text(t) if matches!(t.shape, photocraft_doc::text::TextShape::Box { .. })))
+            .unwrap_or(false);
+        if is_box {
+            session
+                .execute("type.convertToPointText", json!({ "layer": layer_id }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
+    }
+
+    // 2. ParagraphStyle via upstream type.setStyle
+    let dir_str = match extras.direction.as_str() {
+        "ltr" => "ltr",
+        "rtl" => "rtl",
+        _ => "auto",
+    };
+    let has_para = extras.first_line_indent > 0.05
+        || extras.start_indent > 0.05
+        || extras.end_indent > 0.05
+        || extras.space_before > 0.05
+        || extras.space_after > 0.05
+        || dir_str != "auto"
+        || extras.hyphenate
+        || matches!(align, "justify" | "justifyCenter" | "justifyRight" | "justifyAll");
+    if has_para {
+        session
+            .execute(
+                "type.setStyle",
+                json!({
+                    "layer": layer_id,
+                    "align": normalize_text_align(align),
+                    "firstLineIndent": (extras.first_line_indent * sc).clamp(0.0, 200.0) as f64,
+                    "startIndent": (extras.start_indent * sc).clamp(0.0, 200.0) as f64,
+                    "endIndent": (extras.end_indent * sc).clamp(0.0, 200.0) as f64,
+                    "spaceBefore": (extras.space_before * sc).clamp(0.0, 200.0) as f64,
+                    "spaceAfter": (extras.space_after * sc).clamp(0.0, 200.0) as f64,
+                    "direction": dir_str,
+                    "hyphenate": extras.hyphenate
+                }),
+            )
+            .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+    }
+
+    // 4. Pro Character Typography (weight, fauxBold/Italic, baseline, kerning, Variable Font axes)
+    let is_text_layer = session
+        .active()
+        .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
+        .map(|l| matches!(l.content, LayerContent::Text(_)))
+        .unwrap_or(false);
+    if is_text_layer {
+        let mut char_map = serde_json::Map::new();
+        char_map.insert("layer".into(), json!(layer_id));
+        let mut has_char_pro = false;
+        if extras.weight >= 100 && extras.weight <= 900 {
+            char_map.insert("weight".into(), json!(extras.weight));
+            has_char_pro = true;
+        }
+        let (cur_faux_bold, cur_faux_italic) = session
+            .active()
+            .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
+            .and_then(|l| match &l.content {
+                LayerContent::Text(t) => t.char_runs().first().map(|r| (r.style.faux_bold, r.style.faux_italic)),
+                _ => None,
+            })
+            .unwrap_or((false, false));
+        if extras.faux_bold {
+            char_map.insert("fauxBold".into(), json!(true));
+            has_char_pro = true;
+        } else if cur_faux_bold {
+            char_map.insert("fauxBold".into(), json!(false));
+            has_char_pro = true;
+        }
+        if extras.faux_italic {
+            char_map.insert("fauxItalic".into(), json!(true));
+            has_char_pro = true;
+        } else if cur_faux_italic {
+            char_map.insert("fauxItalic".into(), json!(false));
+            has_char_pro = true;
+        }
+        let bl_str = match extras.baseline_mode.as_str() {
+            "superscript" => "superscript",
+            "subscript" => "subscript",
+            _ => "normal",
+        };
+        if bl_str != "normal" {
+            char_map.insert("baseline".into(), json!(bl_str));
+            has_char_pro = true;
+        } else {
+            let cur_non_normal = session
+                .active()
+                .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
+                .and_then(|l| match &l.content {
+                    LayerContent::Text(t) => t.char_runs().first().map(|r| r.style.baseline != photocraft_doc::text::FontBaseline::Normal),
+                    _ => None,
+                })
+                .unwrap_or(false);
+            if cur_non_normal {
+                char_map.insert("baseline".into(), json!("normal"));
+                has_char_pro = true;
+            }
+        }
+        let kern_str = match extras.kerning_mode.as_str() {
+            "optical" => "optical",
+            "off" => "off",
+            _ => "metrics",
+        };
+        if kern_str != "metrics" {
+            char_map.insert("kerning".into(), json!(kern_str));
+            has_char_pro = true;
+        } else {
+            let cur_non_metrics = session
+                .active()
+                .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
+                .and_then(|l| match &l.content {
+                    LayerContent::Text(t) => t.char_runs().first().map(|r| r.style.kerning != photocraft_doc::text::Kerning::Metrics),
+                    _ => None,
+                })
+                .unwrap_or(false);
+            if cur_non_metrics {
+                char_map.insert("kerning".into(), json!("metrics"));
+                has_char_pro = true;
+            }
+        }
+        let trimmed_var = extras.variations_json.trim();
+        if trimmed_var.starts_with('{') && trimmed_var.len() > 2 {
+            if let Ok(Value::Object(raw_vars)) = serde_json::from_str::<Value>(trimmed_var) {
+                let mut clean_vars = serde_json::Map::new();
+                for (k, v) in raw_vars {
+                    if let Some(num) = v.as_f64().filter(|x| x.is_finite()) {
+                        clean_vars.insert(k, json!(num));
+                    }
+                }
+                if !clean_vars.is_empty() {
+                    char_map.insert("variations".into(), Value::Object(clean_vars));
+                    has_char_pro = true;
+                }
+            }
+        }
+        if has_char_pro {
+            session
+                .execute("type.setStyle", Value::Object(char_map))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
+
+        // 5. Upstream Anti-Alias mode (type.antiAlias.*)
+        let aa_cmd = match extras.anti_alias.as_str() {
+            "none" => "type.antiAlias.none",
+            "sharp" => "type.antiAlias.sharp",
+            "crisp" => "type.antiAlias.crisp",
+            "strong" => "type.antiAlias.strong",
+            "windowsLcd" => "type.antiAlias.windowsLcd",
+            "windows" => "type.antiAlias.windows",
+            _ => "type.antiAlias.smooth",
+        };
+        let aa_is_default = aa_cmd == "type.antiAlias.smooth";
+        let cur_non_smooth = session
+            .active()
+            .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
+            .and_then(|l| match &l.content {
+                LayerContent::Text(t) => Some(t.antialias != photocraft_doc::text::AntiAlias::Smooth),
+                _ => None,
+            })
+            .unwrap_or(false);
+        if !aa_is_default || cur_non_smooth {
+            session
+                .execute(aa_cmd, json!({ "layer": layer_id }))
+                .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+        }
+    }
+    // 3. Per-range Rich Text Runs via upstream type.edit {"runs": [...]}
+    let trimmed_runs = extras.runs_json.trim();
+    if trimmed_runs.starts_with('[') && trimmed_runs.len() > 2 {
+        if let Ok(Value::Array(raw_runs)) = serde_json::from_str::<Value>(trimmed_runs) {
+            let char_len = session
+                .active()
+                .and_then(|ds| ds.doc().layer(LayerId(layer_id)))
+                .and_then(|l| match &l.content {
+                    LayerContent::Text(t) => Some(t.text.chars().count()),
+                    _ => None,
+                })
+                .unwrap_or(0);
+            if char_len > 0 {
+                let mut out_runs: Vec<Value> = Vec::new();
+                for r in raw_runs {
+                    let Some(obj) = r.as_object() else { continue };
+                    let s_idx = obj.get("start").and_then(Value::as_u64).unwrap_or(0) as usize;
+                    let e_idx = obj.get("end").and_then(Value::as_u64).unwrap_or(0) as usize;
+                    let s_clamped = s_idx.min(char_len);
+                    let e_clamped = e_idx.min(char_len);
+                    if e_clamped <= s_clamped {
+                        continue;
+                    }
+                    let mut entry = serde_json::Map::new();
+                    entry.insert("start".into(), json!(s_clamped as u64));
+                    entry.insert("end".into(), json!(e_clamped as u64));
+                    if let Some(c) = obj.get("color").and_then(Value::as_str).filter(|c| !c.is_empty()) {
+                        entry.insert("color".into(), json!(c));
+                    }
+                    if let Some(sz) = obj.get("size").and_then(Value::as_f64) {
+                        entry.insert("size".into(), json!((sz * sc as f64).clamp(1.0, 1296.0)));
+                    } else if let Some(sz_sc) = obj.get("sizeScale").and_then(Value::as_f64) {
+                        let pt = (base_size_pt as f64 * sz_sc.clamp(0.4, 3.0)).clamp(1.0, 1296.0);
+                        entry.insert("size".into(), json!(pt));
+                    }
+                    if let Some(fnt) = obj.get("font").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                        entry.insert("font".into(), json!(fnt));
+                    }
+                    if let Some(w) = obj.get("weight").and_then(Value::as_u64) {
+                        entry.insert("weight".into(), json!(w.clamp(100, 900)));
+                        entry.insert("fauxBold".into(), json!(w >= 600));
+                    } else if let Some(b) = obj.get("bold").and_then(Value::as_bool) {
+                        entry.insert("weight".into(), json!(if b { 700 } else { 400 }));
+                        entry.insert("fauxBold".into(), json!(b));
+                    }
+                    if let Some(it) = obj.get("italic").and_then(Value::as_bool) {
+                        entry.insert("italic".into(), json!(it));
+                        entry.insert("fauxItalic".into(), json!(it));
+                    }
+                    if let Some(ul) = obj.get("underline").and_then(Value::as_bool) {
+                        entry.insert("underline".into(), json!(ul));
+                    }
+                    if let Some(st) = obj.get("strikethrough").and_then(Value::as_bool) {
+                        entry.insert("strikethrough".into(), json!(st));
+                    }
+                    if let Some(trk) = obj.get("tracking").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                        entry.insert("tracking".into(), json!(trk.clamp(-200.0, 500.0)));
+                    }
+                    if let Some(krn) = obj.get("kerning").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                        entry.insert("kerning".into(), json!(krn.clamp(-500.0, 500.0)));
+                    } else if let Some(kstr) = obj.get("kerning").and_then(Value::as_str).filter(|s| matches!(*s, "metrics" | "optical" | "off")) {
+                        entry.insert("kerning".into(), json!(kstr));
+                    }
+                    if let Some(bs) = obj.get("baselineShift").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                        entry.insert("baselineShift".into(), json!(bs.clamp(-100.0, 100.0)));
+                    }
+                    if let Some(hs) = obj.get("horizontalScale").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                        entry.insert("horizontalScale".into(), json!(hs.clamp(25.0, 300.0)));
+                    }
+                    if let Some(vs) = obj.get("verticalScale").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                        entry.insert("verticalScale".into(), json!(vs.clamp(25.0, 300.0)));
+                    }
+                    if let Some(caps) = obj.get("caps").and_then(Value::as_str).filter(|s| matches!(*s, "normal" | "allCaps" | "smallCaps")) {
+                        entry.insert("caps".into(), json!(caps));
+                    }
+                    if let Some(bl) = obj.get("baseline").and_then(Value::as_str).filter(|s| matches!(*s, "normal" | "superscript" | "subscript")) {
+                        entry.insert("baseline".into(), json!(bl));
+                    }
+                    if entry.len() > 2 {
+                        out_runs.push(Value::Object(entry));
+                    }
+                }
+                if !out_runs.is_empty() {
+                    session
+                        .execute(
+                            "type.edit",
+                            json!({
+                                "layer": layer_id,
+                                "runs": out_runs
+                            }),
+                        )
+                        .map_err(|e| EngineError::CommandFailed { detail: e.to_string() })?;
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+
+pub(super) fn center_align_point_text_layer_if_needed(
+    session: &mut Session,
+    lid: u64,
+    target_cx: f32,
+    target_cy: f32,
+    align_str: &str,
+) {
+    if align_str != "center" {
+        return;
+    }
+    let delta_opt = session.active().and_then(|ds| {
+        let layer = ds.doc().layer(LayerId(lid))?;
+        let is_point = matches!(
+            &layer.content,
+            LayerContent::Text(t) if matches!(t.shape, photocraft_doc::text::TextShape::Point)
+        );
+        if !is_point {
+            return None;
+        }
+        let b = exact_layer_bounds_locked(ds.doc(), layer)?;
+        if b.is_empty() {
+            return None;
+        }
+        let real_cx = ((b.x0 + b.x1) as f32) * 0.5;
+        let real_cy = ((b.y0 + b.y1) as f32) * 0.5;
+        let dx = target_cx - real_cx;
+        let dy = target_cy - real_cy;
+        if dx.abs() > 1.0 || dy.abs() > 1.0 { Some((dx, dy)) } else { None }
+    });
+    if let Some((dx, dy)) = delta_opt {
+        session.set_active_layer(Some(LayerId(lid)));
+        let _ = session.execute(
+            "edit.transform",
+            json!({
+                "dx": dx as f64,
+                "dy": dy as f64,
+                "scaleX": 100.0,
+                "scaleY": 100.0,
+                "rotate": 0.0,
+                "interpolation": "bicubic"
+            }),
+        );
+    }
+}
+
+
+pub(super) fn normalize_text_align(align: &str) -> &'static str {
+    match align {
+        "left" => "left",
+        "right" => "right",
+        "center" => "center",
+        "justify" => "justify",
+        "justifyCenter" => "justifyCenter",
+        "justifyRight" => "justifyRight",
+        "justifyAll" => "justifyAll",
+        _ => "center",
+    }
+}
+
+
+pub(super) fn active_vector_target_is_shape_layer(session: &Session) -> bool {
+    session
+        .active()
+        .and_then(|ds| {
+            let aid = ds.active_layer()?;
+            let layer = ds.doc().layers.iter().find(|l| l.id == aid)?;
+            Some(matches!(layer.content, LayerContent::Shape(_)))
+        })
+        .unwrap_or(false)
+}
+
+
+
+pub(super) fn build_shape_params(
+    kind: &str,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    fill_hex: &str,
+    stroke_hex: &str,
+    stroke_width: f32,
+    corner_radius: f32,
+    sides: u32,
+) -> Value {
+    let min_x = x0.min(x1) as f64;
+    let min_y = y0.min(y1) as f64;
+    let w = (x1 - x0).abs().max(4.0) as f64;
+    let h = (y1 - y0).abs().max(4.0) as f64;
+    let mut obj = serde_json::Map::new();
+    obj.insert("kind".into(), json!(kind));
+    if kind == "line" {
+        obj.insert("from".into(), json!([x0 as f64, y0 as f64]));
+        obj.insert("to".into(), json!([x1 as f64, y1 as f64]));
+        obj.insert("weight".into(), json!(stroke_width.clamp(1.0, 200.0) as f64));
+        let col = if !stroke_hex.trim().is_empty() { stroke_hex } else if !fill_hex.trim().is_empty() { fill_hex } else { "#FFFFFF" };
+        obj.insert("fill".into(), json!(col));
+        obj.insert("stroke".into(), json!({ "color": col, "width": stroke_width.clamp(1.0, 200.0) as f64, "opacity": 100.0 }));
+    } else {
+        obj.insert("rect".into(), json!([min_x, min_y, w, h]));
+        if kind == "roundedRect" {
+            obj.insert("radius".into(), json!(corner_radius.clamp(0.0, 400.0) as f64));
+        }
+        if kind == "polygon" || kind == "star" {
+            obj.insert("sides".into(), json!(sides.clamp(3, 12)));
+        }
+        if fill_hex.trim().is_empty() {
+            obj.insert("fill".into(), Value::Null);
+        } else {
+            obj.insert("fill".into(), json!(fill_hex));
+        }
+        if stroke_width > 0.5 && !stroke_hex.trim().is_empty() {
+            obj.insert(
+                "stroke".into(),
+                json!({
+                    "color": stroke_hex,
+                    "width": stroke_width.clamp(1.0, 200.0) as f64,
+                    "opacity": 100.0
+                }),
+            );
+        } else {
+            obj.insert("stroke".into(), Value::Null);
+        }
+    }
+    Value::Object(obj)
+}
+
+
+pub(super) fn offset_path_knots(path: &photocraft_doc::Path, offset_px: f64) -> photocraft_doc::Path {
+    let mut out = path.clone();
+    for sp in &mut out.subpaths {
+        let n = sp.knots.len();
+        if n < 2 {
+            continue;
+        }
+        // Compute signed area for winding sign (so positive offset expands outward)
+        let mut area2 = 0.0f64;
+        for i in 0..n {
+            let p0 = sp.knots[i].anchor;
+            let p1 = sp.knots[(i + 1) % n].anchor;
+            area2 += p0.x * p1.y - p1.x * p0.y;
+        }
+        let wind_sign = if area2 >= 0.0 { 1.0 } else { -1.0 };
+        let orig_knots = sp.knots.clone();
+        for i in 0..n {
+            let prev = if i == 0 {
+                if sp.closed { orig_knots[n - 1].anchor } else { orig_knots[0].anchor }
+            } else {
+                orig_knots[i - 1].anchor
+            };
+            let cur = orig_knots[i].anchor;
+            let next = if i + 1 == n {
+                if sp.closed { orig_knots[0].anchor } else { orig_knots[n - 1].anchor }
+            } else {
+                orig_knots[i + 1].anchor
+            };
+            let (e1x, e1y) = (cur.x - prev.x, cur.y - prev.y);
+            let (e2x, e2y) = (next.x - cur.x, next.y - cur.y);
+            let l1 = (e1x * e1x + e1y * e1y).sqrt();
+            let l2 = (e2x * e2x + e2y * e2y).sqrt();
+            let n1 = if l1 > 1e-4 { (e1y / l1 * wind_sign, -e1x / l1 * wind_sign) } else { (0.0, 0.0) };
+            let n2 = if l2 > 1e-4 { (e2y / l2 * wind_sign, -e2x / l2 * wind_sign) } else { (0.0, 0.0) };
+            let (mut nx, mut ny) = (n1.0 + n2.0, n1.1 + n2.1);
+            let nl = (nx * nx + ny * ny).sqrt();
+            if nl > 1e-4 {
+                nx /= nl;
+                ny /= nl;
+            } else if l1 > 1e-4 {
+                nx = n1.0;
+                ny = n1.1;
+            } else if l2 > 1e-4 {
+                nx = n2.0;
+                ny = n2.1;
+            }
+            let dot = (nx * n1.0 + ny * n1.1).abs().max(0.35);
+            let scale = (offset_px / dot).clamp(-offset_px.abs() * 3.0, offset_px.abs() * 3.0);
+            let dx = nx * scale;
+            let dy = ny * scale;
+            sp.knots[i].anchor.x += dx;
+            sp.knots[i].anchor.y += dy;
+            sp.knots[i].in_ctrl.x += dx;
+            sp.knots[i].in_ctrl.y += dy;
+            sp.knots[i].out_ctrl.x += dx;
+            sp.knots[i].out_ctrl.y += dy;
+        }
+    }
+    out
+}
+

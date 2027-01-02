@@ -9,7 +9,7 @@ use super::helpers::{collapse_history_since, exact_layer_bounds_locked, history_
 use super::proxy::{ensure_proxy_preview_locked, execute_filter_cmd_with_target};
 
 
-use super::text_vector::{active_vector_target_is_shape_layer, build_shape_params, offset_path_knots};
+use super::helpers::{active_vector_target_is_shape_layer, build_shape_params, offset_path_knots};
 
 #[uniffi::export]
 impl KastamonuEngine {

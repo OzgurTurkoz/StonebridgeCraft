@@ -14,7 +14,7 @@ use super::helpers::{collapse_history_since, ensure_paint_target_unlocked_locked
 use super::proxy::ensure_proxy_preview_locked;
 
 
-use super::brush_paint::{sample_to_json, sample_to_stroke_point, transform_stroke_points_json};
+use super::helpers::{sample_to_json, sample_to_stroke_point, transform_stroke_points_json};
 
 #[uniffi::export]
 impl KastamonuEngine {

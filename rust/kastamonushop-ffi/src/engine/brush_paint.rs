@@ -10,70 +10,8 @@ use photocraft_paint::StrokePoint;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{AbrBrushSummary, ActiveLiveClone, ActiveLiveDab, ActiveLiveMixer, ActiveLivePaintEraser, ActiveLiveStroke, DocumentInfo, EngineError, RadialSymmetryConfig, SelectionBounds, StrokeSample};
-use super::helpers::{collapse_history_since, ensure_paint_target_unlocked_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_encode, rollback_history_to, safe_clamp_f32, safe_f32};
+use super::helpers::{collapse_history_since, sample_to_json, sample_to_stroke_point, transform_stroke_points_json, ensure_paint_target_unlocked_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_encode, rollback_history_to, safe_clamp_f32, safe_f32};
 use super::proxy::ensure_proxy_preview_locked;
-
-pub(super) fn transform_stroke_points_json(
-    points_json: &[Value],
-    cx: f64,
-    cy: f64,
-    angle_rad: f64,
-    mirror_axis_rad: Option<f64>,
-) -> Vec<Value> {
-    let cos_a = angle_rad.cos();
-    let sin_a = angle_rad.sin();
-    let mirror_dir = mirror_axis_rad.map(|a| (a.cos(), a.sin()));
-    points_json
-        .iter()
-        .map(|v| {
-            let mut arr = match v.as_array() {
-                Some(a) if a.len() >= 2 => a.clone(),
-                _ => return v.clone(),
-            };
-            let x0 = arr[0].as_f64().unwrap_or(0.0);
-            let y0 = arr[1].as_f64().unwrap_or(0.0);
-            let mut dx = x0 - cx;
-            let mut dy = y0 - cy;
-            if let Some((ux, uy)) = mirror_dir {
-                let along = dx * ux + dy * uy;
-                dx = 2.0 * along * ux - dx;
-                dy = 2.0 * along * uy - dy;
-            }
-            let rx = cx + dx * cos_a - dy * sin_a;
-            let ry = cy + dx * sin_a + dy * cos_a;
-            arr[0] = json!(rx);
-            arr[1] = json!(ry);
-            Value::Array(arr)
-        })
-        .collect()
-}
-
-pub(super) fn sample_to_json(pt: &StrokeSample) -> Value {
-    let rotation = safe_f32(pt.twist, 0.0).rem_euclid(360.0);
-    let time = if pt.time_ms.is_finite() && pt.time_ms >= 0.0 { pt.time_ms } else { 0.0 };
-    json!({
-        "x": safe_f32(pt.x, 0.0),
-        "y": safe_f32(pt.y, 0.0),
-        "pressure": safe_clamp_f32(pt.pressure, 0.01, 1.0, 1.0),
-        "tiltX": safe_f32(pt.tilt_x, 0.0),
-        "tiltY": safe_f32(pt.tilt_y, 0.0),
-        "rotation": rotation,
-        "time": time
-    })
-}
-
-pub(super) fn sample_to_stroke_point(pt: &StrokeSample) -> StrokePoint {
-    StrokePoint {
-        x: safe_f32(pt.x, 0.0) as f64,
-        y: safe_f32(pt.y, 0.0) as f64,
-        pressure: safe_clamp_f32(pt.pressure, 0.01, 1.0, 1.0),
-        tilt_x: safe_f32(pt.tilt_x, 0.0),
-        tilt_y: safe_f32(pt.tilt_y, 0.0),
-        rotation: safe_f32(pt.twist, 0.0).rem_euclid(360.0),
-        time: if pt.time_ms.is_finite() && pt.time_ms >= 0.0 { pt.time_ms } else { 0.0 },
-        ..Default::default()
-    }
-}
 
 #[uniffi::export]
 impl KastamonuEngine {
