@@ -6,7 +6,7 @@ use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 use serde_json::{Value, json};
 use super::EngineCore;
-use super::types::EngineError;
+use super::types::{EngineError, TextProExtras};
 
 pub(super) fn smoothstep01(t: f32) -> f32 {
     let x = t.clamp(0.0, 1.0);
@@ -1460,6 +1460,68 @@ pub(super) fn offset_path_knots(path: &photocraft_doc::Path, offset_px: f64) -> 
             sp.knots[i].out_ctrl.y += dy;
         }
     }
+    out
+}
+
+
+
+pub(crate) fn encode_gif89a_frames(
+    frames_rgba: &[Vec<u8>],
+    width: u16,
+    height: u16,
+    delay_cs: u16,
+    loop_forever: bool,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(frames_rgba.len() * (width as usize * height as usize / 3) + 1024);
+    // Header
+    out.extend_from_slice(b"GIF89a");
+    // Logical Screen Descriptor
+    out.extend_from_slice(&width.to_le_bytes());
+    out.extend_from_slice(&height.to_le_bytes());
+    out.push(0xF7); // Global color table flag=1, color res=7, sort=0, size=7 (256 colors)
+    out.push(0x00); // Background color index
+    out.push(0x00); // Pixel aspect ratio
+    // Global Color Table (256 * 3 bytes)
+    out.extend_from_slice(&build_gif_global_palette());
+
+    // NETSCAPE2.0 looping extension
+    if loop_forever {
+        out.extend_from_slice(&[
+            0x21, 0xFF, 0x0B,
+            b'N', b'E', b'T', b'S', b'C', b'A', b'P', b'E', b'2', b'.', b'0',
+            0x03, 0x01, 0x00, 0x00, // loop count 0 = infinite
+            0x00,
+        ]);
+    }
+
+    let w = width as usize;
+    let h = height as usize;
+    for frame in frames_rgba {
+        // Graphic Control Extension
+        out.extend_from_slice(&[0x21, 0xF9, 0x04, 0x04]); // disposal=1 (do not dispose), no trans
+        out.extend_from_slice(&delay_cs.to_le_bytes());
+        out.extend_from_slice(&[0x00, 0x00]);
+
+        // Image Descriptor
+        out.push(0x2C);
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&width.to_le_bytes());
+        out.extend_from_slice(&height.to_le_bytes());
+        out.push(0x00); // no local color table
+
+        // LZW Image Data
+        let min_code_size: u8 = 8;
+        out.push(min_code_size);
+        let indices = quantize_rgba_to_gif_indices(frame, w, h);
+        let lzw = lzw_encode_gif(&indices, min_code_size);
+        for chunk in lzw.chunks(255) {
+            out.push(chunk.len() as u8);
+            out.extend_from_slice(chunk);
+        }
+        out.push(0x00); // block terminator
+    }
+    out.push(0x3B); // GIF trailer
     out
 }
 

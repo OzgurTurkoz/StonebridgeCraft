@@ -5,7 +5,8 @@ use photocraft_geom::Rect;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{DocumentInfo, EngineError, LayerBounds, LayerThumbnail, TextLayerStyle, TextProExtras};
-use super::helpers::{active_vector_target_is_shape_layer, apply_text_paragraph_and_runs_locked, build_shape_params, center_align_point_text_layer_if_needed, collapse_history_since, normalize_text_align, offset_path_knots, exact_layer_bounds_locked, history_past_len, render_layer_thumbnail_from_region, rollback_history_to, safe_clamp_f32, safe_clamp_f64, safe_div_f32, safe_f32, safe_f64, serialize_text_char_runs_json};
+pub(super) use super::helpers::build_shape_params;
+use super::helpers::{active_vector_target_is_shape_layer, apply_text_paragraph_and_runs_locked, center_align_point_text_layer_if_needed, collapse_history_since, normalize_text_align, offset_path_knots, exact_layer_bounds_locked, history_past_len, render_layer_thumbnail_from_region, rollback_history_to, safe_clamp_f32, safe_clamp_f64, safe_div_f32, safe_f32, safe_f64, serialize_text_char_runs_json};
 use super::proxy::{ensure_proxy_preview_locked, execute_filter_cmd_with_target};
 
 #[uniffi::export]

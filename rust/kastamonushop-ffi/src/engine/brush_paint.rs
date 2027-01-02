@@ -10,7 +10,8 @@ use photocraft_paint::StrokePoint;
 use serde_json::{Value, json};
 use super::KastamonuEngine;
 use super::types::{AbrBrushSummary, ActiveLiveClone, ActiveLiveDab, ActiveLiveMixer, ActiveLivePaintEraser, ActiveLiveStroke, DocumentInfo, EngineError, RadialSymmetryConfig, SelectionBounds, StrokeSample};
-use super::helpers::{collapse_history_since, sample_to_json, sample_to_stroke_point, transform_stroke_points_json, ensure_paint_target_unlocked_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_encode, rollback_history_to, safe_clamp_f32, safe_f32};
+pub(super) use super::helpers::{sample_to_json, sample_to_stroke_point};
+use super::helpers::{collapse_history_since, transform_stroke_points_json, ensure_paint_target_unlocked_locked, find_primary_photo_raster_layer, history_past_len, ks_b64_encode, rollback_history_to, safe_clamp_f32, safe_f32};
 use super::proxy::ensure_proxy_preview_locked;
 
 #[uniffi::export]

@@ -528,15 +528,18 @@ impl KastamonuEngine {
         let mut guard = self.core.lock();
         guard.stroke_layer.enabled = enabled;
         if enabled && guard.stroke_layer.base_snapshot.is_none() {
-            if let Some(ds) = guard.session.active() {
-                if let Some(active_id) = ds.active_layer {
-                    if let Some(layer) = ds.doc().layer(active_id) {
-                        if let LayerContent::Raster(surf) = &layer.content {
-                            guard.stroke_layer.target_layer_id = Some(active_id);
-                            guard.stroke_layer.base_snapshot = Some(surf.clone());
-                        }
-                    }
+            let snap = guard.session.active().and_then(|ds| {
+                let active_id = ds.active_layer?;
+                let layer = ds.doc().layer(active_id)?;
+                if let LayerContent::Raster(surf) = &layer.content {
+                    Some((active_id, surf.clone()))
+                } else {
+                    None
                 }
+            });
+            if let Some((active_id, surf_clone)) = snap {
+                guard.stroke_layer.target_layer_id = Some(active_id);
+                guard.stroke_layer.base_snapshot = Some(surf_clone);
             }
         }
         guard.stroke_layer.enabled

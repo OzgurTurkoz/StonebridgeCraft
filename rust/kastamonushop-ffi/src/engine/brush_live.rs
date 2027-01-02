@@ -109,9 +109,7 @@ impl KastamonuEngine {
             if let Some(ds) = guard.session.active() {
                 let (dw, dh) = (ds.doc().size.width, ds.doc().size.height);
                 let brush_r = (guard.session.tools.brush.size * 0.5).clamp(1.0, 256.0);
-                for s in &smoothed_batch {
-                    guard.impasto.deposit_impasto_dab_region(s.x, s.y, brush_r, s.pressure, 0.7, dw, dh);
-                }
+                guard.impasto.deposit_impasto_dab_region(sample.x, sample.y, brush_r, sample.pressure, 0.7, dw, dh);
             }
         }
         guard.mark_region_dirty(dmg);
